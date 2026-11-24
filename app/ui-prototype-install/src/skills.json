@@ -1,0 +1,757 @@
+[
+{
+"name": "0-autoresearch-skill",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "a-evolve",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "academic-plotting",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "accelerate",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "ara-compiler",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "ara-research-manager",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "ara-rigor-reviewer",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "audiocraft",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "autogpt",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "autogpt-agents",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "autoresearch",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "awq",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "axolotl",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "bigcode-evaluation-harness",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "bitsandbytes",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "blip-2",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "brainstorming-research-ideas",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "chroma",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "clip",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "constitutional-ai",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "copywriting",
+"source": "skills.sh",
+"claudeOn": true
+},
+{
+"name": "cosmos-policy",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "creative-thinking-for-research",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "crewai",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "crewai-multi-agent",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "deepspeed",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "dspy",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "evaluating-code-models",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "evaluating-llms-harness",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "evolving-ai-agents",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "experiment-tracking-swanlab",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "faiss",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "find-skills",
+"source": "skills.sh",
+"claudeOn": true
+},
+{
+"name": "fine-tuning-with-trl",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-agent",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-build",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-build-interact",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-build-onboarding",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-build-scrape",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-build-search",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-company-directories",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-competitive-intel",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-crawl",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-dashboard-reporting",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-deep-research",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-demo-walkthrough",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-download",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-interact",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-knowledge-base",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-knowledge-ingest",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-lead-gen",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-lead-research",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-map",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-market-research",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-monitor",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-parse",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-qa",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-research-index",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-research-papers",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-scrape",
+"source": "skills.sh",
+"claudeOn": true
+},
+{
+"name": "firecrawl-search",
+"source": "skills.sh",
+"claudeOn": true
+},
+{
+"name": "firecrawl-seo-audit",
+"source": "skills.sh",
+"claudeOn": true
+},
+{
+"name": "firecrawl-shop",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-website-design-clone",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "firecrawl-workflows",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "flash-attention",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "frontend-design",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "gguf",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "gptq",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "grpo-rl-training",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "guidance",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "hf-cli",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "hqq",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "huggingface-tokenizers",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "instructor",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "knowledge-distillation",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "lambda-labs",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "langchain",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "langsmith",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "litgpt",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "llama-cpp",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "llama-factory",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "llamaguard",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "llamaindex",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "llava",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "lm-evaluation-harness",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "long-context",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "mamba",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "megatron-core",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "miles",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "miles-rl-training",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "ml-paper-writing",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "ml-training-recipes",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "mlflow",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "modal",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "model-merging",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "model-pruning",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "moe-training",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "nanogpt",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "nemo-curator",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "nemo-evaluator",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "nemo-evaluator-sdk",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "nemo-guardrails",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "nnsight",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "openpi",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "openrlhf",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "openrlhf-training",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "openvla-oft",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "outlines",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "peft",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "phoenix",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "pinecone",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "presenting-conference-talks",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "product-designer",
+"source": "skills.sh",
+"claudeOn": true
+},
+{
+"name": "product-designer-portfolio",
+"source": "skills.sh",
+"claudeOn": true
+},
+{
+"name": "prompt-guard",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "pytorch-fsdp2",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "pytorch-lightning",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "pyvene",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "qdrant",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "ray-data",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "ray-train",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "rwkv",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "saelens",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "segment-anything",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "sentence-transformers",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "sentencepiece",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "sglang",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "simpo",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "simpo-training",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "skypilot",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "slime",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "slime-rl-training",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "speculative-decoding",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "stable-diffusion",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "swanlab",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "systems-paper-writing",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "tensorboard",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "tensorrt-llm",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "torchforge",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "torchforge-rl-training",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "torchtitan",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "transformer-lens",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "trl-fine-tuning",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "unsloth",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "vercel-react-best-practices",
+"source": "skills.sh",
+"claudeOn": true
+},
+{
+"name": "verl",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "verl-rl-training",
+"source": "skills.sh",
+"claudeOn": false
+},
+{
+"name": "vllm",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "weights-and-biases",
+"source": "Orchestra",
+"claudeOn": false
+},
+{
+"name": "whisper",
+"source": "Orchestra",
+"claudeOn": false
+}
+]
