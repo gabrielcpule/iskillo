@@ -1,7 +1,7 @@
 // PROTOTYPE pieces shared by the first-launch variants: the detection simulation,
 // the one-at-a-time fix state, and a plain Home page to host B and C.
 import { useEffect, useState, type ReactNode } from "react";
-import { DETECTED, HARNESSES, ITEMS, PROJECTS, SETUP_FINDINGS, UNSUPPORTED_HARNESSES, counts, harnessName, type SetupFinding } from "../../fixtures";
+import { DETECTED, HARNESSES, ITEMS, PROJECTS, SETUP_FINDINGS, UNSUPPORTED_HARNESSES, counts, harnessName, type HarnessId, type SetupFinding } from "../../fixtures";
 import { useStore } from "../../store";
 import { HarnessShape } from "../../ui";
 
@@ -31,6 +31,13 @@ export function useFixes() {
   const [state, setState] = useState<Record<string, FixState>>({});
   const apply = (f: SetupFinding) => {
     setState((s) => ({ ...s, [f.id]: "fixed" }));
+    if (f.id === "drift") {
+      // Real change in the Final flow: turn the drifted Skills off in Codex and OpenCode (undoable).
+      const ids = store.items.filter((i) => i.kind === "skill" && store.get(i.id, "claude", "global").on === false && store.get(i.id, "codex", "global").on).map((i) => i.id);
+      store.set(ids, "codex", "global", false);
+      store.set(ids, "opencode", "global", false);
+      return;
+    }
     store.notify(f.fix?.file === "No file changes" ? "Opened the steps." : `Done. A backup of ${f.fix?.file} was saved. You can undo this in Activity.`);
   };
   const skip = (f: SetupFinding) => setState((s) => ({ ...s, [f.id]: "skipped" }));
@@ -98,6 +105,8 @@ export const SEV_ORDER = { high: 0, medium: 1, low: 2, info: 3 } as const;
 export const sortedFindings = [...SETUP_FINDINGS].sort((a, b) => SEV_ORDER[a.severity] - SEV_ORDER[b.severity]);
 
 export function HomeBase({ setupSlot }: { setupSlot?: ReactNode }) {
+  const store = useStore();
+  const onCount = (h: HarnessId) => store.items.filter((i) => i.kind === "skill" && store.get(i.id, h, "global").on).length;
   return (
     <div className="home">
       <header className="home-head">
@@ -144,7 +153,7 @@ export function HomeBase({ setupSlot }: { setupSlot?: ReactNode }) {
           <h2 id="home-on">Turned on now</h2>
           <ul className="home-list">
             {HARNESSES.map((h) => (
-              <li key={h.id}><span className="hlabel"><HarnessShape id={h.id} />{h.name}</span><span className="muted">{h.id === "claude" ? "24 Skills" : h.id === "codex" ? "57 Skills" : "154 Skills"}</span></li>
+              <li key={h.id}><span className="hlabel"><HarnessShape id={h.id} />{h.name}</span><span className="muted">{onCount(h.id)} Skills</span></li>
             ))}
           </ul>
         </section>

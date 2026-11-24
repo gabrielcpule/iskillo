@@ -130,12 +130,16 @@ p { margin: 0; }
 /* ---------- Toast ---------- */
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 78px; background: var(--ink); color: #fff; border-radius: 10px; padding: 10px 10px 10px 16px; display: flex; align-items: center; gap: 12px; max-width: min(760px, 92vw); font-size: 14px; z-index: 60; box-shadow: 0 8px 24px rgba(22, 32, 42, 0.25); animation: toast-in 0.18s ease-out; }
 .toast-undo { background: transparent; border: 1px solid rgba(255, 255, 255, 0.4); color: #fff; border-radius: 6px; padding: 3px 10px; font-weight: 700; }
+.toast-note { color: #c9d3db; }
 .toast-x { background: none; border: 0; color: #fff; font-size: 18px; padding: 0 6px; }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 6px); } }
 
 /* ---------- Prototype bar (not part of the design) ---------- */
-.proto-bar { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 80; display: flex; align-items: center; gap: 6px; background: #ff3d8b; color: #fff; padding: 6px 8px; border-radius: 99px; box-shadow: 0 6px 22px rgba(120, 0, 60, 0.35); font: 600 13px/1 system-ui, sans-serif; }
-.proto-tag { background: rgba(0, 0, 0, 0.22); padding: 5px 9px; border-radius: 99px; font-size: 11px; }
+.proto-bar { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 80; display: flex; align-items: center; gap: 6px; background: #b0135a; color: #fff; padding: 6px 8px; border-radius: 99px; box-shadow: 0 6px 22px rgba(120, 0, 60, 0.35); font: 600 13px/1 system-ui, sans-serif; }
+.proto-tag { background: rgba(0, 0, 0, 0.28); padding: 5px 9px; border-radius: 99px; font-size: 11px; }
+.proto-tag.is-final { background: #fff; color: #8a0f47; }
+.proto-link { background: rgba(255, 255, 255, 0.18); color: #fff; border: 0; border-radius: 99px; padding: 5px 10px; font: 600 13px system-ui, sans-serif; text-decoration: none; }
+.proto-link:hover { background: rgba(255, 255, 255, 0.32); }
 .proto-bar select { background: rgba(255, 255, 255, 0.18); color: #fff; border: 0; border-radius: 99px; padding: 5px 8px; font: 600 13px system-ui, sans-serif; }
 .proto-bar option { color: #000; }
 .proto-arrow { background: rgba(255, 255, 255, 0.2); border: 0; color: #fff; width: 28px; height: 28px; border-radius: 50%; font-size: 18px; line-height: 1; }

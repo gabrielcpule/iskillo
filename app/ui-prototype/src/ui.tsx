@@ -100,7 +100,10 @@ export function Toast() {
   if (!toast) return null;
   return (
     <div className="toast" role="status" aria-live="polite" key={toast.id}>
-      <span>{toast.text}</span>
+      <span>
+        {toast.text}
+        {toast.note && <span className="toast-note"> {toast.note}</span>}
+      </span>
       {toast.undo && (
         <button type="button" className="toast-undo" onClick={toast.undo}>
           Undo

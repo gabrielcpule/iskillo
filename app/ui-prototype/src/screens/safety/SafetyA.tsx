@@ -1,14 +1,21 @@
 // VARIANT A "Verdict-first report": one scrolling page, plain-language verdict on top,
 // Findings sorted by severity, details below, decision bar pinned at the bottom.
+import { useEffect, useRef, useState } from "react";
 import { Shell } from "../../Shell";
+import { useNav } from "../../nav";
+import { EvidencePanes } from "./Evidence";
 import type { SafetyFixture } from "../../fixtures";
 import { Severity, SevIcon } from "../../ui";
 import { ExplainBody, LEVEL_TEXT, useDecision, useExplain } from "./common";
 import "./safety.css";
 import "./safetyA.css";
 
-export function SafetyA({ fixture: fx }: { fixture: SafetyFixture }) {
+export function SafetyA({ fixture: fx, onInstall }: { fixture: SafetyFixture; onInstall?: (turnOn: boolean, riskAck: boolean) => void }) {
   const d = useDecision(fx);
+  const nav = useNav();
+  const [files, setFiles] = useState(false);
+  // Final flow: the decision opens the Install dialog; variant-only mode keeps the old stub.
+  const install = (on: boolean) => (onInstall ? onInstall(on, d.understood) : d.install(on));
   const ex = useExplain();
   const highs = fx.findings.filter((f) => f.severity === "high").length;
   const order = { high: 0, medium: 1, low: 2 };
@@ -18,7 +25,7 @@ export function SafetyA({ fixture: fx }: { fixture: SafetyFixture }) {
     <Shell active="add">
       <div className="sfa">
         <nav className="sfa-crumb" aria-label="Breadcrumb">
-          <a href="#" onClick={(e) => e.preventDefault()}>Search and add</a> <span aria-hidden="true">/</span> Safety Check
+          <a href="#" onClick={(e) => { e.preventDefault(); nav?.go("add"); }}>Search and add</a> <span aria-hidden="true">/</span> Safety Check
         </nav>
         <header className="sfa-title">
           <h1>{fx.name}</h1>
@@ -88,7 +95,7 @@ export function SafetyA({ fixture: fx }: { fixture: SafetyFixture }) {
                   ))}
                 </tbody>
               </table>
-              <button type="button" className="btn btn-sm">View all files</button>
+              <button type="button" className="btn btn-sm" onClick={() => setFiles(true)} aria-haspopup="dialog">View all files</button>
             </section>
           </div>
 
@@ -130,21 +137,47 @@ export function SafetyA({ fixture: fx }: { fixture: SafetyFixture }) {
                 I understand the risk and want the option to turn it on
               </label>
             )}
-            <button type="button" className="btn btn-quiet">Cancel</button>
+            <button type="button" className="btn btn-quiet" onClick={() => nav?.go("add")}>Cancel</button>
             {d.hasHigh ? (
               <>
-                <button type="button" className="btn" disabled={!d.canTurnOn} onClick={() => d.install(true)}>Install and turn on</button>
-                <button type="button" className="btn btn-primary" onClick={() => d.install(false)}>Install, turned off</button>
+                <button type="button" className="btn" disabled={!d.canTurnOn} onClick={() => install(true)}>Install and turn on</button>
+                <button type="button" className="btn btn-primary" onClick={() => install(false)}>Install, turned off</button>
               </>
             ) : (
               <>
-                <button type="button" className="btn" onClick={() => d.install(false)}>Install, turned off</button>
-                <button type="button" className="btn btn-primary" onClick={() => d.install(true)}>Install and turn on</button>
+                <button type="button" className="btn" onClick={() => install(false)}>Install, turned off</button>
+                <button type="button" className="btn btn-primary" onClick={() => install(true)}>Install and turn on</button>
               </>
             )}
           </>
         )}
       </div>
+      {files && <FilesSheet fx={fx} onClose={() => setFiles(false)} />}
     </Shell>
+  );
+}
+
+// B's evidence explorer, opened from "View all files".
+function FilesSheet({ fx, onClose }: { fx: SafetyFixture; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="sfa-files-backdrop">
+      <div className="sfa-files" role="dialog" aria-modal="true" aria-labelledby="sfa-files-h" tabIndex={-1} ref={ref}>
+        <header className="sfa-files-head">
+          <div>
+            <h2 id="sfa-files-h">All files in {fx.name}</h2>
+            <p className="muted"><span className="mono">{fx.sourceUrl}</span>, {fx.version}. Read only: nothing here runs.</p>
+          </div>
+          <button type="button" className="btn" onClick={onClose}>Back to the report</button>
+        </header>
+        <EvidencePanes fx={fx} />
+      </div>
+    </div>
   );
 }

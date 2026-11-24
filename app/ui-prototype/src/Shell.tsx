@@ -1,5 +1,6 @@
 // PROTOTYPE host shell: stands in for the real app frame so variants are judged in context.
 import type { ReactNode } from "react";
+import { useNav, type Page } from "./nav";
 
 export type NavKey = "home" | "setup" | "add" | "updates" | "activity" | "settings";
 
@@ -24,7 +25,10 @@ function NavIcon({ k }: { k: NavKey }) {
   }
 }
 
+const PAGE_FOR: Record<NavKey, Page> = { home: "home", setup: "setup", add: "add", updates: "updates", activity: "activity", settings: "settings" };
+
 export function Shell({ active, children, dimmed }: { active: NavKey; children: ReactNode; dimmed?: boolean }) {
+  const nav = useNav();
   return (
     <div className={`shell ${dimmed ? "is-dimmed" : ""}`}>
       <nav className="rail" aria-label="Main">
@@ -35,7 +39,7 @@ export function Shell({ active, children, dimmed }: { active: NavKey; children: 
         <ul>
           {NAV.map((n) => (
             <li key={n.key}>
-              <a href="#" className={`rail-link ${n.key === active ? "is-active" : ""}`} aria-current={n.key === active ? "page" : undefined} onClick={(e) => e.preventDefault()}>
+              <a href="#" className={`rail-link ${n.key === active ? "is-active" : ""}`} aria-current={n.key === active ? "page" : undefined} onClick={(e) => { e.preventDefault(); nav?.go(PAGE_FOR[n.key]); }}>
                 <NavIcon k={n.key} />
                 <span>{n.label}</span>
                 {n.badge && <span className="rail-badge" aria-label={`${n.badge} updates`}>{n.badge}</span>}

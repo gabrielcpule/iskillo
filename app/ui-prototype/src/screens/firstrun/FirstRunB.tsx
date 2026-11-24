@@ -10,21 +10,28 @@ import "./firstrunB.css";
 
 type Phase = "detect" | "summary" | "walk" | "done" | "closed";
 
-export function FirstRunB() {
+// In the Final flow the parent owns the fix state (so it survives navigation) and remembers
+// that the first-launch dialog was already seen.
+export function FirstRunB({ fixes, startClosed, onClosed }: { fixes?: ReturnType<typeof useFixes>; startClosed?: boolean; onClosed?: () => void } = {}) {
   const det = useDetection(320);
-  const fx = useFixes();
-  const [phase, setPhase] = useState<Phase>("detect");
+  const ownFixes = useFixes();
+  const fx = fixes ?? ownFixes;
+  const [phase, setPhaseRaw] = useState<Phase>(startClosed ? "closed" : "detect");
+  const setPhase = (p: Phase) => {
+    setPhaseRaw(p);
+    if (p === "closed") onClosed?.();
+  };
   const [idx, setIdx] = useState(0);
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (det.done && phase === "detect") setPhase("summary");
+    if (det.done && phase === "detect") setPhaseRaw("summary");
   }, [det.done, phase]);
   useEffect(() => {
     dialogRef.current?.focus();
   }, [phase, idx]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setPhase("closed");
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setPhaseRaw((p) => { if (p !== "closed") onClosed?.(); return "closed"; });
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);

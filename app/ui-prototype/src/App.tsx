@@ -1,7 +1,9 @@
-// PROTOTYPE: three primary UI questions for iskillo, 3 radically different variants each,
-// switchable with ?screen=scope|safety|firstrun&variant=A|B|C (plus &repo=risky|clean on safety).
+// PROTOTYPE. Default: the Final flow built from the chosen variants (?page=home|setup|detail|add|safety|activity).
+// For reference, the original 3 variants per question stay reachable with ?screen=scope|safety|firstrun&variant=A|B|C (plus &repo=risky|clean on safety).
 import { useEffect, useState, type ComponentType } from "react";
-import { PrototypeSwitcher } from "./PrototypeSwitcher";
+import { FinalBar, PrototypeSwitcher } from "./PrototypeSwitcher";
+import { FINAL_PAGES, FinalApp } from "./final/FinalApp";
+import type { NavParams, Page } from "./nav";
 import { Toast } from "./ui";
 import { ScopeA } from "./screens/scope/ScopeA";
 import { ScopeB } from "./screens/scope/ScopeB";
@@ -52,7 +54,65 @@ function readParams() {
   };
 }
 
+const PAGES: Page[] = ["home", "setup", "detail", "add", "safety", "activity", "updates", "settings"];
+function readFinal(): { page: Page; params: NavParams } {
+  const p = new URLSearchParams(window.location.search);
+  const page = (p.get("page") ?? "home") as Page;
+  const repo = p.get("repo");
+  return {
+    page: PAGES.includes(page) ? page : "home",
+    params: {
+      item: p.get("item") ?? undefined,
+      repo: repo === "clean" || repo === "risky" ? repo : undefined,
+      highlight: p.get("highlight") ?? undefined,
+    },
+  };
+}
+
+// No ?screen= means the Final flow. ?screen=scope|safety|firstrun&variant=A|B|C keeps the old variants for reference.
 export function App() {
+  const [legacy, setLegacy] = useState(() => new URLSearchParams(window.location.search).has("screen"));
+  return legacy ? <VariantsApp onFinal={() => { window.history.pushState(null, "", "?page=home"); setLegacy(false); }} /> : <FinalRoot onVariants={(screen) => { window.history.pushState(null, "", `?screen=${screen}&variant=A`); setLegacy(true); }} />;
+}
+
+function FinalRoot({ onVariants }: { onVariants: (screen: string) => void }) {
+  const [state, setState] = useState(readFinal);
+  const [firstRunSeen, setFirstRunSeen] = useState(false);
+  const [homeKey, setHomeKey] = useState(0);
+  useEffect(() => {
+    const onPop = () => setState(readFinal());
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  const go = (page: Page, params: NavParams = {}) => {
+    const q = new URLSearchParams({ page });
+    for (const [k, v] of Object.entries(params)) if (v) q.set(k, v);
+    window.history.pushState(null, "", `?${q.toString()}`);
+    setState({ page, params });
+    window.scrollTo(0, 0);
+  };
+  const legacyFor: Partial<Record<Page, string>> = { home: "firstrun", setup: "scope", safety: "safety" };
+  const idx = Math.max(0, FINAL_PAGES.findIndex((p) => p.key === state.page));
+  return (
+    <>
+      <a className="skip" href="#main">Skip to content</a>
+      <FinalApp key={homeKey} page={state.page} params={state.params} go={go} firstRunSeen={firstRunSeen} setFirstRunSeen={setFirstRunSeen} />
+      <Toast />
+      <FinalBar
+        pages={FINAL_PAGES.map((p) => ({ key: p.key, name: p.name }))}
+        current={FINAL_PAGES[idx].key}
+        onPage={(k) => { const fp = FINAL_PAGES.find((p) => p.key === k)!; go(fp.key, fp.params); }}
+        repo={state.page === "safety" ? state.params.repo ?? "risky" : undefined}
+        onRepo={(r) => go("safety", { repo: r })}
+        onReplay={state.page === "home" && firstRunSeen ? () => { setFirstRunSeen(false); setHomeKey((k) => k + 1); } : undefined}
+        variantsScreen={legacyFor[state.page]}
+        onVariants={onVariants}
+      />
+    </>
+  );
+}
+
+function VariantsApp({ onFinal }: { onFinal: () => void }) {
   const [params, setParams] = useState(readParams);
   useEffect(() => {
     const onPop = () => setParams(readParams());
@@ -89,6 +149,7 @@ export function App() {
             : undefined
         }
         onChange={update}
+        onFinal={onFinal}
       />
     </>
   );

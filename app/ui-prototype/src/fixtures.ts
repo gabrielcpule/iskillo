@@ -54,7 +54,55 @@ export type Item = {
   update?: string;
   managedBy?: string; // Managed elsewhere label
   bundle?: string;
+  compat?: Partial<Record<HarnessId, { level: "partial"; why: string }>>;
+  version?: string;
+  isNew?: boolean;
 };
+
+// ---------- Per-AI-tool facts used by Item detail and Install (ported from prototype/ui-install-detail) ----------
+export type HarnessMeta = {
+  reads: "linked" | "native";
+  effectNote: string; // Q10
+  globalSkillFile: string;
+  mcpFile: string;
+  justMe: ((projectPath: string) => string) | null;
+  justMeWhy?: string;
+  sharedFile: (projectPath: string) => string;
+  pinFolder: string | null;
+  pinWhy?: string;
+};
+export const HARNESS_META: Record<HarnessId, HarnessMeta> = {
+  claude: {
+    reads: "linked",
+    effectNote: "Takes effect in new Claude Code sessions.",
+    globalSkillFile: "~/.claude/settings.json",
+    mcpFile: "~/.claude.json",
+    justMe: (p) => `${p}/.claude/settings.local.json`,
+    sharedFile: (p) => `${p}/.claude/settings.json`,
+    pinFolder: "~/.claude/skills/",
+  },
+  codex: {
+    reads: "native",
+    effectNote: "Restart Codex to pick this up.",
+    globalSkillFile: "~/.codex/config.toml",
+    mcpFile: "~/.codex/config.toml",
+    justMe: () => "~/.codex/config.toml",
+    sharedFile: (p) => `${p}/.codex/config.toml`,
+    pinFolder: "~/.codex/skills/",
+  },
+  opencode: {
+    reads: "native",
+    effectNote: "Takes effect in new OpenCode sessions.",
+    globalSkillFile: "~/.config/opencode/opencode.jsonc",
+    mcpFile: "~/.config/opencode/opencode.jsonc",
+    justMe: null,
+    justMeWhy: "OpenCode only reads settings from the Project folder, which is usually shared with your team through git.",
+    sharedFile: (p) => `${p}/opencode.jsonc`,
+    pinFolder: null,
+    pinWhy: "OpenCode reads this Skill straight from your Library and has no separate folder for a frozen copy.",
+  },
+};
+export const defaultStorage = (h: HarnessId): Storage => (HARNESS_META[h].justMe ? "just-me" : "shared");
 
 // ---------- Skills ----------
 const ORCHESTRA: Record<string, string[]> = {
@@ -175,6 +223,8 @@ for (const [name, source, repo] of OTHER_NPX) {
     placement: { claude: "linked", codex: "native", opencode: "native" },
     global: { claude: ON_IN_CLAUDE.has(name), codex: true, opencode: true },
     update: name === "frontend-design" ? "SKILL.md changed" : undefined,
+    compat: name === "frontend-design" ? { opencode: { level: "partial", why: "It asks for limited tools (allowed-tools). OpenCode ignores that, so the Skill can use any tool." } } : undefined,
+    version: name === "frontend-design" ? "7d02f1b, installed 5 weeks ago" : undefined,
   });
 }
 for (const name of MANUAL) {

@@ -7,13 +7,17 @@ import { HarnessLabel, HarnessShape, Severity, StorageTag, Switch } from "../../
 import { DEFAULT_FILTERS, KIND_TABS, filterItems, groupBySource, unavailableReason, type Filters } from "./common";
 import "./scopeA.css";
 
-export function ScopeA() {
+export function ScopeA({ onOpenItem, highlightId }: { onOpenItem?: (id: string) => void; highlightId?: string } = {}) {
   const store = useStore();
+  const highlightItem = highlightId ? store.items.find((i) => i.id === highlightId) : undefined;
   const [scope, setScope] = useState<ScopeKey>("global");
-  const [tab, setTab] = useState<ItemKind | "bundle">("skill");
+  const [tab, setTab] = useState<ItemKind | "bundle">(highlightItem?.kind ?? "skill");
   const [f, setF] = useState<Filters>(DEFAULT_FILTERS);
   const [sel, setSel] = useState<Set<string>>(new Set());
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set(["orchestra"]));
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set(["orchestra"].filter((g) => g !== highlightItem?.source)));
+  useEffect(() => {
+    if (highlightId) setTimeout(() => document.getElementById(`row-${highlightId}`)?.scrollIntoView({ block: "center" }), 60);
+  }, [highlightId]);
   const [bulkH, setBulkH] = useState<HarnessId>("claude");
   const [changedOnly, setChangedOnly] = useState(false);
 
@@ -141,7 +145,7 @@ export function ScopeA() {
               </label>
               <button type="button" className="btn btn-sm btn-on" onClick={() => { store.set([...sel], bulkH, scope, true); setSel(new Set()); }}>Turn on</button>
               <button type="button" className="btn btn-sm" onClick={() => { store.set([...sel], bulkH, scope, false); setSel(new Set()); }}>Turn off</button>
-              {project && <span className="pill-note">Saved as Just me</span>}
+              {project && <span className="pill-note">{bulkH === "opencode" ? "Saved as Shared via git (OpenCode has no Just me)" : "Saved as Just me"}</span>}
               <button type="button" className="btn btn-sm btn-quiet" onClick={() => setSel(new Set())}>Clear selection</button>
             </div>
           )}
@@ -193,12 +197,19 @@ export function ScopeA() {
                     </tr>
                     {!isCollapsed &&
                       g.items.map((i) => (
-                        <tr key={i.id} className={`sa-row ${sel.has(i.id) ? "is-sel" : ""}`}>
+                        <tr key={i.id} id={`row-${i.id}`} className={`sa-row ${sel.has(i.id) ? "is-sel" : ""} ${i.id === highlightId ? "is-new" : ""}`}>
                           <td className="sa-c-check">
                             <input type="checkbox" className="check" aria-label={`Select ${i.name}`} checked={sel.has(i.id)} onChange={(e) => toggleSel([i.id], e.target.checked)} />
                           </td>
                           <td className="sa-c-name">
-                            <div className="sa-name">{i.name}</div>
+                            <div className="sa-name">
+                              {onOpenItem ? (
+                                <button type="button" className="sa-open" onClick={() => onOpenItem(i.id)}>{i.name}</button>
+                              ) : (
+                                i.name
+                              )}
+                              {i.isNew && <span className="sa-new">New</span>}
+                            </div>
                             <div className="sa-desc">{i.source === "orchestra" ? i.group : i.description}</div>
                           </td>
                           {cols.map((h) => {
@@ -314,7 +325,7 @@ function GroupSwitch({ groupLabel, itemIds, kindLabel, h, scope, projectName }: 
               </div>
             </>
           )}
-          <p className="sa-gs-note">{projectName ? "Saved as Just me. " : ""}You can undo this right after, or later in Activity.</p>
+          <p className="sa-gs-note">{projectName ? (h === "opencode" ? "Saved as Shared via git, because OpenCode has no Just me. " : "Saved as Just me. ") : ""}You can undo this right after, or later in Activity.</p>
         </div>
       )}
     </div>
