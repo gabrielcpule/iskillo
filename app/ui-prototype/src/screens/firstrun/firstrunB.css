@@ -1,0 +1,36 @@
+/* First run B: Modal walkthrough */
+.frb-backdrop { position: fixed; inset: 0; background: rgba(22, 32, 42, 0.42); display: grid; place-items: center; z-index: 40; padding: 24px; }
+.frb-dialog { position: relative; width: min(620px, 100%); max-height: calc(100vh - 120px); overflow: auto; background: var(--surface); border-radius: 18px; padding: 28px 30px 22px; box-shadow: 0 24px 60px rgba(22, 32, 42, 0.3); animation: frb-in 0.2s ease-out; }
+.frb-dialog:focus, .frb-dialog:focus-visible { outline: none; }
+@keyframes frb-in { from { opacity: 0; transform: translateY(8px) scale(0.99); } }
+.frb-dialog h2 { font-size: 24px; margin-bottom: 4px; }
+.frb-x { position: absolute; top: 12px; right: 14px; border: 0; background: none; font-size: 24px; color: var(--ink-3); width: 34px; height: 34px; border-radius: 8px; }
+.frb-x:hover { background: var(--sunk); }
+.frb-detect { list-style: none; margin: 16px 0 6px; padding: 0; display: grid; gap: 6px; font-size: 15px; }
+.frb-detect li { color: var(--ink-3); opacity: 0.4; padding-left: 24px; position: relative; }
+.frb-detect li::before { content: ""; position: absolute; left: 0; top: 5px; width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--line); }
+.frb-detect li.is-done { color: var(--ink); opacity: 1; }
+.frb-detect li.is-done::before { background: var(--on); border-color: var(--on); }
+.frb-counts { margin: 16px 0; display: grid; gap: 0; }
+.frb-counts div { display: grid; grid-template-columns: 120px 1fr; padding: 7px 0; border-top: 1px solid var(--line-2); align-items: baseline; }
+.frb-counts dt { color: var(--ink-2); font-weight: 600; }
+.frb-counts dd { margin: 0; display: flex; gap: 10px; align-items: baseline; }
+.frb-counts dd b { font-family: var(--display); font-size: 22px; min-width: 44px; }
+.frb-counts dd span { color: var(--ink-3); font-size: 13.5px; }
+.frb-callout { background: var(--amber-soft); border-radius: 12px; padding: 12px 14px; color: #4d2d00; }
+.frb-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+.frb-back { margin-right: auto; }
+.frb-progress { display: flex; align-items: center; gap: 6px; margin-bottom: 14px; font-size: 13px; }
+.frb-dot { width: 22px; height: 5px; border-radius: 3px; background: var(--line); }
+.frb-dot.is-fixed { background: var(--on); }
+.frb-dot.is-skipped { background: #a5b0ba; }
+.frb-dot.is-now { background: var(--ink); }
+.frb-progress .muted { margin-left: 6px; }
+.frb-ftitle { margin-top: 6px; }
+.frb-detail { color: var(--ink-2); margin-top: 6px; font-size: 15.5px; }
+.frb-tools { display: flex; gap: 14px; font-size: 13px; margin-top: 8px; }
+.frb-change { margin-top: 14px; background: var(--sunk); border-radius: 12px; padding: 12px 14px; font-size: 14px; }
+.frb-change ul { margin: 6px 0 0; padding-left: 20px; }
+.frb-left { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--amber); border-radius: var(--radius-m); padding: 14px 16px; margin-bottom: 14px; }
+.frb-left h2 { font-size: 15px; margin-bottom: 8px; }
+.frb-left ul { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 4px; }

@@ -1,0 +1,108 @@
+// PROTOTYPE pieces shared by the first-launch variants: the detection simulation,
+// the one-at-a-time fix state, and a plain Home page to host B and C.
+import { useEffect, useState, type ReactNode } from "react";
+import { DETECTED, HARNESSES, PROJECTS, SETUP_FINDINGS, UNSUPPORTED_HARNESSES, counts, harnessName, type SetupFinding } from "../../fixtures";
+import { useStore } from "../../store";
+import { HarnessShape } from "../../ui";
+
+export const DETECT_STEPS = [
+  ...DETECTED.map((d) => `Found ${harnessName(d.id)} ${d.version}`),
+  `Found ${UNSUPPORTED_HARNESSES.join(" and ")} (not supported yet)`,
+  `Read ${counts.skills} Skills, ${counts.mcp} MCP Servers, ${counts.plugins} Plugins`,
+  `Found ${PROJECTS.length} Projects`,
+  "Checked everything for warning signs",
+];
+
+export function useDetection(ms = 380) {
+  const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const fast = new URLSearchParams(window.location.search).has("instant");
+  const [n, setN] = useState(reduced || fast ? DETECT_STEPS.length : 0);
+  useEffect(() => {
+    if (n >= DETECT_STEPS.length) return;
+    const t = setTimeout(() => setN(n + 1), ms);
+    return () => clearTimeout(t);
+  }, [n, ms]);
+  return { n, done: n >= DETECT_STEPS.length, replay: () => setN(0) };
+}
+
+export type FixState = "open" | "fixed" | "skipped";
+export function useFixes() {
+  const store = useStore();
+  const [state, setState] = useState<Record<string, FixState>>({});
+  const apply = (f: SetupFinding) => {
+    setState((s) => ({ ...s, [f.id]: "fixed" }));
+    store.notify(f.fix?.file === "No file changes" ? "Opened the steps." : `Done. A backup of ${f.fix?.file} was saved. You can undo this in Activity.`);
+  };
+  const skip = (f: SetupFinding) => setState((s) => ({ ...s, [f.id]: "skipped" }));
+  const reopen = (f: SetupFinding) => setState((s) => ({ ...s, [f.id]: "open" }));
+  const get = (f: SetupFinding): FixState => state[f.id] ?? "open";
+  const remaining = SETUP_FINDINGS.filter((f) => get(f) === "open");
+  return { get, apply, skip, reopen, remaining };
+}
+
+export const COUNT_TILES = [
+  { n: counts.skills, label: "Skills", sub: `${counts.offInClaude} turned off in Claude Code` },
+  { n: counts.mcp, label: "MCP Servers", sub: "4 come from your claude.ai account" },
+  { n: counts.plugins, label: "Plugins", sub: "All in Claude Code" },
+  { n: counts.bundles, label: "Bundles", sub: "headroom, RTK, graphify" },
+  { n: PROJECTS.length, label: "Projects", sub: "Worktrees grouped, 1 missing hidden" },
+];
+
+export const SEV_ORDER = { high: 0, medium: 1, low: 2, info: 3 } as const;
+export const sortedFindings = [...SETUP_FINDINGS].sort((a, b) => SEV_ORDER[a.severity] - SEV_ORDER[b.severity]);
+
+export function HomeBase({ setupSlot }: { setupSlot?: ReactNode }) {
+  return (
+    <div className="home">
+      <header className="home-head">
+        <h1>Home</h1>
+        <p className="muted">Your AI tools and what they load.</p>
+      </header>
+      {setupSlot}
+      <section className="home-sec" aria-labelledby="home-tools">
+        <h2 id="home-tools">AI tools on this computer</h2>
+        <ul className="home-tools">
+          {DETECTED.map((d) => (
+            <li key={d.id}>
+              <span className="hlabel home-tool-name"><HarnessShape id={d.id} size={14} />{harnessName(d.id)}</span>
+              <span className="muted">Version {d.version}</span>
+              <span className="mono muted home-tool-cfg">{d.config}</span>
+            </li>
+          ))}
+          {UNSUPPORTED_HARNESSES.map((u) => (
+            <li key={u} className="is-unsupported">
+              <span className="home-tool-name">{u}</span>
+              <span className="muted">Found, not supported yet</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <div className="home-row">
+        <section className="home-sec" aria-labelledby="home-projects">
+          <h2 id="home-projects">Recent Projects</h2>
+          <ul className="home-list">
+            {PROJECTS.map((p) => (
+              <li key={p.id}><b>{p.name}</b><span className="muted">{p.lastUsed}</span></li>
+            ))}
+          </ul>
+        </section>
+        <section className="home-sec" aria-labelledby="home-updates">
+          <h2 id="home-updates">Updates</h2>
+          <ul className="home-list">
+            {["frontend-design", "firecrawl-scrape", "firecrawl-search", "vercel Plugin", "playwright-chromium"].map((u) => (
+              <li key={u}><b>{u}</b><span className="muted">Review changes</span></li>
+            ))}
+          </ul>
+        </section>
+        <section className="home-sec" aria-labelledby="home-on">
+          <h2 id="home-on">Turned on now</h2>
+          <ul className="home-list">
+            {HARNESSES.map((h) => (
+              <li key={h.id}><span className="hlabel"><HarnessShape id={h.id} />{h.name}</span><span className="muted">{h.id === "claude" ? "24 Skills" : h.id === "codex" ? "57 Skills" : "154 Skills"}</span></li>
+            ))}
+          </ul>
+        </section>
+      </div>
+    </div>
+  );
+}

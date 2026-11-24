@@ -1,0 +1,8 @@
+{
+  "name": "iskillo-workspace",
+  "private": true,
+  "description": "Root task runner. The only script today starts the throwaway UI prototype (prototype/ui branch).",
+  "scripts": {
+    "proto": "npm --prefix app/ui-prototype run proto"
+  }
+}
