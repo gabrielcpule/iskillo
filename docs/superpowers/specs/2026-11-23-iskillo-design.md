@@ -191,6 +191,39 @@ No iskillo telemetry. Network calls for user-initiated search/install/update/sca
 - **Q20** MCP servers installed by iskillo are pinned to the exact scanned version (`pkg@1.4.2`); others left as-is.
 - **Q21** v0.1 English-only, strings externalized for i18n, fully keyboard-navigable, WCAG AA contrast.
 
+## UI decisions from the prototype (2026-11-24)
+Prototype: branch `prototype/ui` (`app/ui-prototype/`, run `npm run proto`), primary source for v0.1 UI; never merged. Alternative variants were explored on `prototype/ui` (`?screen=…&variant=A|B|C`) and `prototype/ui-install-detail` (48f745e).
+
+**Chosen variants (user):**
+- **My setup / Scope view** = A, switchboard list: Where column (Everywhere + Projects, worktrees grouped), Items grouped by Source, one switch column per AI tool. Plus a **group switch per AI tool** (on / off / mixed; asks first with a count when >5 Items or mixed; undoable).
+- **Safety Check** = A, verdict first, with B's file explorer behind "View all files".
+- **First launch** = B, one-Finding-at-a-time modal walkthrough, plus A's **per-AI-tool table** (AI tool × Skills / MCP Servers / Plugins on-off counts). The table appears in the summary step and stays at the top of Home.
+- **Install dialog** = A, single sheet with a live "What will happen" summary. B's review table (AI tool / change / file / Just me or Shared via git) is the "Show files" view.
+- **Item detail** = A, AI tool × Scope switch matrix (inherited vs override, arrow-key navigation).
+- Keep the prototype's visual style.
+
+**Design review (design-superpowers:design + taste + impeccable), all P0–P2 approved for the prototype; they're v0.1 requirements:**
+- **Installing never runs code (ADR 0007)**, stated in the Safety Check verdict and the Install dialog.
+- Activity has a real per-entry Undo ("Undone at …"). Every "undo in Activity" promise must be true.
+- With high-risk Findings the primary action is **Don't install**, "Install, keep it off" is secondary, and there's a single risk gate in the Install dialog (no hard block, Q13).
+- One severity scale everywhere: **High risk / Check this / Minor / Info** (one colour + one icon each). "Expected" is a separate, non-severity label. Severities on a page must agree; capability ratings derive from Findings.
+- Item detail headers show Compatibility only. Placement goes into plain-language notes, and Pin sits under "Advanced".
+- Works at 1024px wide: the Where column collapses to a scope picker, tables scroll in their own container, nothing scrolls the page sideways.
+- Real modal focus trapping (Q21). Install dialog order: Where → Which AI tools (with sharing choice).
+- Outcome-first "What will happen", with mechanics behind "Show steps". Copy uses lower-case common nouns (glossary capitals stay in code and docs). Paths are secondary text. UI text is ≥12px. No purple "AI" styling or side-stripe accents.
+
+**Behavior settled while prototyping (my calls unless noted; check these):**
+- A Project-scope install of a Library Skill writes "off" Global in every Native AI tool plus "on" for that Project. The UI shows this as an outcome ("Only <project> gets it").
+- OpenCode has no Just me: at Project scope it defaults to unticked, with an inline explanation. OpenCode Project toggles in My setup save as Shared via git, with a notice.
+- Items owned by other installers (Orchestra): Turn on/off is allowed. Uninstall is disabled with "Uninstall it with Orchestra". Account connectors are read-only.
+- Orchestra Skills show "Doesn't work" in Codex (Codex can't see Orchestra's folder).
+- Worktrees appear as read-only rows that follow their repo, until worktree inheritance is verified per AI tool.
+- Check my setup adds a **cross-AI-tool mismatch** Finding ("43 Skills off in Claude Code but on in Codex and OpenCode", which happens because they read the Library natively). My setup filters gain **"Changed in this Project"**.
+
+**Settled after the prototype (user, 2026-11-24):**
+- **Fix duplicates (OpenCode)**: one fix, with backup and Undo. First Link every Skill that OpenCode only sees through `~/.claude/skills` (Orchestra and folder Skills) into OpenCode's own skills folder, then turn off OpenCode's reading of `~/.claude/skills`. Result: each Skill is seen exactly once. Verify the exact OpenCode setting during the build. If it doesn't exist, fall back to a warning-only Finding.
+- **Make available in Codex** (v0.1): for Skills owned by another installer (e.g. Orchestra) that Codex can't see, offer this action per Skill and per group on the "Doesn't work in Codex" cell. It Links the Skill from the owner's folder into a location Codex reads, without moving or copying it, so the owner keeps updating it. Build-time checks: prefer a Codex-only location over the shared Library folder, so `npx skills` doesn't see untracked entries (ADR 0001). Record these Links in the iskillo sidecar so Uninstall-by-owner leaves no dangling Link.
+
 ## Idea board (beyond the Later list)
 - **Guided harness setup**: step-by-step walkthrough for installing each harness (correct official links per OS), ending with what's needed for iskillo to start managing its skills/MCP/plugins.
 - Remote-updatable scanner rules / bundle definitions.
