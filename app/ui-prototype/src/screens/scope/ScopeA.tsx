@@ -1,5 +1,5 @@
 // VARIANT A "Switchboard list": scope sidebar + one list with a switch column per AI tool.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Shell } from "../../Shell";
 import { BUNDLES, HARNESSES, ITEMS, MISSING_PROJECTS, PROJECTS, SOURCES, harnessName, type HarnessId, type ItemKind, type SourceId } from "../../fixtures";
 import { useStore, type ScopeKey } from "../../store";
@@ -178,17 +178,13 @@ export function ScopeA() {
                         </button>
                       </th>
                       {cols.map((h) => {
-                        const avail = g.items.filter((i) => i.global[h.id] !== null);
-                        const on = avail.filter((i) => store.get(i.id, h.id, scope).on).length;
+                        const avail = g.items.filter((i) => i.global[h.id] !== null && i.placement[h.id] !== "managed");
                         return (
                           <td key={h.id} className="sa-c-h">
                             {avail.length ? (
-                              <span className="sa-meter" aria-label={`${on} of ${avail.length} on in ${h.name}`}>
-                                <span className="sa-meter-bar"><span style={{ width: `${(on / avail.length) * 100}%` }} /></span>
-                                {on} of {avail.length} on
-                              </span>
+                              <GroupSwitch groupLabel={g.label} itemIds={avail.map((i) => i.id)} kindLabel={tabLabel(tab, avail.length)} h={h.id} scope={scope} projectName={project?.name} />
                             ) : (
-                              <span className="muted">Not available</span>
+                              <span className="muted">{g.items.some((i) => i.global[h.id] !== null) ? "Managed elsewhere" : "Not available"}</span>
                             )}
                           </td>
                         );
@@ -245,6 +241,83 @@ export function ScopeA() {
         </section>
       </div>
     </Shell>
+  );
+}
+
+function tabLabel(tab: ItemKind | "bundle", n: number) {
+  const one = { skill: "Skill", mcp: "MCP Server", plugin: "Plugin", bundle: "Bundle" }[tab];
+  return n === 1 ? one : `${one}s`;
+}
+
+// Group-row control: a switch with a mixed state that turns every Item in the group on or off
+// for one AI tool. Small, unmixed groups change at once; big or mixed groups confirm with the count first.
+const CONFIRM_OVER = 5;
+function GroupSwitch({ groupLabel, itemIds, kindLabel, h, scope, projectName }: { groupLabel: string; itemIds: string[]; kindLabel: string; h: HarnessId; scope: ScopeKey; projectName?: string }) {
+  const store = useStore();
+  const [open, setOpen] = useState(false);
+  const popRef = useRef<HTMLDivElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const onIds = itemIds.filter((id) => store.get(id, h, scope).on);
+  const offIds = itemIds.filter((id) => !store.get(id, h, scope).on);
+  const state: "on" | "off" | "mixed" = onIds.length === itemIds.length ? "on" : onIds.length === 0 ? "off" : "mixed";
+  const hn = harnessName(h);
+
+  useEffect(() => {
+    if (!open) return;
+    popRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    const onDown = (e: MouseEvent) => { if (!popRef.current?.contains(e.target as Node) && !btnRef.current?.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); btnRef.current?.focus(); } };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [open]);
+
+  const apply = (ids: string[], v: boolean) => { store.set(ids, h, scope, v); setOpen(false); btnRef.current?.focus(); };
+  const click = () => {
+    if (state !== "mixed" && itemIds.length <= CONFIRM_OVER) apply(itemIds, state !== "on");
+    else setOpen((o) => !o);
+  };
+  const where = projectName ? `in ${projectName}` : "everywhere";
+
+  return (
+    <div className="sa-gs">
+      <button
+        ref={btnRef}
+        type="button"
+        role="switch"
+        aria-checked={state === "mixed" ? "mixed" : state === "on"}
+        aria-haspopup={state === "mixed" || itemIds.length > CONFIRM_OVER ? "dialog" : undefined}
+        aria-expanded={open || undefined}
+        aria-label={`All ${itemIds.length} ${kindLabel} in ${groupLabel} for ${hn}: ${onIds.length} on`}
+        className={`sa-gs-btn is-${state}`}
+        onClick={click}
+      >
+        <span className="sa-gs-track"><span className="sa-gs-thumb" /></span>
+        <span className="sa-gs-text">{onIds.length} of {itemIds.length} on</span>
+      </button>
+      {open && (
+        <div className="sa-gs-pop" role="dialog" aria-label={`Change all ${kindLabel} in ${groupLabel} for ${hn}`} ref={popRef}>
+          {state === "mixed" ? (
+            <>
+              <p><b>{groupLabel}</b> in {hn}, {where}: {onIds.length} on, {offIds.length} off.</p>
+              <div className="sa-gs-act">
+                <button type="button" className="btn btn-sm btn-on" onClick={() => apply(offIds, true)}>Turn on the other {offIds.length}</button>
+                <button type="button" className="btn btn-sm" onClick={() => apply(onIds, false)}>Turn off all {onIds.length}</button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p><b>Turn {state === "on" ? "off" : "on"} {itemIds.length} {kindLabel} in {hn}?</b> {groupLabel}, {where}.</p>
+              <div className="sa-gs-act">
+                <button type="button" className={`btn btn-sm ${state === "on" ? "" : "btn-on"}`} onClick={() => apply(itemIds, state !== "on")}>Turn {state === "on" ? "off" : "on"} {itemIds.length}</button>
+                <button type="button" className="btn btn-sm btn-quiet" onClick={() => setOpen(false)}>Cancel</button>
+              </div>
+            </>
+          )}
+          <p className="sa-gs-note">{projectName ? "Saved as Just me. " : ""}You can undo this right after, or later in Activity.</p>
+        </div>
+      )}
+    </div>
   );
 }
 

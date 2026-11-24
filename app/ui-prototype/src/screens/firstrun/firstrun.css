@@ -1,4 +1,13 @@
 /* Shared first-run bits: plain Home host page */
+.tst { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-m); font-size: 14.5px; }
+.tst th, .tst td { text-align: left; padding: 10px 14px; border-top: 1px solid var(--line-2); vertical-align: middle; }
+.tst thead th { font-size: 13px; color: var(--ink-3); border-top: 0; background: var(--sunk); }
+.tst tbody th { font-weight: 700; white-space: nowrap; }
+.tst td { white-space: nowrap; }
+.tst-bar { display: inline-block; width: 38px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-right: 8px; vertical-align: middle; }
+.tst-bar span { display: block; height: 100%; background: var(--on); }
+.tst-dupe { display: block; font-size: 12px; font-weight: 700; color: var(--amber); margin-left: 46px; }
+.tst.is-compact th, .tst.is-compact td { padding: 7px 12px; }
 .home { padding: 24px 32px 40px; max-width: 1180px; }
 .home-head { margin-bottom: 18px; }
 .home-head p { margin-top: 2px; }

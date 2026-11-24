@@ -2,9 +2,9 @@
 // then one Finding per screen. Closing it leaves whatever is left on Home.
 import { useEffect, useRef, useState } from "react";
 import { Shell } from "../../Shell";
-import { harnessName } from "../../fixtures";
+import { PROJECTS, UNSUPPORTED_HARNESSES, counts, harnessName } from "../../fixtures";
 import { HarnessShape, Severity } from "../../ui";
-import { COUNT_TILES, DETECT_STEPS, HomeBase, sortedFindings, useDetection, useFixes } from "./common";
+import { DETECT_STEPS, HomeBase, ToolStatusTable, sortedFindings, useDetection, useFixes } from "./common";
 import "./firstrun.css";
 import "./firstrunB.css";
 
@@ -40,7 +40,16 @@ export function FirstRunB() {
       <Shell active="home" dimmed={phase !== "closed"}>
         <HomeBase
           setupSlot={
-            phase === "closed" && left.length ? (
+            phase === "closed" ? (
+              <>
+              <section className="frb-status" aria-labelledby="frb-status-h">
+                <div className="frb-status-head">
+                  <h2 id="frb-status-h">What each AI tool loads</h2>
+                  <span className="muted">Everywhere settings. Also {counts.bundles} Bundles and {PROJECTS.length} Projects.</span>
+                </div>
+                <ToolStatusTable compact dupesFixed={fx.get(sortedFindings.find((x) => x.id === "dupes")!) === "fixed"} />
+              </section>
+              {left.length > 0 && (
               <section className="frb-left" aria-labelledby="frb-left-h">
                 <h2 id="frb-left-h">{left.length} things from your setup check</h2>
                 <ul>
@@ -48,6 +57,8 @@ export function FirstRunB() {
                 </ul>
                 <button type="button" className="btn btn-sm" onClick={() => { setIdx(sortedFindings.indexOf(left[0])); setPhase("walk"); }}>Go through them</button>
               </section>
+              )}
+              </>
             ) : null
           }
         />
@@ -73,11 +84,11 @@ export function FirstRunB() {
             {phase === "summary" && (
               <>
                 <h2 id="frb-title">Here's your setup</h2>
-                <dl className="frb-counts">
-                  {COUNT_TILES.map((t) => (
-                    <div key={t.label}><dt>{t.label}</dt><dd><b>{t.n}</b><span>{t.sub}</span></dd></div>
-                  ))}
-                </dl>
+                <p className="muted frb-sub">What each AI tool loads everywhere, side by side.</p>
+                <ToolStatusTable />
+                <p className="frb-also">
+                  Also {counts.bundles} Bundles (headroom, RTK, graphify) and {PROJECTS.length} Projects, with worktrees grouped and 1 missing folder hidden. {UNSUPPORTED_HARNESSES.join(" and ")} are installed but not supported yet.
+                </p>
                 <div className="frb-callout">
                   <p><b>{sortedFindings.length} things are worth a look.</b> {sortedFindings.filter((x) => x.fix).length} of them can be fixed here, one at a time. Each fix shows what it changes and saves a backup.</p>
                 </div>

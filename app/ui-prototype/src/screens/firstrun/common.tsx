@@ -1,7 +1,7 @@
 // PROTOTYPE pieces shared by the first-launch variants: the detection simulation,
 // the one-at-a-time fix state, and a plain Home page to host B and C.
 import { useEffect, useState, type ReactNode } from "react";
-import { DETECTED, HARNESSES, PROJECTS, SETUP_FINDINGS, UNSUPPORTED_HARNESSES, counts, harnessName, type SetupFinding } from "../../fixtures";
+import { DETECTED, HARNESSES, ITEMS, PROJECTS, SETUP_FINDINGS, UNSUPPORTED_HARNESSES, counts, harnessName, type SetupFinding } from "../../fixtures";
 import { useStore } from "../../store";
 import { HarnessShape } from "../../ui";
 
@@ -47,6 +47,52 @@ export const COUNT_TILES = [
   { n: counts.bundles, label: "Bundles", sub: "headroom, RTK, graphify" },
   { n: PROJECTS.length, label: "Projects", sub: "Worktrees grouped, 1 missing hidden" },
 ];
+
+// AI tool x Skills / MCP Servers / Plugins, read live from the store so fixes show up.
+const STATUS_KINDS = [
+  { k: "skill", label: "Skills" },
+  { k: "mcp", label: "MCP Servers" },
+  { k: "plugin", label: "Plugins" },
+] as const;
+export function ToolStatusTable({ compact, dupesFixed }: { compact?: boolean; dupesFixed?: boolean }) {
+  const store = useStore();
+  return (
+    <table className={`tst ${compact ? "is-compact" : ""}`}>
+      <thead>
+        <tr>
+          <th>AI tool</th>
+          {STATUS_KINDS.map((k) => (<th key={k.k}>{k.label}</th>))}
+        </tr>
+      </thead>
+      <tbody>
+        {HARNESSES.map((h) => (
+          <tr key={h.id}>
+            <th scope="row"><span className="hlabel"><HarnessShape id={h.id} size={13} />{h.name}</span></th>
+            {STATUS_KINDS.map((k) => {
+              const avail = ITEMS.filter((i) => i.kind === k.k && i.global[h.id] !== null);
+              const on = avail.filter((i) => store.get(i.id, h.id, "global").on).length;
+              const off = avail.length - on;
+              return (
+                <td key={k.k}>
+                  {avail.length ? (
+                    <>
+                      <span className="tst-bar" aria-hidden="true"><span style={{ width: `${(on / avail.length) * 100}%` }} /></span>
+                      <b>{on} on</b>
+                      {off > 0 && <span className="muted">, {off} off</span>}
+                      {h.id === "opencode" && k.k === "skill" && !dupesFixed && <span className="tst-dupe">57 seen twice</span>}
+                    </>
+                  ) : (
+                    <span className="muted">None</span>
+                  )}
+                </td>
+              );
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
 
 export const SEV_ORDER = { high: 0, medium: 1, low: 2, info: 3 } as const;
 export const sortedFindings = [...SETUP_FINDINGS].sort((a, b) => SEV_ORDER[a.severity] - SEV_ORDER[b.severity]);

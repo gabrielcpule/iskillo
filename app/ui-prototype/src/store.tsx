@@ -60,7 +60,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return n;
         });
       }
-      const what = ids.length === 1 ? ITEMS.find((i) => i.id === ids[0])!.name : `${ids.length} items`;
+      const kinds = new Set(ids.map((id) => ITEMS.find((i) => i.id === id)!.kind));
+      const kindWord = kinds.size === 1 ? { skill: "Skills", mcp: "MCP Servers", plugin: "Plugins" }[[...kinds][0]] : "items";
+      const what = ids.length === 1 ? ITEMS.find((i) => i.id === ids[0])!.name : `${ids.length} ${kindWord}`;
       const where = scope === "global" ? "everywhere" : `in this Project (${storage === "shared" ? "Shared via git" : "Just me"})`;
       setToast({
         id: ++seq.current,
