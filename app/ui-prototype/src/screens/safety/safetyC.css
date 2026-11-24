@@ -23,9 +23,9 @@
 .sfc-cando .is-notable .sfc-cando-mark { background: var(--amber); border-radius: 3px; }
 .sfc-cando .is-risky { font-weight: 700; }
 .sfc-findings { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
-.sfc-findings li { padding: 12px 0 12px 16px; border-left: 4px solid var(--line); }
-.sfc-findings li.is-high { border-left-color: var(--alarm); }
-.sfc-findings li.is-medium { border-left-color: var(--amber); }
+.sfc-findings li { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; }
+.sfc-findings li.is-high { border-color: #f1c6c1; background: #fffafa; }
+.sfc-findings li.is-medium { border-color: #ecd2a4; }
 .sfc-findings h3 { font-size: 16.5px; margin: 3px 0; }
 .sfc-findings p { color: var(--ink-2); max-width: 66ch; }
 .sfc-where { font-size: 13px; margin-top: 4px; }

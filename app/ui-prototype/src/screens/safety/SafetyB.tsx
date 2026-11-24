@@ -25,7 +25,7 @@ export function SafetyB({ fixture: fx }: { fixture: SafetyFixture }) {
               const n = fx.findings.filter((f) => f.severity === s).length;
               return (
                 <span key={s} className={`sfb-score-n is-${s} ${n ? "" : "is-zero"}`}>
-                  <b>{n}</b> {s === "high" ? "high risk" : s === "medium" ? "worth a look" : "minor"}
+                  <b>{n}</b> {s === "high" ? "high risk" : s === "medium" ? "check this" : "minor"}
                 </span>
               );
             })}
@@ -57,7 +57,7 @@ export function SafetyB({ fixture: fx }: { fixture: SafetyFixture }) {
                 ) : (
                   <>
                     <button type="button" className="btn btn-primary sfb-wide" onClick={() => d.install(!d.hasHigh)}>
-                      {d.hasHigh ? "Install, turned off" : "Install and turn on"}
+                      {d.hasHigh ? "Install, keep it off" : "Install and turn on"}
                     </button>
                     {d.hasHigh ? (
                       <details className="sfb-more">
@@ -69,7 +69,7 @@ export function SafetyB({ fixture: fx }: { fixture: SafetyFixture }) {
                         <button type="button" className="btn btn-danger sfb-wide" disabled={!d.canTurnOn} onClick={() => d.install(true)}>Install and turn on</button>
                       </details>
                     ) : (
-                      <button type="button" className="btn sfb-wide" onClick={() => d.install(false)}>Install, turned off</button>
+                      <button type="button" className="btn sfb-wide" onClick={() => d.install(false)}>Install, keep it off</button>
                     )}
                     <button type="button" className="btn btn-quiet sfb-wide">Cancel</button>
                   </>

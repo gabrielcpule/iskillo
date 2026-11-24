@@ -13,7 +13,7 @@ export function useDecision(fx: SafetyFixture) {
     store.notify(
       on
         ? `Installed ${fx.name} and turned it on for Claude Code. Takes effect in new sessions.`
-        : `Installed ${fx.name}, turned off. Turn it on from My setup when you're ready.`,
+        : `Installed ${fx.name}, kept off. Turn it on from My setup when you're ready.`,
     );
   };
   return { hasHigh, understood, setUnderstood, done, install, canTurnOn: !hasHigh || understood };
@@ -41,9 +41,12 @@ export function ExplainBody({ fx, state }: { fx: SafetyFixture; state: "idle" | 
       {fx.explain.map((p, i) => (
         <p key={i}>{p}</p>
       ))}
-      <p className="explain-note">Written by Claude Code on this computer. It can add concerns, but it can't remove the Findings above.</p>
+      <p className="explain-note">Written by Claude Code on this computer. It can add concerns, but it can't remove the findings above.</p>
     </div>
   );
 }
 
-export const LEVEL_TEXT = { risky: "Risky", notable: "Worth knowing", normal: "Expected" } as const;
+/** "What it can do" ratings come from the linked finding, so the two never disagree. */
+export function canDoLevel(fx: SafetyFixture, c: SafetyFixture["canDo"][number]) {
+  return c.finding ? fx.findings.find((f) => f.id === c.finding)?.severity ?? null : null;
+}

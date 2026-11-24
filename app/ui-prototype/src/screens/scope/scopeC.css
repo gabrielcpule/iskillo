@@ -2,7 +2,7 @@
 .sc { padding: 28px 32px 40px; }
 .sc-head { margin-bottom: 22px; max-width: 980px; }
 .sc-sentence { font-size: 34px; font-weight: 600; display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 12px; letter-spacing: -0.02em; }
-.sc-token { display: inline-flex; align-items: center; gap: 8px; border-bottom: 3px solid var(--ink); padding: 0 2px 2px; }
+.sc-token { display: inline-flex; align-items: center; gap: 8px; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; padding: 0 2px 2px; }
 .sc-token select { field-sizing: content; appearance: none; border: 0; background: transparent; font: inherit; font-weight: 700; padding-right: 22px; background-image: linear-gradient(45deg, transparent 50%, var(--ink) 50%), linear-gradient(135deg, var(--ink) 50%, transparent 50%); background-position: calc(100% - 10px) 55%, calc(100% - 4px) 55%; background-size: 6px 6px; background-repeat: no-repeat; cursor: pointer; }
 .sc-token:focus-within { outline: 2.5px solid var(--focus); outline-offset: 4px; border-radius: 4px; }
 .sc-token select:focus-visible { outline: none; }
@@ -21,9 +21,9 @@
 .sc-kind { margin-bottom: 20px; }
 .sc-kind-title { font-size: 14px; font-family: var(--font); font-weight: 700; margin-bottom: 8px; }
 .sc-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
-.sc-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-m); padding: 11px 12px 8px; display: flex; flex-direction: column; gap: 4px; border-left: 4px solid var(--on); }
-.sc-card.is-medium { border-left-color: var(--amber); }
-.sc-card.is-high { border-left-color: var(--alarm); }
+.sc-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-m); padding: 11px 12px 8px; display: flex; flex-direction: column; gap: 4px;  }
+.sc-card.is-medium { border-color: #ecd2a4; }
+.sc-card.is-high { border-color: #f1c6c1; }
 .sc-card-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .sc-card-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sc-card-desc { font-size: 13px; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -41,6 +41,6 @@
 .sc-off-row { display: flex; align-items: center; gap: 8px; padding: 4px 4px; border-radius: 6px; font-size: 13.5px; cursor: pointer; }
 .sc-off-row:hover { background: var(--sunk); }
 .sc-off-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sc-off-group-tag { font-size: 11.5px; color: var(--ink-3); white-space: nowrap; }
+.sc-off-group-tag { font-size: 12px; color: var(--ink-3); white-space: nowrap; }
 .sc-off-foot { display: flex; gap: 8px; align-items: center; padding-top: 12px; border-top: 1px solid var(--line-2); margin-top: 8px; }
 .sc-empty { padding: 12px 4px; }

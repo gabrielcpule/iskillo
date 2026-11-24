@@ -10,7 +10,9 @@ export function EvidencePanes({ fx, railExtra }: { fx: SafetyFixture; railExtra?
   const [file, setFile] = useState(firstFlagged);
   const [focus, setFocus] = useState<string | null>(null);
   const cur = fx.files.find((f) => f.path === file)!;
-  const fileFindings = fx.findings.filter((f) => f.file === file);
+  const inFile = (f: SafetyFixture["findings"][number], path: string) => f.file === path || f.alsoIn?.file === path;
+  const lineOf = (f: SafetyFixture["findings"][number], path: string) => (f.file === path ? f.line : f.alsoIn?.line);
+  const fileFindings = fx.findings.filter((f) => inFile(f, file));
   const repoFindings = fx.findings.filter((f) => f.line === 0);
 
   const jump = (id: string) => {
@@ -26,7 +28,7 @@ export function EvidencePanes({ fx, railExtra }: { fx: SafetyFixture; railExtra?
         <h2 className="sfb-pane-h">What's inside</h2>
         <ul>
           {fx.inventory.map((i) => {
-            const n = fx.findings.filter((f) => f.file === i.path).length;
+            const n = i.path ? fx.findings.filter((f) => inFile(f, i.path!)).length : 0;
             const hasFile = fx.files.some((x) => x.path === i.path);
             return (
               <li key={i.kind + i.name}>
@@ -34,7 +36,7 @@ export function EvidencePanes({ fx, railExtra }: { fx: SafetyFixture; railExtra?
                   <span className="sfb-node-kind">{i.kind}</span>
                   <span className="sfb-node-name">{i.name}</span>
                   <span className="sfb-node-detail">{i.detail}</span>
-                  {n > 0 && <span className="sfb-node-n" aria-label={`${n} Findings`}>{n}</span>}
+                  {n > 0 && <span className="sfb-node-n" aria-label={`${n} findings`}>{n}</span>}
                 </button>
               </li>
             );
@@ -50,12 +52,12 @@ export function EvidencePanes({ fx, railExtra }: { fx: SafetyFixture; railExtra?
       <section className="sfb-file" aria-label={`File ${cur.path}`}>
         <div className="sfb-file-bar">
           <span className="mono">{cur.path}</span>
-          <span className="muted">{fileFindings.length ? `${fileFindings.length} Finding${fileFindings.length > 1 ? "s" : ""} in this file` : "No Findings in this file"}</span>
+          <span className="muted">{fileFindings.length ? `${fileFindings.length} finding${fileFindings.length > 1 ? "s" : ""} in this file` : "No findings in this file"}</span>
         </div>
         <ol className="sfb-code" tabIndex={0} aria-label={`Contents of ${cur.path}`}>
           {cur.lines.map((ln, idx) => {
             const n = idx + 1;
-            const hits = fileFindings.filter((f) => f.line === n);
+            const hits = fileFindings.filter((f) => lineOf(f, file) === n);
             return (
               <li key={n} id={`line-${n}`} className={hits.length ? `is-hit is-${hits[0].severity} ${hits.some((h) => h.id === focus) ? "is-focus" : ""}` : ""}>
                 <span className="sfb-ln" aria-hidden="true">{n}</span>

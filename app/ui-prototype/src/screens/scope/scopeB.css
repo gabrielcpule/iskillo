@@ -38,7 +38,7 @@ thead .sb-corner { z-index: 4; vertical-align: bottom; padding-bottom: 8px; }
 .sb-agg[data-na] { background: repeating-linear-gradient(135deg, #e6eaee 0 3px, #f7f9fa 3px 6px) !important; }
 .sb-gauge { position: relative; display: inline-flex; align-items: flex-end; justify-content: center; width: 22px; height: 30px; background: var(--line-2); border-radius: 4px; overflow: hidden; }
 .sb-gauge-fill { position: absolute; left: 0; right: 0; bottom: 0; background: #9fd6c3; }
-.sb-gauge-n { position: relative; font-size: 11px; font-weight: 700; color: var(--ink); padding-bottom: 2px; }
+.sb-gauge-n { position: relative; font-size: 12px; font-weight: 700; color: var(--ink); padding-bottom: 2px; }
 .sb-row:hover th, .sb-row:hover td { background: #f6f8fa; }
 .sb-row.is-sel th, .sb-row.is-sel td { background: #eef4fd; }
 .sb-name { overflow: hidden; text-overflow: ellipsis; }
@@ -54,5 +54,5 @@ thead .sb-corner { z-index: 4; vertical-align: bottom; padding-bottom: 8px; }
 button.sb-dot:hover { box-shadow: 0 0 0 3px #d6e3f6; }
 button.sb-dot:disabled { opacity: 0.55; cursor: not-allowed; }
 .sb-notecol { min-width: 90px; padding: 0 10px; white-space: nowrap; }
-.sb-upd { font-size: 11.5px; font-weight: 700; color: var(--focus); background: #e6eefb; border-radius: 99px; padding: 1px 7px; }
+.sb-upd { font-size: 12px; font-weight: 700; color: var(--focus); background: #e6eefb; border-radius: 99px; padding: 1px 7px; }
 .sb-foot { margin-top: 10px; font-size: 12.5px; }

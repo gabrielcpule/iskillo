@@ -1,6 +1,7 @@
 // PROTOTYPE host shell: stands in for the real app frame so variants are judged in context.
 import type { ReactNode } from "react";
 import { useNav, type Page } from "./nav";
+import { HarnessShape } from "./ui";
 
 export type NavKey = "home" | "setup" | "add" | "updates" | "activity" | "settings";
 
@@ -33,7 +34,7 @@ export function Shell({ active, children, dimmed }: { active: NavKey; children: 
     <div className={`shell ${dimmed ? "is-dimmed" : ""}`}>
       <nav className="rail" aria-label="Main">
         <div className="wordmark" aria-label="iskillo">
-          <span className="wordmark-dot" aria-hidden="true" />
+          <span className="wordmark-glyphs" aria-hidden="true"><HarnessShape id="claude" /><HarnessShape id="codex" /><HarnessShape id="opencode" /></span>
           iskillo
         </div>
         <ul>

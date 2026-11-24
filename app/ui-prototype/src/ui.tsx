@@ -1,5 +1,6 @@
 // PROTOTYPE shared atoms. Variants may use these but own their layout.
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { HARNESSES, type HarnessId, type Storage } from "./fixtures";
 import { useStore } from "./store";
 
@@ -59,7 +60,7 @@ export function Switch({
 
 export function StorageTag({ storage }: { storage: Storage }) {
   return (
-    <span className={`storage storage-${storage}`} title={storage === "shared" ? "Saved in the Project's files. Teammates get it through git." : "Saved only for you. Teammates don't get it."}>
+    <span className={`storage storage-${storage}`} title={storage === "shared" ? "Saved in the project's files. Teammates get it through git." : "Saved only for you. Teammates don't get it."}>
       {storage === "shared" ? (
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="3" cy="3" r="1.6" /><circle cx="3" cy="9" r="1.6" /><circle cx="9" cy="6" r="1.6" /><path d="M3 4.6v2.8M4.4 3.6 7.6 5.4" fill="none" strokeWidth="1.1" /></svg>
       ) : (
@@ -70,8 +71,11 @@ export function StorageTag({ storage }: { storage: Storage }) {
   );
 }
 
-export function Severity({ level, children }: { level: "high" | "medium" | "low" | "info"; children?: ReactNode }) {
-  const label = { high: "High risk", medium: "Worth a look", low: "Minor", info: "Tip" }[level];
+// One severity scale everywhere: one label, one colour, one icon per level.
+export type SevLevel = "high" | "medium" | "low" | "info";
+export const SEV_LABEL: Record<SevLevel, string> = { high: "High risk", medium: "Check this", low: "Minor", info: "Info" };
+export function Severity({ level, children }: { level: SevLevel; children?: ReactNode }) {
+  const label = SEV_LABEL[level];
   return (
     <span className={`sev sev-${level}`}>
       <SevIcon level={level} />
@@ -91,7 +95,7 @@ export function SevIcon({ level }: { level: "high" | "medium" | "low" | "info" }
 }
 
 export function Toast() {
-  const { toast, dismissToast } = useStore();
+  const { toast, dismissToast, undo } = useStore();
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(dismissToast, 7000);
@@ -104,8 +108,8 @@ export function Toast() {
         {toast.text}
         {toast.note && <span className="toast-note"> {toast.note}</span>}
       </span>
-      {toast.undo && (
-        <button type="button" className="toast-undo" onClick={toast.undo}>
+      {toast.entryId !== undefined && (
+        <button type="button" className="toast-undo" onClick={() => undo(toast.entryId!)}>
           Undo
         </button>
       )}
@@ -117,5 +121,52 @@ export function Toast() {
 }
 
 export function Kind({ kind }: { kind: "skill" | "mcp" | "plugin" }) {
-  return <span className={`kind kind-${kind}`}>{{ skill: "Skill", mcp: "MCP Server", plugin: "Plugin" }[kind]}</span>;
+  return <span className={`kind kind-${kind}`}>{{ skill: "Skill", mcp: "MCP server", plugin: "Plugin" }[kind]}</span>;
+}
+
+export function SparkIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" className="spark">
+      <path d="M7 1.2 8.2 5.8 12.8 7 8.2 8.2 7 12.8 5.8 8.2 1.2 7 5.8 5.8Z" fill="currentColor" />
+    </svg>
+  );
+}
+
+// A real modal: rendered outside #root, which is made inert so Tab can't reach the page behind.
+// Focus moves into the dialog and goes back to whatever opened it on close.
+export function Modal({ labelledBy, onClose, className, initialFocus, children, wide }: { labelledBy: string; onClose: () => void; className?: string; initialFocus?: string; children: ReactNode; wide?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    const trigger = document.activeElement as HTMLElement | null;
+    const root = document.getElementById("root");
+    root?.setAttribute("inert", "");
+    const el = ref.current!;
+    ((initialFocus ? el.querySelector<HTMLElement>(initialFocus) : null) ?? el).focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.stopPropagation(); closeRef.current(); }
+      if (e.key === "Tab") {
+        const f = [...el.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), summary, [tabindex]:not([tabindex="-1"])')].filter((x) => x.offsetParent !== null);
+        if (!f.length) return;
+        const first = f[0], last = f[f.length - 1];
+        if (e.shiftKey && (document.activeElement === first || document.activeElement === el)) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    };
+    el.addEventListener("keydown", onKey);
+    return () => {
+      el.removeEventListener("keydown", onKey);
+      root?.removeAttribute("inert");
+      if (trigger && document.contains(trigger)) trigger.focus();
+    };
+  }, []);
+  return createPortal(
+    <div className={`modal-backdrop ${wide ? "is-wide" : ""}`}>
+      <div className={className} role="dialog" aria-modal="true" aria-labelledby={labelledBy} tabIndex={-1} ref={ref}>
+        {children}
+      </div>
+    </div>,
+    document.body,
+  );
 }

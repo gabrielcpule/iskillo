@@ -17,7 +17,7 @@ export function filterItems(
     if (i.kind !== kind) return false;
     if (f.q && !`${i.name} ${i.group ?? ""} ${i.description}`.toLowerCase().includes(f.q.toLowerCase())) return false;
     if (f.source !== "all" && i.source !== f.source) return false;
-    if (f.needsLook && !i.needsLook && !i.update) return false;
+    if (f.needsLook && !i.needsLook) return false;
     const avail = hs.filter((h) => i.global[h] !== null);
     if (f.harness !== "all" && !avail.length) return false;
     if (f.status !== "all") {
@@ -40,14 +40,14 @@ export function groupBySource(items: Item[]) {
 
 export const KIND_TABS: { kind: ItemKind | "bundle"; label: string }[] = [
   { kind: "skill", label: "Skills" },
-  { kind: "mcp", label: "MCP Servers" },
+  { kind: "mcp", label: "MCP servers" },
   { kind: "plugin", label: "Plugins" },
   { kind: "bundle", label: "Bundles" },
 ];
 
 export function unavailableReason(i: Item, h: HarnessId) {
-  if (i.kind === "plugin") return `${h === "codex" ? "Codex" : "OpenCode"} can't use Claude Code Plugins`;
-  if (i.source === "orchestra" && h === "codex") return "Codex can't see Orchestra's folder. Link it to make it available.";
+  if (i.kind === "plugin") return `${h === "codex" ? "Codex" : "OpenCode"} can't use Claude Code plugins`;
+  if (i.source === "orchestra" && h === "codex") return "Codex can't see Orchestra's folder yet. Use Make available in Codex on the group row.";
   if (i.source === "manual" && h === "codex") return "This folder is only in ~/.claude/skills";
   if (i.kind === "mcp") return "Not set up in this AI tool";
   return "Not available";

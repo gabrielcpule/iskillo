@@ -1,19 +1,17 @@
 // PROTOTYPE in-memory store. Toggles, installs, pins and uninstalls change React state only;
-// nothing touches disk. Every change is one snapshot, so Undo is uniform, and it's logged to Activity
-// with the files it would write.
+// nothing touches disk. Every change is logged to Activity with the files it would write and its own
+// Undo, which reverses just that change (later changes stay).
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
-import { HARNESS_META, INITIAL_OVERRIDES, ITEMS, PROJECTS, defaultStorage, harnessName, type HarnessId, type Item, type Overrides, type Storage } from "./fixtures";
+import { HARNESS_META, INITIAL_OVERRIDES, ITEMS, PROJECTS, defaultStorage, harnessName, type HarnessId, type Item, type Override, type Overrides, type Storage } from "./fixtures";
 
 type GlobalState = Record<string, Record<HarnessId, boolean | null>>;
 type Pinned = Record<string, Partial<Record<HarnessId, string>>>; // itemId -> harness -> since
 export type ScopeKey = "global" | string; // project id
 
 export type Effective = { on: boolean | null; inherited: boolean; storage?: Storage };
-export type ActivityEntry = { id: number; text: string; files: string[]; when: string };
+export type ActivityEntry = { id: number; text: string; files: string[]; when: string; undoneAt?: string };
 
-type Toast = { id: number; text: string; note?: string; undo?: () => void };
-
-type Snapshot = { globals: GlobalState; overrides: Overrides; items: Item[]; pinned: Pinned };
+type Toast = { id: number; text: string; note?: string; entryId?: number };
 
 type Store = {
   items: Item[];
@@ -25,9 +23,15 @@ type Store = {
   pinnedSince: (itemId: string, h: HarnessId) => string | undefined;
   pin: (itemId: string, h: HarnessId) => void;
   unpin: (itemId: string, h: HarnessId) => void;
-  install: (item: Item, projectOn: { scope: ScopeKey; h: HarnessId; storage: Storage }[], text: string, files: string[], note?: string) => () => void;
+  install: (item: Item, projectOn: { scope: ScopeKey; h: HarnessId; storage: Storage }[], text: string, files: string[], note?: string) => number;
   uninstall: (itemId: string, files: string[]) => void;
   activity: ActivityEntry[];
+  undo: (entryId: number) => void;
+  logChange: (text: string, files: string[], revert: () => void, note?: string) => number;
+  /** Link another installer's skills (Orchestra) into an AI tool that can't see them. They start off there. */
+  makeAvailable: (itemIds: string[], h: HarnessId) => void;
+  opencodeDupesFixed: boolean;
+  fixOpenCodeDupes: (onRevert?: () => void) => void;
   toast: Toast | null;
   dismissToast: () => void;
   notify: (text: string) => void;
@@ -42,7 +46,9 @@ export function fileFor(item: Item, h: HarnessId, scope: ScopeKey, storage?: Sto
   return storage === "shared" || !m.justMe ? m.sharedFile(p.path) : m.justMe(p.path);
 }
 
-const now = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const now = () => new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const projectName = (id: string) => PROJECTS.find((p) => p.id === id)?.name ?? id;
+const kindWord = (k: Item["kind"], n: number) => (n === 1 ? { skill: "skill", mcp: "MCP server", plugin: "plugin" }[k] : { skill: "skills", mcp: "MCP servers", plugin: "plugins" }[k]);
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [globals, setGlobals] = useState<GlobalState>(() => Object.fromEntries(ITEMS.map((i) => [i.id, { ...i.global }])));
@@ -51,35 +57,34 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [version, setVersion] = useState(0);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [toast, setToast] = useState<Toast | null>(null);
+  const [opencodeDupesFixed, setDupesFixed] = useState(false);
   const seq = useRef(0);
-  const snapRef = useRef<Snapshot>({ globals, overrides, items: ITEMS.slice(), pinned });
-  snapRef.current = { globals, overrides, items: ITEMS.slice(), pinned };
+  const reverts = useRef(new Map<number, () => void>());
 
-  const restore = useCallback((s: Snapshot) => {
-    ITEMS.splice(0, ITEMS.length, ...s.items);
-    setGlobals(s.globals);
-    setOverrides(s.overrides);
-    setPinned(s.pinned);
-    setVersion((v) => v + 1);
+  // Write one override cell (undefined removes it).
+  const putOverride = (o: Overrides, scope: string, id: string, h: HarnessId, v: Override | undefined) => {
+    o[scope] ??= {};
+    o[scope][id] ??= {};
+    if (v) o[scope][id][h] = { ...v };
+    else delete o[scope][id][h];
+  };
+
+  const record = useCallback((text: string, files: string[], revert: () => void, note?: string) => {
+    const id = ++seq.current;
+    reverts.current.set(id, revert);
+    setActivity((a) => [{ id, text, files: [...new Set(files)], when: now() }, ...a]);
+    setToast({ id, text, note, entryId: id });
+    return id;
   }, []);
 
-  // One change: remember the state before, log it, and offer Undo.
-  const record = useCallback(
-    (text: string, files: string[], note?: string) => {
-      const before = structuredClone({ ...snapRef.current, items: [] as Item[] });
-      before.items = snapRef.current.items;
-      const id = ++seq.current;
-      setActivity((a) => [{ id, text, files: [...new Set(files)], when: now() }, ...a]);
-      const undo = () => {
-        restore(before);
-        setActivity((a) => [{ id: ++seq.current, text: `Undid: ${text}`, files: [...new Set(files)], when: now() }, ...a]);
-        setToast(null);
-      };
-      setToast({ id, text, note, undo });
-      return undo;
-    },
-    [restore],
-  );
+  const undo = useCallback((entryId: number) => {
+    const r = reverts.current.get(entryId);
+    if (!r) return;
+    r();
+    reverts.current.delete(entryId);
+    setActivity((a) => a.map((e) => (e.id === entryId ? { ...e, undoneAt: now() } : e)));
+    setToast((t) => (t?.entryId === entryId ? null : t));
+  }, []);
 
   const get = useCallback(
     (itemId: string, h: HarnessId, scope: ScopeKey): Effective => {
@@ -98,29 +103,38 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const st = storage ?? defaultStorage(h);
       const items = ids.map((id) => ITEMS.find((i) => i.id === id)!);
       const files = items.map((i) => fileFor(i, h, scope, scope === "global" ? undefined : overrides[scope]?.[i.id]?.[h]?.storage ?? st));
+      let revert: () => void;
       if (scope === "global") {
+        const prev = Object.fromEntries(ids.map((id) => [id, globals[id][h]]));
         setGlobals((g) => {
           const n = { ...g };
           for (const id of ids) n[id] = { ...n[id], [h]: on };
           return n;
         });
+        revert = () =>
+          setGlobals((g) => {
+            const n = { ...g };
+            for (const id of ids) if (n[id]) n[id] = { ...n[id], [h]: prev[id] };
+            return n;
+          });
       } else {
+        const prev = Object.fromEntries(ids.map((id) => [id, overrides[scope]?.[id]?.[h]]));
         setOverrides((o) => {
           const n = structuredClone(o);
-          n[scope] ??= {};
-          for (const id of ids) {
-            n[scope][id] ??= {};
-            const keep = n[scope][id][h]?.storage;
-            n[scope][id][h] = { on, storage: keep ?? st };
-          }
+          for (const id of ids) putOverride(n, scope, id, h, { on, storage: n[scope]?.[id]?.[h]?.storage ?? st });
           return n;
         });
+        revert = () =>
+          setOverrides((o) => {
+            const n = structuredClone(o);
+            for (const id of ids) putOverride(n, scope, id, h, prev[id]);
+            return n;
+          });
       }
       const kinds = new Set(items.map((i) => i.kind));
-      const kindWord = kinds.size === 1 ? { skill: "Skills", mcp: "MCP Servers", plugin: "Plugins" }[[...kinds][0]] : "items";
-      const what = ids.length === 1 ? items[0].name : `${ids.length} ${kindWord}`;
-      const where = scope === "global" ? "everywhere" : `in ${PROJECTS.find((p) => p.id === scope)?.name} (${st === "shared" ? "Shared via git" : "Just me"})`;
-      record(`Turned ${on ? "on" : "off"} ${what} for ${harnessName(h)} ${where}.`, files, HARNESS_META[h].effectNote);
+      const what = ids.length === 1 ? items[0].name : kinds.size === 1 ? `${ids.length} ${kindWord(items[0].kind, ids.length)}` : `${ids.length} items`;
+      const where = scope === "global" ? "everywhere" : `in ${projectName(scope)} (${st === "shared" ? "shared via git" : "just me"})`;
+      record(`Turned ${on ? "on" : "off"} ${what} for ${harnessName(h)} ${where}.`, files, revert, HARNESS_META[h].effectNote);
     },
     [globals, overrides, record],
   );
@@ -128,27 +142,38 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const setStorage = useCallback(
     (itemId: string, h: HarnessId, scope: ScopeKey, storage: Storage) => {
       const item = ITEMS.find((i) => i.id === itemId)!;
+      const prev = overrides[scope]?.[itemId]?.[h];
+      if (!prev) return;
       setOverrides((o) => {
         const n = structuredClone(o);
-        const cur = n[scope]?.[itemId]?.[h];
-        if (cur) cur.storage = storage;
+        putOverride(n, scope, itemId, h, { ...prev, storage });
         return n;
       });
-      record(`Moved the ${harnessName(h)} setting for ${item.name} in ${PROJECTS.find((p) => p.id === scope)?.name} to ${storage === "shared" ? "Shared via git" : "Just me"}.`, [fileFor(item, h, scope, "just-me"), fileFor(item, h, scope, "shared")], HARNESS_META[h].effectNote);
+      record(
+        `Moved the ${harnessName(h)} setting for ${item.name} in ${projectName(scope)} to ${storage === "shared" ? "shared via git" : "just me"}.`,
+        [fileFor(item, h, scope, "just-me"), fileFor(item, h, scope, "shared")],
+        () => setOverrides((o) => { const n = structuredClone(o); putOverride(n, scope, itemId, h, prev); return n; }),
+        HARNESS_META[h].effectNote,
+      );
     },
-    [record],
+    [overrides, record],
   );
 
   const resetOverride = useCallback(
     (itemId: string, h: HarnessId, scope: ScopeKey) => {
       const item = ITEMS.find((i) => i.id === itemId)!;
-      const st = overrides[scope]?.[itemId]?.[h]?.storage;
+      const prev = overrides[scope]?.[itemId]?.[h];
       setOverrides((o) => {
         const n = structuredClone(o);
-        if (n[scope]?.[itemId]) delete n[scope][itemId][h];
+        putOverride(n, scope, itemId, h, undefined);
         return n;
       });
-      record(`${item.name} in ${harnessName(h)} now follows Everywhere in ${PROJECTS.find((p) => p.id === scope)?.name}.`, [fileFor(item, h, scope, st)], HARNESS_META[h].effectNote);
+      record(
+        `${item.name} in ${harnessName(h)} uses the Everywhere setting again in ${projectName(scope)}.`,
+        [fileFor(item, h, scope, prev?.storage)],
+        () => setOverrides((o) => { const n = structuredClone(o); putOverride(n, scope, itemId, h, prev); return n; }),
+        HARNESS_META[h].effectNote,
+      );
     },
     [overrides, record],
   );
@@ -157,10 +182,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (itemId: string, h: HarnessId) => {
       const item = ITEMS.find((i) => i.id === itemId)!;
       const m = HARNESS_META[h];
-      setPinned((p) => ({ ...p, [itemId]: { ...p[itemId], [h]: "today" } }));
+      const setPin = (v: string | undefined) => setPinned((p) => { const n = { ...p, [itemId]: { ...p[itemId] } }; if (v) n[itemId][h] = v; else delete n[itemId][h]; return n; });
+      setPin("today");
       const files = [`${m.pinFolder}${item.name}/`];
       if (m.reads === "native") files.push(m.globalSkillFile);
-      record(`Pinned a frozen copy of ${item.name} for ${harnessName(h)}.${m.reads === "native" ? ` ${harnessName(h)} stops reading the Library copy, so it doesn't see two.` : ""}`, files, m.effectNote);
+      record(`Pinned a frozen copy of ${item.name} for ${harnessName(h)}.${m.reads === "native" ? ` ${harnessName(h)} stops reading the library copy, so it doesn't see two.` : ""}`, files, () => setPin(undefined), m.effectNote);
     },
     [record],
   );
@@ -168,14 +194,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const unpin = useCallback(
     (itemId: string, h: HarnessId) => {
       const item = ITEMS.find((i) => i.id === itemId)!;
-      setPinned((p) => {
-        const n = { ...p, [itemId]: { ...p[itemId] } };
-        delete n[itemId][h];
-        return n;
-      });
-      record(`Unpinned ${item.name}. ${harnessName(h)} follows the Library again.`, [`${HARNESS_META[h].pinFolder}${item.name}/`], HARNESS_META[h].effectNote);
+      const since = pinned[itemId]?.[h];
+      const setPin = (v: string | undefined) => setPinned((p) => { const n = { ...p, [itemId]: { ...p[itemId] } }; if (v) n[itemId][h] = v; else delete n[itemId][h]; return n; });
+      setPin(undefined);
+      record(`Unpinned ${item.name}. ${harnessName(h)} follows the library again.`, [`${HARNESS_META[h].pinFolder}${item.name}/`], () => setPin(since), HARNESS_META[h].effectNote);
     },
-    [record],
+    [pinned, record],
   );
 
   const install = useCallback(
@@ -185,15 +209,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (projectOn.length)
         setOverrides((o) => {
           const n = structuredClone(o);
-          for (const po of projectOn) {
-            n[po.scope] ??= {};
-            n[po.scope][item.id] ??= {};
-            n[po.scope][item.id][po.h] = { on: true, storage: po.storage };
-          }
+          for (const po of projectOn) putOverride(n, po.scope, item.id, po.h, { on: true, storage: po.storage });
           return n;
         });
       setVersion((v) => v + 1);
-      return record(text, files, note);
+      return record(text, files, () => {
+        const idx = ITEMS.findIndex((i) => i.id === item.id);
+        if (idx >= 0) ITEMS.splice(idx, 1);
+        setOverrides((o) => { const n = structuredClone(o); for (const p of Object.keys(n)) delete n[p][item.id]; return n; });
+        setVersion((v) => v + 1);
+      }, note);
     },
     [record],
   );
@@ -202,14 +227,57 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (itemId: string, files: string[]) => {
       const idx = ITEMS.findIndex((i) => i.id === itemId);
       const item = ITEMS[idx];
-      record(`Uninstalled ${item.name} from your Library and every AI tool.`, files);
+      const prevOverrides = Object.fromEntries(Object.keys(overrides).map((p) => [p, overrides[p][itemId]]));
+      const prevGlobal = globals[itemId];
       ITEMS.splice(idx, 1);
-      setOverrides((o) => {
-        const n = structuredClone(o);
-        for (const p of Object.keys(n)) delete n[p][itemId];
-        return n;
-      });
+      setOverrides((o) => { const n = structuredClone(o); for (const p of Object.keys(n)) delete n[p][itemId]; return n; });
       setVersion((v) => v + 1);
+      record(`Uninstalled ${item.name} from your library and every AI tool.`, files, () => {
+        ITEMS.splice(Math.min(idx, ITEMS.length), 0, item);
+        setGlobals((g) => ({ ...g, [itemId]: prevGlobal }));
+        setOverrides((o) => { const n = structuredClone(o); for (const [p, v] of Object.entries(prevOverrides)) if (v) { n[p] ??= {}; n[p][itemId] = structuredClone(v); } return n; });
+        setVersion((v) => v + 1);
+      });
+    },
+    [globals, overrides, record],
+  );
+
+  const makeAvailable = useCallback(
+    (itemIds: string[], h: HarnessId) => {
+      const ids = itemIds.filter((id) => (globals[id]?.[h] ?? null) === null);
+      if (!ids.length) return;
+      const items = ids.map((id) => ITEMS.find((i) => i.id === id)!);
+      const prevPlacement = Object.fromEntries(items.map((i) => [i.id, i.placement[h]]));
+      // Items keep their initial availability in item.global (used for "can this AI tool see it"), so update it too.
+      for (const i of items) { i.placement[h] = "linked-elsewhere"; i.global[h] = false; }
+      setGlobals((g) => { const n = { ...g }; for (const id of ids) n[id] = { ...n[id], [h]: false }; return n; });
+      setVersion((v) => v + 1);
+      const m = HARNESS_META[h];
+      const files = [...items.map((i) => `${m.pinFolder}${i.name} (link)`), m.globalSkillFile];
+      record(
+        `Made ${ids.length === 1 ? items[0].name : `${ids.length} Orchestra skills`} available in ${harnessName(h)}, kept off. Orchestra still owns and updates ${ids.length === 1 ? "it" : "them"}.`,
+        files,
+        () => {
+          for (const i of items) { i.placement[h] = prevPlacement[i.id]; i.global[h] = null; }
+          setGlobals((g) => { const n = { ...g }; for (const id of ids) if (n[id]) n[id] = { ...n[id], [h]: null }; return n; });
+          setVersion((v) => v + 1);
+        },
+        m.effectNote,
+      );
+    },
+    [globals, record],
+  );
+
+  const fixOpenCodeDupes = useCallback(
+    (onRevert?: () => void) => {
+      const only = ITEMS.filter((i) => i.kind === "skill" && i.placement.claude !== "linked" && i.global.opencode !== null);
+      setDupesFixed(true);
+      record(
+        `Fixed duplicates in OpenCode: linked ${only.length} skills into OpenCode's own skills folder, then stopped OpenCode reading Claude Code's skills folder. Nothing was turned off.`,
+        [`~/.config/opencode/skills/ (${only.length} links)`, HARNESS_META.opencode.globalSkillFile],
+        () => { setDupesFixed(false); onRevert?.(); },
+        HARNESS_META.opencode.effectNote,
+      );
     },
     [record],
   );
@@ -228,11 +296,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       install,
       uninstall,
       activity,
+      undo,
+      logChange: record,
+      makeAvailable,
+      opencodeDupesFixed,
+      fixOpenCodeDupes,
       toast,
       dismissToast: () => setToast(null),
       notify: (text) => setToast({ id: ++seq.current, text }),
     }),
-    [version, get, set, setStorage, resetOverride, pinned, pin, unpin, install, uninstall, activity, toast],
+    [version, get, set, setStorage, resetOverride, pinned, pin, unpin, install, uninstall, activity, undo, record, makeAvailable, opencodeDupesFixed, fixOpenCodeDupes, toast],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

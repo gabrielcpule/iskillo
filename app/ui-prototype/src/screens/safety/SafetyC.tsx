@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Shell } from "../../Shell";
 import type { SafetyFixture } from "../../fixtures";
 import { Severity } from "../../ui";
-import { ExplainBody, useDecision, useExplain } from "./common";
+import { ExplainBody, canDoLevel, useDecision, useExplain } from "./common";
 import "./safety.css";
 import "./safetyC.css";
 
@@ -18,7 +18,7 @@ export function SafetyC({ fixture: fx }: { fixture: SafetyFixture }) {
   const highs = fx.findings.filter((f) => f.severity === "high").length;
   const stepFlag = [
     fx.inventory.some((i) => i.kind !== "Skill" && i.kind !== "File"),
-    fx.canDo.some((c) => c.level === "risky"),
+    fx.canDo.some((c) => canDoLevel(fx, c) === "high"),
     fx.findings.length > 0,
     fx.signals.some((s) => s.tone === "warn"),
     false,
@@ -66,10 +66,10 @@ export function SafetyC({ fixture: fx }: { fixture: SafetyFixture }) {
               <h2>Once it's turned on, it can</h2>
               <ul className="sfc-cando">
                 {fx.canDo.map((c) => (
-                  <li key={c.text} className={`is-${c.level}`}>
+                  <li key={c.text} className={`is-${canDoLevel(fx, c) === "high" ? "risky" : canDoLevel(fx, c) ? "notable" : "normal"}`}>
                     <span className="sfc-cando-mark" aria-hidden="true" />
                     <span>{c.text}</span>
-                    <span className="sr-only">({c.level})</span>
+                    <span className="sr-only">({canDoLevel(fx, c) ?? "expected"})</span>
                   </li>
                 ))}
               </ul>
@@ -123,7 +123,7 @@ export function SafetyC({ fixture: fx }: { fixture: SafetyFixture }) {
                     <label className={`sfc-choice ${choice === "off" ? "is-on" : ""}`}>
                       <input type="radio" name="sfc-choice" checked={choice === "off"} onChange={() => setChoice("off")} />
                       <span>
-                        <b>Install, turned off</b>{highs > 0 && <span className="sfc-rec">Recommended</span>}
+                        <b>Install, keep it off</b>{highs > 0 && <span className="sfc-rec">Recommended</span>}
                         <span className="muted">It's on your computer but your AI tools won't load it. Turn it on later from My setup.</span>
                       </span>
                     </label>
@@ -153,7 +153,7 @@ export function SafetyC({ fixture: fx }: { fixture: SafetyFixture }) {
               <button type="button" className="btn btn-primary" onClick={() => setStep(step + 1)}>Next: {STEPS[step + 1]}</button>
             ) : !d.done ? (
               <button type="button" className={`btn ${choice === "on" && highs ? "btn-danger" : "btn-primary"}`} disabled={choice === "on" && !d.canTurnOn} onClick={() => d.install(choice === "on")}>
-                {choice === "on" ? "Install and turn on" : "Install, turned off"}
+                {choice === "on" ? "Install and turn on" : "Install, keep it off"}
               </button>
             ) : null}
           </div>

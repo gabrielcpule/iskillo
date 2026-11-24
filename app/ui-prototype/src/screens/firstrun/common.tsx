@@ -8,8 +8,8 @@ import { HarnessShape } from "../../ui";
 export const DETECT_STEPS = [
   ...DETECTED.map((d) => `Found ${harnessName(d.id)} ${d.version}`),
   `Found ${UNSUPPORTED_HARNESSES.join(" and ")} (not supported yet)`,
-  `Read ${counts.skills} Skills, ${counts.mcp} MCP Servers, ${counts.plugins} Plugins`,
-  `Found ${PROJECTS.length} Projects`,
+  `Read ${counts.skills} skills, ${counts.mcp} MCP servers, ${counts.plugins} plugins`,
+  `Found ${PROJECTS.length} projects`,
   "Checked everything for warning signs",
 ];
 
@@ -32,13 +32,22 @@ export function useFixes() {
   const apply = (f: SetupFinding) => {
     setState((s) => ({ ...s, [f.id]: "fixed" }));
     if (f.id === "drift") {
-      // Real change in the Final flow: turn the drifted Skills off in Codex and OpenCode (undoable).
+      // Real change in the Final flow: turn the drifted skills off in Codex and OpenCode (undoable).
       const ids = store.items.filter((i) => i.kind === "skill" && store.get(i.id, "claude", "global").on === false && store.get(i.id, "codex", "global").on).map((i) => i.id);
       store.set(ids, "codex", "global", false);
       store.set(ids, "opencode", "global", false);
       return;
     }
-    store.notify(f.fix?.file === "No file changes" ? "Opened the steps." : `Done. A backup of ${f.fix?.file} was saved. You can undo this in Activity.`);
+    if (f.id === "dupes") {
+      store.fixOpenCodeDupes(() => setState((s) => ({ ...s, [f.id]: "open" })));
+      return;
+    }
+    if (f.fix?.file === "No file changes") {
+      store.notify("Opened the steps.");
+      return;
+    }
+    // Other fixes write a file: log them so Undo in the toast and in Activity really works.
+    store.logChange(`${f.fix?.label}.`, [f.fix!.file], () => setState((s) => ({ ...s, [f.id]: "open" })), "A backup was saved first.");
   };
   const skip = (f: SetupFinding) => setState((s) => ({ ...s, [f.id]: "skipped" }));
   const reopen = (f: SetupFinding) => setState((s) => ({ ...s, [f.id]: "open" }));
@@ -49,19 +58,19 @@ export function useFixes() {
 
 export const COUNT_TILES = [
   { n: counts.skills, label: "Skills", sub: `${counts.offInClaude} turned off in Claude Code` },
-  { n: counts.mcp, label: "MCP Servers", sub: "4 come from your claude.ai account" },
+  { n: counts.mcp, label: "MCP servers", sub: "4 come from your claude.ai account" },
   { n: counts.plugins, label: "Plugins", sub: "All in Claude Code" },
   { n: counts.bundles, label: "Bundles", sub: "headroom, RTK, graphify" },
   { n: PROJECTS.length, label: "Projects", sub: "Worktrees grouped, 1 missing hidden" },
 ];
 
-// AI tool x Skills / MCP Servers / Plugins, read live from the store so fixes show up.
+// AI tool x skills / MCP servers / plugins, read live from the store so fixes show up.
 const STATUS_KINDS = [
   { k: "skill", label: "Skills" },
-  { k: "mcp", label: "MCP Servers" },
+  { k: "mcp", label: "MCP servers" },
   { k: "plugin", label: "Plugins" },
 ] as const;
-export function ToolStatusTable({ compact, dupesFixed }: { compact?: boolean; dupesFixed?: boolean }) {
+export function ToolStatusTable({ compact, dupesFixed, withVersions }: { compact?: boolean; dupesFixed?: boolean; withVersions?: boolean }) {
   const store = useStore();
   return (
     <table className={`tst ${compact ? "is-compact" : ""}`}>
@@ -74,7 +83,10 @@ export function ToolStatusTable({ compact, dupesFixed }: { compact?: boolean; du
       <tbody>
         {HARNESSES.map((h) => (
           <tr key={h.id}>
-            <th scope="row"><span className="hlabel"><HarnessShape id={h.id} size={13} />{h.name}</span></th>
+            <th scope="row">
+              <span className="hlabel"><HarnessShape id={h.id} size={13} />{h.name}</span>
+              {withVersions && (() => { const d = DETECTED.find((x) => x.id === h.id)!; return <span className="tst-ver">Version {d.version}<span className="mono">{d.config}</span></span>; })()}
+            </th>
             {STATUS_KINDS.map((k) => {
               const avail = ITEMS.filter((i) => i.kind === k.k && i.global[h.id] !== null);
               const on = avail.filter((i) => store.get(i.id, h.id, "global").on).length;
@@ -86,7 +98,7 @@ export function ToolStatusTable({ compact, dupesFixed }: { compact?: boolean; du
                       <span className="tst-bar" aria-hidden="true"><span style={{ width: `${(on / avail.length) * 100}%` }} /></span>
                       <b>{on} on</b>
                       {off > 0 && <span className="muted">, {off} off</span>}
-                      {h.id === "opencode" && k.k === "skill" && !dupesFixed && <span className="tst-dupe">57 seen twice</span>}
+                      {h.id === "opencode" && k.k === "skill" && !(dupesFixed || store.opencodeDupesFixed) && <span className="tst-dupe">57 seen twice</span>}
                     </>
                   ) : (
                     <span className="muted">None</span>
@@ -104,7 +116,9 @@ export function ToolStatusTable({ compact, dupesFixed }: { compact?: boolean; du
 export const SEV_ORDER = { high: 0, medium: 1, low: 2, info: 3 } as const;
 export const sortedFindings = [...SETUP_FINDINGS].sort((a, b) => SEV_ORDER[a.severity] - SEV_ORDER[b.severity]);
 
-export function HomeBase({ setupSlot }: { setupSlot?: ReactNode }) {
+// compact (Final flow): the check results and the AI tool table carry the page, so the
+// separate tool cards and "Turned on now" go.
+export function HomeBase({ setupSlot, compact }: { setupSlot?: ReactNode; compact?: boolean }) {
   const store = useStore();
   const onCount = (h: HarnessId) => store.items.filter((i) => i.kind === "skill" && store.get(i.id, h, "global").on).length;
   return (
@@ -114,7 +128,7 @@ export function HomeBase({ setupSlot }: { setupSlot?: ReactNode }) {
         <p className="muted">Your AI tools and what they load.</p>
       </header>
       {setupSlot}
-      <section className="home-sec" aria-labelledby="home-tools">
+      {!compact && <section className="home-sec" aria-labelledby="home-tools">
         <h2 id="home-tools">AI tools on this computer</h2>
         <ul className="home-tools">
           {DETECTED.map((d) => (
@@ -131,10 +145,10 @@ export function HomeBase({ setupSlot }: { setupSlot?: ReactNode }) {
             </li>
           ))}
         </ul>
-      </section>
-      <div className="home-row">
+      </section>}
+      <div className={`home-row ${compact ? "is-two" : ""}`}>
         <section className="home-sec" aria-labelledby="home-projects">
-          <h2 id="home-projects">Recent Projects</h2>
+          <h2 id="home-projects">Recent projects</h2>
           <ul className="home-list">
             {PROJECTS.map((p) => (
               <li key={p.id}><b>{p.name}</b><span className="muted">{p.lastUsed}</span></li>
@@ -144,19 +158,19 @@ export function HomeBase({ setupSlot }: { setupSlot?: ReactNode }) {
         <section className="home-sec" aria-labelledby="home-updates">
           <h2 id="home-updates">Updates</h2>
           <ul className="home-list">
-            {["frontend-design", "firecrawl-scrape", "firecrawl-search", "vercel Plugin", "playwright-chromium"].map((u) => (
+            {["frontend-design", "firecrawl-scrape", "firecrawl-search", "vercel plugin", "playwright-chromium"].map((u) => (
               <li key={u}><b>{u}</b><span className="muted">Review changes</span></li>
             ))}
           </ul>
         </section>
-        <section className="home-sec" aria-labelledby="home-on">
+        {!compact && <section className="home-sec" aria-labelledby="home-on">
           <h2 id="home-on">Turned on now</h2>
           <ul className="home-list">
             {HARNESSES.map((h) => (
-              <li key={h.id}><span className="hlabel"><HarnessShape id={h.id} />{h.name}</span><span className="muted">{onCount(h.id)} Skills</span></li>
+              <li key={h.id}><span className="hlabel"><HarnessShape id={h.id} />{h.name}</span><span className="muted">{onCount(h.id)} skills</span></li>
             ))}
           </ul>
-        </section>
+        </section>}
       </div>
     </div>
   );

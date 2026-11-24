@@ -23,7 +23,7 @@ export const FINAL_PAGES: { key: Page; name: string; params?: NavParams }[] = [
 
 export function FinalApp({ page, params, go, firstRunSeen, setFirstRunSeen }: { page: Page; params: NavParams; go: Nav["go"]; firstRunSeen: boolean; setFirstRunSeen: (v: boolean) => void }) {
   const fixes = useFixes();
-  const [install, setInstall] = useState<null | { repo: "risky" | "clean"; on: boolean; ack: boolean }>(null);
+  const [install, setInstall] = useState<null | { repo: "risky" | "clean"; on: boolean }>(null);
   const nav: Nav = { page, params, go };
   const repo = params.repo ?? "risky";
   const closeInstall = useCallback(() => setInstall(null), []);
@@ -34,11 +34,11 @@ export function FinalApp({ page, params, go, firstRunSeen, setFirstRunSeen }: { 
       {page === "setup" && <ScopeA key={`setup-${params.highlight ?? ""}`} onOpenItem={(id) => go("detail", { item: id })} highlightId={params.highlight} />}
       {page === "detail" && <ItemDetail key={params.item} itemId={params.item} />}
       {page === "add" && <SearchAdd />}
-      {page === "safety" && <SafetyA key={repo} fixture={SAFETY[repo]} onInstall={(on, ack) => setInstall({ repo, on, ack })} />}
+      {page === "safety" && <SafetyA key={repo} fixture={SAFETY[repo]} onInstall={(on) => setInstall({ repo, on })} />}
       {page === "activity" && <ActivityPage />}
       {page === "updates" && <Placeholder active="updates" title="Updates" />}
       {page === "settings" && <Placeholder active="settings" title="Settings" />}
-      {install && <InstallDialog key={`${install.repo}-${install.on}`} fx={SAFETY[install.repo]} wantOn={install.on} riskAck={install.ack} onClose={closeInstall} />}
+      {install && <InstallDialog key={`${install.repo}-${install.on}`} fx={SAFETY[install.repo]} wantOn={install.on} onClose={closeInstall} />}
     </NavCtx.Provider>
   );
 }

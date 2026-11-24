@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Shell } from "../../Shell";
 import { BUNDLES, HARNESSES, ITEMS, MISSING_PROJECTS, PROJECTS, SOURCES, harnessName, type HarnessId, type ItemKind, type SourceId } from "../../fixtures";
 import { useStore, type ScopeKey } from "../../store";
-import { HarnessLabel, HarnessShape, Severity, StorageTag, Switch } from "../../ui";
+import { HarnessShape, SevIcon, Severity, StorageTag, Switch } from "../../ui";
 import { DEFAULT_FILTERS, KIND_TABS, filterItems, groupBySource, unavailableReason, type Filters } from "./common";
 import "./scopeA.css";
 
@@ -30,7 +30,7 @@ export function ScopeA({ onOpenItem, highlightId }: { onOpenItem?: (id: string) 
   const groups = groupBySource(items);
   const cols = f.harness === "all" ? HARNESSES : HARNESSES.filter((h) => h.id === f.harness);
   const project = PROJECTS.find((p) => p.id === scope);
-  const needsCount = ITEMS.filter((i) => (tab === "bundle" ? false : i.kind === tab) && (i.needsLook || i.update)).length;
+  const needsCount = ITEMS.filter((i) => (tab === "bundle" ? false : i.kind === tab) && i.needsLook).length;
 
   const toggleSel = (ids: string[], on: boolean) =>
     setSel((s) => {
@@ -67,18 +67,27 @@ export function ScopeA({ onOpenItem, highlightId }: { onOpenItem?: (id: string) 
             </div>
           ))}
           <p className="sa-missing">{MISSING_PROJECTS.length} missing folder hidden</p>
-          <button type="button" className="btn btn-quiet btn-sm">Add a Project folder</button>
+          <button type="button" className="btn btn-quiet btn-sm">Add a project folder</button>
         </aside>
 
         <section className="sa-body" aria-labelledby="sa-title">
           <header className="sa-head">
+            <label className="sa-scope-picker">
+              <span>Where</span>
+              <select className="select" value={scope} onChange={(e) => setScope(e.target.value)}>
+                <option value="global">Everywhere</option>
+                <optgroup label="Projects">
+                  {PROJECTS.map((p) => (<option key={p.id} value={p.id}>{p.name}</option>))}
+                </optgroup>
+              </select>
+            </label>
             <div>
               <h1 id="sa-title">{project ? project.name : "Everywhere"}</h1>
               <p className="muted">
                 {project ? (
-                  <>Changes here apply only in <span className="mono">{project.path}</span>. A dashed switch follows your Everywhere setting.</>
+                  <>Changes here apply only in this project. An outlined switch marked “from Everywhere” follows your Everywhere setting. <span className="sa-path mono">{project.path}</span></>
                 ) : (
-                  <>What each AI tool loads in every folder, unless a Project says otherwise.</>
+                  <>What each AI tool loads in every folder, unless a project says otherwise.</>
                 )}
               </p>
             </div>
@@ -125,11 +134,11 @@ export function ScopeA({ onOpenItem, highlightId }: { onOpenItem?: (id: string) 
               </label>
               {scope !== "global" && (
                 <button type="button" className="chip" aria-pressed={changedOnly} onClick={() => setChangedOnly(!changedOnly)}>
-                  Changed in this Project <span className="count">{changedCount}</span>
+                  Changed in this project <span className="count">{changedCount}</span>
                 </button>
               )}
-              <button type="button" className="chip" aria-pressed={f.needsLook} onClick={() => setF({ ...f, needsLook: !f.needsLook })}>
-                Needs a look <span className="count">{needsCount}</span>
+              <button type="button" className="chip chip-sev" aria-pressed={f.needsLook} onClick={() => setF({ ...f, needsLook: !f.needsLook })}>
+                <SevIcon level="medium" /> Has findings <span className="count">{needsCount}</span>
               </button>
             </div>
           )}
@@ -145,7 +154,7 @@ export function ScopeA({ onOpenItem, highlightId }: { onOpenItem?: (id: string) 
               </label>
               <button type="button" className="btn btn-sm btn-on" onClick={() => { store.set([...sel], bulkH, scope, true); setSel(new Set()); }}>Turn on</button>
               <button type="button" className="btn btn-sm" onClick={() => { store.set([...sel], bulkH, scope, false); setSel(new Set()); }}>Turn off</button>
-              {project && <span className="pill-note">{bulkH === "opencode" ? "Saved as Shared via git (OpenCode has no Just me)" : "Saved as Just me"}</span>}
+              {project && <span className="pill-note">{bulkH === "opencode" ? "Saved as Shared via git, because OpenCode has no Just me" : "Saved as Just me"}</span>}
               <button type="button" className="btn btn-sm btn-quiet" onClick={() => setSel(new Set())}>Clear selection</button>
             </div>
           )}
@@ -153,13 +162,14 @@ export function ScopeA({ onOpenItem, highlightId }: { onOpenItem?: (id: string) 
           {tab === "bundle" ? (
             <BundleList scope={scope} />
           ) : (
+            <div className="sa-table-wrap">
             <table className="sa-table">
               <thead>
                 <tr>
                   <th className="sa-c-check"><span className="sr-only">Select</span></th>
                   <th className="sa-c-name">Name</th>
                   {cols.map((h) => (
-                    <th key={h.id} className="sa-c-h"><HarnessLabel id={h.id} /></th>
+                    <th key={h.id} className="sa-c-h"><span className="htoken"><span className="htoken-tile"><HarnessShape id={h.id} /></span>{h.name}</span></th>
                   ))}
                   <th className="sa-c-note"><span className="sr-only">Notes</span></th>
                 </tr>
@@ -185,7 +195,9 @@ export function ScopeA({ onOpenItem, highlightId }: { onOpenItem?: (id: string) 
                         const avail = g.items.filter((i) => i.global[h.id] !== null && i.placement[h.id] !== "managed");
                         return (
                           <td key={h.id} className="sa-c-h">
-                            {avail.length ? (
+                            {!avail.length && h.id === "codex" && g.source === "orchestra" && g.items.every((i) => i.global.codex === null) ? (
+                              <button type="button" className="btn btn-sm" onClick={() => store.makeAvailable(g.items.map((i) => i.id), "codex")}>Make available in Codex</button>
+                            ) : avail.length ? (
                               <GroupSwitch groupLabel={g.label} itemIds={avail.map((i) => i.id)} kindLabel={tabLabel(tab, avail.length)} h={h.id} scope={scope} projectName={project?.name} />
                             ) : (
                               <span className="muted">{g.items.some((i) => i.global[h.id] !== null) ? "Managed elsewhere" : "Not available"}</span>
@@ -224,11 +236,12 @@ export function ScopeA({ onOpenItem, highlightId }: { onOpenItem?: (id: string) 
                                   </span>
                                 ) : (
                                   <div className="sa-cell">
-                                    <Switch size="sm" on={e.on} inherited={e.inherited && scope !== "global"} disabled={managed} label={`${i.name} in ${h.name}`} onChange={(v) => store.set([i.id], h.id, scope, v)} />
+                                    <Switch size="sm" on={e.on} inherited={e.inherited && scope !== "global"} disabled={managed} label={`${i.name} in ${h.name}${e.inherited && scope !== "global" ? ", from Everywhere" : ""}`} onChange={(v) => store.set([i.id], h.id, scope, v)} />
+                                    {e.inherited && scope !== "global" && <span className="sa-from" aria-hidden="true">from Everywhere</span>}
                                     {e.storage && (
                                       <span className="sa-override">
                                         <StorageTag storage={e.storage} />
-                                        <button type="button" className="sa-reset" onClick={() => store.resetOverride(i.id, h.id, scope)} aria-label={`Use Everywhere setting for ${i.name} in ${h.name}`}>Reset</button>
+                                        <button type="button" className="sa-reset" onClick={() => store.resetOverride(i.id, h.id, scope)} aria-label={`Use Everywhere setting for ${i.name} in ${h.name}`}>Use Everywhere setting</button>
                                       </span>
                                     )}
                                   </div>
@@ -237,9 +250,9 @@ export function ScopeA({ onOpenItem, highlightId }: { onOpenItem?: (id: string) 
                             );
                           })}
                           <td className="sa-c-note">
-                            {i.needsLook && <Severity level={i.needsLook.severity}>{i.needsLook.severity === "high" ? "High risk" : "Needs a look"}</Severity>}
+                            {i.needsLook && <Severity level={i.needsLook.severity} />}
                             {i.update && <span className="sa-update">Update</span>}
-                            {i.managedBy && i.placement.claude === "managed" && <span className="pill-note">Managed by {i.managedBy}</span>}
+                            {i.managedBy && i.placement.claude === "managed" && <span className="pill-note">{i.managedBy.startsWith("Plugin ") ? `Comes with the ${i.managedBy.slice(7)} plugin` : `Managed by ${i.managedBy}`}</span>}
                           </td>
                         </tr>
                       ))}
@@ -247,6 +260,7 @@ export function ScopeA({ onOpenItem, highlightId }: { onOpenItem?: (id: string) 
                 );
               })}
             </table>
+            </div>
           )}
           {tab !== "bundle" && items.length === 0 && <p className="sa-empty">Nothing matches these filters. Try All or clear the search.</p>}
         </section>
@@ -256,11 +270,11 @@ export function ScopeA({ onOpenItem, highlightId }: { onOpenItem?: (id: string) 
 }
 
 function tabLabel(tab: ItemKind | "bundle", n: number) {
-  const one = { skill: "Skill", mcp: "MCP Server", plugin: "Plugin", bundle: "Bundle" }[tab];
+  const one = { skill: "skill", mcp: "MCP server", plugin: "plugin", bundle: "bundle" }[tab];
   return n === 1 ? one : `${one}s`;
 }
 
-// Group-row control: a switch with a mixed state that turns every Item in the group on or off
+// Group-row control: a switch with a mixed state that turns every item in the group on or off
 // for one AI tool. Small, unmixed groups change at once; big or mixed groups confirm with the count first.
 const CONFIRM_OVER = 5;
 function GroupSwitch({ groupLabel, itemIds, kindLabel, h, scope, projectName }: { groupLabel: string; itemIds: string[]; kindLabel: string; h: HarnessId; scope: ScopeKey; projectName?: string }) {
