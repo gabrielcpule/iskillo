@@ -500,4 +500,34 @@ mod tests {
         let refused = turn(&iskillo, "folder/no-such", Harness::ClaudeCode, false);
         assert_eq!(refused, Err("there's no skill folder/no-such".to_owned()));
     }
+
+    #[test]
+    fn a_codex_switch_writes_config_toml_and_reaches_the_ui_as_a_toml_file() {
+        let home = FakeHome::builder().library().codex().build();
+        let original = std::fs::read_to_string(home.join(".codex/config.toml")).unwrap();
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+
+        let entry = turn(
+            &iskillo,
+            "npx-skills:acme-labs/agent-skills/release-notes",
+            Harness::Codex,
+            false,
+        )
+        .expect("turns off");
+        let sent = serde_json::to_value(&entry).expect("serializes");
+
+        let sep = std::path::MAIN_SEPARATOR;
+        assert_eq!(sent["steps"][0]["harness"], "codex");
+        assert_eq!(
+            sent["files"][0]["file"]["shown"],
+            format!("~{sep}.codex{sep}config.toml")
+        );
+        assert_eq!(sent["files"][0]["format"], "toml");
+        assert_eq!(sent["files"][0]["backup"], "backups/1/0-config.toml.before");
+        iskillo.undo(entry.id).expect("undoes");
+        assert_eq!(
+            std::fs::read_to_string(home.join(".codex/config.toml")).unwrap(),
+            original
+        );
+    }
 }

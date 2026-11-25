@@ -85,6 +85,12 @@ export const en = {
     switchLabel: (item: string, tool: string) => `${item} in ${tool}`,
     comesWithPlugin: (plugin: string) => `Comes with the ${plugin} plugin`,
     notSeen: (tool: string) => `${tool} doesn't load this`,
+    // Why an AI tool can't see a skill, for its dash and the row's note.
+    unseen: {
+      orchestraFolder: (tool: string) => `${tool} can't see Orchestra's folder`,
+      plugin: (tool: string, owner: string) => `${tool} can't use ${owner} plugins`,
+      onlyIn: (tool: string, folder: string) => `Only in ${folder}, which ${tool} doesn't read`,
+    },
     empty: "No skills found. Skills you add with npx skills, Orchestra or a plugin show up here.",
     loading: "Reading your skills…",
     outsideDesktopApp: "Your skills show when iskillo runs as the desktop app.",

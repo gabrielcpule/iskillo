@@ -77,6 +77,20 @@ test("Home counts the skills that are on in Claude Code, from the inventory", as
   await expect(page.getByRole("row", { name: /OpenCode/ }).getByRole("cell").first()).toHaveText("—Not counted yet");
 });
 
+test("Home counts the skills that are on in Codex too", async ({ page }) => {
+  const detection = structuredClone(DETECTION);
+  detection.harnesses[1] = { ...detection.harnesses[1], installed: true, config: [{ path: "/home/sam/.codex/config.toml", shown: "~/.codex/config.toml" }] };
+  const inventory = {
+    ...INVENTORY,
+    harnesses: ["claude", "codex"],
+    skills: INVENTORY.skills.map((group, i) => ({ ...group, counts: [...group.counts, { harness: "codex", on: i, of: 2, managedElsewhere: 0 }] })),
+  };
+  await fakeDesktopApp(page, detection, inventory);
+  await page.goto("/#/home");
+
+  await expect(page.getByRole("row", { name: /Codex/ }).getByRole("cell").first()).toHaveText("1 of 4 on");
+});
+
 const WCAG_A_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"];
 
 test("Home shows each AI tool with its version and config location", async ({ page }) => {

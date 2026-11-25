@@ -15,7 +15,7 @@ cargo test                                    # every test, all crates
 cargo clippy --all-targets -- -D warnings     # lint; CI fails on warnings
 cargo fmt --all                               # format; CI checks it
 cargo run -p iskillo-cli -- --version         # the developer CLI
-cargo run -p iskillo-cli -- list              # the Skills Claude Code loads everywhere, grouped by Source (--json too); reads only
+cargo run -p iskillo-cli -- list              # the Skills Claude Code and Codex load everywhere, grouped by Source (--json too); reads only
 cargo run -p iskillo-cli -- check <github-url> # Safety Check a repo (--json too); fetches the exact commit, runs nothing; rules in crates/iskillo-core/rules/safety/
 ```
 
@@ -39,7 +39,7 @@ pnpm test                                     # Playwright smoke + axe-core, aga
 - `app/src-tauri` (crate `iskillo-app`, in the Cargo workspace): the Tauri shell. Commands in `src/commands.rs` are thin wrappers over the core.
 - `app/ui`: React + TypeScript + Vite. Pages in `src/pages/`, one per rail entry; dialogs in `src/dialogs/`, all built on `components/Modal`; every UI string in `src/copy/en.ts`; Tauri calls only through `src/bridge/core.ts`. Tokens from the prototype in `src/styles/tokens.css`: light theme only, text ≥12px, no purple "AI" styling, no side-stripe accents.
 
-Never run a writing command (`iskillo off|on|undo`, the app's switches) against your real home while developing. For a manual check, point the CLI at a throwaway home: `env -i HOME=/tmp/some-fake-home target/debug/iskillo off <skill>` (with `XDG_DATA_HOME` unset, iskillo's data folder lands inside that home too).
+Never run a writing command (`iskillo off|on|undo`, the app's switches) against your real home while developing. For a manual check, point the CLI at a throwaway home: `env -i HOME=/tmp/some-fake-home target/debug/iskillo off <skill> [--tool codex]` (with `XDG_DATA_HOME` unset, iskillo's data folder lands inside that home too).
 
 Core tests drive the facade against a `FakeHome` with `Environment::stand_in(home.path())` and check files on disk and returned values, never internal calls. No test may reach the network or run a Harness. CI (`.github/workflows/ci.yml`) runs fmt, build, test and clippy on Linux, macOS and Windows for every push and pull request, plus a UI job (typecheck, build, Playwright + axe-core) on Linux. UI tests run in a browser and stand in for Tauri's IPC where they need a command. The Safety Check tests answer from `app/ui/tests/fixtures/*.json`, which are exactly what the commands return for `FakeRepo::known_risky()` / `known_clean()`; after changing the engine or the commands, regenerate them with `UPDATE_UI_FIXTURES=1 cargo test -p iskillo-app --test ui_fixtures` (that test fails when they drift).
 

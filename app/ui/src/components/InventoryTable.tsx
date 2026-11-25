@@ -104,7 +104,7 @@ function Group({ group, harnesses, open, onToggle, onTurn, pending }: { group: S
         </th>
         {harnesses.map((h) => (
           <td key={h} className="setup-c-h">
-            <GroupState count={group.counts.find((c) => c.harness === h)} />
+            <GroupState count={group.counts.find((c) => c.harness === h)} unseen={group.items[0] && unseenWords(group.items[0], h)} />
           </td>
         ))}
         <td className="setup-c-note" />
@@ -115,11 +115,18 @@ function Group({ group, harnesses, open, onToggle, onTurn, pending }: { group: S
 }
 
 /** "x of y on", with a read-only group switch: on, off or mixed. */
-function GroupState({ count }: { count: GroupCount | undefined }) {
+function GroupState({ count, unseen }: { count: GroupCount | undefined; unseen?: string }) {
   if (!count || (count.of === 0 && count.managedElsewhere > 0)) {
     return <span className="muted setup-managed">{copy.setup.managedElsewhere}</span>;
   }
-  if (count.of === 0) return <span className="muted">–</span>;
+  if (count.of === 0) {
+    return (
+      <span className="muted setup-na" title={unseen}>
+        <span aria-hidden="true">–</span>
+        {unseen && <span className="sr-only">{unseen}</span>}
+      </span>
+    );
+  }
   const state = count.on === count.of ? "on" : count.on === 0 ? "off" : "mixed";
   return (
     <span className={`setup-gs is-${state}`}>
@@ -149,9 +156,40 @@ function Row({ item, source, harnesses, onTurn, pending }: { item: InventoryItem
           <Cell item={item} harness={h} entry={item.harnesses.find((e) => e.harness === h)} onTurn={onTurn} busy={pending?.has(switchKey(item.id, h)) ?? false} />
         </td>
       ))}
-      <td className="setup-c-note">{managed && source.kind === "plugin" && <span className="pill-note">{copy.setup.comesWithPlugin(source.plugin)}</span>}</td>
+      <td className="setup-c-note">
+        {managed && source.kind === "plugin" && <span className="pill-note">{copy.setup.comesWithPlugin(source.plugin)}</span>}
+        {/* Each tool's dash already says why to screen readers; this is the same note, visible. */}
+        {harnesses.some((h) => !item.harnesses.some((e) => e.harness === h)) && (
+          <span className="setup-unseen" aria-hidden="true">
+            {harnesses
+              .filter((h) => !item.harnesses.some((e) => e.harness === h))
+              .map((h) => (
+                <span key={h} className="pill-note">
+                  {unseenWords(item, h)}
+                </span>
+              ))}
+          </span>
+        )}
+      </td>
     </tr>
   );
+}
+
+/** Why `harness` can't see `item`, in plain words. */
+function unseenWords(item: InventoryItem, harness: HarnessId): string {
+  const tool = copy.harness[harness];
+  const reason = item.unseen?.find((u) => u.harness === harness)?.reason;
+  const words = copy.setup.unseen;
+  switch (reason?.kind) {
+    case "orchestraFolder":
+      return words.orchestraFolder(tool);
+    case "plugin":
+      return words.plugin(tool, copy.harness[reason.harness]);
+    case "onlyIn":
+      return words.onlyIn(tool, reason.folder.shown);
+    default:
+      return copy.setup.notSeen(tool);
+  }
 }
 
 /**
@@ -164,10 +202,11 @@ function Row({ item, source, harnesses, onTurn, pending }: { item: InventoryItem
 function Cell({ item, harness, entry, onTurn, busy }: { item: InventoryItem; harness: HarnessId; entry: HarnessEntry | undefined; onTurn?: OnTurn; busy: boolean }) {
   const tool = copy.harness[harness];
   if (!entry) {
+    const why = unseenWords(item, harness);
     return (
-      <span className="setup-na">
+      <span className="setup-na" title={why}>
         <span aria-hidden="true">–</span>
-        <span className="sr-only">{copy.setup.notSeen(tool)}</span>
+        <span className="sr-only">{why}</span>
       </span>
     );
   }

@@ -95,6 +95,19 @@ export interface InventoryItem {
   folder: ShownPath;
   /** One entry per AI tool that sees it. */
   harnesses: HarnessEntry[];
+  /** For each AI tool with a column but no entry, why it can't see this item. */
+  unseen: Unseen[];
+}
+
+/** Why an AI tool can't see an item (worded by copy.setup.unseen). */
+export type UnseenReason =
+  | { kind: "orchestraFolder" }
+  | { kind: "plugin"; harness: HarnessId }
+  | { kind: "onlyIn"; folder: ShownPath };
+
+export interface Unseen {
+  harness: HarnessId;
+  reason: UnseenReason;
 }
 
 /** "x of y on" for one AI tool. Items managed elsewhere are counted on their own. */
@@ -205,7 +218,7 @@ export interface Step {
 /** A file an Activity entry wrote. */
 export interface ActivityFile {
   file: ShownPath;
-  format: "json";
+  format: "json" | "toml";
   /** Backup of the file from before the change, relative to iskillo's data folder; null if the change created it. */
   backup: string | null;
   /** The file as the change left it, relative to iskillo's data folder. */
