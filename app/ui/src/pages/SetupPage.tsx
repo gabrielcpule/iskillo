@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { listInventory, listProjects, pinProject, type Inventory, type Project, type Projects } from "../bridge/core";
 import { useChanges } from "../changes";
 import { InventoryTable, switchKey, type OnFollowEverywhere, type OnTurn } from "../components/InventoryTable";
+import { McpTable, type OnTurnMcp } from "../components/McpTable";
 import { copy } from "../copy";
 import { AddProjectDialog } from "../dialogs/AddProjectDialog";
 import { NotBuiltYet, PageFrame } from "../shell/PageFrame";
@@ -46,6 +47,7 @@ export function SetupPage() {
     );
   };
   const onTurn: OnTurn = (item, harness, on, from) => busy(switchKey(item.id, harness), changes.turn(item.id, harness, on, from, project));
+  const onTurnMcp: OnTurnMcp = (server, harness, on, from) => busy(switchKey(server.id, harness), changes.turnMcp(server.id, harness, on, from, project));
   const onFollowEverywhere: OnFollowEverywhere = (item, harness, from) => {
     if (!project) return;
     // The button goes away with the exception: focus moves to the switch next to it.
@@ -57,6 +59,7 @@ export function SetupPage() {
   const list = projects.state === "found" ? projects.projects.projects : [];
   const current = list.find((p) => p.folder.path === project) ?? null;
   const skillCount = loaded.state === "found" ? loaded.inventory.skills.reduce((n, g) => n + g.items.length, 0) : null;
+  const mcpCount = loaded.state === "found" && loaded.inventory.mcpServers ? loaded.inventory.mcpServers.reduce((n, g) => n + g.items.length, 0) : null;
   const harnesses = loaded.state === "found" ? loaded.inventory.harnesses : [];
   const pin = (p: Project) => void pinProject(p.folder.path, !p.pinned).then((found) => setProjects({ state: "found", projects: found }));
 
@@ -135,18 +138,18 @@ export function SetupPage() {
                   </span>
                   {copy.setup.legend}
                 </p>
-                {harnesses.includes("codex") && <p className="setup-notice">{copy.setup.codexNotice}</p>}
-                {harnesses.includes("opencode") && <p className="setup-notice">{copy.setup.opencodeNotice}</p>}
+                {tab === "skills" && harnesses.includes("codex") && <p className="setup-notice">{copy.setup.codexNotice}</p>}
+                {tab === "skills" && harnesses.includes("opencode") && <p className="setup-notice">{copy.setup.opencodeNotice}</p>}
               </>
             ) : (
               <p className="muted">{copy.setup.everywhereLede}</p>
             )}
           </header>
 
-          <Tabs current={tab} onChange={setTab} skillCount={skillCount} />
+          <Tabs current={tab} onChange={setTab} counts={{ skills: skillCount, mcp: mcpCount }} />
 
           <div role="tabpanel" id={`setup-panel-${tab}`} aria-labelledby={`setup-tab-${tab}`} className="setup-panel">
-            {tab !== "skills" ? (
+            {tab !== "skills" && tab !== "mcp" ? (
               <NotBuiltYet />
             ) : (
               <>
@@ -161,9 +164,10 @@ export function SetupPage() {
                     {copy.setup.failed(loaded.reason)}
                   </p>
                 )}
-                {loaded.state === "found" && (
+                {loaded.state === "found" && tab === "skills" && (
                   <InventoryTable key={project ?? EVERYWHERE} inventory={loaded.inventory} onTurn={onTurn} onFollowEverywhere={project ? onFollowEverywhere : undefined} pending={pending} />
                 )}
+                {loaded.state === "found" && tab === "mcp" && <McpTable key={project ?? EVERYWHERE} inventory={loaded.inventory} onTurn={onTurnMcp} pending={pending} />}
               </>
             )}
           </div>
@@ -194,7 +198,7 @@ function PinIcon() {
 }
 
 /** Tabs per kind of item, with arrow-key movement between them. */
-function Tabs({ current, onChange, skillCount }: { current: Tab; onChange: (tab: Tab) => void; skillCount: number | null }) {
+function Tabs({ current, onChange, counts }: { current: Tab; onChange: (tab: Tab) => void; counts: Partial<Record<Tab, number | null>> }) {
   const refs = useRef<Record<Tab, HTMLButtonElement | null>>({ skills: null, mcp: null, plugins: null, bundles: null });
   const onKeyDown = (event: KeyboardEvent) => {
     const at = TABS.indexOf(current);
@@ -227,7 +231,7 @@ function Tabs({ current, onChange, skillCount }: { current: Tab; onChange: (tab:
           onClick={() => onChange(tab)}
         >
           {copy.setup.tabs[tab]}
-          {tab === "skills" && skillCount !== null && <span className="count">{skillCount}</span>}
+          {counts[tab] != null && <span className="count">{counts[tab]}</span>}
         </button>
       ))}
     </div>

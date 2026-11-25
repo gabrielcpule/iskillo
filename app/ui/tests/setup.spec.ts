@@ -144,6 +144,9 @@ test("the other tabs aren't built yet, and arrow keys move between tabs", async 
   const mcp = page.getByRole("tab", { name: "MCP servers" });
   await expect(mcp).toBeFocused();
   await expect(mcp).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tabpanel")).toContainText("No MCP servers found.");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "Plugins" })).toBeFocused();
   await expect(page.getByRole("tabpanel")).toContainText("Nothing here yet");
 });
 
