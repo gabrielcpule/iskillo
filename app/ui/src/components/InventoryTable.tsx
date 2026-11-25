@@ -7,12 +7,21 @@ import { HarnessShape } from "./HarnessShape";
 /** Groups bigger than this start collapsed, so 150 skills still read at a glance. */
 const COLLAPSE_OVER = 20;
 
+/** Turns `item` on or off in `harness`; `from` is the switch that asked. */
+export type OnTurn = (item: InventoryItem, harness: HarnessId, on: boolean, from: HTMLElement) => void;
+
+/** The key of one switch: an item in one AI tool. */
+export function switchKey(itemId: string, harness: HarnessId): string {
+  return `${itemId}|${harness}`;
+}
+
 /**
  * The switchboard list: items grouped by Source, one column per AI tool.
  * Each group row says "x of y on" per AI tool and folds open or closed.
- * Read only for now: switches show state but don't change it yet.
+ * Each item's switch turns it on or off; items managed elsewhere show their
+ * state but can't be switched here. Group switches are read only for now.
  */
-export function InventoryTable({ inventory }: { inventory: Inventory }) {
+export function InventoryTable({ inventory, onTurn, pending }: { inventory: Inventory; onTurn?: OnTurn; pending?: ReadonlySet<string> }) {
   const groups = inventory.skills;
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(groups.filter((g) => g.items.length > COLLAPSE_OVER).map((g) => g.id)));
   const toggle = (id: string) =>
@@ -34,7 +43,7 @@ export function InventoryTable({ inventory }: { inventory: Inventory }) {
 
   return (
     <>
-      <p className="setup-readonly muted">{copy.setup.readOnly}</p>
+      {onTurn && <p className="setup-hint muted">{copy.setup.switchHint}</p>}
       <div className="setup-table-wrap">
         <table className="setup-table">
           <thead>
@@ -58,7 +67,7 @@ export function InventoryTable({ inventory }: { inventory: Inventory }) {
             </tr>
           </thead>
           {groups.map((group) => (
-            <Group key={group.id} group={group} harnesses={inventory.harnesses} open={!collapsed.has(group.id)} onToggle={() => toggle(group.id)} />
+            <Group key={group.id} group={group} harnesses={inventory.harnesses} open={!collapsed.has(group.id)} onToggle={() => toggle(group.id)} onTurn={onTurn} pending={pending} />
           ))}
         </table>
       </div>
@@ -67,7 +76,7 @@ export function InventoryTable({ inventory }: { inventory: Inventory }) {
   );
 }
 
-function Group({ group, harnesses, open, onToggle }: { group: SourceGroup; harnesses: HarnessId[]; open: boolean; onToggle: () => void }) {
+function Group({ group, harnesses, open, onToggle, onTurn, pending }: { group: SourceGroup; harnesses: HarnessId[]; open: boolean; onToggle: () => void; onTurn?: OnTurn; pending?: ReadonlySet<string> }) {
   const { label, detail } = sourceWords(group.source);
   return (
     <tbody>
@@ -100,7 +109,7 @@ function Group({ group, harnesses, open, onToggle }: { group: SourceGroup; harne
         ))}
         <td className="setup-c-note" />
       </tr>
-      {open && group.items.map((item) => <Row key={item.id} item={item} source={group.source} harnesses={harnesses} />)}
+      {open && group.items.map((item) => <Row key={item.id} item={item} source={group.source} harnesses={harnesses} onTurn={onTurn} pending={pending} />)}
     </tbody>
   );
 }
@@ -122,7 +131,7 @@ function GroupState({ count }: { count: GroupCount | undefined }) {
   );
 }
 
-function Row({ item, source, harnesses }: { item: InventoryItem; source: Source; harnesses: HarnessId[] }) {
+function Row({ item, source, harnesses, onTurn, pending }: { item: InventoryItem; source: Source; harnesses: HarnessId[]; onTurn?: OnTurn; pending?: ReadonlySet<string> }) {
   const description = [item.category && categoryWords(item.category), item.description].filter(Boolean).join(" · ");
   const managed = item.harnesses.some((e) => e.placement === "managedElsewhere");
   return (
@@ -137,7 +146,7 @@ function Row({ item, source, harnesses }: { item: InventoryItem; source: Source;
       </td>
       {harnesses.map((h) => (
         <td key={h} className="setup-c-h">
-          <Cell item={item} harness={h} entry={item.harnesses.find((e) => e.harness === h)} />
+          <Cell item={item} harness={h} entry={item.harnesses.find((e) => e.harness === h)} onTurn={onTurn} busy={pending?.has(switchKey(item.id, h)) ?? false} />
         </td>
       ))}
       <td className="setup-c-note">{managed && source.kind === "plugin" && <span className="pill-note">{copy.setup.comesWithPlugin(source.plugin)}</span>}</td>
@@ -146,10 +155,13 @@ function Row({ item, source, harnesses }: { item: InventoryItem; source: Source;
 }
 
 /**
- * One item in one AI tool: a switch showing its state. Not switchable yet, so
- * it's announced as unavailable but stays readable (no greying out).
+ * One item in one AI tool: a switch showing its state. Pressing it turns the
+ * item on or off. An item managed elsewhere (or a table without `onTurn`)
+ * can't be switched here, so its switch is announced as unavailable but stays
+ * readable (no greying out). While a change is being written the switch is
+ * busy and ignores presses.
  */
-function Cell({ item, harness, entry }: { item: InventoryItem; harness: HarnessId; entry: HarnessEntry | undefined }) {
+function Cell({ item, harness, entry, onTurn, busy }: { item: InventoryItem; harness: HarnessId; entry: HarnessEntry | undefined; onTurn?: OnTurn; busy: boolean }) {
   const tool = copy.harness[harness];
   if (!entry) {
     return (
@@ -160,15 +172,40 @@ function Cell({ item, harness, entry }: { item: InventoryItem; harness: HarnessI
     );
   }
   const on = entry.state === "on";
+  if (!onTurn || entry.placement === "managedElsewhere") {
+    return (
+      <button type="button" role="switch" aria-checked={on} aria-disabled="true" aria-label={copy.setup.switchLabel(item.name, tool)} className="switch switch-sm is-readonly">
+        <SwitchFace on={on} />
+      </button>
+    );
+  }
   return (
-    <button type="button" role="switch" aria-checked={on} aria-disabled="true" aria-label={copy.setup.switchLabel(item.name, tool)} className="switch switch-sm is-readonly">
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-busy={busy || undefined}
+      aria-label={copy.setup.switchLabel(item.name, tool)}
+      className={`switch switch-sm${busy ? " is-busy" : ""}`}
+      onClick={(event) => {
+        if (!busy) onTurn(item, harness, !on, event.currentTarget);
+      }}
+    >
+      <SwitchFace on={on} />
+    </button>
+  );
+}
+
+function SwitchFace({ on }: { on: boolean }) {
+  return (
+    <>
       <span className="switch-track">
         <span className="switch-thumb" />
       </span>
       <span className="switch-text" aria-hidden="true">
         {on ? copy.setup.on : copy.setup.off}
       </span>
-    </button>
+    </>
   );
 }
 

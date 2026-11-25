@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { listInventory, type Inventory } from "../bridge/core";
-import { InventoryTable } from "../components/InventoryTable";
+import { useChanges } from "../changes";
+import { InventoryTable, switchKey, type OnTurn } from "../components/InventoryTable";
 import { copy } from "../copy";
 import { NotBuiltYet, PageFrame } from "../shell/PageFrame";
 
@@ -16,11 +17,25 @@ const TABS: readonly Tab[] = ["skills", "mcp", "plugins", "bundles"];
 /**
  * My setup (Scope view A, the switchboard list): a Where column, tabs per
  * kind of item, and the items grouped by Source with one column per AI tool.
- * So far: Everywhere, Skills, Claude Code, read only.
+ * So far: Everywhere, Skills, Claude Code. Each item's switch turns it on or
+ * off through the core; the toast offers Undo.
  */
 export function SetupPage() {
-  const loaded = useInventory();
+  const changes = useChanges();
+  const loaded = useInventory(changes.version);
   const [tab, setTab] = useState<Tab>("skills");
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
+  const onTurn: OnTurn = (item, harness, on, from) => {
+    const key = switchKey(item.id, harness);
+    setPending((now) => new Set(now).add(key));
+    void changes.turn(item.id, harness, on, from).finally(() =>
+      setPending((now) => {
+        const next = new Set(now);
+        next.delete(key);
+        return next;
+      }),
+    );
+  };
   const skillCount = loaded.state === "found" ? loaded.inventory.skills.reduce((n, g) => n + g.items.length, 0) : null;
 
   return (
@@ -64,7 +79,7 @@ export function SetupPage() {
                     {copy.setup.failed(loaded.reason)}
                   </p>
                 )}
-                {loaded.state === "found" && <InventoryTable inventory={loaded.inventory} />}
+                {loaded.state === "found" && <InventoryTable inventory={loaded.inventory} onTurn={onTurn} pending={pending} />}
               </>
             )}
           </div>
@@ -115,8 +130,12 @@ function Tabs({ current, onChange, skillCount }: { current: Tab; onChange: (tab:
   );
 }
 
-/** Asks the core for the inventory, once per visit to My setup. */
-function useInventory(): Loaded {
+/**
+ * Asks the core for the inventory on each visit to My setup, and again after
+ * every change (`version`). A re-read keeps the table on screen, so focus
+ * stays on the switch that was pressed.
+ */
+function useInventory(version: number): Loaded {
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
   useEffect(() => {
     let current = true;
@@ -127,6 +146,6 @@ function useInventory(): Loaded {
     return () => {
       current = false;
     };
-  }, []);
+  }, [version]);
   return loaded;
 }
