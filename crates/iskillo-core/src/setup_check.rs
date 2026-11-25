@@ -546,22 +546,26 @@ fn and_list(harnesses: &[Harness]) -> String {
 /// apply to what's already installed.
 fn rule_findings(home: &Path, inventory: &Inventory) -> (Vec<SetupFinding>, usize) {
     let rules = rules::RuleSet::builtin();
-    let mut roots: Vec<(PathBuf, &Item)> = Vec::new();
+    // Each folder to scan, the Item it's for, and the name to show: a
+    // Plugin's, for a Plugin (it turns its Skills on and off).
+    let mut roots: Vec<(PathBuf, &Item, &str)> = Vec::new();
     for group in &inventory.skills {
         for item in &group.items {
-            let root = match group.source {
-                Source::Plugin { .. } => {
-                    plugin_root(&item.folder.path).unwrap_or_else(|| item.folder.path.clone())
-                }
-                _ => item.folder.path.clone(),
+            let (root, name) = match &group.source {
+                Source::Plugin { plugin, .. } => (
+                    plugin_root(&item.folder.path).unwrap_or_else(|| item.folder.path.clone()),
+                    plugin.as_str(),
+                ),
+                _ => (item.folder.path.clone(), item.name.as_str()),
             };
-            if !roots.iter().any(|(r, _)| *r == root) {
-                roots.push((root, item));
+            if !roots.iter().any(|(r, _, _)| *r == root) {
+                roots.push((root, item, name));
             }
         }
     }
-    let mut findings = Vec::new();
-    for (root, item) in &roots {
+    let mut findings: Vec<SetupFinding> = Vec::new();
+    let mut folded: Vec<String> = Vec::new();
+    for (root, item, name) in &roots {
         let Ok(tree) = Tree::read(root) else {
             continue;
         };
@@ -578,7 +582,7 @@ fn rule_findings(home: &Path, inventory: &Inventory) -> (Vec<SetupFinding>, usiz
                 .as_ref()
                 .map(|l| format!("{}:{}", l.file, l.line.unwrap_or(0)))
                 .unwrap_or_default();
-            findings.push(SetupFinding {
+            let new = SetupFinding {
                 id: format!("rule:{}:{}:{place}", item.id, finding.behaviour),
                 severity: finding.severity,
                 title: finding.title,
@@ -586,7 +590,7 @@ fn rule_findings(home: &Path, inventory: &Inventory) -> (Vec<SetupFinding>, usiz
                 harnesses: item.harnesses.iter().map(|e| e.harness).collect(),
                 item: Some(ItemRef {
                     id: item.id.clone(),
-                    name: item.name.clone(),
+                    name: (*name).to_owned(),
                 }),
                 location: finding.location.as_ref().map(at),
                 also_in: finding.also_in.iter().map(at).collect(),
@@ -594,10 +598,52 @@ fn rule_findings(home: &Path, inventory: &Inventory) -> (Vec<SetupFinding>, usiz
                     behaviour: finding.behaviour,
                 },
                 fix: None,
-            });
+            };
+            if let Some(id) = fold_info(&mut findings, new)
+                && !folded.contains(&id)
+            {
+                folded.push(id);
+            }
+        }
+    }
+    for finding in findings.iter_mut().filter(|f| folded.contains(&f.id)) {
+        let mut files: Vec<&Path> = finding
+            .location
+            .iter()
+            .chain(&finding.also_in)
+            .map(|l| l.file.path.as_path())
+            .collect();
+        files.sort();
+        files.dedup();
+        let places = files.len();
+        if places > 1 {
+            finding.title = format!("{} ({places} skills)", finding.title);
         }
     }
     (findings, roots.len())
+}
+
+/// Adds `new` to `findings`. An Info Finding the same as one already there
+/// (same rule, same words) joins it as another place instead: worth knowing
+/// once, not once per Skill. Returns the id of the Finding it joined.
+fn fold_info(findings: &mut Vec<SetupFinding>, new: SetupFinding) -> Option<String> {
+    if new.severity == Severity::Info
+        && let Some(same) = findings
+            .iter_mut()
+            .find(|f| f.kind == new.kind && f.title == new.title && f.severity == new.severity)
+    {
+        same.also_in.extend(new.location);
+        same.also_in.extend(new.also_in);
+        for harness in new.harnesses {
+            if !same.harnesses.contains(&harness) {
+                same.harnesses.push(harness);
+            }
+        }
+        same.harnesses.sort();
+        return Some(same.id.clone());
+    }
+    findings.push(new);
+    None
 }
 
 /// The Plugin folder (with `.claude-plugin/plugin.json`) a Plugin's Skill

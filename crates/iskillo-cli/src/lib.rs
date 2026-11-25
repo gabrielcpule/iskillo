@@ -5,6 +5,7 @@
 //! passed in, so tests can drive it over the core's stand-ins.
 
 mod activity;
+mod check_setup;
 mod list;
 mod projects;
 mod render;
@@ -33,6 +34,14 @@ enum Command {
         /// https://github.com/owner/repo/tree/main/skills/name
         url: String,
         /// Print the full Safety Report as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Check my setup: run the Safety Check's rules over everything already
+    /// installed, and look for AI tools that disagree, skills seen twice,
+    /// leftover folders and broken links. Reads only; changes nothing.
+    CheckSetup {
+        /// Print the findings as JSON.
         #[arg(long)]
         json: bool,
     },
@@ -199,6 +208,17 @@ where
                     1
                 }
             }
+        }
+        Command::CheckSetup { json } => {
+            let check = iskillo.check_my_setup();
+            let written = if json {
+                serde_json::to_string_pretty(&check)
+                    .map_err(std::io::Error::other)
+                    .and_then(|text| writeln!(out, "{text}"))
+            } else {
+                check_setup::render(out, &check)
+            };
+            finish(written, err)
         }
         Command::Tools => match tools::render(out, &iskillo.detect_harnesses()) {
             Ok(()) => 0,

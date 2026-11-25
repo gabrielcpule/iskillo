@@ -354,7 +354,48 @@ fn a_plugins_skill_brings_the_whole_plugin_into_the_scan() {
     assert_eq!(in_hook.severity, Severity::HighRisk);
     assert_eq!(
         in_hook.item.as_ref().map(|i| i.name.as_str()),
-        Some("write-commit")
+        Some("commit-helper"),
+        "named after the plugin, which turns it on and off"
+    );
+}
+
+#[test]
+fn the_same_info_finding_in_several_skills_is_one_finding_listing_every_place() {
+    let home = FakeHome::machine();
+    for name in ["alpha", "beta"] {
+        home.write(
+            &format!(".claude/skills/{name}/SKILL.md"),
+            &format!("---\nname: {name}\nallowed-tools: Read, Grep\n---\n"),
+        );
+    }
+    let iskillo = open(&home);
+
+    let check = iskillo.check_my_setup();
+
+    let info: Vec<_> = check
+        .findings
+        .iter()
+        .filter(|f| {
+            f.kind
+                == SetupFindingKind::Rule {
+                    behaviour: "opencode-ignores-allowed-tools".into(),
+                }
+        })
+        .collect();
+    assert_eq!(info.len(), 1, "{info:#?}");
+    assert_eq!(info[0].title, "In OpenCode it can use any tool (2 skills)");
+    let places: Vec<&str> = info[0]
+        .location
+        .iter()
+        .chain(&info[0].also_in)
+        .map(|l| l.file.shown.as_str())
+        .collect();
+    assert_eq!(
+        places,
+        [
+            "~/.claude/skills/alpha/SKILL.md",
+            "~/.claude/skills/beta/SKILL.md"
+        ]
     );
 }
 
