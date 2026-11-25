@@ -1,0 +1,16 @@
+[package]
+name = "iskillo-cli"
+description = "Developer command line for iskillo, a thin layer over iskillo-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "iskillo"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
+iskillo-core.workspace = true

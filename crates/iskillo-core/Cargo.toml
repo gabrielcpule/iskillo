@@ -1,0 +1,10 @@
+[package]
+name = "iskillo-core"
+description = "All of iskillo's domain logic, behind one facade"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]

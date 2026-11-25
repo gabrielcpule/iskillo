@@ -1,0 +1,3 @@
+# Keep LF everywhere, including on Windows checkouts, so fixture bytes and
+# format-preservation tests behave the same on every OS.
+* text=auto eol=lf
