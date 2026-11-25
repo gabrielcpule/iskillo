@@ -7,7 +7,7 @@ use iskillo_core::safety::{FileContents, ReadFileError};
 use iskillo_core::{CheckError, CheckedCopy, Iskillo, SafetyReport, SourceError};
 use serde::Serialize;
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// How many checks (and their copies) are kept at once.
 pub const KEPT_CHECKS: usize = 8;
@@ -109,7 +109,7 @@ pub struct Checks {
 #[derive(Default)]
 struct Kept {
     next: u64,
-    copies: VecDeque<(String, CheckedCopy)>,
+    copies: VecDeque<(String, Arc<CheckedCopy>)>,
 }
 
 impl Checks {
@@ -123,7 +123,7 @@ impl Checks {
         let mut kept = self.lock();
         kept.next += 1;
         let id = format!("check-{}", kept.next);
-        kept.copies.push_back((id.clone(), check.copy));
+        kept.copies.push_back((id.clone(), Arc::new(check.copy)));
         while kept.copies.len() > KEPT_CHECKS {
             kept.copies.pop_front();
         }
@@ -141,13 +141,22 @@ impl Checks {
             .map_err(ReadFailure::from)
     }
 
-    /// Runs `f` on the copy of check `id`, if it's still kept.
+    /// Runs `f` on the copy of check `id`, if it's still kept. The list isn't
+    /// held while `f` runs.
     pub fn with_copy<R>(&self, id: &str, f: impl FnOnce(&CheckedCopy) -> R) -> Option<R> {
+        self.copy(id).map(|copy| f(&copy))
+    }
+
+    /// The copy of check `id`, if it's still kept, held apart from the list,
+    /// for long work (Explain this) that mustn't block other commands. Its
+    /// folder lives until the last holder lets go, even if the check is
+    /// dropped from the list meanwhile.
+    pub fn copy(&self, id: &str) -> Option<Arc<CheckedCopy>> {
         let kept = self.lock();
         kept.copies
             .iter()
             .find(|(kept_id, _)| kept_id == id)
-            .map(|(_, copy)| f(copy))
+            .map(|(_, copy)| Arc::clone(copy))
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Kept> {
