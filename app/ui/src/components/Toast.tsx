@@ -86,6 +86,11 @@ function Body({ toast, onUndo, onDismiss }: { toast: ToastMessage; onUndo: (id: 
           {copy.toast.undo}
         </button>
       )}
+      {toast.kind === "failed" && toast.action && (
+        <button type="button" className="toast-undo" onClick={toast.action.run}>
+          {toast.action.label}
+        </button>
+      )}
       <button type="button" className="toast-x" aria-label={copy.toast.dismiss} onClick={onDismiss}>
         <span aria-hidden="true">×</span>
       </button>

@@ -16,6 +16,8 @@ export type FakeCoreOptions = {
   activity?: unknown[];
   /** set_skill_state rejects with this reason (a string, or a TurnFailure such as { kind: "changed-outside", … }). */
   refuseTurn?: string | Record<string, unknown>;
+  /** set_skill_state rejects with this unless it's asked to save Shared via git (such as { kind: "shared-through-git", … }). */
+  refuseJustMeTurn?: Record<string, unknown>;
   /** Just before set_skill_state answers, another tool sets this switch (an outside edit). */
   outsideEditOnTurn?: OutsideEdit;
   /** undo_activity rejects with this reason. */
@@ -195,6 +197,7 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
           if (cmd === "set_skill_state") {
             if (options.outsideEditOnTurn) editOutside(options.outsideEditOnTurn);
             if (options.refuseTurn) return Promise.reject(options.refuseTurn);
+            if (options.refuseJustMeTurn && args.sharing !== "sharedViaGit") return Promise.reject(options.refuseJustMeTurn);
             return later(() => {
               const found = findItem(inventoryAt(where), (i) => i.id === args.itemId);
               if (!found) throw `there's no skill ${String(args.itemId)}`;

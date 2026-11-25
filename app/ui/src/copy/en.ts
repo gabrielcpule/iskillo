@@ -164,6 +164,9 @@ export const en = {
     changedOutside: (tool: string | null, file: string) =>
       `${tool ? `${tool}'s settings` : file} changed outside iskillo, so nothing was written. Here's the current state. Try again if you still want the change.`,
     undoFailed: (reason: string) => `Couldn't undo that. ${reason}`,
+    // A Just-me change, but the project's settings.local.json is committed to git, so it would reach the team.
+    sharedThroughGit: "This project's settings.local.json is shared through git, so it can't hold a Just-me setting.",
+    saveShared: "Save shared via git instead",
   },
 
   toast: {
