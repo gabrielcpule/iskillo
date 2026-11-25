@@ -1,12 +1,19 @@
 //! The iskillo desktop app. Tauri commands live in [`commands`]; each is a
 //! thin wrapper over `iskillo-core`'s facade, with no domain logic here.
+//! [`checks`] keeps the Safety Checks the app has run.
 
+pub mod checks;
 pub mod commands;
 
 /// Starts the app window.
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![commands::core_version])
+        .manage(commands::AppState::for_this_machine())
+        .invoke_handler(tauri::generate_handler![
+            commands::core_version,
+            commands::check_source,
+            commands::read_checked_file,
+        ])
         .run(tauri::generate_context!())
         .expect("iskillo couldn't start its window");
 }
