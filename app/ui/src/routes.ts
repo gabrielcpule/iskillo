@@ -1,28 +1,55 @@
-// The app's pages, in rail order. The address is a hash (#/setup) so the
+// The app's pages. The address is a hash (#/setup, #/check?link=…) so the
 // built UI works from Tauri's file-less asset protocol and tests can open a
 // page directly.
 import { useEffect, useState } from "react";
 
-export type PageKey = "home" | "setup" | "add" | "updates" | "activity" | "settings";
+/** The pages on the rail, in rail order. */
+export type RailPage = "home" | "setup" | "add" | "updates" | "activity" | "settings";
+/** Every page, including ones reached from another page rather than the rail. */
+export type PageKey = RailPage | "check";
 
-export const PAGES: readonly PageKey[] = ["home", "setup", "add", "updates", "activity", "settings"];
+export const PAGES: readonly RailPage[] = ["home", "setup", "add", "updates", "activity", "settings"];
+const ALL_PAGES: readonly PageKey[] = [...PAGES, "check"];
 
-export function hrefFor(page: PageKey): string {
-  return `#/${page}`;
+/** Which rail entry a page belongs under. */
+export function railPageFor(page: PageKey): RailPage {
+  return page === "check" ? "add" : page;
+}
+
+export function hrefFor(page: PageKey, params?: Record<string, string>): string {
+  const query = params ? new URLSearchParams(params).toString() : "";
+  return `#/${page}${query ? `?${query}` : ""}`;
+}
+
+/** The Safety Check page for a GitHub link. */
+export function hrefForCheck(link: string): string {
+  return hrefFor("check", { link });
+}
+
+export type Route = { page: PageKey; params: URLSearchParams; hash: string };
+
+export function routeFromHash(hash: string): Route {
+  const [path, query = ""] = hash.replace(/^#\/?/, "").split("?", 2);
+  const page = (ALL_PAGES as readonly string[]).includes(path) ? (path as PageKey) : "home";
+  return { page, params: new URLSearchParams(query), hash };
 }
 
 export function pageFromHash(hash: string): PageKey {
-  const key = hash.replace(/^#\/?/, "");
-  return (PAGES as readonly string[]).includes(key) ? (key as PageKey) : "home";
+  return routeFromHash(hash).page;
 }
 
-/** The page the address points at, kept in step with the address. */
-export function useCurrentPage(): PageKey {
-  const [page, setPage] = useState(() => pageFromHash(window.location.hash));
+/** The page and its parameters, kept in step with the address. */
+export function useRoute(): Route {
+  const [route, setRoute] = useState(() => routeFromHash(window.location.hash));
   useEffect(() => {
-    const onChange = () => setPage(pageFromHash(window.location.hash));
+    const onChange = () => setRoute(routeFromHash(window.location.hash));
     window.addEventListener("hashchange", onChange);
     return () => window.removeEventListener("hashchange", onChange);
   }, []);
-  return page;
+  return route;
+}
+
+/** The page the address points at. */
+export function useCurrentPage(): PageKey {
+  return useRoute().page;
 }

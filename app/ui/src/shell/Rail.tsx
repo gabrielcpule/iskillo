@@ -1,11 +1,11 @@
 import { copy } from "../copy";
 import { HarnessShape } from "../components/HarnessShape";
 import { HARNESSES } from "../harness";
-import { hrefFor, PAGES, type PageKey } from "../routes";
+import { hrefFor, PAGES, type RailPage } from "../routes";
 import { NavIcon } from "./NavIcon";
 
 /** The app rail: wordmark, one link per page, and a reassurance line at the foot. */
-export function Rail({ current }: { current: PageKey }) {
+export function Rail({ current }: { current: RailPage }) {
   return (
     <nav className="rail" aria-label={copy.app.railLabel}>
       <div className="wordmark">

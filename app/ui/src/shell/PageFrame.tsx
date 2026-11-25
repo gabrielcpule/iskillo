@@ -6,7 +6,7 @@ import { copy } from "../copy";
  * content. Sets the window title, and takes focus on the heading when the
  * page changes so screen readers announce where the user landed.
  */
-export function PageFrame({ title, lede, children }: { title: string; lede?: string; children?: ReactNode }) {
+export function PageFrame({ title, lede, crumbs, children }: { title: string; lede?: ReactNode; crumbs?: ReactNode; children?: ReactNode }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     document.title = copy.app.pageTitle(title);
@@ -16,6 +16,7 @@ export function PageFrame({ title, lede, children }: { title: string; lede?: str
   return (
     <div className="page">
       <header className="page-head">
+        {crumbs}
         <h1 ref={heading} tabIndex={-1}>
           {title}
         </h1>

@@ -3,6 +3,7 @@
 // `invoke` directly, so command names and argument shapes live in one place.
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { HarnessId } from "../harness";
+import type { CheckFailure, CheckResult, FileContents, ReadFailure } from "./safety";
 
 /** True inside the desktop app; false in a plain browser (the Vite dev server, UI tests). */
 export function inDesktopApp(): boolean {
@@ -52,4 +53,32 @@ export interface Detection {
 export async function detectTools(): Promise<Detection | null> {
   if (!inDesktopApp()) return null;
   return invoke<Detection>("detect_tools");
+}
+
+/**
+ * Runs a Safety Check on a GitHub link. The checked copy stays in the app
+ * under the result's id. Rejects with a {@link CheckFailure}.
+ */
+export async function checkSource(link: string): Promise<CheckResult> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies CheckFailure;
+  try {
+    return await invoke<CheckResult>("check_source", { link });
+  } catch (error) {
+    throw asFailure<CheckFailure>(error);
+  }
+}
+
+/** Reads one file from a check's copy, read-only. Rejects with a {@link ReadFailure}. */
+export async function readCheckedFile(id: string, path: string): Promise<FileContents> {
+  try {
+    return await invoke<FileContents>("read_checked_file", { id, path });
+  } catch (error) {
+    throw asFailure<ReadFailure>(error);
+  }
+}
+
+/** Commands reject with a tagged object; anything else (a dropped IPC call, say) becomes "other". */
+function asFailure<T extends { kind: string }>(error: unknown): T {
+  if (error && typeof error === "object" && "kind" in error) return error as T;
+  return { kind: "other", message: String(error) } as unknown as T;
 }
