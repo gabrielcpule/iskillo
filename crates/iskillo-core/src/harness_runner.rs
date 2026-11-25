@@ -13,6 +13,8 @@ pub struct HarnessCommand {
     pub args: Vec<String>,
     /// The folder to run it in; the runner's own folder when `None`.
     pub working_dir: Option<PathBuf>,
+    /// Text to send on its standard input; it gets no input when `None`.
+    pub stdin: Option<String>,
 }
 
 impl HarnessCommand {
@@ -24,7 +26,20 @@ impl HarnessCommand {
             program: program.into(),
             args: args.into_iter().map(Into::into).collect(),
             working_dir: None,
+            stdin: None,
         }
+    }
+
+    /// Runs it in `dir`.
+    pub fn in_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.working_dir = Some(dir.into());
+        self
+    }
+
+    /// Sends `text` on its standard input, then closes it.
+    pub fn with_stdin(mut self, text: impl Into<String>) -> Self {
+        self.stdin = Some(text.into());
+        self
     }
 }
 

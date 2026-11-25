@@ -1,8 +1,9 @@
 //! The real [`HarnessRunner`]: starts the Harness's command line as a process,
-//! with no input, and stops it if it runs past a time limit.
+//! with no input unless the command brings some, and stops it if it runs past
+//! a time limit.
 
 use crate::{CommandOutput, HarnessCommand, HarnessRunner, RunError};
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
@@ -32,6 +33,7 @@ impl HarnessRunner for ProcessHarnessRunner {
     fn run(&self, command: &HarnessCommand) -> Result<CommandOutput, RunError> {
         let deadline = Instant::now() + self.timeout;
         let mut child = spawn(command)?;
+        write_in_background(child.stdin.take(), command.stdin.clone());
         let stdout = read_in_background(child.stdout.take());
         let stderr = read_in_background(child.stderr.take());
 
@@ -74,7 +76,11 @@ fn spawn(command: &HarnessCommand) -> Result<Child, RunError> {
         let mut process = Command::new(program);
         process
             .args(&command.args)
-            .stdin(Stdio::null())
+            .stdin(if command.stdin.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         if let Some(dir) = &command.working_dir {
@@ -96,6 +102,17 @@ fn spawn(command: &HarnessCommand) -> Result<Child, RunError> {
         },
         _ => failed(command, &error),
     })
+}
+
+/// Writes `text` to the process's input on its own thread, then closes it, so
+/// a process that doesn't read its input can't block the runner.
+fn write_in_background(pipe: Option<impl Write + Send + 'static>, text: Option<String>) {
+    if let (Some(mut pipe), Some(text)) = (pipe, text) {
+        thread::spawn(move || {
+            // A process that exits without reading just ends the input early.
+            let _ = pipe.write_all(text.as_bytes());
+        });
+    }
 }
 
 /// Reads a pipe to its end on its own thread; the text arrives on the channel.
