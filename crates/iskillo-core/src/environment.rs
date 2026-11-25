@@ -25,23 +25,25 @@ pub struct Environment {
     /// `$XDG_STATE_HOME`, when set. `npx skills` keeps its lock file there
     /// (`skills/.skill-lock.json`) instead of in `~/.agents`.
     pub xdg_state_home: Option<PathBuf>,
-    /// iskillo's own data folder, for extras only (ADR 0004): settings,
-    /// backups, Activity and the like. Never anything a Harness needs.
-    pub data_folder: PathBuf,
+    /// iskillo's own data folder (ADR 0004): backups, the Activity log and
+    /// settings.
+    /// Nothing a Harness needs to run is kept here.
+    pub data_dir: PathBuf,
 }
 
 impl Environment {
     /// An environment over `home` on the current platform, with stand-ins that
     /// never leave the process: no Source answers, no Harness command line is
     /// installed, Explain this is unavailable, and the clock is stopped at
-    /// [`stand_in::NOW`](crate::stand_in::NOW), `$XDG_STATE_HOME` is unset,
-    /// and iskillo's data folder is `.local/share/iskillo` inside `home`.
+    /// [`stand_in::NOW`](crate::stand_in::NOW), and `$XDG_STATE_HOME` is unset.
+    /// iskillo's data folder is where this platform keeps it, inside `home`.
     /// Swap fields to script them.
     pub fn stand_in(home: impl AsRef<Path>) -> Environment {
+        let platform = Platform::current();
         Environment {
             home: home.as_ref().to_path_buf(),
-            data_folder: home.as_ref().join(".local/share/iskillo"),
-            platform: Platform::current(),
+            data_dir: data_dir_in(home.as_ref(), platform, None),
+            platform,
             sources: Box::new(CannedSources::new()),
             harness_runner: Box::new(ScriptedHarnessRunner::new()),
             explain_runner: Box::new(CannedExplainRunner::unavailable()),
@@ -55,21 +57,24 @@ impl Environment {
     /// The real environment: the user's home folder, the current platform,
     /// Sources over HTTPS, Harness command lines run as processes (with a
     /// time limit), Explain this through the Harness's own command line
-    /// (read-only, no tools), the computer's clock, and iskillo's data folder
-    /// in the OS's app-data folder (`~/.local/share/iskillo`,
-    /// `~/Library/Application Support/iskillo`, `%APPDATA%\iskillo`).
+    /// (read-only, no tools) and the computer's clock.
     pub fn for_this_machine() -> Result<Environment, Error> {
         // Not deprecated in practice since Rust 1.85, which fixed it on
         // Windows; the allow keeps older toolchains quiet.
         #[allow(deprecated)]
         let home = std::env::home_dir().ok_or_else(|| Error::HomeNotFound(PathBuf::new()))?;
-        let data_folder = dirs::data_dir()
-            .unwrap_or_else(|| home.join(".local/share"))
-            .join("iskillo");
+        let platform = Platform::current();
+        let os_data_home = match platform {
+            Platform::Linux => std::env::var_os("XDG_DATA_HOME"),
+            Platform::Windows => std::env::var_os("APPDATA"),
+            Platform::MacOs => None,
+        }
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from);
         Ok(Environment {
+            data_dir: data_dir_in(&home, platform, os_data_home.as_deref()),
             home,
-            data_folder,
-            platform: Platform::current(),
+            platform,
             sources: Box::new(HttpSources::new()),
             harness_runner: Box::new(ProcessHarnessRunner::default()),
             explain_runner: Box::new(HarnessExplainRunner::for_this_machine()),
@@ -79,6 +84,27 @@ impl Environment {
                 .map(PathBuf::from),
         })
     }
+}
+
+/// iskillo's data folder on `platform`: an `iskillo` folder in the OS's
+/// per-user app-data folder. `os_data_home` is that folder when the OS names
+/// it (`$XDG_DATA_HOME` on Linux, `%APPDATA%` on Windows); otherwise the
+/// default inside `home` is used:
+///
+/// - Linux: `~/.local/share/iskillo`
+/// - macOS: `~/Library/Application Support/iskillo`
+/// - Windows: `~\AppData\Roaming\iskillo`
+///
+/// The desktop app and the `iskillo` CLI share it, so either can undo what
+/// the other did.
+pub fn data_dir_in(home: &Path, platform: Platform, os_data_home: Option<&Path>) -> PathBuf {
+    let base = match (os_data_home, platform) {
+        (Some(base), Platform::Linux | Platform::Windows) => base.to_path_buf(),
+        (_, Platform::Linux) => home.join(".local").join("share"),
+        (_, Platform::MacOs) => home.join("Library").join("Application Support"),
+        (_, Platform::Windows) => home.join("AppData").join("Roaming"),
+    };
+    base.join("iskillo")
 }
 
 /// The desktop OSes iskillo runs on.

@@ -40,7 +40,7 @@ pub struct UnsupportedTool {
 }
 
 /// A file or folder in the home, with the short form shown to people.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShownPath {
     pub path: PathBuf,

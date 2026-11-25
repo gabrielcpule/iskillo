@@ -1,4 +1,6 @@
 import type { ComponentType } from "react";
+import { ChangesProvider } from "./changes";
+import { Toast } from "./components/Toast";
 import { copy } from "./copy";
 import { ActivityPage } from "./pages/ActivityPage";
 import { HomePage } from "./pages/HomePage";
@@ -28,7 +30,7 @@ export function App() {
   const route = useRoute();
   const Page = PAGE_COMPONENTS[route.page];
   return (
-    <>
+    <ChangesProvider>
       <a className="skip" href="#main">
         {copy.app.skipToContent}
       </a>
@@ -39,6 +41,7 @@ export function App() {
           <Page key={route.hash} params={route.params} />
         </main>
       </div>
-    </>
+      <Toast />
+    </ChangesProvider>
   );
 }

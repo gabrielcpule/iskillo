@@ -21,7 +21,7 @@ cargo run -p iskillo-cli -- check <github-url> # Safety Check a repo (--json too
 
 Crates (`crates/`):
 
-- `iskillo-core`: all domain logic behind one facade, `Iskillo::new(Environment)`. The `Environment` carries the home folder, the platform, iskillo's own data folder (`data_folder`: settings and other extras, ADR 0004), and the external dependencies (`SourceClient`, `HarnessRunner`, `ExplainRunner`). `iskillo_core::stand_in` has stand-ins for each.
+- `iskillo-core`: all domain logic behind one facade, `Iskillo::new(Environment)`. The `Environment` carries the home folder, the platform, iskillo's data folder (`data_dir`: backups, Activity and settings), and the external dependencies (`SourceClient`, `HarnessRunner`, `ExplainRunner`). `iskillo_core::stand_in` has stand-ins for each; `Environment::stand_in` keeps the data folder inside the fake home. Every write is a `plan_*` call returning a `Plan`, then `Iskillo::apply(&plan)` through the safe-write pipeline (`writes.rs`), logged to Activity with its own Undo.
 - `iskillo-cli`: the `iskillo` binary, a thin wrapper over the core. Not shipped in installers.
 - `iskillo-testkit` (dev only): `FakeHome`, a per-test temp home. `FakeHome::machine()` is the full machine-shaped fixture; `FakeHome::builder()` picks pieces of it; `iskillo_testkit::names` lists its names.
 
@@ -38,6 +38,8 @@ pnpm test                                     # Playwright smoke + axe-core, aga
 
 - `app/src-tauri` (crate `iskillo-app`, in the Cargo workspace): the Tauri shell. Commands in `src/commands.rs` are thin wrappers over the core.
 - `app/ui`: React + TypeScript + Vite. Pages in `src/pages/`, one per rail entry; dialogs in `src/dialogs/`, all built on `components/Modal`; every UI string in `src/copy/en.ts`; Tauri calls only through `src/bridge/core.ts`. Tokens from the prototype in `src/styles/tokens.css`: light theme only, text ≥12px, no purple "AI" styling, no side-stripe accents.
+
+Never run a writing command (`iskillo off|on|undo`, the app's switches) against your real home while developing. For a manual check, point the CLI at a throwaway home: `env -i HOME=/tmp/some-fake-home target/debug/iskillo off <skill>` (with `XDG_DATA_HOME` unset, iskillo's data folder lands inside that home too).
 
 Core tests drive the facade against a `FakeHome` with `Environment::stand_in(home.path())` and check files on disk and returned values, never internal calls. No test may reach the network or run a Harness. CI (`.github/workflows/ci.yml`) runs fmt, build, test and clippy on Linux, macOS and Windows for every push and pull request, plus a UI job (typecheck, build, Playwright + axe-core) on Linux. UI tests run in a browser and stand in for Tauri's IPC where they need a command. The Safety Check tests answer from `app/ui/tests/fixtures/*.json`, which are exactly what the commands return for `FakeRepo::known_risky()` / `known_clean()`; after changing the engine or the commands, regenerate them with `UPDATE_UI_FIXTURES=1 cargo test -p iskillo-app --test ui_fixtures` (that test fails when they drift).
 

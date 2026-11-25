@@ -61,11 +61,6 @@ pub enum SettingsError {
 }
 
 impl Iskillo {
-    /// iskillo's own data folder (see [`Environment::data_folder`](crate::Environment::data_folder)).
-    pub fn data_folder(&self) -> &std::path::Path {
-        &self.environment.data_folder
-    }
-
     /// The saved settings, or the defaults where there are none. A file that
     /// can't be read, or holds a choice that can't be used, falls back to the
     /// defaults and says why in `problem`. Reads only; creates nothing.
@@ -127,7 +122,7 @@ impl Iskillo {
             file: file.clone(),
             reason: e.to_string(),
         };
-        let folder = &self.environment.data_folder;
+        let folder = &self.environment.data_dir;
         std::fs::create_dir_all(folder).map_err(failed)?;
         let mut text = serde_json::to_string_pretty(settings).expect("settings serialize");
         text.push('\n');
@@ -138,6 +133,6 @@ impl Iskillo {
     }
 
     fn settings_file(&self) -> PathBuf {
-        self.environment.data_folder.join(SETTINGS_FILE)
+        self.environment.data_dir.join(SETTINGS_FILE)
     }
 }

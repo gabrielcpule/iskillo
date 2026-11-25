@@ -63,7 +63,7 @@ export const en = {
       name: "Name",
       notes: "Notes",
     },
-    readOnly: "You can see what's on here. Turning things on and off from this page comes next.",
+    switchHint: "Each change saves a backup first, and you can undo it in Activity.",
     source: {
       npxSkills: (repository: string) => repository,
       npxSkillsDetail: "Added with npx skills",
@@ -94,6 +94,43 @@ export const en = {
     unreadableFile: (file: string) => `${file} couldn't be read.`,
   },
 
+  // When a change reaches each AI tool.
+  takesEffect: {
+    claude: "Takes effect in new Claude Code sessions.",
+    codex: "Restart Codex to pick this up.",
+    opencode: "Takes effect in new OpenCode sessions.",
+  },
+
+  // What a change did, in the past tense, for the toast and Activity.
+  change: {
+    turned: (on: boolean, item: string, tool: string) => `Turned ${on ? "on" : "off"} ${item} in ${tool}.`,
+    turnedEverywhere: (on: boolean, item: string, tool: string) => `Turned ${on ? "on" : "off"} ${item} in ${tool} everywhere.`,
+    undone: (on: boolean, item: string, tool: string) => `Undone: ${item} is ${on ? "on" : "off"} again in ${tool}.`,
+    failed: (reason: string) => `Couldn't change that. ${reason}`,
+    undoFailed: (reason: string) => `Couldn't undo that. ${reason}`,
+  },
+
+  toast: {
+    undo: "Undo",
+    dismiss: "Dismiss",
+  },
+
+  activity: {
+    listLabel: "Changes, newest first",
+    loading: "Reading Activity…",
+    outsideDesktopApp: "Activity shows when iskillo runs as the desktop app.",
+    failed: (reason: string) => `Couldn't read Activity: ${reason}`,
+    empty: "Nothing changed yet. Turn something on or off in My setup and it shows up here.",
+    showFiles: (n: number) => `Show files (${n})`,
+    undo: "Undo",
+    undoLabel: (what: string) => `Undo: ${what}`,
+    undoneAt: (time: string) => `Undone at ${time}`,
+    time: (at: Date, now: Date) =>
+      at.toDateString() === now.toDateString()
+        ? at.toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" })
+        : at.toLocaleString("en", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }),
+  },
+
   pages: {
     home: {
       lede: "What each AI tool has turned on, and anything that needs a look.",
@@ -108,7 +145,7 @@ export const en = {
       lede: "Newer versions of the things you've added. Review each one before you take it.",
     },
     activity: {
-      lede: "Every change iskillo makes, with a way to undo it.",
+      lede: "Every change iskillo has made. Each file is backed up first, and each change can be undone on its own.",
     },
     settings: {
       lede: "How iskillo looks after your AI tools.",

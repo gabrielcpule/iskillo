@@ -27,7 +27,7 @@
 .setup-tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
 .setup-tab .count { font-weight: 400; color: var(--ink-3); }
 
-.setup-readonly { font-size: var(--text-s); margin-bottom: 8px; }
+.setup-hint { font-size: var(--text-s); margin-bottom: 8px; }
 .setup-failed { color: var(--alarm); font-weight: 600; }
 .setup-empty { padding: 20px; background: var(--surface); border: 1px dashed var(--line); border-radius: var(--radius-m); color: var(--ink-2); }
 
@@ -81,6 +81,8 @@
 .switch-sm[aria-checked="true"] .switch-thumb { transform: translateX(12px); }
 .switch.is-readonly { cursor: default; }
 .switch.is-readonly:active .switch-track { transform: none; filter: none; }
+.switch.is-busy { cursor: progress; }
+.switch.is-busy .switch-track { opacity: 0.6; }
 
 .setup-problems { margin-top: 16px; padding: 12px 14px; background: var(--amber-soft); border-radius: var(--radius-m); font-size: var(--text-s); }
 .setup-problems h3 { font-size: var(--text-m); font-family: var(--font); font-weight: 700; color: var(--amber); }

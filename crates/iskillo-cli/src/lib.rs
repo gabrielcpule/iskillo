@@ -4,12 +4,13 @@
 //! [`run`] is the whole program, with the environment and output streams
 //! passed in, so tests can drive it over the core's stand-ins.
 
+mod activity;
 mod list;
 mod render;
 mod tools;
 
-use clap::{Parser, Subcommand};
-use iskillo_core::{Environment, Error, Iskillo, Scope};
+use clap::{Parser, Subcommand, ValueEnum};
+use iskillo_core::{Environment, Error, Harness, Iskillo, Scope};
 use std::ffi::OsString;
 use std::io::Write;
 
@@ -43,6 +44,51 @@ enum Command {
     /// List the AI tools on this computer: each one's version and where its
     /// settings live, or how to install it. Reads only; changes nothing.
     Tools,
+    /// Turn a skill off everywhere, with the AI tool's own off switch. Backs
+    /// the settings file up first; never deletes anything.
+    Off(Turn),
+    /// Turn a skill back on everywhere. Backs the settings file up first.
+    On(Turn),
+    /// List every change iskillo made, newest first, with its files.
+    Activity {
+        /// Print the entries as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Undo one change from `iskillo activity`, and only that change.
+    Undo {
+        /// The entry's number, such as 3 for #3.
+        entry: u64,
+    },
+}
+
+#[derive(clap::Args)]
+struct Turn {
+    /// The skill's name, as `iskillo list` shows it.
+    skill: String,
+    /// The AI tool to change.
+    #[arg(long, value_enum, default_value = "claude")]
+    tool: Tool,
+    /// Show what would change, and change nothing.
+    #[arg(long)]
+    dry_run: bool,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Tool {
+    Claude,
+    Codex,
+    Opencode,
+}
+
+impl From<Tool> for Harness {
+    fn from(tool: Tool) -> Harness {
+        match tool {
+            Tool::Claude => Harness::ClaudeCode,
+            Tool::Codex => Harness::Codex,
+            Tool::Opencode => Harness::OpenCode,
+        }
+    }
 }
 
 /// Runs the command line `args` (program name first) and returns the exit
@@ -82,6 +128,25 @@ where
         }
     };
     match command {
+        Command::Off(turn) => turn_skill(&iskillo, turn, false, out, err),
+        Command::On(turn) => turn_skill(&iskillo, turn, true, out, err),
+        Command::Activity { json } => match iskillo.activity() {
+            Ok(entries) => {
+                let written = if json {
+                    serde_json::to_string_pretty(&entries)
+                        .map_err(std::io::Error::other)
+                        .and_then(|text| writeln!(out, "{text}"))
+                } else {
+                    activity::list(out, &entries)
+                };
+                finish(written, err)
+            }
+            Err(e) => fail(err, e),
+        },
+        Command::Undo { entry } => match iskillo.undo(entry) {
+            Ok(entry) => finish(activity::undone(out, &entry), err),
+            Err(e) => fail(err, e),
+        },
         Command::List { json } => {
             let inventory = iskillo.inventory(Scope::Global);
             let written = if json {
@@ -129,4 +194,38 @@ where
             }
         },
     }
+}
+
+/// `iskillo off|on`: plans the change, then applies exactly that plan (or
+/// only prints it, with `--dry-run`).
+fn turn_skill(
+    iskillo: &Iskillo,
+    turn: Turn,
+    on: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    let plan = match iskillo.plan_turn(&turn.skill, turn.tool.into(), Scope::Global, on) {
+        Ok(plan) => plan,
+        Err(e) => return fail(err, e),
+    };
+    if turn.dry_run {
+        return finish(activity::plan(out, &plan), err);
+    }
+    match iskillo.apply(&plan) {
+        Ok(entry) => finish(activity::applied(out, &entry), err),
+        Err(e) => fail(err, e),
+    }
+}
+
+fn finish(written: std::io::Result<()>, err: &mut dyn Write) -> i32 {
+    match written {
+        Ok(()) => 0,
+        Err(e) => fail(err, e),
+    }
+}
+
+fn fail(err: &mut dyn Write, e: impl std::fmt::Display) -> i32 {
+    let _ = writeln!(err, "iskillo: {e}");
+    1
 }

@@ -186,6 +186,73 @@ export async function explainCheck(id: string, harness: HarnessId | null = null)
   }
 }
 
+// --- Turn on / off and Activity (set_skill_state, list_activity, undo_activity)
+
+/** What one step of a change does to an item. */
+export type Change = { kind: "turnOn"; item: string } | { kind: "turnOff"; item: string };
+
+/** Who a project setting reaches; null for the user's own settings (Everywhere). */
+export type Sharing = "justMe" | "sharedViaGit";
+
+/** One step of a change: an item in one AI tool, written to one file. */
+export interface Step {
+  harness: HarnessId;
+  change: Change;
+  file: ShownPath;
+  sharing: Sharing | null;
+}
+
+/** A file an Activity entry wrote. */
+export interface ActivityFile {
+  file: ShownPath;
+  format: "json";
+  /** Backup of the file from before the change, relative to iskillo's data folder; null if the change created it. */
+  backup: string | null;
+  /** The file as the change left it, relative to iskillo's data folder. */
+  written: string | null;
+}
+
+/** One change iskillo made. */
+export interface ActivityEntry {
+  /** Counts up from 1. */
+  id: number;
+  /** When it was made (RFC 3339, UTC). */
+  at: string;
+  /** The core's one-line summary, in English. The UI words entries from `steps`. */
+  summary: string;
+  steps: Step[];
+  /** Every file it wrote ("Show files (N)"). */
+  files: ActivityFile[];
+  /** When it was undone, if it was (RFC 3339, UTC). */
+  undoneAt: string | null;
+}
+
+/**
+ * Turns one skill on or off for one AI tool everywhere, through the core's
+ * plan and safe-write pipeline. Resolves with the Activity entry (for Undo);
+ * rejects with the core's reason, and nothing is changed.
+ */
+export async function setSkillState(itemId: string, harness: HarnessId, on: boolean): Promise<ActivityEntry> {
+  if (!inDesktopApp()) throw new Error("desktop only");
+  return invoke<ActivityEntry>("set_skill_state", { itemId, harness, on });
+}
+
+/** Every change iskillo made, newest first, or null outside the desktop app. */
+export async function listActivity(): Promise<ActivityEntry[] | null> {
+  if (!inDesktopApp()) return null;
+  return invoke<ActivityEntry[]>("list_activity");
+}
+
+/**
+ * Undoes one Activity entry and only that change. Resolves with the entry,
+ * now marked undone; rejects with the core's reason (for example, the file
+ * changed since), and nothing is changed.
+ */
+export async function undoActivity(id: number): Promise<ActivityEntry> {
+  if (!inDesktopApp()) throw new Error("desktop only");
+  return invoke<ActivityEntry>("undo_activity", { id });
+}
+
 // --- Settings and the update check (get_settings, save_settings, update_status)
 
 /** What the user chose on the Settings page. */

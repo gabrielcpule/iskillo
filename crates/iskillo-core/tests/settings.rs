@@ -29,8 +29,8 @@ fn every_path(dir: &Path) -> Vec<(PathBuf, u64)> {
 }
 
 fn write_settings_file(iskillo: &Iskillo, text: &str) -> PathBuf {
-    std::fs::create_dir_all(iskillo.data_folder()).unwrap();
-    let file = iskillo.data_folder().join("settings.json");
+    std::fs::create_dir_all(iskillo.data_dir()).unwrap();
+    let file = iskillo.data_dir().join("settings.json");
     std::fs::write(&file, text).unwrap();
     file
 }
@@ -50,7 +50,7 @@ fn with_no_settings_file_the_defaults_apply_and_nothing_is_reported() {
     );
     assert_eq!(loaded.problem, None);
     assert!(
-        !open(&home).data_folder().exists(),
+        !open(&home).data_dir().exists(),
         "reading settings creates nothing"
     );
 }
@@ -174,7 +174,7 @@ fn choosing_opencode_for_explain_this_is_refused_and_nothing_is_saved() {
             harness: Harness::OpenCode
         })
     );
-    assert!(!iskillo.data_folder().exists());
+    assert!(!iskillo.data_dir().exists());
 }
 
 #[test]
@@ -184,7 +184,7 @@ fn settings_live_in_the_data_folder_the_environment_names_and_nowhere_in_the_hom
     let data_folder = elsewhere.path().join("iskillo");
     let before = every_path(home.path());
     let iskillo = Iskillo::new(Environment {
-        data_folder: data_folder.clone(),
+        data_dir: data_folder.clone(),
         ..Environment::stand_in(home.path())
     })
     .unwrap();

@@ -1,0 +1,138 @@
+//! Activity: the log of every change iskillo made, kept in iskillo's own data
+//! folder (ADR 0004) with a backup of each file before and after.
+//!
+//! Layout of the data folder:
+//!
+//! ```text
+//! activity.json                       the log, oldest entry first
+//! backups/<id>/<n>-<file>.before      file n as it was before entry <id>
+//! backups/<id>/<n>-<file>.after       file n as entry <id> left it
+//! backups/<id>/undo/<n>-<file>.before file n just before entry <id> was undone
+//! ```
+//!
+//! Nothing here is needed for a Harness to run: deleting the folder only
+//! loses the history and the ability to undo.
+
+use crate::config_doc::{Format, KeyEdit};
+use crate::plan::Step;
+use crate::{ShownPath, WriteError};
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const LOG: &str = "activity.json";
+const LOG_VERSION: u32 = 1;
+
+/// One change iskillo made, with its files and whether it was undone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityEntry {
+    /// Counts up from 1; `iskillo undo <id>` takes it.
+    pub id: u64,
+    /// When the change was made, as an RFC 3339 UTC time.
+    pub at: String,
+    /// What happened, as the plan's summary said it.
+    pub summary: String,
+    pub steps: Vec<Step>,
+    /// Every file the change wrote ("Show files (N)").
+    pub files: Vec<ActivityFile>,
+    /// When the change was undone, if it was.
+    pub undone_at: Option<String>,
+}
+
+/// One file an Activity entry wrote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityFile {
+    pub file: ShownPath,
+    pub format: Format,
+    /// The keys the change edited.
+    pub edits: Vec<KeyEdit>,
+    /// The backup of the file from before the change, relative to the data
+    /// folder. `None` when the change created the file.
+    pub backup: Option<String>,
+    /// The file as the change left it, relative to the data folder. `None`
+    /// when the change removed the file.
+    pub written: Option<String>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct LogFile {
+    version: u32,
+    entries: Vec<ActivityEntry>,
+}
+
+/// The Activity log of one data folder.
+pub(crate) struct ActivityLog {
+    data_dir: PathBuf,
+    entries: Vec<ActivityEntry>,
+}
+
+impl ActivityLog {
+    /// Reads the log; a data folder without one has an empty log.
+    pub(crate) fn load(data_dir: &Path) -> Result<ActivityLog, WriteError> {
+        let file = data_dir.join(LOG);
+        let entries = match fs::read_to_string(&file) {
+            Ok(text) => {
+                let log: LogFile =
+                    serde_json::from_str(&text).map_err(|e| WriteError::ActivityUnreadable {
+                        file: file.display().to_string(),
+                        reason: e.to_string(),
+                    })?;
+                log.entries
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => {
+                return Err(WriteError::ActivityUnreadable {
+                    file: file.display().to_string(),
+                    reason: e.to_string(),
+                });
+            }
+        };
+        Ok(ActivityLog {
+            data_dir: data_dir.to_path_buf(),
+            entries,
+        })
+    }
+
+    /// Every entry, newest first.
+    pub(crate) fn newest_first(&self) -> Vec<ActivityEntry> {
+        self.entries.iter().rev().cloned().collect()
+    }
+
+    pub(crate) fn entry(&self, id: u64) -> Option<&ActivityEntry> {
+        self.entries.iter().find(|entry| entry.id == id)
+    }
+
+    pub(crate) fn next_id(&self) -> u64 {
+        self.entries.iter().map(|e| e.id).max().unwrap_or(0) + 1
+    }
+
+    pub(crate) fn push(&mut self, entry: ActivityEntry) {
+        self.entries.push(entry);
+    }
+
+    /// Marks entry `id` undone at `at`, returning it.
+    pub(crate) fn mark_undone(&mut self, id: u64, at: String) -> Option<ActivityEntry> {
+        let entry = self.entries.iter_mut().find(|entry| entry.id == id)?;
+        entry.undone_at = Some(at);
+        Some(entry.clone())
+    }
+
+    /// Writes the log back, atomically.
+    pub(crate) fn save(&self) -> Result<(), WriteError> {
+        let log = LogFile {
+            version: LOG_VERSION,
+            entries: self.entries.clone(),
+        };
+        let text = serde_json::to_string_pretty(&log).expect("the log serializes") + "\n";
+        crate::writes::write_atomic(&self.data_dir.join(LOG), text.as_bytes())
+    }
+
+    /// The absolute path of a backup named in an entry.
+    pub(crate) fn backup_path(&self, relative: &str) -> PathBuf {
+        relative
+            .split('/')
+            .fold(self.data_dir.clone(), |path, part| path.join(part))
+    }
+}
