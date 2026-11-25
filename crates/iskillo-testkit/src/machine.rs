@@ -1,0 +1,432 @@
+//! The contents of the machine-shaped fixture, one function per piece.
+//!
+//! Small, but structurally faithful to what each installer and Harness writes.
+//! Every name is invented. Templates use `{{path:<rel>}}` and `{{raw:<rel>}}`
+//! for absolute paths inside the fake home (see `FakeHome::render`).
+
+use crate::{FakeHome, LinkTarget, Piece};
+
+pub(crate) fn build(home: &FakeHome, piece: Piece) {
+    match piece {
+        Piece::Projects => projects(home),
+        Piece::Library => library(home),
+        Piece::Orchestra => orchestra(home),
+        Piece::ClaudeCode => claude_code(home),
+        Piece::Codex => codex(home),
+        Piece::OpenCode => opencode(home),
+    }
+}
+
+// --- Projects ---------------------------------------------------------------
+
+fn projects(home: &FakeHome) {
+    git_repo(home, "code/acme-web");
+    home.write("code/acme-web/README.md", "# acme-web\n");
+    // Shared via git.
+    home.write(
+        "code/acme-web/.claude/settings.json",
+        r#"{
+  "skillOverrides": {
+    "sql-formatter": "on"
+  }
+}
+"#,
+    );
+    // Just me.
+    home.write(
+        "code/acme-web/.claude/settings.local.json",
+        r#"{
+  "skillOverrides": {
+    "release-notes": "off"
+  }
+}
+"#,
+    );
+    home.write(
+        "code/acme-web/.claude/skills/acme-release/SKILL.md",
+        &skill_md("acme-release", "Cut a release of acme-web."),
+    );
+
+    // A worktree made by Claude Code, linked to the main repo the way git does.
+    home.write(
+        "code/acme-web/.git/worktrees/fix-login/HEAD",
+        "ref: refs/heads/fix-login\n",
+    );
+    home.write(
+        "code/acme-web/.git/worktrees/fix-login/commondir",
+        "../..\n",
+    );
+    home.write_template(
+        "code/acme-web/.git/worktrees/fix-login/gitdir",
+        "{{raw:code/acme-web/.claude/worktrees/fix-login/.git}}\n",
+    );
+    home.write_template(
+        "code/acme-web/.claude/worktrees/fix-login/.git",
+        "gitdir: {{raw:code/acme-web/.git/worktrees/fix-login}}\n",
+    );
+    home.write(
+        "code/acme-web/.claude/worktrees/fix-login/README.md",
+        "# acme-web\n",
+    );
+
+    git_repo(home, "code/notes-cli");
+    home.write("code/notes-cli/README.md", "# notes-cli\n");
+    // code/old-prototype is deliberately never created.
+}
+
+fn git_repo(home: &FakeHome, rel: &str) {
+    home.write(&format!("{rel}/.git/HEAD"), "ref: refs/heads/main\n");
+    home.write(
+        &format!("{rel}/.git/config"),
+        "[core]\n\trepositoryformatversion = 0\n\tbare = false\n",
+    );
+}
+
+// --- Library (`npx skills`) --------------------------------------------------
+
+fn library(home: &FakeHome) {
+    let skills = [
+        ("release-notes", "Draft release notes from merged changes."),
+        ("sql-formatter", "Format SQL to the team style."),
+        ("legacy-deploy", "Deploy to the old servers."),
+    ];
+    for (name, description) in skills {
+        home.write(
+            &format!(".agents/skills/{name}/SKILL.md"),
+            &skill_md(name, description),
+        );
+        // `npx skills` Links each Skill into the Harnesses that don't read the
+        // Library natively, with a relative link.
+        home.link_dir(
+            &format!(".claude/skills/{name}"),
+            LinkTarget::Relative(&format!("../../.agents/skills/{name}")),
+        );
+    }
+    home.write(
+        ".agents/skills/release-notes/templates/notes.md",
+        "## What changed\n\n- \n",
+    );
+    home.write(".agents/.skill-lock.json", SKILL_LOCK_V3);
+}
+
+const SKILL_LOCK_V3: &str = r#"{
+  "version": 3,
+  "skills": {
+    "release-notes": {
+      "source": "acme-labs/agent-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/acme-labs/agent-skills.git",
+      "skillPath": "skills/release-notes/SKILL.md",
+      "skillFolderHash": "1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112",
+      "installedAt": "2026-06-02T09:14:05.120Z",
+      "updatedAt": "2026-10-28T16:40:11.004Z"
+    },
+    "sql-formatter": {
+      "source": "acme-labs/agent-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/acme-labs/agent-skills.git",
+      "skillPath": "skills/sql-formatter/SKILL.md",
+      "skillFolderHash": "2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b",
+      "installedAt": "2026-06-02T09:14:05.120Z",
+      "updatedAt": "2026-06-02T09:14:05.120Z"
+    },
+    "legacy-deploy": {
+      "source": "jordan-example/deploy-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/jordan-example/deploy-skills.git",
+      "skillPath": "legacy-deploy/SKILL.md",
+      "skillFolderHash": "3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+      "installedAt": "2026-03-19T21:02:47.903Z",
+      "updatedAt": "2026-03-19T21:02:47.903Z"
+    }
+  },
+  "dismissed": {
+    "findSkillsPrompt": true
+  },
+  "lastSelectedAgents": [
+    "claude-code",
+    "codex",
+    "opencode"
+  ]
+}
+"#;
+
+// --- Orchestra ----------------------------------------------------------------
+
+fn orchestra(home: &FakeHome) {
+    let skills = [
+        (
+            "01-data-tools",
+            "csv-wrangler",
+            "Clean and reshape CSV files.",
+        ),
+        ("01-data-tools", "chart-maker", "Turn a table into a chart."),
+        (
+            "02-testing",
+            "flaky-test-hunter",
+            "Find tests that fail at random.",
+        ),
+    ];
+    for (category, name, description) in skills {
+        let stored = format!(".orchestra/skills/{category}/{name}");
+        home.write(&format!("{stored}/SKILL.md"), &skill_md(name, description));
+        home.write(
+            &format!("{stored}/references/notes.md"),
+            "Background reading.\n",
+        );
+        // Orchestra Links into each Harness's own folder with absolute links.
+        for harness_folder in [".claude/skills", ".config/opencode/skills"] {
+            home.link_dir(
+                &format!("{harness_folder}/{name}"),
+                LinkTarget::InHome(&stored),
+            );
+        }
+    }
+    home.write(".orchestra/.lock.json", ORCHESTRA_LOCK);
+}
+
+const ORCHESTRA_LOCK: &str = r#"{
+  "version": "1.0.0",
+  "installedAt": "2026-07-11T08:30:00.000Z",
+  "skills": [
+    { "category": "01-data-tools", "skill": "csv-wrangler", "standalone": false },
+    { "category": "01-data-tools", "skill": "chart-maker", "standalone": false },
+    { "category": "02-testing", "skill": "flaky-test-hunter", "standalone": false }
+  ],
+  "agents": ["claude", "opencode"]
+}
+"#;
+
+// --- Claude Code ------------------------------------------------------------
+
+fn claude_code(home: &FakeHome) {
+    home.write(".claude/settings.json", CLAUDE_SETTINGS);
+    home.write_template(".claude.json", CLAUDE_JSON);
+    home.write(
+        ".claude/skills/meeting-notes/SKILL.md",
+        &skill_md("meeting-notes", "Summarise a meeting transcript."),
+    );
+
+    // Plugins: the install records, the known marketplaces, and the cache.
+    home.write_template(".claude/plugins/installed_plugins.json", INSTALLED_PLUGINS);
+    home.write_template(
+        ".claude/plugins/known_marketplaces.json",
+        KNOWN_MARKETPLACES,
+    );
+    let commit_helper = ".claude/plugins/cache/acme-tools/commit-helper/1.2.0";
+    home.write(
+        &format!("{commit_helper}/.claude-plugin/plugin.json"),
+        &plugin_json("commit-helper", "1.2.0", "Write commit messages."),
+    );
+    home.write(
+        &format!("{commit_helper}/skills/write-commit/SKILL.md"),
+        &skill_md("write-commit", "Write a commit message for staged changes."),
+    );
+    let pdf_kit = ".claude/plugins/cache/acme-tools/pdf-kit/0.3.1";
+    home.write(
+        &format!("{pdf_kit}/.claude-plugin/plugin.json"),
+        &plugin_json("pdf-kit", "0.3.1", "Read and fill PDF forms."),
+    );
+    home.write(
+        &format!("{pdf_kit}/.mcp.json"),
+        r#"{
+  "mcpServers": {
+    "pdf": { "command": "npx", "args": ["-y", "pdf-kit-mcp@0.3.1"] }
+  }
+}
+"#,
+    );
+    home.write(
+        ".claude/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json",
+        MARKETPLACE_JSON,
+    );
+}
+
+fn plugin_json(name: &str, version: &str, description: &str) -> String {
+    format!(
+        "{{\n  \"name\": \"{name}\",\n  \"version\": \"{version}\",\n  \"description\": \"{description}\",\n  \"author\": {{ \"name\": \"Acme Tools\" }}\n}}\n"
+    )
+}
+
+const INSTALLED_PLUGINS: &str = r#"{
+  "version": 2,
+  "plugins": {
+    "commit-helper@acme-tools": [
+      {
+        "scope": "user",
+        "installPath": "{{path:.claude/plugins/cache/acme-tools/commit-helper/1.2.0}}",
+        "version": "1.2.0",
+        "installedAt": "2026-08-01T10:00:00.000Z",
+        "lastUpdated": "2026-10-12T10:00:00.000Z",
+        "gitCommitSha": "4d3c2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c"
+      }
+    ],
+    "pdf-kit@acme-tools": [
+      {
+        "scope": "user",
+        "installPath": "{{path:.claude/plugins/cache/acme-tools/pdf-kit/0.3.1}}",
+        "version": "0.3.1",
+        "installedAt": "2026-08-01T10:05:00.000Z",
+        "lastUpdated": "2026-08-01T10:05:00.000Z",
+        "gitCommitSha": "5e4d3c2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f7e6d"
+      }
+    ]
+  }
+}
+"#;
+
+const KNOWN_MARKETPLACES: &str = r#"{
+  "acme-tools": {
+    "source": {
+      "source": "github",
+      "repo": "acme-labs/acme-tools"
+    },
+    "installLocation": "{{path:.claude/plugins/marketplaces/acme-tools}}",
+    "lastUpdated": "2026-11-20T12:00:00.000Z"
+  }
+}
+"#;
+
+const MARKETPLACE_JSON: &str = r#"{
+  "name": "acme-tools",
+  "owner": { "name": "Acme Labs" },
+  "plugins": [
+    { "name": "commit-helper", "source": "./plugins/commit-helper", "description": "Write commit messages." },
+    { "name": "pdf-kit", "source": "./plugins/pdf-kit", "description": "Read and fill PDF forms." }
+  ]
+}
+"#;
+
+const CLAUDE_SETTINGS: &str = r#"{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "model": "opus",
+  "permissions": {
+    "allow": [
+      "Bash(git status)"
+    ]
+  },
+  "skillOverrides": {
+    "legacy-deploy": "off",
+    "chart-maker": "off"
+  },
+  "enabledPlugins": {
+    "commit-helper@acme-tools": true,
+    "pdf-kit@acme-tools": false
+  }
+}
+"#;
+
+const CLAUDE_JSON: &str = r#"{
+  "numStartups": 42,
+  "hasCompletedOnboarding": true,
+  "mcpServers": {
+    "weather": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "weather-mcp@1.4.2"],
+      "env": {}
+    }
+  },
+  "projects": {
+    "{{path:code/acme-web}}": {
+      "allowedTools": [],
+      "mcpServers": {
+        "acme-db": {
+          "type": "stdio",
+          "command": "node",
+          "args": ["scripts/db-mcp.js"],
+          "env": {}
+        }
+      },
+      "enabledMcpjsonServers": [],
+      "disabledMcpjsonServers": [],
+      "hasTrustDialogAccepted": true,
+      "lastSessionId": "0b5c2f1e-1111-4a2b-9c3d-000000000001"
+    },
+    "{{path:code/acme-web/.claude/worktrees/fix-login}}": {
+      "allowedTools": [],
+      "mcpServers": {},
+      "hasTrustDialogAccepted": true
+    },
+    "{{path:code/notes-cli}}": {
+      "allowedTools": [],
+      "mcpServers": {},
+      "hasTrustDialogAccepted": true
+    },
+    "{{path:code/old-prototype}}": {
+      "allowedTools": [],
+      "mcpServers": {},
+      "hasTrustDialogAccepted": false
+    }
+  }
+}
+"#;
+
+// --- Codex ------------------------------------------------------------------
+
+fn codex(home: &FakeHome) {
+    home.write_template(".codex/config.toml", CODEX_CONFIG);
+    home.write(
+        ".codex/skills/commit-style/SKILL.md",
+        &skill_md("commit-style", "Follow the house commit style."),
+    );
+}
+
+// The `[[skills.config]]` shape follows the spec and is marked UNVERIFIED there:
+// check it against Codex's docs before relying on it.
+const CODEX_CONFIG: &str = r#"# Codex settings. Edited by hand; keep the comments.
+model = "gpt-5-codex"
+approval_policy = "on-request"
+
+# Projects I trust.
+[projects."{{path:code/acme-web}}"]
+trust_level = "trusted"
+
+[projects."{{path:code/notes-cli}}"]
+trust_level = "trusted"
+
+# MCP Servers
+[mcp_servers.weather]
+command = "npx"
+args = ["-y", "weather-mcp@1.4.2"] # pinned on purpose
+
+# Skills I keep off.
+[[skills.config]]
+path = "{{path:.agents/skills/legacy-deploy/SKILL.md}}"
+enabled = false
+"#;
+
+// --- OpenCode ---------------------------------------------------------------
+
+fn opencode(home: &FakeHome) {
+    home.write(".config/opencode/opencode.jsonc", OPENCODE_CONFIG);
+}
+
+// The `permission.skill` shape follows the spec and is marked UNVERIFIED there:
+// check it against OpenCode's docs before relying on it.
+const OPENCODE_CONFIG: &str = r#"{
+  // OpenCode settings.
+  "$schema": "https://opencode.ai/config.json",
+  "theme": "system",
+  /* MCP Servers. "local" runs a command,
+     "remote" talks to a URL. */
+  "mcp": {
+    "weather": {
+      "type": "local",
+      "command": ["npx", "-y", "weather-mcp@1.4.2"],
+      "enabled": true,
+    },
+  },
+  "permission": {
+    "skill": {
+      "legacy-deploy": "deny", // off here too
+    },
+  },
+}
+"#;
+
+// --- Shared ------------------------------------------------------------------
+
+fn skill_md(name: &str, description: &str) -> String {
+    format!("---\nname: {name}\ndescription: {description}\n---\n\n# {name}\n\n{description}\n")
+}
