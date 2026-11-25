@@ -8,7 +8,7 @@ use crate::updates::{UpdateStatus, Updates};
 use iskillo_core::safety::FileContents;
 use iskillo_core::{ActivityEntry, Explanation, Harness};
 use iskillo_core::{Detection, Environment, Inventory, Iskillo, Scope};
-use iskillo_core::{LoadedSettings, Settings, SettingsError};
+use iskillo_core::{LoadedSettings, Plan, Settings, SettingsError, WriteError};
 use serde::Serialize;
 use std::sync::Arc;
 use tauri::State;
@@ -219,20 +219,59 @@ fn inventory_of(iskillo: &Iskillo) -> Inventory {
     iskillo.inventory(Scope::Global)
 }
 
+/// Why a switch change wasn't made. Nothing was written in either case.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum TurnFailure {
+    /// `file` (one of `harness`'s settings files) changed outside iskillo
+    /// after the change was planned, and planning it again wasn't obviously
+    /// safe. The UI says so, shows the current state, and asks to try again.
+    ChangedOutside {
+        harness: Option<Harness>,
+        file: String,
+    },
+    /// Anything else, in the core's words.
+    Other { message: String },
+}
+
+impl TurnFailure {
+    /// The failure for `plan`'s refusal `error`.
+    pub fn of(plan: &Plan, error: WriteError) -> TurnFailure {
+        match error {
+            WriteError::ChangedSincePlanned { file } => TurnFailure::ChangedOutside {
+                harness: plan.harness_of(&file),
+                file,
+            },
+            other => TurnFailure::Other {
+                message: other.to_string(),
+            },
+        }
+    }
+
+    fn other(error: impl ToString) -> TurnFailure {
+        TurnFailure::Other {
+            message: error.to_string(),
+        }
+    }
+}
+
 /// Turns one Skill (by inventory id) on or off for one AI tool everywhere:
 /// plans the change, then applies exactly that plan through the core's
-/// safe-write pipeline. Returns the Activity entry, for the toast's Undo.
+/// safe-write pipeline. If a file changed outside iskillo since planning, the
+/// core plans again only when that's obviously safe (see
+/// `Iskillo::apply_replanning`). Returns the Activity entry, for the toast's
+/// Undo.
 #[tauri::command]
 pub async fn set_skill_state(
     item_id: String,
     harness: Harness,
     on: bool,
     state: State<'_, AppState>,
-) -> Result<ActivityEntry, String> {
-    let iskillo = state.iskillo.clone()?;
+) -> Result<ActivityEntry, TurnFailure> {
+    let iskillo = state.iskillo.clone().map_err(TurnFailure::other)?;
     tauri::async_runtime::spawn_blocking(move || turn(&iskillo, &item_id, harness, on))
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(TurnFailure::other)?
 }
 
 fn turn(
@@ -240,11 +279,12 @@ fn turn(
     item_id: &str,
     harness: Harness,
     on: bool,
-) -> Result<ActivityEntry, String> {
-    let plan = iskillo
-        .plan_turn(item_id, harness, Scope::Global, on)
-        .map_err(|e| e.to_string())?;
-    iskillo.apply(&plan).map_err(|e| e.to_string())
+) -> Result<ActivityEntry, TurnFailure> {
+    let plan_it = |iskillo: &Iskillo| iskillo.plan_turn(item_id, harness, Scope::Global, on);
+    let plan = plan_it(iskillo).map_err(TurnFailure::other)?;
+    iskillo
+        .apply_replanning(&plan, plan_it)
+        .map_err(|error| TurnFailure::of(&plan, error))
 }
 
 /// Every change iskillo made, newest first (see `Iskillo::activity`).
@@ -545,7 +585,33 @@ mod tests {
             original
         );
         let refused = turn(&iskillo, "folder/no-such", Harness::ClaudeCode, false);
-        assert_eq!(refused, Err("there's no skill folder/no-such".to_owned()));
+        assert_eq!(
+            serde_json::to_value(refused.expect_err("refused")).unwrap(),
+            json!({ "kind": "other", "message": "there's no skill folder/no-such" })
+        );
+    }
+
+    #[test]
+    fn an_outside_edit_that_refuses_a_change_reaches_the_ui_naming_the_ai_tool() {
+        let home = FakeHome::machine();
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+        let plan = iskillo
+            .plan_turn("csv-wrangler", Harness::ClaudeCode, Scope::Global, false)
+            .expect("plans");
+        home.write(".claude/settings.json", "{ \"model\": \"sonnet\" }\n");
+        let refused = iskillo.apply(&plan).expect_err("refused");
+
+        let failure = TurnFailure::of(&plan, refused);
+
+        let sep = std::path::MAIN_SEPARATOR;
+        assert_eq!(
+            serde_json::to_value(failure).unwrap(),
+            json!({
+                "kind": "changed-outside",
+                "harness": "claude",
+                "file": format!("~{sep}.claude{sep}settings.json"),
+            })
+        );
     }
 
     #[test]
