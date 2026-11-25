@@ -1,0 +1,151 @@
+//! `iskillo off|on <skill>`, `iskillo activity` and `iskillo undo <entry>`,
+//! driven in-process over the core's stand-ins against a fake home. Nothing
+//! here touches the real home folder: the stand-in keeps iskillo's data
+//! folder inside the fake home too.
+
+use iskillo_core::Environment;
+use iskillo_testkit::FakeHome;
+use std::fs;
+
+const SETTINGS: &str = ".claude/settings.json";
+
+/// Runs `iskillo <args>` and returns (exit code, stdout, stderr).
+fn iskillo(home: &FakeHome, args: &[&str]) -> (i32, String, String) {
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let code = iskillo_cli::run(
+        std::iter::once(&"iskillo").chain(args),
+        || Ok(Environment::stand_in(home.path())),
+        &mut stdout,
+        &mut stderr,
+    );
+    (
+        code,
+        String::from_utf8(stdout).expect("utf-8"),
+        String::from_utf8(stderr).expect("utf-8"),
+    )
+}
+
+fn ok(home: &FakeHome, args: &[&str]) -> String {
+    let (code, stdout, stderr) = iskillo(home, args);
+    assert_eq!(code, 0, "{stderr}");
+    stdout
+}
+
+fn settings(home: &FakeHome) -> String {
+    fs::read_to_string(home.join(SETTINGS)).expect("settings")
+}
+
+#[test]
+fn off_turns_a_skill_off_and_says_how_to_undo_it() {
+    let home = FakeHome::machine();
+
+    let stdout = ok(&home, &["off", "csv-wrangler"]);
+
+    assert!(settings(&home).contains("\"csv-wrangler\": \"off\""));
+    assert!(
+        stdout.starts_with("Turned off csv-wrangler in Claude Code everywhere."),
+        "{stdout}"
+    );
+    assert!(stdout.contains("settings.json"), "{stdout}");
+    assert!(
+        stdout.contains("Takes effect in new Claude Code sessions."),
+        "{stdout}"
+    );
+    assert!(stdout.contains("iskillo undo 1"), "{stdout}");
+}
+
+#[test]
+fn on_turns_a_skill_back_on() {
+    let home = FakeHome::machine();
+
+    let stdout = ok(&home, &["on", "legacy-deploy"]);
+
+    assert!(!settings(&home).contains("legacy-deploy"));
+    assert!(
+        stdout.starts_with("Turned on legacy-deploy in Claude Code everywhere."),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn dry_run_shows_the_plan_and_changes_nothing() {
+    let home = FakeHome::machine();
+    let before = settings(&home);
+
+    let stdout = ok(&home, &["off", "csv-wrangler", "--dry-run"]);
+
+    assert!(
+        stdout.starts_with("Would turn off csv-wrangler in Claude Code everywhere."),
+        "{stdout}"
+    );
+    assert!(stdout.contains("Nothing was changed."), "{stdout}");
+    assert_eq!(settings(&home), before);
+    assert!(ok(&home, &["activity"]).contains("Nothing changed yet"));
+}
+
+#[test]
+fn activity_lists_changes_newest_first_and_undo_marks_them_undone() {
+    let home = FakeHome::machine();
+    let original = settings(&home);
+    ok(&home, &["off", "csv-wrangler"]);
+    ok(&home, &["on", "legacy-deploy"]);
+
+    let listed = ok(&home, &["activity"]);
+    let first = listed.find("#2").expect("entry 2");
+    let second = listed.find("#1").expect("entry 1");
+    assert!(first < second, "{listed}");
+    assert!(listed.contains("Turned on legacy-deploy"), "{listed}");
+    assert!(listed.contains("Turned off csv-wrangler"), "{listed}");
+
+    let undone = ok(&home, &["undo", "2"]);
+    assert!(undone.starts_with("Undid #2"), "{undone}");
+    ok(&home, &["undo", "1"]);
+
+    assert_eq!(settings(&home), original);
+    let listed = ok(&home, &["activity"]);
+    assert_eq!(listed.matches("undone at").count(), 2, "{listed}");
+}
+
+#[test]
+fn activity_json_prints_the_core_entries() {
+    let home = FakeHome::machine();
+    ok(&home, &["off", "csv-wrangler"]);
+
+    let json: serde_json::Value =
+        serde_json::from_str(&ok(&home, &["activity", "--json"])).expect("valid JSON");
+
+    assert_eq!(json[0]["id"], 1);
+    assert_eq!(json[0]["steps"][0]["harness"], "claude");
+    assert_eq!(
+        json[0]["steps"][0]["change"],
+        serde_json::json!({ "kind": "turnOff", "item": "csv-wrangler" })
+    );
+    assert_eq!(json[0]["undoneAt"], serde_json::Value::Null);
+}
+
+#[test]
+fn a_refusal_is_explained_and_exits_with_1() {
+    let home = FakeHome::machine();
+
+    let (code, _, stderr) = iskillo(&home, &["off", "write-commit"]);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("managed elsewhere"), "{stderr}");
+
+    let (code, _, stderr) = iskillo(&home, &["undo", "7"]);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("no Activity entry 7"), "{stderr}");
+}
+
+#[test]
+fn undo_refuses_when_the_setting_changed_since() {
+    let home = FakeHome::machine();
+    ok(&home, &["off", "csv-wrangler"]);
+    let edited = settings(&home).replace("\"csv-wrangler\": \"off\"", "\"csv-wrangler\": \"on\"");
+    home.write(SETTINGS, &edited);
+
+    let (code, _, stderr) = iskillo(&home, &["undo", "1"]);
+
+    assert_eq!(code, 1);
+    assert!(stderr.contains("has changed since"), "{stderr}");
+    assert_eq!(settings(&home), edited);
+}

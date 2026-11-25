@@ -1,0 +1,105 @@
+//! What `iskillo off|on`, `iskillo activity` and `iskillo undo` print: plans,
+//! Activity entries and their files, in plain words.
+
+use iskillo_core::{ActivityEntry, Change, Harness, Plan, Step};
+use std::io::{self, Write};
+
+/// When a change reaches each Harness (Claude Code reads its settings when a
+/// session starts).
+pub(crate) fn takes_effect(harness: Harness) -> String {
+    format!("Takes effect in new {harness} sessions.")
+}
+
+/// A step in the past tense: "Turned off chart-maker in Claude Code
+/// everywhere."
+pub(crate) fn done(step: &Step) -> String {
+    let (verb, item) = match &step.change {
+        Change::TurnOn { item } => ("Turned on", item),
+        Change::TurnOff { item } => ("Turned off", item),
+    };
+    format!("{verb} {item} in {} {}.", step.harness, where_(step))
+}
+
+fn where_(step: &Step) -> &'static str {
+    match step.sharing {
+        None => "everywhere",
+        Some(iskillo_core::Sharing::JustMe) => "for this project (just me)",
+        Some(iskillo_core::Sharing::SharedViaGit) => "for this project (shared via git)",
+    }
+}
+
+/// `--dry-run`: what applying the plan would do.
+pub(crate) fn plan(out: &mut dyn Write, plan: &Plan) -> io::Result<()> {
+    let summary = plan
+        .summary
+        .strip_prefix("Turn")
+        .map(|rest| format!("Would turn{rest}"))
+        .unwrap_or_else(|| format!("Would: {}", plan.summary));
+    writeln!(out, "{summary}")?;
+    for step in &plan.steps {
+        writeln!(out, "  {}: writes {}", step.harness, step.file.shown)?;
+    }
+    writeln!(out, "Nothing was changed.")
+}
+
+/// After a change: what happened, the files written, and how to undo it.
+pub(crate) fn applied(out: &mut dyn Write, entry: &ActivityEntry) -> io::Result<()> {
+    for step in &entry.steps {
+        writeln!(out, "{}", done(step))?;
+    }
+    for file in &entry.files {
+        writeln!(out, "  Changed {} (backed up first)", file.file.shown)?;
+    }
+    let mut harnesses: Vec<Harness> = entry.steps.iter().map(|s| s.harness).collect();
+    harnesses.dedup();
+    for harness in harnesses {
+        writeln!(out, "{}", takes_effect(harness))?;
+    }
+    writeln!(out, "Undo with: iskillo undo {}", entry.id)
+}
+
+/// After an undo.
+pub(crate) fn undone(out: &mut dyn Write, entry: &ActivityEntry) -> io::Result<()> {
+    let what: Vec<String> = entry.steps.iter().map(done).collect();
+    writeln!(out, "Undid #{}: {}", entry.id, what.join(" "))?;
+    for file in &entry.files {
+        writeln!(out, "  Restored {}", file.file.shown)?;
+    }
+    Ok(())
+}
+
+/// `iskillo activity`: every change, newest first, with its files.
+pub(crate) fn list(out: &mut dyn Write, entries: &[ActivityEntry]) -> io::Result<()> {
+    if entries.is_empty() {
+        return writeln!(
+            out,
+            "Nothing changed yet. Turn a skill on or off and it shows up here."
+        );
+    }
+    for entry in entries {
+        let what: Vec<String> = entry.steps.iter().map(done).collect();
+        let undone = match &entry.undone_at {
+            Some(at) => format!("  (undone at {})", time(at)),
+            None => String::new(),
+        };
+        writeln!(
+            out,
+            "#{}  {}  {}{undone}",
+            entry.id,
+            time(&entry.at),
+            what.join(" ")
+        )?;
+        for file in &entry.files {
+            writeln!(out, "      {}", file.file.shown)?;
+        }
+    }
+    Ok(())
+}
+
+/// `2026-11-25T14:03:09Z` as `2026-11-25 14:03 UTC`.
+fn time(at: &str) -> String {
+    match (at.get(..10), at.get(11..16)) {
+        (Some(date), Some(clock)) if at.ends_with('Z') => format!("{date} {clock} UTC"),
+        _ => at.to_owned(),
+    }
+}
