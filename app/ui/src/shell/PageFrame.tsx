@@ -4,9 +4,10 @@ import { copy } from "../copy";
 /**
  * The frame every page sits in: a heading, a one-line lede, then the page's
  * content. Sets the window title, and takes focus on the heading when the
- * page changes so screen readers announce where the user landed.
+ * page changes so screen readers announce where the user landed. `wide`
+ * lets a page with a table use the whole width.
  */
-export function PageFrame({ title, lede, children }: { title: string; lede?: string; children?: ReactNode }) {
+export function PageFrame({ title, lede, wide, children }: { title: string; lede?: string; wide?: boolean; children?: ReactNode }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     document.title = copy.app.pageTitle(title);
@@ -14,7 +15,7 @@ export function PageFrame({ title, lede, children }: { title: string; lede?: str
     if (document.activeElement && document.activeElement !== document.body) heading.current?.focus();
   }, [title]);
   return (
-    <div className="page">
+    <div className={wide ? "page page-wide" : "page"}>
       <header className="page-head">
         <h1 ref={heading} tabIndex={-1}>
           {title}

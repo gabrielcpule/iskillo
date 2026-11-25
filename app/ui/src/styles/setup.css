@@ -1,0 +1,96 @@
+/*
+ * My setup (Scope view A, the switchboard list), ported from the prototype.
+ * The Where column folds into a picker below 1200px; the table scrolls in its
+ * own container with a sticky Name column, so nothing scrolls the page sideways.
+ */
+.page-wide { max-width: none; }
+
+.setup { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; align-items: start; }
+
+.setup-where { display: flex; flex-direction: column; gap: 3px; position: sticky; top: 16px; }
+.setup-where-title { font-size: var(--text-body); padding: 0 10px 6px; }
+.setup-scope { display: grid; text-align: left; width: 100%; border: 0; background: transparent; padding: 7px 10px; border-radius: 8px; }
+.setup-scope:hover { background: var(--sunk); }
+.setup-scope.is-active { background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(22, 32, 42, 0.06); }
+.setup-scope-name { font-weight: 700; font-size: var(--text-m); }
+.setup-scope-sub { font-size: var(--text-s); color: var(--ink-3); }
+
+.setup-body { min-width: 0; }
+.setup-picker { display: none; align-items: center; gap: 8px; font-weight: 700; font-size: var(--text-m); margin-bottom: 10px; }
+.select { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 6px 8px; font-size: var(--text-m); }
+.setup-head { margin-bottom: 12px; display: grid; gap: 4px; }
+.setup-head h2 { font-size: 19px; }
+
+.setup-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+.setup-tab { border: 0; background: none; padding: 9px 14px; font-weight: 700; color: var(--ink-3); border-bottom: 2.5px solid transparent; margin-bottom: -1px; display: inline-flex; gap: 6px; align-items: baseline; }
+.setup-tab:hover { color: var(--ink); }
+.setup-tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+.setup-tab .count { font-weight: 400; color: var(--ink-3); }
+
+.setup-readonly { font-size: var(--text-s); margin-bottom: 8px; }
+.setup-failed { color: var(--alarm); font-weight: 600; }
+.setup-empty { padding: 20px; background: var(--surface); border: 1px dashed var(--line); border-radius: var(--radius-m); color: var(--ink-2); }
+
+/* The table, in its own scroll container. */
+.setup-table-wrap { max-width: 100%; overflow: auto; max-height: calc(100vh - 300px); min-height: 240px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface); }
+.setup-table { width: 100%; min-width: 640px; border-collapse: separate; border-spacing: 0; font-size: var(--text-m); }
+.setup-table th, .setup-table td { padding: 6px 12px; text-align: left; border-bottom: 1px solid var(--line-2); vertical-align: middle; }
+.setup-table thead th { font-size: var(--text-s); font-weight: 700; color: var(--ink-2); background: var(--sunk); position: sticky; top: 0; z-index: 2; }
+.setup-table .setup-c-name { position: sticky; left: 0; z-index: 1; background: var(--surface); box-shadow: 1px 0 0 var(--line-2); min-width: 240px; }
+.setup-table thead .setup-c-name { z-index: 3; background: var(--sunk); }
+.setup-c-h { width: 180px; white-space: nowrap; }
+.setup-c-note { width: 220px; }
+
+.htoken { display: inline-flex; align-items: center; gap: 7px; font-weight: 700; white-space: nowrap; }
+.htoken-tile { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+
+/* Group rows */
+.setup-group th, .setup-group td, .setup-table .setup-group .setup-c-name { background: #f8fafb; border-bottom: 1px solid var(--line); padding-top: 8px; padding-bottom: 8px; }
+.setup-group th { font-weight: 400; }
+.setup-group-btn { border: 0; background: none; padding: 0; font-weight: 700; display: inline-flex; gap: 8px; align-items: center; font-size: var(--text-m); text-align: left; }
+.setup-group-btn:hover .setup-group-label { text-decoration: underline; text-underline-offset: 3px; }
+.setup-group-n { font-weight: 400; color: var(--ink-3); }
+.setup-caret { display: inline-block; transition: transform 0.12s; color: var(--ink-3); }
+.setup-caret.is-open { transform: rotate(90deg); }
+.setup-group-detail { display: block; margin: 1px 0 0 20px; font-size: var(--text-xs); color: var(--ink-3); overflow-wrap: anywhere; }
+.setup-group-detail .mono, .setup-problems .mono { font-size: var(--text-xs); }
+.setup-managed { font-size: var(--text-s); }
+
+/* Read-only group switch: on, off or mixed, with "x of y on". */
+.setup-gs { display: inline-flex; align-items: center; gap: 8px; font-size: var(--text-s); color: var(--ink-2); }
+.setup-gs-track { width: 36px; height: 21px; border-radius: 99px; background: var(--off-track); position: relative; flex: none; }
+.setup-gs-thumb { position: absolute; top: 2.5px; left: 2.5px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); }
+.setup-gs.is-on .setup-gs-track { background: var(--on); }
+.setup-gs.is-on .setup-gs-thumb { transform: translateX(15px); }
+.setup-gs.is-mixed .setup-gs-track { background: linear-gradient(90deg, var(--on) 0 50%, var(--off-track) 50% 100%); }
+.setup-gs.is-mixed .setup-gs-thumb { transform: translateX(7.5px); display: grid; place-items: center; }
+.setup-gs.is-mixed .setup-gs-thumb::after { content: ""; width: 8px; height: 2px; border-radius: 1px; background: var(--ink-2); }
+.setup-gs-text { font-weight: 600; }
+.setup-gs.is-on .setup-gs-text { color: var(--on-ink); }
+
+/* Item rows */
+.setup-row:hover td, .setup-table .setup-row:hover .setup-c-name { background: #fafbfc; }
+.setup-row .setup-c-name { padding-left: 32px; }
+.setup-name { font-weight: 700; }
+.setup-desc { font-size: var(--text-xs); color: var(--ink-3); max-width: 52ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setup-na { color: var(--ink-3); padding-left: 14px; }
+.pill-note { font-size: var(--text-xs); color: var(--ink-3); }
+
+.switch-sm .switch-track { width: 30px; height: 18px; }
+.switch-sm .switch-thumb { width: 13px; height: 13px; }
+.switch-sm[aria-checked="true"] .switch-thumb { transform: translateX(12px); }
+.switch.is-readonly { cursor: default; }
+.switch.is-readonly:active .switch-track { transform: none; filter: none; }
+
+.setup-problems { margin-top: 16px; padding: 12px 14px; background: var(--amber-soft); border-radius: var(--radius-m); font-size: var(--text-s); }
+.setup-problems h3 { font-size: var(--text-m); font-family: var(--font); font-weight: 700; color: var(--amber); }
+.setup-problems ul { margin: 6px 0 0; padding-left: 18px; }
+.setup-problems .muted { overflow-wrap: anywhere; }
+
+@media (max-width: 1199px) {
+  .setup { grid-template-columns: minmax(0, 1fr); }
+  .setup-where { display: none; }
+  .setup-picker { display: inline-flex; }
+  .setup-c-h { width: 150px; }
+  .setup-c-note { width: 160px; }
+}
