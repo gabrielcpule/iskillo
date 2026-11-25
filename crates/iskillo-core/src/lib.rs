@@ -15,6 +15,8 @@ mod explain;
 mod harness;
 mod harness_runner;
 mod http;
+pub mod inventory;
+mod library;
 mod process_runner;
 pub mod safety;
 mod source;
@@ -28,6 +30,7 @@ pub use explain::{ExplainError, ExplainRequest, ExplainRunner};
 pub use harness::Harness;
 pub use harness_runner::{CommandOutput, HarnessCommand, HarnessRunner, RunError};
 pub use http::HttpSources;
+pub use inventory::{Inventory, Scope};
 pub use process_runner::ProcessHarnessRunner;
 pub use safety::{CheckError, CheckedCopy, SafetyCheck, SafetyReport};
 pub use source::{SourceClient, SourceError};
@@ -69,6 +72,20 @@ impl Iskillo {
         detect::detect(
             &self.environment.home,
             self.environment.harness_runner.as_ref(),
+        )
+    }
+
+    /// Every Skill the Harnesses load in `scope`, grouped by Source, with its
+    /// on/off state per Harness. So far: Claude Code Skills at Global scope,
+    /// from `npx skills` (Library links and its lock file), Orchestra, plain
+    /// folders and Plugins. Reads only; changes nothing, not even the lock.
+    pub fn inventory(&self, scope: Scope) -> Inventory {
+        inventory::build(
+            &inventory::Paths {
+                home: &self.environment.home,
+                xdg_state_home: self.environment.xdg_state_home.as_deref(),
+            },
+            scope,
         )
     }
 }

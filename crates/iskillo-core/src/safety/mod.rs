@@ -4,7 +4,7 @@
 //! Report. Nothing fetched is ever run (ADR 0007).
 
 mod fetch;
-mod inventory;
+pub(crate) mod inventory;
 mod link;
 mod reading;
 mod report;

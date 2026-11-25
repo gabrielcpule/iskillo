@@ -1,0 +1,286 @@
+//! The inventory: every Item a Harness loads in a Scope, grouped by Source,
+//! with its on/off state per Harness.
+//!
+//! Built fresh from the native files on every call (ADR 0004): nothing is
+//! cached and nothing is written. Each Harness adapter reports the Skills it
+//! sees; this module groups them by Source and counts how many are on.
+//!
+//! v0.1 so far: Claude Code Skills at Global scope. Codex and OpenCode add
+//! their [`HarnessEntry`] to the same [`Item`]s; MCP Servers and Plugins add
+//! their own lists next to [`Inventory::skills`]; Projects add [`Scope`]s.
+
+mod claude_code;
+mod folder;
+
+use crate::{Harness, ShownPath};
+use serde::Serialize;
+use std::path::Path;
+
+/// Where the inventory is taken. Only Global (shown as "Everywhere") so far;
+/// Projects come later.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum Scope {
+    /// Everywhere, for each Harness.
+    Global,
+}
+
+/// What the Harnesses load in one Scope.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Inventory {
+    pub scope: Scope,
+    /// The Harnesses whose columns are filled, in [`Harness`] order. Every
+    /// [`Item`] has an entry for each of them where that Harness sees it.
+    pub harnesses: Vec<Harness>,
+    /// Skills, one group per Source, in the order they're shown.
+    pub skills: Vec<SourceGroup>,
+    /// Things that couldn't be read, such as a link to a folder that's gone.
+    /// Reported, never fatal.
+    pub problems: Vec<Problem>,
+}
+
+impl Inventory {
+    /// Every Skill, group by group.
+    pub fn all_skills(&self) -> impl Iterator<Item = &Item> {
+        self.skills.iter().flat_map(|group| &group.items)
+    }
+
+    /// How many Skills are on in each Harness, over every group.
+    pub fn skill_counts(&self) -> Vec<GroupCount> {
+        counts(&self.harnesses, self.all_skills())
+    }
+}
+
+/// The Items that came from one Source.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceGroup {
+    /// Stable and unique in the inventory, like `orchestra` or
+    /// `npx-skills:owner/repo`.
+    pub id: String,
+    pub source: Source,
+    /// The folder these Items' files live in, as secondary text.
+    pub place: Option<ShownPath>,
+    /// Sorted by name.
+    pub items: Vec<Item>,
+    /// "x of y on", one per Harness in [`Inventory::harnesses`].
+    pub counts: Vec<GroupCount>,
+}
+
+/// Where a group of Items came from. The UI words each kind in plain language.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Source {
+    /// Installed with `npx skills` from a repository, as its lock file says.
+    #[serde(rename_all = "camelCase")]
+    NpxSkills {
+        /// Usually `owner/repo` on GitHub.
+        repository: String,
+        url: Option<String>,
+    },
+    /// In the Library, but its lock file has no record of where from.
+    Library,
+    /// Installed by Orchestra into `~/.orchestra/skills`.
+    Orchestra,
+    /// Folders the user put (or linked) into a Harness's own Skills folder.
+    Folder,
+    /// Comes with a Plugin, which turns it on and off.
+    #[serde(rename_all = "camelCase")]
+    Plugin { plugin: String, marketplace: String },
+}
+
+/// One manageable thing: so far, a Skill.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Item {
+    /// Stable and unique in the inventory: the group id, `/`, the folder name.
+    pub id: String,
+    pub kind: ItemKind,
+    /// The name the Harness knows it by (its `SKILL.md` name).
+    pub name: String,
+    pub description: Option<String>,
+    /// Orchestra's category folder, like `01-data-tools`.
+    pub category: Option<String>,
+    /// Where its files really are, after following links.
+    pub folder: ShownPath,
+    /// One entry per Harness that sees it, in [`Harness`] order.
+    pub harnesses: Vec<HarnessEntry>,
+}
+
+impl Item {
+    /// This Item's entry for `harness`, when that Harness sees it.
+    pub fn entry(&self, harness: Harness) -> Option<&HarnessEntry> {
+        self.harnesses.iter().find(|entry| entry.harness == harness)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ItemKind {
+    Skill,
+}
+
+/// How one Harness sees an Item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HarnessEntry {
+    pub harness: Harness,
+    pub state: State,
+    pub placement: Placement,
+    /// Every path the Harness reaches it through, its own folder first.
+    pub seen_at: Vec<ShownPath>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum State {
+    On,
+    Off,
+}
+
+/// How an Item reaches a Harness (see the glossary's Placement).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Placement {
+    /// The Harness reads the Library folder directly.
+    Native,
+    /// A link (or junction) in the Harness's own folder points at it.
+    Linked,
+    /// A plain folder in the Harness's own folder.
+    OwnFolder,
+    /// Something else turns it on and off, such as its Plugin. Shown, never
+    /// switched here.
+    ManagedElsewhere,
+}
+
+/// "x of y on" for one Harness. Items managed elsewhere aren't in `on` or
+/// `of`: they're counted on their own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupCount {
+    pub harness: Harness,
+    pub on: usize,
+    pub of: usize,
+    pub managed_elsewhere: usize,
+}
+
+impl GroupCount {
+    pub fn new(harness: Harness, on: usize, of: usize, managed_elsewhere: usize) -> GroupCount {
+        GroupCount {
+            harness,
+            on,
+            of,
+            managed_elsewhere,
+        }
+    }
+}
+
+/// Something the inventory couldn't read. The rest of it is still built.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Problem {
+    /// A link (or junction) whose folder doesn't exist any more.
+    #[serde(rename_all = "camelCase")]
+    DanglingLink {
+        harness: Harness,
+        link: ShownPath,
+        /// Where it points, as written in the link.
+        target: String,
+    },
+    /// A settings or lock file that isn't valid JSON.
+    #[serde(rename_all = "camelCase")]
+    UnreadableFile { file: ShownPath, reason: String },
+}
+
+/// A Skill one Harness adapter found, before grouping.
+pub(crate) struct Found {
+    pub(crate) group_id: String,
+    pub(crate) source: Source,
+    pub(crate) place: Option<ShownPath>,
+    pub(crate) item: Item,
+}
+
+pub(crate) struct Paths<'a> {
+    pub(crate) home: &'a Path,
+    pub(crate) xdg_state_home: Option<&'a Path>,
+}
+
+pub(crate) fn build(paths: &Paths<'_>, scope: Scope) -> Inventory {
+    let Scope::Global = scope;
+    let mut problems = Vec::new();
+    let found = claude_code::global_skills(paths, &mut problems);
+    let harnesses = vec![Harness::ClaudeCode];
+    let skills = group(&harnesses, found);
+    Inventory {
+        scope,
+        harnesses,
+        skills,
+        problems,
+    }
+}
+
+/// Groups found Skills by Source, in the order the UI shows them.
+fn group(harnesses: &[Harness], found: Vec<Found>) -> Vec<SourceGroup> {
+    let mut groups: Vec<SourceGroup> = Vec::new();
+    for found in found {
+        match groups.iter_mut().find(|g| g.id == found.group_id) {
+            Some(group) => group.items.push(found.item),
+            None => groups.push(SourceGroup {
+                id: found.group_id,
+                source: found.source,
+                place: found.place,
+                items: vec![found.item],
+                counts: Vec::new(),
+            }),
+        }
+    }
+    for group in &mut groups {
+        group
+            .items
+            .sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+        group.counts = counts(harnesses, &group.items);
+    }
+    groups.sort_by(|a, b| {
+        order(&a.source)
+            .cmp(&order(&b.source))
+            .then(a.id.cmp(&b.id))
+    });
+    groups
+}
+
+/// Other installers first, then repositories, then the user's own folders,
+/// then Plugins: the order of the prototype.
+fn order(source: &Source) -> u8 {
+    match source {
+        Source::Orchestra => 0,
+        Source::NpxSkills { .. } => 1,
+        Source::Library => 2,
+        Source::Folder => 3,
+        Source::Plugin { .. } => 4,
+    }
+}
+
+fn counts<'a>(harnesses: &[Harness], items: impl IntoIterator<Item = &'a Item>) -> Vec<GroupCount> {
+    let mut counts: Vec<GroupCount> = harnesses
+        .iter()
+        .map(|&harness| GroupCount::new(harness, 0, 0, 0))
+        .collect();
+    for item in items {
+        for count in &mut counts {
+            let Some(entry) = item.entry(count.harness) else {
+                continue;
+            };
+            if entry.placement == Placement::ManagedElsewhere {
+                count.managed_elsewhere += 1;
+            } else {
+                count.of += 1;
+                if entry.state == State::On {
+                    count.on += 1;
+                }
+            }
+        }
+    }
+    counts
+}
