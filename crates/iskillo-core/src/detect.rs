@@ -25,7 +25,7 @@ pub struct DetectedHarness {
     /// The version it reports, when it could be asked.
     pub version: Option<String>,
     /// Where its settings live, most important first. Empty when none exist.
-    pub config: Vec<Location>,
+    pub config: Vec<ShownPath>,
     /// Its official install page, for when it isn't installed.
     pub install_url: &'static str,
 }
@@ -36,13 +36,13 @@ pub struct DetectedHarness {
 pub struct UnsupportedTool {
     pub name: &'static str,
     /// The folder that gave it away.
-    pub folder: Location,
+    pub folder: ShownPath,
 }
 
 /// A file or folder in the home, with the short form shown to people.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Location {
+pub struct ShownPath {
     pub path: PathBuf,
     /// The path from the home folder, like `~/.codex/config.toml`.
     pub shown: String,
@@ -128,7 +128,7 @@ fn detect_one(
     runner: &dyn HarnessRunner,
     description: &Description,
 ) -> DetectedHarness {
-    let mut config: Vec<Location> = description
+    let mut config: Vec<ShownPath> = description
         .config
         .iter()
         .filter_map(|rel| existing(home, rel))
@@ -176,9 +176,9 @@ fn looks_like_a_version(word: &str) -> bool {
 }
 
 /// `rel` (with `/` separators) inside `home`, when it exists.
-fn existing(home: &Path, rel: &str) -> Option<Location> {
+fn existing(home: &Path, rel: &str) -> Option<ShownPath> {
     let path = join(home, rel);
-    path.exists().then(|| Location {
+    path.exists().then(|| ShownPath {
         shown: shown_from_home(home, &path),
         path,
     })

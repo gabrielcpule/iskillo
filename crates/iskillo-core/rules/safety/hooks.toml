@@ -1,0 +1,10 @@
+# Safety Check rules: hooks, which a Harness runs by itself, without asking.
+
+[[behaviour]]
+id = "hook-shell-command"
+severity = "check-this"
+title = "Runs a command automatically {when}"
+explanation = "A hook makes your AI tool run `{command}` {when}, without asking you. Check what it does before you turn this on."
+can_do = "Run `{command}` automatically {when}"
+looks_in = ["hook-commands"]
+patterns = ['\S']

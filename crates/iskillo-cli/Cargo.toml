@@ -7,6 +7,9 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[lib]
+path = "src/lib.rs"
+
 [[bin]]
 name = "iskillo"
 path = "src/main.rs"
@@ -14,6 +17,7 @@ path = "src/main.rs"
 [dependencies]
 clap = { version = "4.6.10", features = ["derive"] }
 iskillo-core.workspace = true
+serde_json = "1.0.154"
 
 [dev-dependencies]
 iskillo-testkit.workspace = true

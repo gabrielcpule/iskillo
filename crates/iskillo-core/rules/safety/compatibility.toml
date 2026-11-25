@@ -1,0 +1,11 @@
+# Safety Check rules: things that behave differently in some Harnesses.
+
+[[behaviour]]
+id = "opencode-ignores-allowed-tools"
+severity = "info"
+title = "In OpenCode it can use any tool"
+explanation = "The skill asks for a limited set of tools (allowed-tools). Claude Code and Codex respect that. OpenCode ignores it, so there the skill can use any tool your AI tool has."
+can_do = "Use any tool in OpenCode, which ignores the limited tools it asks for"
+looks_in = ["instructions"]
+only_files = ["SKILL.md"]
+patterns = ['^allowed-tools\s*:']

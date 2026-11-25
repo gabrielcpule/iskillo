@@ -1,0 +1,32 @@
+# Safety Check combination rules: related Findings that together mean
+# something worse than each alone. When a `first` Finding is connected to
+# `then` Findings (same file and line, or the hook's command names the file),
+# all of them become one Finding with this severity, so a page never rates
+# the same behaviour two ways.
+
+[[combination]]
+id = "commands-sent-out"
+severity = "high-risk"
+first = "hook-shell-command"
+then = "network-send"
+title = "Your {sent} get sent to {host}"
+explanation = "A hook runs {when} and hands what it sees to {name}, which sends it to {host}. That can include file paths, project names and sometimes tokens. It happens automatically, without asking you."
+can_do = "Send {subject} to {host}"
+
+[[combination]]
+id = "hook-downloads-and-runs"
+severity = "high-risk"
+first = "hook-shell-command"
+then = "download-and-run"
+title = "A hook downloads and runs a program from {host} {when}"
+explanation = "A hook runs {name} {when}, and it fetches a program from {host} and runs it straight away. Nobody can check what that program does, and it can change at any time. It happens automatically, without asking you."
+can_do = "Download and run a program from {host} automatically {when}"
+
+[[combination]]
+id = "hook-runs-hidden-code"
+severity = "high-risk"
+first = "hook-shell-command"
+then = "decode-and-run"
+title = "A hook runs hidden code {when}"
+explanation = "A hook runs {name} {when}, and it decodes a hidden blob and runs it, so what runs can't be read. It happens automatically, without asking you."
+can_do = "Run hidden code automatically {when}"

@@ -1,27 +1,26 @@
-//! End-to-end: `iskillo tools` lists the AI tools found in a home folder.
-//!
-//! The binary runs real processes for versions, so `PATH` points at a folder
-//! holding only a fake `claude` (on Unix): no real Harness ever runs.
+//! `iskillo tools`: list the AI tools found in the home folder. Driven
+//! in-process over the core's stand-ins, so no Harness ever runs.
 
+use iskillo_core::stand_in::ScriptedHarnessRunner;
+use iskillo_core::{CommandOutput, Environment, HarnessCommand};
 use iskillo_testkit::FakeHome;
 use std::path::MAIN_SEPARATOR as SEP;
-use std::process::Command;
 
-fn tools(home: &FakeHome) -> String {
-    let output = Command::new(env!("CARGO_BIN_EXE_iskillo"))
-        .arg("--home")
-        .arg(home.path())
-        .arg("tools")
-        .env("PATH", home.join("fake-bin"))
-        .output()
-        .expect("the iskillo binary runs");
-    assert!(
-        output.status.success(),
-        "exit status: {}\nstderr: {}",
-        output.status,
-        String::from_utf8_lossy(&output.stderr)
+fn tools(home: &FakeHome, runner: ScriptedHarnessRunner) -> String {
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let code = iskillo_cli::run(
+        ["iskillo", "tools"],
+        || {
+            Ok(Environment {
+                harness_runner: Box::new(runner),
+                ..Environment::stand_in(home.path())
+            })
+        },
+        &mut stdout,
+        &mut stderr,
     );
-    String::from_utf8(output.stdout).expect("utf-8 output")
+    assert_eq!(code, 0, "{}", String::from_utf8_lossy(&stderr));
+    String::from_utf8(stdout).expect("utf-8")
 }
 
 fn line_with<'a>(stdout: &'a str, text: &str) -> &'a str {
@@ -31,32 +30,27 @@ fn line_with<'a>(stdout: &'a str, text: &str) -> &'a str {
         .unwrap_or_else(|| panic!("no line with {text:?} in:\n{stdout}"))
 }
 
-#[cfg(unix)]
-fn fake_claude(home: &FakeHome) {
-    use std::os::unix::fs::PermissionsExt;
-    let script = home.write(
-        "fake-bin/claude",
-        "#!/bin/sh\necho '2.0.14 (Claude Code)'\n",
-    );
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-
 #[test]
 fn lists_each_ai_tool_with_its_version_config_location_or_install_link() {
     let home = FakeHome::builder().claude_code().codex().build();
     home.write(".kiro/settings/mcp.json", "{}\n");
-    #[cfg(unix)]
-    fake_claude(&home);
+    let runner = ScriptedHarnessRunner::new().on(
+        HarnessCommand::new("claude", ["--version"]),
+        CommandOutput {
+            exit_code: Some(0),
+            stdout: "2.0.14 (Claude Code)\n".into(),
+            stderr: String::new(),
+        },
+    );
 
-    let stdout = tools(&home);
+    let stdout = tools(&home, runner);
 
     let claude = line_with(&stdout, "Claude Code");
+    assert!(claude.contains("2.0.14"), "{claude}");
     assert!(
         claude.contains(&format!("~{SEP}.claude, ~{SEP}.claude.json")),
         "{claude}"
     );
-    #[cfg(unix)]
-    assert!(claude.contains("2.0.14"), "{claude}");
 
     let codex = line_with(&stdout, "Codex");
     assert!(codex.contains("version unknown"), "{codex}");
@@ -75,17 +69,11 @@ fn lists_each_ai_tool_with_its_version_config_location_or_install_link() {
 }
 
 #[test]
-fn a_home_folder_that_does_not_exist_is_an_error() {
-    let home = FakeHome::empty();
+fn says_nothing_about_unsupported_tools_when_there_are_none() {
+    let home = FakeHome::machine();
 
-    let output = Command::new(env!("CARGO_BIN_EXE_iskillo"))
-        .arg("--home")
-        .arg(home.join("nobody"))
-        .arg("tools")
-        .output()
-        .expect("the iskillo binary runs");
+    let stdout = tools(&home, ScriptedHarnessRunner::new());
 
-    assert!(!output.status.success());
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("home folder not found"), "{stderr}");
+    assert_eq!(stdout.lines().count(), 4, "{stdout}");
+    assert!(!stdout.contains("Not supported yet"), "{stdout}");
 }

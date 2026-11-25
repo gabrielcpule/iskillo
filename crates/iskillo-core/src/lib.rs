@@ -7,23 +7,29 @@
 //! are thin wrappers over the facade. Tests open it over a fake home with the
 //! [`stand_in`] implementations.
 
+mod clock;
 mod detect;
 mod environment;
 mod error;
 mod explain;
 mod harness;
 mod harness_runner;
+mod http;
 mod process_runner;
+pub mod safety;
 mod source;
 pub mod stand_in;
 
-pub use detect::{DetectedHarness, Detection, Location, UnsupportedTool};
+pub use clock::{Clock, SystemClock};
+pub use detect::{DetectedHarness, Detection, ShownPath, UnsupportedTool};
 pub use environment::{Environment, Platform};
 pub use error::Error;
 pub use explain::{ExplainError, ExplainRequest, ExplainRunner};
 pub use harness::Harness;
 pub use harness_runner::{CommandOutput, HarnessCommand, HarnessRunner, RunError};
+pub use http::HttpSources;
 pub use process_runner::ProcessHarnessRunner;
+pub use safety::{CheckError, CheckedCopy, SafetyCheck, SafetyReport};
 pub use source::{SourceClient, SourceError};
 
 use std::path::Path;
@@ -57,7 +63,8 @@ impl Iskillo {
     }
 
     /// Finds the Harnesses on this machine: whether each is installed, its
-    /// version and where its settings live. Reads only; changes nothing.
+    /// version and where its settings live, plus the AI tools iskillo noticed
+    /// but doesn't support yet. Reads only; changes nothing.
     pub fn detect_harnesses(&self) -> Detection {
         detect::detect(
             &self.environment.home,

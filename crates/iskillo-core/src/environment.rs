@@ -1,5 +1,8 @@
-use crate::stand_in::{CannedExplainRunner, CannedSources, ScriptedHarnessRunner};
-use crate::{Error, ExplainRunner, HarnessRunner, ProcessHarnessRunner, SourceClient};
+use crate::stand_in::{CannedExplainRunner, CannedSources, FixedClock, ScriptedHarnessRunner};
+use crate::{
+    Clock, Error, ExplainRunner, HarnessRunner, HttpSources, ProcessHarnessRunner, SourceClient,
+    SystemClock,
+};
 use std::path::{Path, PathBuf};
 
 /// Everything the core needs from the world outside the process.
@@ -17,25 +20,15 @@ pub struct Environment {
     pub harness_runner: Box<dyn HarnessRunner>,
     /// Asks the user's own Harness to explain an Item (Explain this).
     pub explain_runner: Box<dyn ExplainRunner>,
+    /// What time it is, for ages such as "created 3 weeks ago".
+    pub clock: Box<dyn Clock>,
 }
 
 impl Environment {
-    /// The real machine: the user's home folder, this platform, and Harness
-    /// command lines run as processes (with a time limit).
-    ///
-    /// Sources and Explain this have no real implementation yet, so they stay
-    /// stand-ins: offline, and unavailable.
-    pub fn for_this_machine() -> Result<Environment, Error> {
-        let home = std::env::home_dir().ok_or(Error::NoHomeFolder)?;
-        Ok(Environment {
-            harness_runner: Box::new(ProcessHarnessRunner::default()),
-            ..Environment::stand_in(home)
-        })
-    }
-
     /// An environment over `home` on the current platform, with stand-ins that
     /// never leave the process: no Source answers, no Harness command line is
-    /// installed and Explain this is unavailable. Swap fields to script them.
+    /// installed, Explain this is unavailable, and the clock is stopped at
+    /// [`stand_in::NOW`](crate::stand_in::NOW). Swap fields to script them.
     pub fn stand_in(home: impl AsRef<Path>) -> Environment {
         Environment {
             home: home.as_ref().to_path_buf(),
@@ -43,7 +36,30 @@ impl Environment {
             sources: Box::new(CannedSources::new()),
             harness_runner: Box::new(ScriptedHarnessRunner::new()),
             explain_runner: Box::new(CannedExplainRunner::unavailable()),
+            clock: Box::new(FixedClock::at(crate::stand_in::NOW)),
         }
+    }
+}
+
+impl Environment {
+    /// The real environment: the user's home folder, the current platform,
+    /// Sources over HTTPS, Harness command lines run as processes (with a
+    /// time limit) and the computer's clock.
+    ///
+    /// Explain this isn't wired up yet: it's unavailable in every Harness.
+    pub fn for_this_machine() -> Result<Environment, Error> {
+        // Not deprecated in practice since Rust 1.85, which fixed it on
+        // Windows; the allow keeps older toolchains quiet.
+        #[allow(deprecated)]
+        let home = std::env::home_dir().ok_or_else(|| Error::HomeNotFound(PathBuf::new()))?;
+        Ok(Environment {
+            home,
+            platform: Platform::current(),
+            sources: Box::new(HttpSources::new()),
+            harness_runner: Box::new(ProcessHarnessRunner::default()),
+            explain_runner: Box::new(CannedExplainRunner::unavailable()),
+            clock: Box::new(SystemClock),
+        })
     }
 }
 

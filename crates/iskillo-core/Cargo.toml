@@ -8,8 +8,15 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+flate2 = "1.1.11"
+regex = "1.13.2"
 serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+tar = "0.4.46"
+tempfile = "3.27.0"
 thiserror = "2.0.21"
+toml = "1.2.3"
+ureq = "3.5.2"
 
 [dev-dependencies]
 iskillo-testkit.workspace = true
