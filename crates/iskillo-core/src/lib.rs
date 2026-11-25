@@ -7,7 +7,9 @@
 //! are thin wrappers over the facade. Tests open it over a fake home with the
 //! [`stand_in`] implementations.
 
+mod activity;
 mod clock;
+mod config_doc;
 mod detect;
 mod environment;
 mod error;
@@ -17,25 +19,34 @@ mod harness_runner;
 mod http;
 pub mod inventory;
 mod library;
+mod plan;
 mod process_runner;
 pub mod safety;
 mod source;
 pub mod stand_in;
+mod turn;
+mod writes;
 
+pub use activity::{ActivityEntry, ActivityFile};
 pub use clock::{Clock, SystemClock};
+pub use config_doc::{Format, KeyEdit};
 pub use detect::{DetectedHarness, Detection, ShownPath, UnsupportedTool};
-pub use environment::{Environment, Platform};
+pub use environment::{Environment, Platform, data_dir_in};
 pub use error::Error;
 pub use explain::{ExplainError, ExplainRequest, ExplainRunner};
 pub use harness::Harness;
 pub use harness_runner::{CommandOutput, HarnessCommand, HarnessRunner, RunError};
 pub use http::HttpSources;
 pub use inventory::{Inventory, Scope};
+pub use plan::{Change, FileWrite, Plan, Sharing, Step};
 pub use process_runner::ProcessHarnessRunner;
 pub use safety::{CheckError, CheckedCopy, SafetyCheck, SafetyReport};
 pub use source::{SourceClient, SourceError};
+pub use turn::TurnError;
+pub use writes::WriteError;
 
 use std::path::Path;
+use std::sync::Mutex;
 
 /// The version of iskillo, shared by every front end.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -43,6 +54,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The core's facade. Every operation a front end offers is a method here.
 pub struct Iskillo {
     environment: Environment,
+    /// Held while applying a plan, so two changes never interleave.
+    writing: Mutex<()>,
 }
 
 impl Iskillo {
@@ -52,7 +65,10 @@ impl Iskillo {
         if !environment.home.is_dir() {
             return Err(Error::HomeNotFound(environment.home));
         }
-        Ok(Iskillo { environment })
+        Ok(Iskillo {
+            environment,
+            writing: Mutex::new(()),
+        })
     }
 
     /// The home folder everything is read from and written to.
@@ -87,5 +103,42 @@ impl Iskillo {
             },
             scope,
         )
+    }
+
+    /// iskillo's own data folder, where backups and Activity live.
+    pub fn data_dir(&self) -> &Path {
+        &self.environment.data_dir
+    }
+
+    /// Performs exactly `plan` through the safe-write pipeline: refuses if
+    /// any of its files changed since it was made, backs each file up, writes
+    /// it atomically, checks it reads back valid, and records the change in
+    /// Activity. Returns the Activity entry. For a plan from
+    /// [`Iskillo::plan_undo`], marks that entry undone instead. On any error
+    /// nothing is changed.
+    pub fn apply(&self, plan: &Plan) -> Result<ActivityEntry, WriteError> {
+        let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+        let now = clock::timestamp(self.environment.clock.now());
+        writes::apply(&self.environment.data_dir, now, plan)
+    }
+
+    /// Every change iskillo made, newest first. Reads only.
+    pub fn activity(&self) -> Result<Vec<ActivityEntry>, WriteError> {
+        Ok(activity::ActivityLog::load(&self.environment.data_dir)?.newest_first())
+    }
+
+    /// Plans undoing Activity entry `id` and only that change: its files go
+    /// back to their exact bytes from before it, or, when later changes
+    /// touched the same file, only its own keys are put back and the later
+    /// changes stay. Refuses when one of its keys changed since. Reads only.
+    pub fn plan_undo(&self, id: u64) -> Result<Plan, WriteError> {
+        writes::plan_undo(&self.environment.data_dir, id)
+    }
+
+    /// Plans and applies undoing Activity entry `id`. Returns the entry,
+    /// now marked undone.
+    pub fn undo(&self, id: u64) -> Result<ActivityEntry, WriteError> {
+        let plan = self.plan_undo(id)?;
+        self.apply(&plan)
     }
 }
