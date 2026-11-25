@@ -44,7 +44,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const HARNESS: Harness = Harness::Codex;
-const CACHE: &str = ".codex/plugins/cache";
+pub(crate) const CACHE: &str = ".codex/plugins/cache";
 /// Beside a Plugin's versions when it came from the user's ChatGPT account.
 const REMOTE_MARKER: &str = ".codex-remote-plugin-install.json";
 /// The `[plugins]` key that sets the default for every Plugin.

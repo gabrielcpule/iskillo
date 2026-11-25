@@ -272,3 +272,26 @@ pub(crate) fn inside(root: &Path, path: &Path) -> bool {
         _ => false,
     }
 }
+
+/// The folders Harnesses find Plugins in on their own, for the app to watch:
+/// Codex's Plugin cache and OpenCode's `plugin(s)` folders.
+pub(crate) fn watched_folders(home: &Path) -> Vec<std::path::PathBuf> {
+    let mut folders = vec![crate::detect::join(home, codex::CACHE)];
+    folders.extend(opencode::folders(&crate::detect::join(
+        home,
+        crate::opencode::FOLDER,
+    )));
+    folders
+}
+
+/// The Plugin files and folders of a Project: its Codex config and its
+/// OpenCode `plugin(s)` folders.
+pub(crate) fn watched_in_project(project: &Path) -> Vec<(std::path::PathBuf, crate::WatchedKind)> {
+    let mut paths = vec![(codex::project_config(project), crate::WatchedKind::File)];
+    paths.extend(
+        opencode::folders(&project.join(".opencode"))
+            .into_iter()
+            .map(|f| (f, crate::WatchedKind::Folder)),
+    );
+    paths
+}

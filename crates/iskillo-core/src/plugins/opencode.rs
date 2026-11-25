@@ -117,6 +117,11 @@ fn local_path(spec: &str, base: Option<&Path>) -> Option<PathBuf> {
     Path::new(path).is_absolute().then(|| PathBuf::from(path))
 }
 
+/// The `plugin(s)` folders OpenCode looks for Plugins in, inside `dir`.
+pub(crate) fn folders(dir: &Path) -> Vec<PathBuf> {
+    FOLDERS.iter().map(|name| dir.join(name)).collect()
+}
+
 /// The Plugin files and folders OpenCode finds in `dir`'s `plugin(s)`
 /// folders, sorted.
 fn found_in(dir: &Path) -> Vec<Directive> {
