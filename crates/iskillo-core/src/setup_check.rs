@@ -18,8 +18,9 @@
 //! [`Iskillo::plan_setup_fix`] and [`Iskillo::apply`].
 
 use crate::detect::{description, join};
-use crate::inventory::{Inventory, Item, Placement, Problem, Scope, State};
-use crate::safety::Severity;
+use crate::inventory::{Inventory, Item, Placement, Problem, Scope, Source, State};
+use crate::safety::tree::Tree;
+use crate::safety::{Location, Severity, inventory as safety_inventory, rules};
 use crate::{Harness, Iskillo, Plan, ShownPath, TurnError};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -436,14 +437,19 @@ fn problems(home: &Path, inventory: &Inventory) -> Vec<SetupFinding> {
     let mut findings: Vec<SetupFinding> = Vec::new();
     for problem in &inventory.problems {
         let finding = match problem {
-            Problem::DanglingLink { harness, link, target } => {
+            Problem::DanglingLink {
+                harness,
+                link,
+                target,
+            } => {
                 let parent = link.path.parent();
                 let (place, readers) = folders
                     .iter()
                     .find(|(folder, _, _)| Some(folder.as_path()) == parent)
-                    .map_or((SkillsPlace::Harness(*harness), vec![*harness]), |(_, p, r)| {
-                        (*p, r.clone())
-                    });
+                    .map_or(
+                        (SkillsPlace::Harness(*harness), vec![*harness]),
+                        |(_, p, r)| (*p, r.clone()),
+                    );
                 SetupFinding {
                     id: format!("dangling:{}", link.shown),
                     severity: Severity::Minor,
@@ -534,6 +540,79 @@ fn and_list(harnesses: &[Harness]) -> String {
 
 /// The Safety Check rules over each installed Item's real folder. Returns the
 /// Findings and how many folders were scanned.
-fn rule_findings(_home: &Path, _inventory: &Inventory) -> (Vec<SetupFinding>, usize) {
-    (Vec::new(), 0)
+///
+/// A Plugin's Skill brings in the whole Plugin (its hooks and MCP Servers
+/// too), scanned once. The Source-level rules (a missing licence) don't
+/// apply to what's already installed.
+fn rule_findings(home: &Path, inventory: &Inventory) -> (Vec<SetupFinding>, usize) {
+    let rules = rules::RuleSet::builtin();
+    let mut roots: Vec<(PathBuf, &Item)> = Vec::new();
+    for group in &inventory.skills {
+        for item in &group.items {
+            let root = match group.source {
+                Source::Plugin { .. } => {
+                    plugin_root(&item.folder.path).unwrap_or_else(|| item.folder.path.clone())
+                }
+                _ => item.folder.path.clone(),
+            };
+            if !roots.iter().any(|(r, _)| *r == root) {
+                roots.push((root, item));
+            }
+        }
+    }
+    let mut findings = Vec::new();
+    for (root, item) in &roots {
+        let Ok(tree) = Tree::read(root) else {
+            continue;
+        };
+        let found = safety_inventory::inventory(&tree);
+        let raws = rules::combine(rules, rules::scan(rules, &tree, &found, true));
+        for (finding, _) in rules::findings(rules, raws) {
+            let at = |location: &Location| SetupLocation {
+                file: inventory_shown(home, &in_folder(root, &location.file)),
+                line: location.line,
+                snippet: location.snippet.clone(),
+            };
+            let place = finding
+                .location
+                .as_ref()
+                .map(|l| format!("{}:{}", l.file, l.line.unwrap_or(0)))
+                .unwrap_or_default();
+            findings.push(SetupFinding {
+                id: format!("rule:{}:{}:{place}", item.id, finding.behaviour),
+                severity: finding.severity,
+                title: finding.title,
+                explanation: finding.explanation,
+                harnesses: item.harnesses.iter().map(|e| e.harness).collect(),
+                item: Some(ItemRef {
+                    id: item.id.clone(),
+                    name: item.name.clone(),
+                }),
+                location: finding.location.as_ref().map(at),
+                also_in: finding.also_in.iter().map(at).collect(),
+                kind: SetupFindingKind::Rule {
+                    behaviour: finding.behaviour,
+                },
+                fix: None,
+            });
+        }
+    }
+    (findings, roots.len())
+}
+
+/// The Plugin folder (with `.claude-plugin/plugin.json`) a Plugin's Skill
+/// folder is in.
+fn plugin_root(skill_folder: &Path) -> Option<PathBuf> {
+    skill_folder
+        .ancestors()
+        .skip(1)
+        .take(4)
+        .find(|folder| folder.join(".claude-plugin").join("plugin.json").is_file())
+        .map(Path::to_path_buf)
+}
+
+/// `rel` (with `/` separators) inside `root`.
+fn in_folder(root: &Path, rel: &str) -> PathBuf {
+    rel.split('/')
+        .fold(root.to_path_buf(), |path, part| path.join(part))
 }

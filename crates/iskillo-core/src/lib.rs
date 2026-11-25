@@ -15,6 +15,7 @@ mod detect;
 mod environment;
 mod error;
 mod explain;
+mod first_launch;
 mod harness;
 mod harness_runner;
 mod http;
@@ -48,6 +49,7 @@ pub use explain::{
     EXPLAIN_HARNESSES, EXPLAIN_TIME_LIMIT, ExplainError, ExplainRequest, ExplainRunner,
     Explanation, HarnessExplainRunner,
 };
+pub use first_launch::WALKTHROUGH_FILE;
 pub use harness::Harness;
 pub use harness_runner::{CommandOutput, HarnessCommand, HarnessRunner, RunError};
 pub use http::HttpSources;
@@ -56,11 +58,11 @@ pub use plan::{Change, FileWrite, Plan, Sharing, Step};
 pub use process_runner::ProcessHarnessRunner;
 pub use projects::{FoundIn, PROJECTS_FILE, Project, ProjectError, Projects, Worktree};
 pub use safety::{CheckError, CheckedCopy, SafetyCheck, SafetyReport};
+pub use settings::{LoadedSettings, SETTINGS_FILE, Settings, SettingsError, SettingsProblem};
 pub use setup_check::{
     FixTarget, ItemRef, SetupCheck, SetupFinding, SetupFindingKind, SetupFix, SetupFixError,
     SetupLocation, SkillsPlace,
 };
-pub use settings::{LoadedSettings, SETTINGS_FILE, Settings, SettingsError, SettingsProblem};
 pub use source::{ALLOWED_HOSTS, SourceClient, SourceError, is_allowed};
 pub use turn::TurnError;
 pub use watch::{WatchedKind, WatchedPath};
