@@ -272,3 +272,64 @@ fn a_refusal_names_the_harness_whose_file_changed() {
     );
     assert_eq!(plan.harness_of("~/somewhere/else.json"), None);
 }
+
+// --- Every Harness's switch file: plain apply and Undo refuse ----------------
+
+const OPENCODE_SETTINGS: &str = ".config/opencode/opencode.jsonc";
+
+/// The Skill each Harness can turn off in the machine fixture, and its
+/// switch file.
+const SWITCHES: [(Harness, &str, &str); 3] = [
+    (Harness::ClaudeCode, "csv-wrangler", SETTINGS),
+    (Harness::Codex, "release-notes", CODEX_CONFIG),
+    (Harness::OpenCode, "csv-wrangler", OPENCODE_SETTINGS),
+];
+
+#[test]
+fn an_outside_edit_between_planning_and_applying_writes_nothing_for_any_harness() {
+    for (harness, skill, rel) in SWITCHES {
+        let home = FakeHome::machine();
+        let iskillo = open(&home);
+        let plan = plan_off(&iskillo, skill, harness);
+        let edited = format!("{}\n", read(&home, rel));
+        home.write(rel, &edited);
+
+        let error = iskillo.apply(&plan).expect_err("refused");
+
+        assert_eq!(
+            error,
+            WriteError::ChangedSincePlanned {
+                file: plan.files[0].file.shown.clone()
+            },
+            "{harness}"
+        );
+        assert_eq!(read(&home, rel), edited, "{harness}");
+        assert!(iskillo.activity().unwrap().is_empty(), "{harness}");
+    }
+}
+
+#[test]
+fn undo_is_refused_when_another_tool_turned_the_skill_back_on_for_any_harness() {
+    for (harness, skill, rel) in SWITCHES {
+        let home = FakeHome::machine();
+        let iskillo = open(&home);
+        let before = read(&home, rel);
+        let entry = iskillo
+            .apply(&plan_off(&iskillo, skill, harness))
+            .expect("turns off");
+        // Another tool puts the file back as it was: the Skill is on again.
+        home.write(rel, &before);
+
+        let error = iskillo.undo(entry.id).expect_err("refused");
+
+        assert_eq!(
+            error,
+            WriteError::ChangedSince {
+                file: entry.files[0].file.shown.clone()
+            },
+            "{harness}"
+        );
+        assert_eq!(read(&home, rel), before, "{harness}");
+        assert_eq!(iskillo.activity().unwrap()[0].undone_at, None, "{harness}");
+    }
+}

@@ -36,7 +36,7 @@ pnpm typecheck && pnpm build                  # what CI checks before the UI tes
 pnpm test                                     # Playwright smoke + axe-core, against the Vite dev server
 ```
 
-- `app/src-tauri` (crate `iskillo-app`, in the Cargo workspace): the Tauri shell. Commands in `src/commands.rs` are thin wrappers over the core.
+- `app/src-tauri` (crate `iskillo-app`, in the Cargo workspace): the Tauri shell. Commands in `src/commands.rs` are thin wrappers over the core. `src/watch.rs` watches `Iskillo::watched_paths()` (every settings file and Skills folder the inventory reads, plus the Library lock) and emits `setup-changed` so the UI reads the setup again; a change refused because a file changed outside iskillo reaches the UI as `changed-outside`.
 - `app/ui`: React + TypeScript + Vite. Pages in `src/pages/`, one per rail entry; dialogs in `src/dialogs/`, all built on `components/Modal`; every UI string in `src/copy/en.ts`; Tauri calls only through `src/bridge/core.ts`. Tokens from the prototype in `src/styles/tokens.css`: light theme only, text ≥12px, no purple "AI" styling, no side-stripe accents.
 
 Never run a writing command (`iskillo off|on|undo`, the app's switches) against your real home while developing. For a manual check, point the CLI at a throwaway home: `env -i HOME=/tmp/some-fake-home target/debug/iskillo off <skill> [--tool codex]` (with `XDG_DATA_HOME` unset, iskillo's data folder lands inside that home too).
