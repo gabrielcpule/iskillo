@@ -24,6 +24,12 @@
       "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:"
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "PLACEHOLDER: the public key from `tauri signer generate`, added with release signing (issue #39)",
+      "endpoints": ["https://github.com/gabrielcpule/iskillo/releases/latest/download/latest.json"]
+    }
+  },
   "bundle": {
     "active": true,
     "targets": "all",
