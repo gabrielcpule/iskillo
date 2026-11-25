@@ -2,8 +2,12 @@
 //! when another tool or a person changes a Harness's files, and how a change
 //! is applied when its files changed after it was planned.
 
-use iskillo_core::{Environment, Iskillo, WatchedKind};
+use iskillo_core::inventory::Scope;
+use iskillo_core::{
+    ActivityEntry, Environment, Harness, Iskillo, Plan, TurnError, WatchedKind, WriteError,
+};
 use iskillo_testkit::FakeHome;
+use std::fs;
 use std::path::MAIN_SEPARATOR as SEP;
 
 fn open(home: &FakeHome) -> Iskillo {
@@ -101,4 +105,170 @@ fn the_lock_is_watched_under_xdg_state_home_when_that_is_set() {
         state.join("skills").join(".skill-lock.json")
     );
     assert_eq!(lock.kind, WatchedKind::File);
+}
+
+// --- A change whose files changed after it was planned -----------------------
+
+const SETTINGS: &str = ".claude/settings.json";
+const CODEX_CONFIG: &str = ".codex/config.toml";
+
+fn read(home: &FakeHome, rel: &str) -> String {
+    fs::read_to_string(home.join(rel)).unwrap_or_else(|e| panic!("reading {rel}: {e}"))
+}
+
+fn plan_off(iskillo: &Iskillo, skill: &str, harness: Harness) -> Plan {
+    iskillo
+        .plan_turn(skill, harness, Scope::Global, false)
+        .unwrap_or_else(|e| panic!("planning {skill}: {e}"))
+}
+
+/// Applies `plan`, planning turning `skill` off in `harness` again if its
+/// files changed since.
+fn apply_off(
+    iskillo: &Iskillo,
+    plan: &Plan,
+    skill: &str,
+    harness: Harness,
+) -> Result<ActivityEntry, WriteError> {
+    iskillo.apply_replanning(plan, |iskillo| {
+        iskillo.plan_turn(skill, harness, Scope::Global, false)
+    })
+}
+
+#[test]
+fn an_edit_elsewhere_in_the_file_is_kept_and_the_change_is_planned_again_on_top() {
+    let home = FakeHome::machine();
+    let iskillo = open(&home);
+    let plan = plan_off(&iskillo, "csv-wrangler", Harness::ClaudeCode);
+    let edited = read(&home, SETTINGS).replace("\"opus\"", "\"sonnet\"");
+    home.write(SETTINGS, &edited);
+
+    let entry = apply_off(&iskillo, &plan, "csv-wrangler", Harness::ClaudeCode).expect("applied");
+
+    let now = read(&home, SETTINGS);
+    assert!(now.contains("\"sonnet\""), "the outside edit stays: {now}");
+    assert!(now.contains("\"csv-wrangler\": \"off\""), "{now}");
+    assert_eq!(entry.steps, plan.steps);
+    assert_eq!(iskillo.activity().unwrap().len(), 1);
+}
+
+#[test]
+fn an_edit_to_the_same_switch_refuses_the_change_and_writes_nothing() {
+    let home = FakeHome::machine();
+    let iskillo = open(&home);
+    let plan = plan_off(&iskillo, "csv-wrangler", Harness::ClaudeCode);
+    // Someone set the same Skill's override to something else meanwhile.
+    let original = read(&home, SETTINGS);
+    let edited = original.replacen(
+        "\"skillOverrides\": {",
+        "\"skillOverrides\": {\n    \"csv-wrangler\": \"name-only\",",
+        1,
+    );
+    assert_ne!(edited, original, "the fixture has skillOverrides");
+    home.write(SETTINGS, &edited);
+
+    let error =
+        apply_off(&iskillo, &plan, "csv-wrangler", Harness::ClaudeCode).expect_err("refused");
+
+    assert_eq!(
+        error,
+        WriteError::ChangedSincePlanned {
+            file: plan.files[0].file.shown.clone()
+        }
+    );
+    assert_eq!(read(&home, SETTINGS), edited);
+    assert!(iskillo.activity().unwrap().is_empty());
+}
+
+#[test]
+fn an_outside_edit_that_already_made_the_change_writes_nothing() {
+    let home = FakeHome::machine();
+    let iskillo = open(&home);
+    let plan = plan_off(&iskillo, "csv-wrangler", Harness::ClaudeCode);
+    // Another tool turned it off first.
+    let off = read(&home, SETTINGS).replacen(
+        "\"skillOverrides\": {",
+        "\"skillOverrides\": {\n    \"csv-wrangler\": \"off\",",
+        1,
+    );
+    home.write(SETTINGS, &off);
+
+    let error =
+        apply_off(&iskillo, &plan, "csv-wrangler", Harness::ClaudeCode).expect_err("refused");
+
+    assert!(
+        matches!(error, WriteError::ChangedSincePlanned { .. }),
+        "{error:?}"
+    );
+    assert_eq!(read(&home, SETTINGS), off);
+    assert!(iskillo.activity().unwrap().is_empty());
+}
+
+#[test]
+fn a_codex_change_is_planned_again_after_a_hand_edit_elsewhere_in_config_toml() {
+    let home = FakeHome::machine();
+    let iskillo = open(&home);
+    let skill = "npx-skills:acme-labs/agent-skills/release-notes";
+    let plan = plan_off(&iskillo, skill, Harness::Codex);
+    let edited = read(&home, CODEX_CONFIG).replace(
+        "approval_policy = \"on-request\"",
+        "approval_policy = \"never\"",
+    );
+    home.write(CODEX_CONFIG, &edited);
+
+    apply_off(&iskillo, &plan, skill, Harness::Codex).expect("applied");
+
+    let now = read(&home, CODEX_CONFIG);
+    assert!(now.contains("approval_policy = \"never\""), "{now}");
+    assert!(now.contains("# Codex settings. Edited by hand; keep the comments."));
+    assert_eq!(
+        now.matches("enabled = false").count(),
+        edited.matches("enabled = false").count() + 1
+    );
+}
+
+#[test]
+fn a_change_that_can_no_longer_be_planned_is_refused_as_changed() {
+    let home = FakeHome::machine();
+    let iskillo = open(&home);
+    let plan = plan_off(&iskillo, "csv-wrangler", Harness::ClaudeCode);
+    home.write(SETTINGS, "{ not json");
+
+    let error = iskillo
+        .apply_replanning(&plan, |_| {
+            Err::<Plan, _>(TurnError::NotFound("csv-wrangler".into()))
+        })
+        .expect_err("refused");
+
+    assert!(
+        matches!(error, WriteError::ChangedSincePlanned { .. }),
+        "{error:?}"
+    );
+    assert_eq!(read(&home, SETTINGS), "{ not json");
+}
+
+#[test]
+fn an_unchanged_file_is_applied_without_planning_again() {
+    let home = FakeHome::machine();
+    let iskillo = open(&home);
+    let plan = plan_off(&iskillo, "csv-wrangler", Harness::ClaudeCode);
+
+    iskillo
+        .apply_replanning(&plan, |_| -> Result<Plan, TurnError> {
+            panic!("nothing changed, so nothing is planned again")
+        })
+        .expect("applied");
+}
+
+#[test]
+fn a_refusal_names_the_harness_whose_file_changed() {
+    let home = FakeHome::machine();
+    let iskillo = open(&home);
+    let plan = plan_off(&iskillo, "release-notes", Harness::Codex);
+
+    assert_eq!(
+        plan.harness_of(&plan.files[0].file.shown),
+        Some(Harness::Codex)
+    );
+    assert_eq!(plan.harness_of("~/somewhere/else.json"), None);
 }

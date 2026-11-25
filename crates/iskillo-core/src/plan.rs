@@ -30,6 +30,40 @@ pub struct Plan {
     pub undoes: Option<u64>,
 }
 
+impl Plan {
+    /// The Harness whose file is shown as `file` in this plan, for wording a
+    /// refusal about that file.
+    pub fn harness_of(&self, file: &str) -> Option<Harness> {
+        self.steps
+            .iter()
+            .find(|step| step.file.shown == file)
+            .map(|step| step.harness)
+    }
+
+    /// Whether `other` makes exactly the change this plan makes: the same
+    /// steps, and the same keys of the same files going from the same values
+    /// to the same values. The rest of each file's text may differ, so an
+    /// outside edit elsewhere in a file doesn't count.
+    pub(crate) fn same_change_as(&self, other: &Plan) -> bool {
+        let same_edit = |a: &KeyEdit, b: &KeyEdit| {
+            a.path == b.path
+                && a.before == b.before
+                && a.after == b.after
+                && a.element.is_some() == b.element.is_some()
+        };
+        self.steps == other.steps
+            && self.undoes == other.undoes
+            && self.files.len() == other.files.len()
+            && self.files.iter().zip(&other.files).all(|(a, b)| {
+                a.file == b.file
+                    && a.format == b.format
+                    && a.before.is_some() == b.before.is_some()
+                    && a.edits.len() == b.edits.len()
+                    && a.edits.iter().zip(&b.edits).all(|(a, b)| same_edit(a, b))
+            })
+    }
+}
+
 /// One thing a plan does: a change to one Item in one Harness, written to one
 /// file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

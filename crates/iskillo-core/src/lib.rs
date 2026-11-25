@@ -144,6 +144,30 @@ impl Iskillo {
         writes::apply(&self.environment.data_dir, now, plan)
     }
 
+    /// Applies `plan` like [`Iskillo::apply`]. When one of its files changed
+    /// after it was planned (another tool or a person edited it), plans the
+    /// change again with `replan` and applies that instead, but only when
+    /// that's obviously safe: the new plan makes exactly the same change to
+    /// the same keys, from the same values, so the outside edit was elsewhere
+    /// in the file and stays. Otherwise, or if planning again fails, returns
+    /// the [`WriteError::ChangedSincePlanned`] refusal and writes nothing.
+    /// Plans again at most once; never for an Undo plan.
+    pub fn apply_replanning<E>(
+        &self,
+        plan: &Plan,
+        replan: impl FnOnce(&Iskillo) -> Result<Plan, E>,
+    ) -> Result<ActivityEntry, WriteError> {
+        match self.apply(plan) {
+            Err(refused @ WriteError::ChangedSincePlanned { .. }) if plan.undoes.is_none() => {
+                match replan(self) {
+                    Ok(fresh) if fresh.same_change_as(plan) => self.apply(&fresh),
+                    _ => Err(refused),
+                }
+            }
+            applied => applied,
+        }
+    }
+
     /// Every change iskillo made, newest first. Reads only.
     pub fn activity(&self) -> Result<Vec<ActivityEntry>, WriteError> {
         Ok(activity::ActivityLog::load(&self.environment.data_dir)?.newest_first())
