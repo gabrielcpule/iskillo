@@ -16,6 +16,7 @@ pub fn run() {
             commands::check_source,
             commands::read_checked_file,
             commands::detect_tools,
+            commands::list_inventory,
             commands::explain_harness,
             commands::explain_check,
         ])

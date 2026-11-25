@@ -56,6 +56,86 @@ export async function detectTools(): Promise<Detection | null> {
   return invoke<Detection>("detect_tools");
 }
 
+// --- Inventory (list_inventory) ---------------------------------------------
+
+/** Where the inventory is taken. Only "global" (shown as "Everywhere") so far. */
+export type Scope = "global";
+
+/** Where a group of items came from. The UI words each kind (see copy.setup.source). */
+export type Source =
+  | { kind: "npxSkills"; repository: string; url: string | null }
+  | { kind: "library" }
+  | { kind: "orchestra" }
+  | { kind: "folder" }
+  | { kind: "plugin"; plugin: string; marketplace: string };
+
+export type ItemState = "on" | "off";
+
+/** How an item reaches an AI tool. "managedElsewhere" items are shown but never switched here. */
+export type Placement = "native" | "linked" | "ownFolder" | "managedElsewhere";
+
+/** How one AI tool sees an item. */
+export interface HarnessEntry {
+  harness: HarnessId;
+  state: ItemState;
+  placement: Placement;
+  /** Every path the AI tool reaches it through, its own folder first. */
+  seenAt: ShownPath[];
+}
+
+export interface InventoryItem {
+  /** Stable and unique in the inventory. */
+  id: string;
+  kind: "skill";
+  name: string;
+  description: string | null;
+  /** Orchestra's category folder, like "01-data-tools". */
+  category: string | null;
+  /** Where its files really are. */
+  folder: ShownPath;
+  /** One entry per AI tool that sees it. */
+  harnesses: HarnessEntry[];
+}
+
+/** "x of y on" for one AI tool. Items managed elsewhere are counted on their own. */
+export interface GroupCount {
+  harness: HarnessId;
+  on: number;
+  of: number;
+  managedElsewhere: number;
+}
+
+export interface SourceGroup {
+  id: string;
+  source: Source;
+  /** The folder these items live in, as secondary text. */
+  place: ShownPath | null;
+  items: InventoryItem[];
+  counts: GroupCount[];
+}
+
+export type InventoryProblem =
+  | { kind: "danglingLink"; harness: HarnessId; link: ShownPath; target: string }
+  | { kind: "unreadableFile"; file: ShownPath; reason: string };
+
+export interface Inventory {
+  scope: Scope;
+  /** The AI tools whose columns are filled. */
+  harnesses: HarnessId[];
+  /** Skills, one group per Source, in the order they're shown. */
+  skills: SourceGroup[];
+  problems: InventoryProblem[];
+}
+
+/**
+ * The skills each AI tool loads everywhere, grouped by Source, or null
+ * outside the desktop app. Rejects with the core's message if it fails.
+ */
+export async function listInventory(): Promise<Inventory | null> {
+  if (!inDesktopApp()) return null;
+  return invoke<Inventory>("list_inventory");
+}
+
 /**
  * Runs a Safety Check on a GitHub link. The checked copy stays in the app
  * under the result's id. Rejects with a {@link CheckFailure}.

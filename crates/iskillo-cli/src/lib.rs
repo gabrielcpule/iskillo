@@ -4,11 +4,12 @@
 //! [`run`] is the whole program, with the environment and output streams
 //! passed in, so tests can drive it over the core's stand-ins.
 
+mod list;
 mod render;
 mod tools;
 
 use clap::{Parser, Subcommand};
-use iskillo_core::{Environment, Error, Iskillo};
+use iskillo_core::{Environment, Error, Iskillo, Scope};
 use std::ffi::OsString;
 use std::io::Write;
 
@@ -29,6 +30,13 @@ enum Command {
         /// https://github.com/owner/repo/tree/main/skills/name
         url: String,
         /// Print the full Safety Report as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// List the Skills each AI tool loads everywhere, grouped by where they
+    /// came from, with whether each is on. Reads only; changes nothing.
+    List {
+        /// Print the inventory as JSON.
         #[arg(long)]
         json: bool,
     },
@@ -74,6 +82,23 @@ where
         }
     };
     match command {
+        Command::List { json } => {
+            let inventory = iskillo.inventory(Scope::Global);
+            let written = if json {
+                serde_json::to_string_pretty(&inventory)
+                    .map_err(std::io::Error::other)
+                    .and_then(|text| writeln!(out, "{text}"))
+            } else {
+                list::render(out, &inventory)
+            };
+            match written {
+                Ok(()) => 0,
+                Err(e) => {
+                    let _ = writeln!(err, "iskillo: {e}");
+                    1
+                }
+            }
+        }
         Command::Tools => match tools::render(out, &iskillo.detect_harnesses()) {
             Ok(()) => 0,
             Err(e) => {

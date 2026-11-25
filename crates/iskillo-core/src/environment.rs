@@ -22,13 +22,17 @@ pub struct Environment {
     pub explain_runner: Box<dyn ExplainRunner>,
     /// What time it is, for ages such as "created 3 weeks ago".
     pub clock: Box<dyn Clock>,
+    /// `$XDG_STATE_HOME`, when set. `npx skills` keeps its lock file there
+    /// (`skills/.skill-lock.json`) instead of in `~/.agents`.
+    pub xdg_state_home: Option<PathBuf>,
 }
 
 impl Environment {
     /// An environment over `home` on the current platform, with stand-ins that
     /// never leave the process: no Source answers, no Harness command line is
     /// installed, Explain this is unavailable, and the clock is stopped at
-    /// [`stand_in::NOW`](crate::stand_in::NOW). Swap fields to script them.
+    /// [`stand_in::NOW`](crate::stand_in::NOW), and `$XDG_STATE_HOME` is unset.
+    /// Swap fields to script them.
     pub fn stand_in(home: impl AsRef<Path>) -> Environment {
         Environment {
             home: home.as_ref().to_path_buf(),
@@ -37,6 +41,7 @@ impl Environment {
             harness_runner: Box::new(ScriptedHarnessRunner::new()),
             explain_runner: Box::new(CannedExplainRunner::unavailable()),
             clock: Box::new(FixedClock::at(crate::stand_in::NOW)),
+            xdg_state_home: None,
         }
     }
 }
@@ -58,6 +63,9 @@ impl Environment {
             harness_runner: Box::new(ProcessHarnessRunner::default()),
             explain_runner: Box::new(HarnessExplainRunner::for_this_machine()),
             clock: Box::new(SystemClock),
+            xdg_state_home: std::env::var_os("XDG_STATE_HOME")
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from),
         })
     }
 }

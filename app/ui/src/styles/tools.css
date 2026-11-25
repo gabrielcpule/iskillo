@@ -6,6 +6,7 @@
 .tools-table thead th { font-size: var(--text-s); font-weight: 600; color: var(--ink-3); border-top: 0; background: var(--sunk); }
 .tools-table tbody th { font-weight: 400; }
 .tools-table td { color: var(--ink-3); white-space: nowrap; }
+.tools-table td.tools-count { color: var(--ink); font-weight: 600; }
 
 .tools-name { font-weight: 700; font-size: var(--text-body); }
 .tools-detail { display: block; margin-top: 2px; font-size: var(--text-s); color: var(--ink-3); }

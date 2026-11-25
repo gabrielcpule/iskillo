@@ -1708,6 +1708,7 @@ dependencies = [
 name = "iskillo-core"
 version = "0.1.0"
 dependencies = [
+ "dunce",
  "flate2",
  "iskillo-testkit",
  "regex",

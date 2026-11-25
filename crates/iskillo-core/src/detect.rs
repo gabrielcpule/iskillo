@@ -48,9 +48,11 @@ pub struct ShownPath {
     pub shown: String,
 }
 
-/// Where a Harness keeps its settings, relative to the home, with `/`.
-struct Description {
-    harness: Harness,
+/// Where a Harness keeps its settings and Skills, relative to the home, with
+/// `/`. The one table of per-Harness facts: detection and the inventory both
+/// read it.
+pub(crate) struct Description {
+    pub(crate) harness: Harness,
     /// Its command line, asked for `--version`.
     program: &'static str,
     /// The folder that holds its settings.
@@ -59,6 +61,11 @@ struct Description {
     /// none exist but `folder` does, the folder is shown instead.
     config: &'static [&'static str],
     install_url: &'static str,
+    /// The folders it loads Global Skills from, its own folder first. A Skill
+    /// in a later folder may also be seen through an earlier one.
+    pub(crate) skill_folders: &'static [&'static str],
+    /// The file that holds its Global Skill on/off switches (ADR 0002).
+    pub(crate) skill_switches: &'static str,
 }
 
 const HARNESSES: [Description; 3] = [
@@ -68,6 +75,9 @@ const HARNESSES: [Description; 3] = [
         folder: ".claude",
         config: &[".claude", ".claude.json"],
         install_url: "https://code.claude.com/docs/en/setup",
+        skill_folders: &[".claude/skills"],
+        // `skillOverrides: { "<name>": "off" }`.
+        skill_switches: ".claude/settings.json",
     },
     Description {
         harness: Harness::Codex,
@@ -75,6 +85,10 @@ const HARNESSES: [Description; 3] = [
         folder: ".codex",
         config: &[".codex/config.toml"],
         install_url: "https://developers.openai.com/codex/cli",
+        // Codex reads the Library natively.
+        skill_folders: &[".agents/skills", ".codex/skills"],
+        // `[[skills.config]] enabled = false` (verify before writing it).
+        skill_switches: ".codex/config.toml",
     },
     Description {
         harness: Harness::OpenCode,
@@ -85,8 +99,24 @@ const HARNESSES: [Description; 3] = [
             ".config/opencode/opencode.json",
         ],
         install_url: "https://opencode.ai/docs/",
+        // OpenCode also reads Claude Code's folder and the Library.
+        skill_folders: &[
+            ".config/opencode/skills",
+            ".claude/skills",
+            ".agents/skills",
+        ],
+        // `permission.skill` "deny" (verify before writing it).
+        skill_switches: ".config/opencode/opencode.jsonc",
     },
 ];
+
+/// The description of `harness`.
+pub(crate) fn description(harness: Harness) -> &'static Description {
+    HARNESSES
+        .iter()
+        .find(|d| d.harness == harness)
+        .expect("every Harness has a description")
+}
 
 /// AI tools that aren't Harnesses yet, by name and the folder (relative to
 /// the home, with `/`) each one keeps its settings in.
@@ -194,7 +224,7 @@ pub(crate) fn shown_from_home(home: &Path, path: &Path) -> String {
 }
 
 /// `rel` (with `/` separators) inside `home`, with native separators.
-fn join(home: &Path, rel: &str) -> PathBuf {
+pub(crate) fn join(home: &Path, rel: &str) -> PathBuf {
     rel.split('/')
         .fold(home.to_path_buf(), |path, part| path.join(part))
 }

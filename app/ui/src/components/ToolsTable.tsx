@@ -1,4 +1,4 @@
-import type { Detection, DetectedHarness } from "../bridge/core";
+import type { Detection, DetectedHarness, GroupCount } from "../bridge/core";
 import { copy } from "../copy";
 import { HarnessShape } from "./HarnessShape";
 
@@ -7,10 +7,10 @@ const COUNT_COLUMNS = [copy.tools.columns.skills, copy.tools.columns.mcp, copy.t
 /**
  * The per-AI-tool table: one row per supported AI tool with its shape, name,
  * version and config location (or "not installed" with its install link),
- * and a column per kind of Item. Counts arrive with the inventory; until then
- * each count cell says it isn't counted yet.
+ * and a column per kind of Item. `skillCounts` (from the inventory) fills the
+ * Skills cells it covers; every other count cell says it isn't counted yet.
  */
-export function ToolsTable({ detection, labelledBy }: { detection: Detection; labelledBy: string }) {
+export function ToolsTable({ detection, labelledBy, skillCounts = [] }: { detection: Detection; labelledBy: string; skillCounts?: GroupCount[] }) {
   return (
     <table className="tools-table" aria-labelledby={labelledBy}>
       <thead>
@@ -25,14 +25,14 @@ export function ToolsTable({ detection, labelledBy }: { detection: Detection; la
       </thead>
       <tbody>
         {detection.harnesses.map((detected) => (
-          <ToolRow key={detected.harness} detected={detected} />
+          <ToolRow key={detected.harness} detected={detected} skills={skillCounts.find((c) => c.harness === detected.harness)} />
         ))}
       </tbody>
     </table>
   );
 }
 
-function ToolRow({ detected }: { detected: DetectedHarness }) {
+function ToolRow({ detected, skills }: { detected: DetectedHarness; skills: GroupCount | undefined }) {
   const name = copy.harness[detected.harness];
   return (
     <tr className={detected.installed ? undefined : "is-missing"}>
@@ -56,12 +56,18 @@ function ToolRow({ detected }: { detected: DetectedHarness }) {
           </span>
         )}
       </th>
-      {COUNT_COLUMNS.map((label) => (
-        <td key={label}>
-          <span aria-hidden="true">—</span>
-          <span className="sr-only">{copy.tools.notCountedYet}</span>
-        </td>
-      ))}
+      {COUNT_COLUMNS.map((label) =>
+        label === copy.tools.columns.skills && skills && detected.installed ? (
+          <td key={label} className="tools-count">
+            {copy.tools.onCount(skills.on, skills.of)}
+          </td>
+        ) : (
+          <td key={label}>
+            <span aria-hidden="true">—</span>
+            <span className="sr-only">{copy.tools.notCountedYet}</span>
+          </td>
+        ),
+      )}
     </tr>
   );
 }

@@ -38,19 +38,44 @@ const DETECTION = {
   ],
 };
 
-async function fakeDesktopApp(page: Page, answer: unknown) {
-  await page.addInitScript((detection) => {
-    const w = window as unknown as Record<string, unknown>;
-    w.isTauri = true;
-    w.__TAURI_INTERNALS__ = {
-      invoke: (cmd: string) => {
-        if (cmd === "detect_tools") return detection === "fail" ? Promise.reject("couldn't tell where your home folder is") : Promise.resolve(detection);
-        return Promise.reject(new Error(`unknown command ${cmd}`));
-      },
-      transformCallback: () => 0,
-    };
-  }, answer);
+async function fakeDesktopApp(page: Page, answer: unknown, inventory: unknown = null) {
+  await page.addInitScript(
+    ([detection, inventory]) => {
+      const w = window as unknown as Record<string, unknown>;
+      w.isTauri = true;
+      w.__TAURI_INTERNALS__ = {
+        invoke: (cmd: string) => {
+          if (cmd === "detect_tools") return detection === "fail" ? Promise.reject("couldn't tell where your home folder is") : Promise.resolve(detection);
+          if (cmd === "list_inventory" && inventory) return Promise.resolve(inventory);
+          return Promise.reject(new Error(`unknown command ${cmd}`));
+        },
+        transformCallback: () => 0,
+      };
+    },
+    [answer, inventory],
+  );
 }
+
+/** Two Source groups of Claude Code Skills (see setup.spec.ts for the full shape). */
+const INVENTORY = {
+  scope: "global",
+  harnesses: ["claude"],
+  skills: [
+    { id: "orchestra", source: { kind: "orchestra" }, place: null, items: [], counts: [{ harness: "claude", on: 2, of: 3, managedElsewhere: 0 }] },
+    { id: "folder", source: { kind: "folder" }, place: null, items: [], counts: [{ harness: "claude", on: 3, of: 4, managedElsewhere: 1 }] },
+  ],
+  problems: [],
+};
+
+test("Home counts the skills that are on in Claude Code, from the inventory", async ({ page }) => {
+  await fakeDesktopApp(page, DETECTION, INVENTORY);
+  await page.goto("/#/home");
+
+  const claude = page.getByRole("row", { name: /Claude Code/ });
+  await expect(claude.getByRole("cell")).toHaveText(["5 of 7 on", "—Not counted yet", "—Not counted yet"]);
+  // AI tools the inventory doesn't cover yet keep the dash.
+  await expect(page.getByRole("row", { name: /OpenCode/ }).getByRole("cell").first()).toHaveText("—Not counted yet");
+});
 
 const WCAG_A_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"];
 

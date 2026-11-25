@@ -5,7 +5,7 @@
 
 mod fetch;
 mod files;
-mod inventory;
+pub(crate) mod inventory;
 mod link;
 mod reading;
 mod report;

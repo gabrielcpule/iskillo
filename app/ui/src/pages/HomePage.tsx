@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { detectTools, type Detection } from "../bridge/core";
+import { detectTools, listInventory, type Detection, type GroupCount } from "../bridge/core";
 import { ToolsTable } from "../components/ToolsTable";
 import { copy } from "../copy";
 import { PageFrame } from "../shell/PageFrame";
@@ -12,6 +12,7 @@ type Tools =
 
 export function HomePage() {
   const tools = useDetectedTools();
+  const skillCounts = useSkillCounts();
   return (
     <PageFrame title={copy.nav.home} lede={copy.pages.home.lede}>
       <section className="page-section tools-section" aria-labelledby="home-tools">
@@ -29,7 +30,7 @@ export function HomePage() {
         )}
         {tools.state === "found" && (
           <>
-            <ToolsTable detection={tools.detection} labelledBy="home-tools" />
+            <ToolsTable detection={tools.detection} labelledBy="home-tools" skillCounts={skillCounts} />
             {tools.detection.unsupported.length > 0 && (
               <p className="muted tools-unsupported">{copy.tools.notSupportedYet(tools.detection.unsupported.map((u) => u.name))}</p>
             )}
@@ -54,4 +55,37 @@ function useDetectedTools(): Tools {
     };
   }, []);
   return tools;
+}
+
+/**
+ * How many Skills are on in each AI tool, added up over the inventory's
+ * groups. Empty until it arrives, or if it can't be read: the cells then
+ * stay "not counted yet".
+ */
+function useSkillCounts(): GroupCount[] {
+  const [counts, setCounts] = useState<GroupCount[]>([]);
+  useEffect(() => {
+    let current = true;
+    listInventory().then(
+      (inventory) => {
+        if (!current || !inventory) return;
+        const totals = inventory.harnesses.map((harness) => ({ harness, on: 0, of: 0, managedElsewhere: 0 }));
+        for (const group of inventory.skills) {
+          for (const count of group.counts) {
+            const total = totals.find((t) => t.harness === count.harness);
+            if (!total) continue;
+            total.on += count.on;
+            total.of += count.of;
+            total.managedElsewhere += count.managedElsewhere;
+          }
+        }
+        setCounts(totals);
+      },
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+  return counts;
 }

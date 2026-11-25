@@ -5,7 +5,7 @@
 use crate::checks::{CheckFailure, CheckResult, Checks, ReadFailure};
 use crate::explain::{self, ExplainFailure};
 use iskillo_core::safety::FileContents;
-use iskillo_core::{Detection, Environment, Iskillo};
+use iskillo_core::{Detection, Environment, Inventory, Iskillo, Scope};
 use iskillo_core::{Explanation, Harness};
 use std::sync::Arc;
 use tauri::State;
@@ -138,6 +138,20 @@ fn detect_in(environment: Environment) -> Result<Detection, String> {
     Ok(iskillo.detect_harnesses())
 }
 
+/// The Skills each AI tool loads everywhere, grouped by Source (see
+/// `Iskillo::inventory`). Reads only. Off the main thread: it walks folders.
+#[tauri::command]
+pub async fn list_inventory(state: State<'_, AppState>) -> Result<Inventory, String> {
+    let iskillo = state.iskillo.clone()?;
+    tauri::async_runtime::spawn_blocking(move || inventory_of(&iskillo))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+fn inventory_of(iskillo: &Iskillo) -> Inventory {
+    iskillo.inventory(Scope::Global)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -193,6 +207,75 @@ mod tests {
                 "unsupported": [
                     { "name": "Kiro", "folder": { "path": kiro, "shown": format!("~{sep}.kiro") } },
                 ],
+            })
+        );
+    }
+
+    #[test]
+    fn the_inventory_reaches_the_ui_in_the_shape_bridge_core_ts_expects() {
+        let home = FakeHome::empty();
+        home.write(
+            ".orchestra/skills/01-data-tools/chart-maker/SKILL.md",
+            "---\nname: chart-maker\ndescription: Turn a table into a chart.\n---\n",
+        );
+        home.link_dir(
+            ".claude/skills/chart-maker",
+            iskillo_testkit::LinkTarget::InHome(".orchestra/skills/01-data-tools/chart-maker"),
+        );
+        home.link_dir(
+            ".claude/skills/gone",
+            iskillo_testkit::LinkTarget::InHome(".orchestra/skills/gone"),
+        );
+        home.write(
+            ".claude/settings.json",
+            r#"{ "skillOverrides": { "chart-maker": "off" } }"#,
+        );
+
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+        let inventory = inventory_of(&iskillo);
+        let mut sent = serde_json::to_value(&inventory).expect("serializes");
+        // Where a link points is written by the OS (junctions differ on Windows).
+        sent["problems"][0]["target"] = json!("<target>");
+
+        let sep = std::path::MAIN_SEPARATOR;
+        let shown = |rel: &str| format!("~{sep}{}", rel.replace('/', &sep.to_string()));
+        assert_eq!(
+            sent,
+            json!({
+                "scope": "global",
+                "harnesses": ["claude"],
+                "skills": [{
+                    "id": "orchestra",
+                    "source": { "kind": "orchestra" },
+                    "place": { "path": home.join(".orchestra/skills"), "shown": shown(".orchestra/skills") },
+                    "items": [{
+                        "id": "orchestra/chart-maker",
+                        "kind": "skill",
+                        "name": "chart-maker",
+                        "description": "Turn a table into a chart.",
+                        "category": "01-data-tools",
+                        "folder": {
+                            "path": home.join(".orchestra/skills/01-data-tools/chart-maker"),
+                            "shown": shown(".orchestra/skills/01-data-tools/chart-maker"),
+                        },
+                        "harnesses": [{
+                            "harness": "claude",
+                            "state": "off",
+                            "placement": "linked",
+                            "seenAt": [{
+                                "path": home.join(".claude/skills/chart-maker"),
+                                "shown": shown(".claude/skills/chart-maker"),
+                            }],
+                        }],
+                    }],
+                    "counts": [{ "harness": "claude", "on": 0, "of": 1, "managedElsewhere": 0 }],
+                }],
+                "problems": [{
+                    "kind": "danglingLink",
+                    "harness": "claude",
+                    "link": { "path": home.join(".claude/skills/gone"), "shown": shown(".claude/skills/gone") },
+                    "target": "<target>",
+                }],
             })
         );
     }
