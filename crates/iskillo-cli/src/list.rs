@@ -1,0 +1,100 @@
+//! The inventory `iskillo list` prints, as readable text: one block per
+//! Source group with "x of y on" per AI tool, then each Skill's state.
+
+use iskillo_core::Inventory;
+use iskillo_core::inventory::{GroupCount, Placement, Problem, Source, SourceGroup, State};
+use std::io::{self, Write};
+
+/// Width of the name column, so states line up.
+const NAME_WIDTH: usize = 44;
+
+pub(crate) fn render(out: &mut dyn Write, inventory: &Inventory) -> io::Result<()> {
+    let tools: Vec<String> = inventory.harnesses.iter().map(|h| h.to_string()).collect();
+    row(out, "Skills, everywhere", &tools.join("  "))?;
+    for group in &inventory.skills {
+        writeln!(out)?;
+        let title = match &group.place {
+            Some(place) => format!("{} ({})", label(group), place.shown),
+            None => label(group),
+        };
+        let counts: Vec<String> = group.counts.iter().map(count).collect();
+        row(out, &title, &counts.join("  "))?;
+        for item in &group.items {
+            let states: Vec<&str> = inventory
+                .harnesses
+                .iter()
+                .map(|&harness| match item.entry(harness) {
+                    Some(entry) => match (entry.state, entry.placement) {
+                        (State::On, Placement::ManagedElsewhere) => "on (managed elsewhere)",
+                        (State::Off, Placement::ManagedElsewhere) => "off (managed elsewhere)",
+                        (State::On, _) => "on",
+                        (State::Off, _) => "off",
+                    },
+                    None => "-",
+                })
+                .collect();
+            row(out, &format!("  {}", item.name), &states.join("  "))?;
+        }
+    }
+    writeln!(out)?;
+    let total = inventory.all_skills().count();
+    let totals: Vec<String> = inventory
+        .skill_counts()
+        .iter()
+        .map(|c| {
+            let managed = if c.managed_elsewhere > 0 {
+                format!(" ({} managed elsewhere)", c.managed_elsewhere)
+            } else {
+                String::new()
+            };
+            format!("{} of {} on in {}{managed}", c.on, c.of, c.harness)
+        })
+        .collect();
+    writeln!(
+        out,
+        "{total} skill{}: {}",
+        if total == 1 { "" } else { "s" },
+        totals.join("; ")
+    )?;
+    if !inventory.problems.is_empty() {
+        writeln!(out)?;
+        writeln!(out, "Problems")?;
+        for problem in &inventory.problems {
+            match problem {
+                Problem::DanglingLink { link, target, .. } => writeln!(
+                    out,
+                    "  {} points to a folder that's gone: {target}",
+                    link.shown
+                )?,
+                Problem::UnreadableFile { file, reason } => {
+                    writeln!(out, "  couldn't read {}: {reason}", file.shown)?
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `left` padded to the name column (with at least two spaces), then `right`.
+fn row(out: &mut dyn Write, left: &str, right: &str) -> io::Result<()> {
+    let width = NAME_WIDTH.max(left.chars().count() + 2);
+    writeln!(out, "{left:<width$}{right}")
+}
+
+fn label(group: &SourceGroup) -> String {
+    match &group.source {
+        Source::NpxSkills { repository, .. } => format!("{repository}, via npx skills"),
+        Source::Library => "Skills library, origin unknown".to_owned(),
+        Source::Orchestra => "Orchestra".to_owned(),
+        Source::Folder => "Folders you added".to_owned(),
+        Source::Plugin { plugin, .. } => format!("{plugin} plugin"),
+    }
+}
+
+fn count(count: &GroupCount) -> String {
+    if count.of == 0 && count.managed_elsewhere > 0 {
+        "managed elsewhere".to_owned()
+    } else {
+        format!("{} of {} on", count.on, count.of)
+    }
+}
