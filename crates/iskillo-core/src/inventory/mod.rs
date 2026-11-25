@@ -198,10 +198,13 @@ impl Item {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ItemKind {
+    #[default]
     Skill,
+    /// A Plugin (see [`crate::plugins`]); it has its own list.
+    Plugin,
 }
 
 /// How one Harness sees an Item.

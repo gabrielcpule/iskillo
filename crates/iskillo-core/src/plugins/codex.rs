@@ -18,3 +18,13 @@ pub(crate) fn plugins(
 ) -> Vec<Found> {
     Vec::new()
 }
+
+/// The switch for `plugin`, everywhere or in `project`.
+pub(crate) fn switch(
+    _iskillo: &crate::Iskillo,
+    plugin: &super::Plugin,
+    _on: bool,
+    _project: Option<&Path>,
+) -> Result<super::turn::Edited, super::PluginTurnError> {
+    Err(super::PluginTurnError::NotFound(plugin.key.clone()))
+}

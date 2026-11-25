@@ -131,10 +131,10 @@ pub enum Installed {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NoSwitch {
-    /// OpenCode loads every Plugin it's given and has no setting to skip
-    /// one: the only way to stop it is to remove it, which Turn off never
-    /// does (ADR 0002).
-    OpenCodeHasNoPluginSwitch,
+    /// Codex loads it because it was installed from the user's ChatGPT
+    /// account (`.codex-remote-plugin-install.json` beside its versions), not
+    /// from a `[plugins."<id>"]` entry iskillo could switch.
+    CodexRemotePlugin,
 }
 
 /// A Plugin one adapter found, before grouping.

@@ -8,6 +8,7 @@
 //! through the safe-write pipeline, or nothing at all.
 
 use crate::config_doc::{Format, KeyEdit};
+use crate::inventory::ItemKind;
 use crate::{Harness, ShownPath};
 use serde::{Deserialize, Serialize};
 
@@ -79,6 +80,14 @@ pub struct Step {
     /// The Project the change is for; `None` for a change everywhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<ShownPath>,
+    /// What kind of Item it changes. A Skill unless said otherwise (and then
+    /// left out), so Activity written before Plugins existed still reads.
+    #[serde(default, skip_serializing_if = "is_skill")]
+    pub kind: ItemKind,
+}
+
+fn is_skill(kind: &ItemKind) -> bool {
+    *kind == ItemKind::Skill
 }
 
 /// What a step does to an Item.
