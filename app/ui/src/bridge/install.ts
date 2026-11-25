@@ -1,0 +1,99 @@
+// Install from a Safety Check, as the core serialises it
+// (crates/iskillo-core/src/install.rs, app/src-tauri/src/install.rs). The
+// commands themselves are in ./core.ts with the others.
+import type { HarnessId } from "../harness";
+import type { ShownPath, Sharing, Step } from "./core";
+
+/** One picked AI tool, with its sharing choice in a project (null for its default). */
+export interface HarnessChoice {
+  harness: HarnessId;
+  sharing: Sharing | null;
+}
+
+/** What the user picked in the Install dialog. */
+export interface InstallChoices {
+  /** Which skill in the checked copy; null when it has one. */
+  skill: string | null;
+  /** null for Everywhere, or the project's folder. */
+  project: string | null;
+  /** The picked AI tools; null asks the core for the defaults. */
+  harnesses: HarnessChoice[] | null;
+  turnOn: boolean;
+  riskAcknowledged: boolean;
+}
+
+/** What to say under an AI tool. */
+export type TargetNote = "turnedOffThere" | "everywhereOnly" | "noJustMe";
+
+/** One AI tool on this computer, in the dialog. */
+export interface InstallTarget {
+  harness: HarnessId;
+  ticked: boolean;
+  sharing: Sharing | null;
+  sharingChoices: Sharing[];
+  readsLibrary: boolean;
+  notes: TargetNote[];
+}
+
+/** What will happen, in parts the UI words. */
+export interface InstallOutcome {
+  project: string | null;
+  getsIt: HarnessId[];
+  everywhereIn: HarnessId[];
+  startsOn: boolean;
+  keptOffForRisk: boolean;
+  turnedOffIn: HarnessId[];
+  sharedSettings: number;
+}
+
+/** A folder or link a change adds or removes. */
+export type FolderWrite =
+  | { kind: "addFolder"; at: ShownPath; from: string; hash: string }
+  | { kind: "removeFolder"; at: ShownPath; hash: string }
+  | { kind: "addLink"; at: ShownPath; target: string }
+  | { kind: "removeLink"; at: ShownPath; target: string };
+
+/** A file a plan writes. */
+export interface PlanFile {
+  file: ShownPath;
+  format: "json" | "jsonc" | "toml";
+  before: string | null;
+  after: string | null;
+  edits: unknown[];
+}
+
+/** A change worked out but not yet made. Sent back to the core as it came. */
+export interface Plan {
+  summary: string;
+  steps: Step[];
+  files: PlanFile[];
+  folders?: FolderWrite[];
+  undoes?: number | null;
+}
+
+/** An install worked out but not yet made. */
+export interface InstallPlan {
+  choices: InstallChoices;
+  skill: string;
+  /** Its id in My setup once installed, for the highlight. */
+  itemId: string;
+  targets: InstallTarget[];
+  outcome: InstallOutcome;
+  plan: Plan;
+  highRisk: boolean;
+  at: string;
+}
+
+/** Why an install wasn't planned or made; nothing was written. */
+export type InstallFailure =
+  | { kind: "unknown-check" }
+  | { kind: "changed-outside"; harness: HarnessId | null; file: string }
+  | { kind: "already-installed"; name: string; folder: string }
+  | { kind: "already-in-harness"; name: string; harness: HarnessId; at: string }
+  | { kind: "plugin-not-yet"; plugin: string }
+  | { kind: "no-skill" }
+  | { kind: "choose-a-skill"; skills: string[] }
+  | { kind: "nothing-picked" }
+  | { kind: "sharing-not-possible"; harness: HarnessId; sharing: Sharing }
+  | { kind: "other"; message: string }
+  | { kind: "desktop-only" };

@@ -1,10 +1,12 @@
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { inDesktopApp, planInstall } from "../../bridge/core";
 import type { CheckResult, Finding, Location, SafetyReport } from "../../bridge/safety";
 import { worstSeverity } from "../../bridge/safety";
 import { RatingLabel, Severity, SeverityIcon } from "../../components/Severity";
 import { copy } from "../../copy";
 import { FilesDialog } from "../../dialogs/FilesDialog";
-import { InstallStubDialog } from "../../dialogs/InstallStubDialog";
+import { InstallDialog } from "../../dialogs/InstallDialog";
+import { useChanges } from "../../changes";
 import { hrefFor } from "../../routes";
 import { PageFrame } from "../../shell/PageFrame";
 import { SecondOpinion } from "./SecondOpinion";
@@ -38,11 +40,14 @@ function withCode(text: string): ReactNode {
 export function SafetyReportView({ result, crumbs, onCheckAgain }: { result: CheckResult; crumbs: ReactNode; onCheckAgain: () => void }) {
   const { report } = result;
   const [files, setFiles] = useState<{ startAt: string | null } | null>(null);
-  const [installStub, setInstallStub] = useState(false);
+  const [installing, setInstalling] = useState<{ startOn: boolean } | null>(null);
+  const changes = useChanges();
   const name = itemName(report);
   const link = copy.safety.displayLink(report.source.link);
   const shortCommit = report.source.commit.slice(0, 7);
   const highRisk = report.findings.some((f) => f.severity === "high-risk");
+  const target = useTargetLine(result.id);
+  const openInstall = (startOn: boolean) => setInstalling({ startOn });
 
   const lede = (
     <>
@@ -74,14 +79,14 @@ export function SafetyReportView({ result, crumbs, onCheckAgain }: { result: Che
 
       <div className="decision" role="region" aria-label={copy.safety.decisionLabel}>
         <p className="decision-target">
-          {copy.safety.target}{" "}
-          <button type="button" className="link-button" aria-label={copy.safety.changeLabel} onClick={() => setInstallStub(true)}>
+          {target}{" "}
+          <button type="button" className="link-button" aria-label={copy.safety.changeLabel} aria-haspopup="dialog" onClick={() => openInstall(!highRisk)}>
             {copy.safety.change}
           </button>
         </p>
         {highRisk ? (
           <>
-            <button type="button" className="btn" onClick={() => setInstallStub(true)}>
+            <button type="button" className="btn" aria-haspopup="dialog" onClick={() => openInstall(false)}>
               {copy.safety.installOff}
             </button>
             <a className="btn btn-primary" href={hrefFor("add")}>
@@ -90,10 +95,10 @@ export function SafetyReportView({ result, crumbs, onCheckAgain }: { result: Che
           </>
         ) : (
           <>
-            <button type="button" className="btn" onClick={() => setInstallStub(true)}>
+            <button type="button" className="btn" aria-haspopup="dialog" onClick={() => openInstall(false)}>
               {copy.safety.installOff}
             </button>
-            <button type="button" className="btn btn-primary" onClick={() => setInstallStub(true)}>
+            <button type="button" className="btn btn-primary" aria-haspopup="dialog" onClick={() => openInstall(true)}>
               {copy.safety.installOn}
             </button>
           </>
@@ -101,9 +106,46 @@ export function SafetyReportView({ result, crumbs, onCheckAgain }: { result: Che
       </div>
 
       {files && <FilesDialog result={result} name={name} startAt={files.startAt} onClose={() => setFiles(null)} />}
-      {installStub && <InstallStubDialog commit={shortCommit} onClose={() => setInstallStub(false)} />}
+      {installing && (
+        <InstallDialog
+          result={result}
+          startOn={installing.startOn}
+          onClose={() => setInstalling(null)}
+          onCheckAgain={() => {
+            setInstalling(null);
+            onCheckAgain();
+          }}
+          onInstalled={(entry, plan) => {
+            setInstalling(null);
+            changes.installed(entry);
+            const project = plan.choices.project;
+            window.location.hash = hrefFor("setup", { highlight: plan.itemId, ...(project ? { project } : {}) });
+          }}
+        />
+      )}
     </PageFrame>
   );
+}
+
+/**
+ * The footer's target line from the core's default plan: "Installs for
+ * Claude Code, Codex and OpenCode, everywhere." Until it's planned (or when
+ * it can't be, such as for a plugin), the general line.
+ */
+function useTargetLine(checkId: string): string {
+  const [line, setLine] = useState<string>(copy.safety.target);
+  useEffect(() => {
+    if (!inDesktopApp()) return;
+    let current = true;
+    planInstall(checkId, { skill: null, project: null, harnesses: null, turnOn: false, riskAcknowledged: false }).then(
+      (plan) => current && setLine(copy.install.target(plan.targets.filter((t) => t.ticked).map((t) => copy.harness[t.harness]), null)),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [checkId]);
+  return line;
 }
 
 function Verdict({ report }: { report: SafetyReport }) {

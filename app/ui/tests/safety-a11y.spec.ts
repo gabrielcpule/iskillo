@@ -1,5 +1,6 @@
 // Every state of the Safety Check page, and its dialogs, has no WCAG A/AA
 // violations and no text under 12px.
+import { fakeInstall } from "./support/fakeInstall";
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoAxeViolations, textUnder12px } from "./support/a11y";
 import { checkPath, CLEAN_LINK, fakeBridge, knownClean, knownRisky, RISKY_LINK, type FakeAnswer } from "./support/fakeBridge";
@@ -52,11 +53,11 @@ test("Safety Check: View all files is accessible", async ({ page }) => {
   await expectAccessible(page);
 });
 
-test("Safety Check: the install placeholder is accessible", async ({ page }) => {
-  await fakeBridge(page, { [CLEAN_LINK]: { fixture: knownClean } });
+test("Safety Check: the Install dialog is accessible", async ({ page }) => {
+  await fakeInstall(page);
   await page.goto(checkPath(CLEAN_LINK));
   await page.getByRole("button", { name: "Install and turn on" }).click();
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("dialog").locator(".install-outcome")).toBeVisible();
   await expectAccessible(page);
 });
 

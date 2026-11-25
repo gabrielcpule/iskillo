@@ -83,10 +83,15 @@ function Entry({ entry }: { entry: ActivityEntry }) {
       </time>
       <div className="activity-main">
         <p className="activity-what">{what}</p>
-        {entry.files.length > 0 && (
+        {entry.files.length + (entry.folders?.length ?? 0) > 0 && (
           <details className="activity-files">
-            <summary>{copy.activity.showFiles(entry.files.length)}</summary>
+            <summary>{copy.activity.showFiles(entry.files.length + (entry.folders?.length ?? 0))}</summary>
             <ul>
+              {(entry.folders ?? []).map((f) => (
+                <li key={f.at.path}>
+                  <code>{f.at.shown}</code>
+                </li>
+              ))}
               {entry.files.map((f) => (
                 <li key={f.file.path}>
                   <code>{f.file.shown}</code>

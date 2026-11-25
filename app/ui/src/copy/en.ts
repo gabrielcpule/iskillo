@@ -7,6 +7,11 @@
 // glossary's capitalised terms stay in code and docs. "Harness" is shown as
 // "AI tool". Paths, when shown, are secondary text.
 
+/** "A", "A and B", "A, B and C". */
+function listOf(items: string[]): string {
+  return items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
 export const en = {
   app: {
     name: "iskillo",
@@ -164,6 +169,8 @@ export const en = {
     changedOutside: (tool: string | null, file: string) =>
       `${tool ? `${tool}'s settings` : file} changed outside iskillo, so nothing was written. Here's the current state. Try again if you still want the change.`,
     undoFailed: (reason: string) => `Couldn't undo that. ${reason}`,
+    installed: (item: string, project: string | null) => `Installed ${item}${project ? ` for ${project}` : ""}.`,
+    installUndone: (item: string) => `Undone: ${item} is uninstalled, and every file is as it was.`,
   },
 
   toast: {
@@ -337,11 +344,79 @@ export const en = {
     dontInstall: "Don't install",
     installOff: "Install, keep it off",
     installOn: "Install and turn on",
+  },
 
-    installStubTitle: "Installing comes next",
-    installStubBody: (commit: string) =>
-      `Installing from a Safety Check isn't built yet. When it is, it installs exactly commit ${commit}, and installing won't run anything in it.`,
-    installStubDone: "Done",
+  // The Install dialog (variant A): Where, which AI tools, turn on, what will happen.
+  install: {
+    title: (name: string) => `Install ${name}`,
+    lede: (link: string) => `Skill from ${link}, exactly as checked, at commit `,
+    where: "Where",
+    everywhere: "Everywhere",
+    onlyInOneProject: "Only in one project",
+    whichSkill: "Which skill",
+    whichTools: "Which AI tools get it",
+    justMe: "Just me",
+    sharedViaGit: "Shared via git",
+    sharingLegend: (tool: string) => `Who gets this setting in ${tool}`,
+    sharedWarn: "Teammates get this setting when they pull the project.",
+    noteTurnedOffThere: (tool: string) => `${tool} reads your library, so iskillo turns it off there for you.`,
+    noteEverywhereOnly: (project: string) =>
+      `Codex has one setting for this skill, used everywhere, so it can't keep it to ${project}. Tick it to use it everywhere in Codex, or leave it unticked to keep Codex out.`,
+    noteNoJustMe:
+      "OpenCode can't keep a project setting just for you: it only reads the project's own files, which your team gets through git. Ticked, this setting is shared via git.",
+    turnOn: "Turn on right after installing",
+    turnOnHelp: "Turn this off to install it and try it later.",
+    turnOnRisky: "It starts off because the safety check found high risks. You can turn it on later from My setup.",
+    riskAck: (titles: string[]) => `I understand the risk and want to turn it on now. ${titles.join(". ")}.`,
+    whatHappens: "What will happen",
+    planning: "Working out what will happen…",
+    showSteps: (n: number) => `Show steps and files (${n} ${n === 1 ? "file" : "files"}). Each one is backed up first, and you can undo.`,
+    reviewCaption: "Planned changes per AI tool",
+    columns: { tool: "AI tool", change: "What changes", file: "File", who: "Who gets it" },
+    library: "Library",
+    noFile: "No file changes",
+    usesLibrary: "Uses it from your library",
+    stepWords: {
+      addToLibrary: (item: string, isFolder: boolean) => (isFolder ? `Add ${item} to your library` : "Record where it came from"),
+      link: "Link it in from your library",
+      turnOffEverywhere: (project: string | null) => (project ? `Turn it off everywhere except ${project}` : "Turn it off"),
+      turnOn: (project: string | null) => (project ? `Turn it on for ${project}` : "Turn it on"),
+    },
+    outcome: {
+      getsIt: (project: string | null, tools: string[], all: boolean) => {
+        const list = all ? "all 3 AI tools" : listOf(tools);
+        return project ? `Only ${project} gets it, in ${list}.` : `Every project gets it, in ${list}.`;
+      },
+      everywhereIn: (tools: string[]) => `${listOf(tools)} gets it everywhere: it has one setting for this skill, used everywhere.`,
+      startsOn: "It starts turned on.",
+      keptOffForRisk: "It stays off because of its high-risk findings.",
+      staysOff: "It stays off until you turn it on.",
+      turnedOff: (tools: string[]) =>
+        `${listOf(tools)} won't use it: iskillo turns it off there, because ${tools.length > 1 ? "they read" : "it reads"} your library.`,
+      shared: (n: number) => (n === 1 ? "1 setting is shared with your team via git." : `${n} settings are shared with your team via git.`),
+      nothingShared: "Nothing is shared with your team.",
+    },
+    cancel: "Cancel",
+    installOn: "Install and turn on",
+    installOff: "Install, keep it off",
+    installing: "Installing…",
+    justInstalled: "Just installed",
+    target: (tools: string[], project: string | null) =>
+      tools.length === 0 ? "Installs for no AI tool yet." : `Installs for ${listOf(tools)}, ${project ? `only in ${project}` : "everywhere"}.`,
+    failure: {
+      unknownCheck: "This check has expired, so iskillo can't install from it. Check the link again.",
+      checkAgain: "Check again",
+      changedOutside: (what: string) => `${what} changed outside iskillo, so nothing was installed. Here's the plan as it is now; try again if it still looks right.`,
+      alreadyInstalled: (name: string, folder: string) => `${name} is already in your library (${folder}). Replacing it comes in a later version.`,
+      alreadyInHarness: (name: string, tool: string, at: string) => `${tool} already has something called ${name} (${at}), so nothing was installed.`,
+      pluginNotYet: (plugin: string) => `${plugin} is a plugin. Installing plugins comes in a later version; for now you can only install skills.`,
+      noSkill: "There's no skill in what was checked, so there's nothing to install here yet.",
+      chooseSkill: "Pick which skill to install.",
+      nothingPicked: "Pick at least one AI tool.",
+      sharingNotPossible: (tool: string) => `${tool} can't save a project setting that way.`,
+      other: (message: string) => `Couldn't install it. ${message}`,
+      desktopOnly: "Installing works in the iskillo desktop app.",
+    },
   },
 
   files: {

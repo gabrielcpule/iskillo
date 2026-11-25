@@ -107,14 +107,14 @@ test.describe("the known-risky plugin", () => {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Search and add");
   });
 
-  test("Install, keep it off reaches the install step, which comes later", async ({ page }) => {
+  test("Install, keep it off opens the Install dialog at the checked commit", async ({ page }) => {
     await openRisky(page);
 
     await page.getByRole("button", { name: "Install, keep it off" }).click();
 
-    const dialog = page.getByRole("dialog", { name: "Installing comes next" });
-    await expect(dialog).toContainText("commit 4e1c9a2");
-    await dialog.getByRole("button", { name: "Done" }).click();
+    const dialog = page.getByRole("dialog", { name: "Install deploy-helper" });
+    await expect(dialog).toContainText("4e1c9a2");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(page.getByRole("button", { name: "Install, keep it off" })).toBeFocused();
   });
 });

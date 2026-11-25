@@ -4,6 +4,7 @@ import { useChanges } from "../changes";
 import { InventoryTable, switchKey, type OnFollowEverywhere, type OnTurn } from "../components/InventoryTable";
 import { copy } from "../copy";
 import { AddProjectDialog } from "../dialogs/AddProjectDialog";
+import type { PageProps } from "../App";
 import { NotBuiltYet, PageFrame } from "../shell/PageFrame";
 
 type Loaded =
@@ -27,9 +28,11 @@ const EVERYWHERE = "global";
  * carry text (Just me / Shared via git, with "Use Everywhere setting"). Each
  * switch changes it through the core; the toast offers Undo.
  */
-export function SetupPage() {
+export function SetupPage({ params }: Partial<PageProps> = {}) {
   const changes = useChanges();
-  const [project, setProject] = useState<string | null>(null);
+  // After an install: the place it went, and the new item to highlight.
+  const [project, setProject] = useState<string | null>(() => params?.get("project") ?? null);
+  const highlight = params?.get("highlight") ?? null;
   const loaded = useInventory(changes.version, project);
   const [projects, setProjects] = useProjects();
   const [tab, setTab] = useState<Tab>("skills");
@@ -162,7 +165,7 @@ export function SetupPage() {
                   </p>
                 )}
                 {loaded.state === "found" && (
-                  <InventoryTable key={project ?? EVERYWHERE} inventory={loaded.inventory} onTurn={onTurn} onFollowEverywhere={project ? onFollowEverywhere : undefined} pending={pending} />
+                  <InventoryTable key={project ?? EVERYWHERE} inventory={loaded.inventory} onTurn={onTurn} onFollowEverywhere={project ? onFollowEverywhere : undefined} pending={pending} highlight={highlight} />
                 )}
               </>
             )}
