@@ -7,9 +7,10 @@ use crate::explain::{self, ExplainFailure};
 use crate::updates::{UpdateStatus, Updates};
 use iskillo_core::safety::FileContents;
 use iskillo_core::{ActivityEntry, Explanation, Harness};
-use iskillo_core::{Detection, Environment, Inventory, Iskillo, Scope};
+use iskillo_core::{Detection, Environment, Inventory, Iskillo, Projects, Scope, Sharing};
 use iskillo_core::{LoadedSettings, Settings, SettingsError};
 use serde::Serialize;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::State;
 
@@ -205,46 +206,158 @@ fn detect_in(environment: Environment) -> Result<Detection, String> {
     Ok(iskillo.detect_harnesses())
 }
 
-/// The Skills each AI tool loads everywhere, grouped by Source (see
-/// `Iskillo::inventory`). Reads only. Off the main thread: it walks folders.
+/// The Skills each AI tool loads everywhere, or in the Project in `project`,
+/// grouped by Source (see `Iskillo::inventory`). Reads only. Off the main
+/// thread: it walks folders.
 #[tauri::command]
-pub async fn list_inventory(state: State<'_, AppState>) -> Result<Inventory, String> {
+pub async fn list_inventory(
+    project: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Inventory, String> {
     let iskillo = state.iskillo.clone()?;
-    tauri::async_runtime::spawn_blocking(move || inventory_of(&iskillo))
+    tauri::async_runtime::spawn_blocking(move || inventory_in(&iskillo, project.as_deref()))
         .await
         .map_err(|e| e.to_string())
 }
 
+#[cfg(test)]
 fn inventory_of(iskillo: &Iskillo) -> Inventory {
-    iskillo.inventory(Scope::Global)
+    inventory_in(iskillo, None)
 }
 
-/// Turns one Skill (by inventory id) on or off for one AI tool everywhere:
-/// plans the change, then applies exactly that plan through the core's
-/// safe-write pipeline. Returns the Activity entry, for the toast's Undo.
+fn inventory_in(iskillo: &Iskillo, project: Option<&str>) -> Inventory {
+    iskillo.inventory(scope_of(project))
+}
+
+/// Everywhere, or the Project in `folder`.
+fn scope_of(folder: Option<&str>) -> Scope {
+    match folder {
+        None => Scope::Global,
+        Some(folder) => Scope::Project(PathBuf::from(folder)),
+    }
+}
+
+/// Turns one Skill (by inventory id) on or off for one AI tool everywhere,
+/// or in the Project in `project` (saved as `sharing`, or the AI tool's
+/// default there: Just me where it can): plans the change, then applies
+/// exactly that plan through the core's safe-write pipeline. Returns the
+/// Activity entry, for the toast's Undo.
 #[tauri::command]
 pub async fn set_skill_state(
     item_id: String,
     harness: Harness,
     on: bool,
+    project: Option<String>,
+    sharing: Option<Sharing>,
     state: State<'_, AppState>,
 ) -> Result<ActivityEntry, String> {
     let iskillo = state.iskillo.clone()?;
-    tauri::async_runtime::spawn_blocking(move || turn(&iskillo, &item_id, harness, on))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        turn_in(&iskillo, &item_id, harness, on, project.as_deref(), sharing)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
+#[cfg(test)]
 fn turn(
     iskillo: &Iskillo,
     item_id: &str,
     harness: Harness,
     on: bool,
 ) -> Result<ActivityEntry, String> {
+    turn_in(iskillo, item_id, harness, on, None, None)
+}
+
+fn turn_in(
+    iskillo: &Iskillo,
+    item_id: &str,
+    harness: Harness,
+    on: bool,
+    project: Option<&str>,
+    sharing: Option<Sharing>,
+) -> Result<ActivityEntry, String> {
+    let scope = scope_of(project);
+    let plan = match sharing {
+        Some(sharing) => iskillo.plan_turn_as(item_id, harness, scope, on, sharing),
+        None => iskillo.plan_turn(item_id, harness, scope, on),
+    }
+    .map_err(|e| e.to_string())?;
+    iskillo.apply(&plan).map_err(|e| e.to_string())
+}
+
+/// "Use Everywhere setting": drops the Project's own setting for one Skill
+/// in one AI tool, through the safe-write pipeline. Returns the Activity
+/// entry, for the toast's Undo.
+#[tauri::command]
+pub async fn use_everywhere(
+    item_id: String,
+    harness: Harness,
+    project: String,
+    state: State<'_, AppState>,
+) -> Result<ActivityEntry, String> {
+    let iskillo = state.iskillo.clone()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        use_everywhere_in(&iskillo, &item_id, harness, &project)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn use_everywhere_in(
+    iskillo: &Iskillo,
+    item_id: &str,
+    harness: Harness,
+    project: &str,
+) -> Result<ActivityEntry, String> {
     let plan = iskillo
-        .plan_turn(item_id, harness, Scope::Global, on)
+        .plan_use_everywhere(item_id, harness, scope_of(Some(project)))
         .map_err(|e| e.to_string())?;
     iskillo.apply(&plan).map_err(|e| e.to_string())
+}
+
+/// The user's Projects (see `Iskillo::projects`). Reads only; off the main
+/// thread, since it reads several Harnesses' records.
+#[tauri::command]
+pub async fn list_projects(state: State<'_, AppState>) -> Result<Projects, String> {
+    let iskillo = state.iskillo.clone()?;
+    tauri::async_runtime::spawn_blocking(move || iskillo.projects())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Adds a Project folder, kept in iskillo's data folder. Returns the
+/// Projects as they are now.
+#[tauri::command]
+pub async fn add_project(folder: String, state: State<'_, AppState>) -> Result<Projects, String> {
+    let iskillo = state.iskillo.clone()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        iskillo
+            .add_project(Path::new(&folder))
+            .map(|()| iskillo.projects())
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Pins a Project to the top of the list, or unpins it. Returns the
+/// Projects as they are now.
+#[tauri::command]
+pub async fn pin_project(
+    folder: String,
+    pinned: bool,
+    state: State<'_, AppState>,
+) -> Result<Projects, String> {
+    let iskillo = state.iskillo.clone()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        iskillo
+            .pin_project(Path::new(&folder), pinned)
+            .map(|()| iskillo.projects())
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Every change iskillo made, newest first (see `Iskillo::activity`).
@@ -575,6 +688,112 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(home.join(".codex/config.toml")).unwrap(),
             original
+        );
+    }
+
+    #[test]
+    fn projects_reach_the_ui_in_the_shape_bridge_core_ts_expects() {
+        let home = FakeHome::machine();
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+
+        let sent = serde_json::to_value(iskillo.projects()).expect("serializes");
+
+        let sep = std::path::MAIN_SEPARATOR;
+        let shown = |rel: &str| format!("~{sep}{}", rel.replace('/', &sep.to_string()));
+        assert_eq!(
+            sent["projects"][1],
+            json!({
+                "name": "acme-web",
+                "folder": { "path": home.join("code/acme-web"), "shown": shown("code/acme-web") },
+                "foundIn": ["claude", "codex"],
+                "lastUsed": 1_780_000_000_000_u64,
+                "pinned": false,
+                "worktrees": [{
+                    "name": "fix-login",
+                    "folder": {
+                        "path": home.join("code/acme-web/.claude/worktrees/fix-login"),
+                        "shown": shown("code/acme-web/.claude/worktrees/fix-login"),
+                    },
+                }],
+            })
+        );
+        assert_eq!(sent["missing"].as_array().map(Vec::len), Some(1));
+    }
+
+    #[test]
+    fn a_project_inventory_and_its_switches_reach_the_ui_in_the_shape_bridge_core_ts_expects() {
+        let home = FakeHome::machine();
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+        let acme = home.join("code/acme-web").display().to_string();
+
+        let sent = serde_json::to_value(inventory_in(&iskillo, Some(&acme))).expect("serializes");
+
+        assert_eq!(sent["scope"], json!({ "project": acme }));
+        assert_eq!(sent["skills"][0]["source"], json!({ "kind": "project" }));
+        let items: Vec<&serde_json::Value> = sent["skills"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|g| g["items"].as_array().unwrap())
+            .collect();
+        let entry = |name: &str, harness: &str| {
+            items
+                .iter()
+                .find(|i| i["name"] == name)
+                .and_then(|i| {
+                    i["harnesses"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|e| e["harness"] == harness)
+                })
+                .cloned()
+                .unwrap_or_else(|| panic!("{name} in {harness}"))
+        };
+        assert_eq!(
+            entry("release-notes", "claude")["project"],
+            json!({
+                "everywhere": "on",
+                "setHere": "justMe",
+                "switch": { "kind": "saves", "sharing": "justMe", "choices": ["justMe", "sharedViaGit"] },
+            })
+        );
+        assert_eq!(
+            entry("release-notes", "codex")["project"]["switch"],
+            json!({ "kind": "notPossible", "reason": "codexSwitchesAreEverywhere" })
+        );
+        assert_eq!(
+            entry("release-notes", "opencode")["project"]["switch"],
+            json!({ "kind": "saves", "sharing": "sharedViaGit", "choices": ["sharedViaGit"] })
+        );
+
+        let changed = turn_in(
+            &iskillo,
+            "orchestra/csv-wrangler",
+            Harness::ClaudeCode,
+            false,
+            Some(&acme),
+            None,
+        )
+        .expect("turns off");
+        let sent = serde_json::to_value(&changed).expect("serializes");
+        assert_eq!(sent["steps"][0]["sharing"], "justMe");
+        assert_eq!(
+            sent["steps"][0]["project"]["path"],
+            json!(home.join("code/acme-web"))
+        );
+
+        let reset = use_everywhere_in(
+            &iskillo,
+            "orchestra/csv-wrangler",
+            Harness::ClaudeCode,
+            &acme,
+        )
+        .expect("uses everywhere");
+        let sent = serde_json::to_value(&reset).expect("serializes");
+        assert_eq!(
+            sent["steps"][0]["change"],
+            json!({ "kind": "useEverywhere", "item": "csv-wrangler" })
         );
     }
 }
