@@ -8,7 +8,7 @@
 
 use super::CheckError;
 use super::link::GitHubLink;
-use crate::SourceClient;
+use crate::{SourceClient, SourceError};
 use flate2::read::GzDecoder;
 use serde::Deserialize;
 use std::fs;
@@ -100,12 +100,24 @@ pub(crate) struct Fetched {
 
 pub(crate) fn fetch(sources: &dyn SourceClient, link: &GitHubLink) -> Result<Fetched, CheckError> {
     let api = format!("https://api.github.com/repos/{}/{}", link.owner, link.repo);
-    let meta: RepoMeta = get_json(sources, &api)?;
+    let meta: RepoMeta = get_json(sources, &api).map_err(|e| match e {
+        CheckError::Source(SourceError::NotFound { .. }) => {
+            CheckError::RepositoryNotFound(format!("{}/{}", link.owner, link.repo))
+        }
+        other => other,
+    })?;
     let reference = link
         .reference
         .clone()
         .unwrap_or_else(|| meta.default_branch.clone());
-    let commit: CommitMeta = get_json(sources, &format!("{api}/commits/{reference}"))?;
+    let commit: CommitMeta =
+        get_json(sources, &format!("{api}/commits/{reference}")).map_err(|e| match e {
+            CheckError::Source(SourceError::NotFound { .. }) => CheckError::ReferenceNotFound {
+                repository: meta.full_name.clone(),
+                reference: reference.clone(),
+            },
+            other => other,
+        })?;
     if !is_full_sha(&commit.sha) {
         return Err(CheckError::BadAnswer {
             url: format!("{api}/commits/{reference}"),

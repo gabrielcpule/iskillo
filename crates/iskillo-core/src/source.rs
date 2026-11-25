@@ -12,4 +12,7 @@ pub trait SourceClient: Send + Sync {
 pub enum SourceError {
     #[error("couldn't reach {url}: {reason}")]
     Unreachable { url: String, reason: String },
+    /// The Source answered that there's nothing at `url` (or it's private).
+    #[error("nothing found at {url}")]
+    NotFound { url: String },
 }

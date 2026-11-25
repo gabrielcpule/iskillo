@@ -37,6 +37,13 @@ pub struct SafetyCheck {
 pub enum CheckError {
     #[error("{0} isn't a link to a GitHub repository")]
     NotAGitHubLink(String),
+    #[error("there's no public GitHub repository {0}")]
+    RepositoryNotFound(String),
+    #[error("{repository} has no branch, tag or commit {reference}")]
+    ReferenceNotFound {
+        repository: String,
+        reference: String,
+    },
     #[error(transparent)]
     Source(#[from] SourceError),
     #[error("unexpected answer from {url}: {reason}")]

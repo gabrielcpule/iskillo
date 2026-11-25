@@ -1,5 +1,5 @@
 use crate::stand_in::{CannedExplainRunner, CannedSources, FixedClock, ScriptedHarnessRunner};
-use crate::{Clock, ExplainRunner, HarnessRunner, SourceClient};
+use crate::{Clock, Error, ExplainRunner, HarnessRunner, HttpSources, SourceClient, SystemClock};
 use std::path::{Path, PathBuf};
 
 /// Everything the core needs from the world outside the process.
@@ -35,6 +35,28 @@ impl Environment {
             explain_runner: Box::new(CannedExplainRunner::unavailable()),
             clock: Box::new(FixedClock::at(crate::stand_in::NOW)),
         }
+    }
+}
+
+impl Environment {
+    /// The real environment: the user's home folder, the current platform,
+    /// Sources over HTTPS and the computer's clock.
+    ///
+    /// Harness command lines and Explain this aren't wired up yet: they
+    /// behave as on a machine without any Harness installed.
+    pub fn for_this_machine() -> Result<Environment, Error> {
+        // Not deprecated in practice since Rust 1.85, which fixed it on
+        // Windows; the allow keeps older toolchains quiet.
+        #[allow(deprecated)]
+        let home = std::env::home_dir().ok_or_else(|| Error::HomeNotFound(PathBuf::new()))?;
+        Ok(Environment {
+            home,
+            platform: Platform::current(),
+            sources: Box::new(HttpSources::new()),
+            harness_runner: Box::new(ScriptedHarnessRunner::new()),
+            explain_runner: Box::new(CannedExplainRunner::unavailable()),
+            clock: Box::new(SystemClock),
+        })
     }
 }
 

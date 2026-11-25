@@ -7,7 +7,7 @@ mod common;
 
 use common::Checker;
 use iskillo_core::stand_in::{CannedSources, ScriptedHarnessRunner};
-use iskillo_core::{CheckError, Environment, Iskillo};
+use iskillo_core::{CheckError, Environment, Iskillo, SourceClient, SourceError};
 use iskillo_testkit::FakeHome;
 use iskillo_testkit::github::FakeRepo;
 
@@ -144,6 +144,51 @@ fn the_checked_copy_is_deleted_when_dropped() {
     drop(check);
 
     assert!(!folder.exists());
+}
+
+/// Sources that say "not found" for everything, like GitHub for a private
+/// or missing repository.
+struct NothingThere;
+
+impl SourceClient for NothingThere {
+    fn get(&self, url: &str) -> Result<Vec<u8>, SourceError> {
+        Err(SourceError::NotFound { url: url.into() })
+    }
+}
+
+#[test]
+fn a_missing_or_private_repository_is_reported_as_such() {
+    let home = FakeHome::empty();
+    let iskillo = Iskillo::new(Environment {
+        sources: Box::new(NothingThere),
+        ..Environment::stand_in(home.path())
+    })
+    .expect("opens");
+
+    let result = iskillo.check_source("https://github.com/acme/secret-stuff");
+
+    assert!(
+        matches!(&result, Err(CheckError::RepositoryNotFound(repo)) if repo == "acme/secret-stuff"),
+        "got {result:?}"
+    );
+}
+
+#[test]
+fn a_branch_that_does_not_exist_is_reported_as_such() {
+    let repo = FakeRepo::known_clean();
+    let checker = Checker::serving(std::slice::from_ref(&repo));
+
+    let result = checker
+        .iskillo
+        .check_source(&format!("{}/tree/no-such-branch", repo.link()));
+
+    assert!(
+        matches!(
+            &result,
+            Err(CheckError::Source(SourceError::Unreachable { .. }))
+        ),
+        "got {result:?}"
+    );
 }
 
 // --- Nothing fetched is run (ADR 0007) ---------------------------------------
