@@ -10,7 +10,10 @@ mod report;
 mod tree;
 
 pub use fetch::CheckedCopy;
-pub use report::{CheckedSource, Inventory, SafetyReport, SkillEntry};
+pub use report::{
+    CheckedSource, HookEntry, Inventory, McpServerEntry, McpTransport, PluginEntry, SafetyReport,
+    SkillEntry,
+};
 
 use crate::{Iskillo, SourceError};
 use link::GitHubLink;

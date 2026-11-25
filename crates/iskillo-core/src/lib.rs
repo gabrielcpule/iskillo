@@ -12,7 +12,7 @@ mod error;
 mod explain;
 mod harness;
 mod harness_runner;
-mod safety;
+pub mod safety;
 mod source;
 pub mod stand_in;
 

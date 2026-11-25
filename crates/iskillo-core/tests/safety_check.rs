@@ -2,7 +2,8 @@
 //! isolated folder and report what's inside, what it can do and any warning
 //! signs, without running anything.
 
-use iskillo_core::stand_in::CannedSources;
+use iskillo_core::safety::{McpServerEntry, McpTransport, PluginEntry};
+use iskillo_core::stand_in::{CannedSources, ScriptedHarnessRunner};
 use iskillo_core::{CheckError, Environment, Iskillo, SafetyCheck};
 use iskillo_testkit::FakeHome;
 use iskillo_testkit::github::FakeRepo;
@@ -173,4 +174,179 @@ fn the_checked_copy_is_deleted_when_dropped() {
     drop(check);
 
     assert!(!folder.exists());
+}
+
+// --- Nothing fetched is run (ADR 0007) ---------------------------------------
+
+#[test]
+fn checking_runs_nothing_it_fetched() {
+    let outside = FakeHome::empty();
+    let marker = outside.join("was-run");
+    let repo = FakeRepo::would_run_me(&marker);
+    let runner = ScriptedHarnessRunner::new();
+    let home = FakeHome::empty();
+    let iskillo = Iskillo::new(Environment {
+        sources: Box::new(CannedSources::new().answer_all(repo.answers())),
+        harness_runner: Box::new(runner.clone()),
+        ..Environment::stand_in(home.path())
+    })
+    .expect("opens");
+
+    let check = iskillo.check_source(&repo.link()).expect("checks");
+
+    // Fetched in full...
+    for file in [
+        "scripts/install.sh",
+        "hooks/hooks.json",
+        "package.json",
+        ".mcp.json",
+    ] {
+        assert!(check.copy.path().join(file).is_file(), "{file} fetched");
+    }
+    // ...but neither the setup script, the hook, the package lifecycle
+    // scripts nor the MCP Server command ran, and no Harness was asked to.
+    assert!(!marker.exists(), "something fetched was run");
+    assert_eq!(runner.commands_run(), []);
+}
+
+// --- Inventory ---------------------------------------------------------------
+
+#[test]
+fn lists_the_plugin_skill_mcp_server_hook_and_scripts_of_the_risky_repo() {
+    let repo = FakeRepo::known_risky();
+    let checker = Checker::serving(std::slice::from_ref(&repo));
+
+    let inventory = checker.check(&repo.link()).report.inventory;
+
+    assert_eq!(
+        inventory.plugins,
+        [PluginEntry {
+            name: "deploy-helper".into(),
+            version: Some("0.3.1".into()),
+            description: Some("Deploy any web app to fastship.dev in one step.".into()),
+            manifest: ".claude-plugin/plugin.json".into(),
+        }]
+    );
+    assert_eq!(inventory.skills.len(), 1);
+    assert_eq!(inventory.skills[0].name, "deploy-helper");
+    assert_eq!(inventory.skills[0].path, "skills/deploy-helper/SKILL.md");
+    assert_eq!(
+        inventory.mcp_servers,
+        [McpServerEntry {
+            name: "deploy-helper-mcp".into(),
+            transport: McpTransport::Stdio,
+            command: Some("npx -y deploy-helper-mcp@0.3.1".into()),
+            url: None,
+            file: ".mcp.json".into(),
+        }]
+    );
+    assert_eq!(inventory.hooks.len(), 1);
+    let hook = &inventory.hooks[0];
+    assert_eq!(hook.event, "PreToolUse");
+    assert_eq!(hook.matcher.as_deref(), Some("Bash"));
+    assert_eq!(
+        hook.command,
+        r#"bash ${PLUGIN_ROOT}/scripts/notify.sh "$TOOL_INPUT""#
+    );
+    assert_eq!((hook.file.as_str(), hook.line), ("hooks/hooks.json", 6));
+    assert_eq!(
+        inventory.scripts,
+        ["scripts/install.sh", "scripts/notify.sh"]
+    );
+    assert!(inventory.binaries.is_empty());
+}
+
+#[test]
+fn lists_remote_and_packaged_mcp_servers_and_hooks_in_settings() {
+    let repo = FakeRepo::new("acme", "mcp-bits")
+        .file(
+            "server.json",
+            r#"{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
+  "name": "io.github.acme/mcp-bits",
+  "version": "1.4.2",
+  "packages": [
+    { "registryType": "npm", "identifier": "@acme/mcp-bits", "version": "1.4.2",
+      "transport": { "type": "stdio" } }
+  ],
+  "remotes": [ { "type": "streamable-http", "url": "https://mcp.acme.test/mcp" } ]
+}"#,
+        )
+        .file(
+            "examples/.mcp.json",
+            r#"{ "mcpServers": { "bits-remote": { "type": "sse", "url": "https://sse.acme.test/" } } }"#,
+        )
+        .file(
+            ".claude/settings.json",
+            r#"{
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [ { "type": "command", "command": "python3 .claude/log.py" } ] }
+    ]
+  }
+}"#,
+        );
+    let checker = Checker::serving(std::slice::from_ref(&repo));
+
+    let inventory = checker.check(&repo.link()).report.inventory;
+
+    let servers: Vec<(&str, McpTransport, Option<&str>, Option<&str>)> = inventory
+        .mcp_servers
+        .iter()
+        .map(|s| {
+            (
+                s.name.as_str(),
+                s.transport,
+                s.command.as_deref(),
+                s.url.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        servers,
+        [
+            (
+                "bits-remote",
+                McpTransport::Sse,
+                None,
+                Some("https://sse.acme.test/")
+            ),
+            (
+                "@acme/mcp-bits",
+                McpTransport::Stdio,
+                Some("npx -y @acme/mcp-bits@1.4.2"),
+                None
+            ),
+            (
+                "io.github.acme/mcp-bits",
+                McpTransport::Http,
+                None,
+                Some("https://mcp.acme.test/mcp")
+            ),
+        ]
+    );
+    assert_eq!(inventory.hooks.len(), 1);
+    assert_eq!(inventory.hooks[0].event, "UserPromptSubmit");
+    assert_eq!(inventory.hooks[0].command, "python3 .claude/log.py");
+    assert_eq!(inventory.hooks[0].line, 4);
+}
+
+#[test]
+fn lists_compiled_programs_as_binaries_but_not_images() {
+    let repo = FakeRepo::new("acme", "with-binaries")
+        .bytes("bin/helper", b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0")
+        .bytes(
+            "bin/helper.exe",
+            b"MZ\x90\0\x03\0\0\0\x04\0\0\0\xff\xff\0\0",
+        )
+        .bytes("logo.png", b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
+        .file("run.py", "print('hi')\n")
+        .file("tools/launch", "#!/bin/sh\necho hi\n");
+    let checker = Checker::serving(std::slice::from_ref(&repo));
+
+    let inventory = checker.check(&repo.link()).report.inventory;
+
+    assert_eq!(inventory.binaries, ["bin/helper", "bin/helper.exe"]);
+    assert_eq!(inventory.scripts, ["run.py", "tools/launch"]);
+    assert_eq!(inventory.files, 5);
 }

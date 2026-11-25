@@ -31,9 +31,63 @@ pub struct CheckedSource {
 /// Everything the Source would add.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Inventory {
+    pub plugins: Vec<PluginEntry>,
     pub skills: Vec<SkillEntry>,
+    pub mcp_servers: Vec<McpServerEntry>,
+    pub hooks: Vec<HookEntry>,
+    /// Programs written as text (shell, Python, JavaScript...), by path.
+    pub scripts: Vec<String>,
+    /// Compiled programs and libraries, by path. Their code can't be read.
+    pub binaries: Vec<String>,
     /// How many files were fetched in all.
     pub files: usize,
+}
+
+/// A Plugin, from its manifest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PluginEntry {
+    pub name: String,
+    pub version: Option<String>,
+    pub description: Option<String>,
+    /// The manifest, such as `.claude-plugin/plugin.json`.
+    pub manifest: String,
+}
+
+/// An MCP Server the Source declares.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct McpServerEntry {
+    pub name: String,
+    pub transport: McpTransport,
+    /// The command line it runs on the user's computer (local servers).
+    pub command: Option<String>,
+    /// The endpoint it connects to (remote servers).
+    pub url: Option<String>,
+    /// The file that declares it.
+    pub file: String,
+}
+
+/// How an MCP Server talks to the Harness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum McpTransport {
+    /// A program on the user's computer.
+    Stdio,
+    /// A remote endpoint over streamable HTTP.
+    Http,
+    /// A remote endpoint over server-sent events.
+    Sse,
+}
+
+/// A hook: a command a Harness runs by itself when something happens.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HookEntry {
+    /// When it runs, such as `PreToolUse` or `SessionStart`.
+    pub event: String,
+    /// Which tools it runs for, such as `Bash`, if limited.
+    pub matcher: Option<String>,
+    pub command: String,
+    pub file: String,
+    pub line: usize,
 }
 
 /// A Skill: a folder with a `SKILL.md`.
