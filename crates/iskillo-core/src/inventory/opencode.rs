@@ -1,0 +1,170 @@
+//! OpenCode's Global Skills. OpenCode reads its own folder, the Library and
+//! Claude Code's folder (https://opencode.ai/docs/skills/), so the same Skill
+//! is often reached twice: once through a link in `~/.claude/skills`, once in
+//! the Library. Each Skill gets one OpenCode entry listing every path, which
+//! is how duplicates are counted.
+//!
+//! Its on/off state comes from OpenCode's permission rules (see
+//! [`crate::opencode`]), keyed by the Skill's id: the folder name OpenCode
+//! loads it from.
+
+use super::folder::{self, Read};
+use super::sources::{self, Origin, Stores};
+use super::{Found, HarnessEntry, Item, ItemKind, Paths, Placement, Problem};
+use crate::Harness;
+use crate::detect::{description, join};
+use crate::opencode::{self, Rule};
+use std::path::Path;
+
+const HARNESS: Harness = Harness::OpenCode;
+
+/// Adds OpenCode's entry to every Skill it sees in `found` (matched by the
+/// folder its files really are in), and new Items for Skills only OpenCode
+/// sees. Returns false, changing nothing, when OpenCode's settings folder
+/// isn't there.
+pub(crate) fn global_skills(
+    paths: &Paths<'_>,
+    found: &mut Vec<Found>,
+    problems: &mut Vec<Problem>,
+) -> bool {
+    let home = folder::canonical(paths.home).unwrap_or_else(|_| paths.home.to_path_buf());
+    let home = home.as_path();
+    if !join(home, opencode::FOLDER).is_dir() {
+        return false;
+    }
+    let rules = read_rules(home, problems);
+    let stores = Stores::in_home(home);
+    // Claude Code's adapter already reported any problem with the lock.
+    let lock = sources::read_lock(home, paths.xdg_state_home, &mut Vec::new());
+
+    // OpenCode's folders, the one it prefers first: a Skill's id (and so its
+    // permission) comes from the first path it's seen through.
+    let folders = description(HARNESS).skill_folders;
+    for (n, rel) in folders.iter().enumerate() {
+        for read in folder::read(&join(home, rel)) {
+            let entry = match read {
+                Read::Skill(entry) => entry,
+                // Links in the other folders are Claude Code's or the
+                // Library's, and reported there.
+                Read::Dangling { link, target } => {
+                    if n == 0 {
+                        problems.push(Problem::DanglingLink {
+                            harness: HARNESS,
+                            link: folder::shown(home, &link),
+                            target,
+                        });
+                    }
+                    continue;
+                }
+            };
+            let seen = folder::shown(home, &entry.seen_at);
+            let native = stores
+                .library
+                .as_ref()
+                .is_some_and(|library| entry.seen_at.parent() == Some(library.as_path()));
+            let at = match found
+                .iter()
+                .position(|f| f.item.folder.path == entry.resolved)
+            {
+                Some(at) => at,
+                None => {
+                    found.push(new_item(home, &stores, lock.as_ref(), found, &entry));
+                    found.len() - 1
+                }
+            };
+            let item = &mut found[at].item;
+            match item.harnesses.iter_mut().find(|e| e.harness == HARNESS) {
+                Some(existing) => {
+                    if !existing.seen_at.contains(&seen) {
+                        existing.seen_at.push(seen);
+                    }
+                    if native {
+                        existing.placement = Placement::Native;
+                    }
+                }
+                None => {
+                    let placement = if native {
+                        Placement::Native
+                    } else if entry.linked {
+                        Placement::Linked
+                    } else {
+                        Placement::OwnFolder
+                    };
+                    item.harnesses.push(HarnessEntry {
+                        harness: HARNESS,
+                        state: opencode::skill_state(&rules, &entry.folder_name),
+                        placement,
+                        seen_at: vec![seen],
+                    });
+                    item.harnesses.sort_by_key(|e| e.harness);
+                }
+            }
+        }
+    }
+    true
+}
+
+/// An Item for a Skill no other Harness sees, with an id no other Item has.
+fn new_item(
+    home: &Path,
+    stores: &Stores,
+    lock: Option<&crate::library::SkillLock>,
+    found: &[Found],
+    entry: &folder::Entry,
+) -> Found {
+    let Origin {
+        group_id,
+        source,
+        place,
+        category,
+    } = sources::origin(home, stores, lock, entry);
+    let base = format!("{group_id}/{}", entry.folder_name);
+    let taken = |id: &str| found.iter().any(|f| f.item.id == id);
+    let id = (1..)
+        .map(|n| {
+            if n == 1 {
+                base.clone()
+            } else {
+                format!("{base}-{n}")
+            }
+        })
+        .find(|id| !taken(id))
+        .unwrap_or(base);
+    Found {
+        item: Item {
+            id,
+            kind: ItemKind::Skill,
+            name: entry
+                .skill
+                .name
+                .clone()
+                .unwrap_or_else(|| entry.folder_name.clone()),
+            description: entry.skill.description.clone(),
+            category,
+            folder: folder::shown(home, &entry.resolved),
+            harnesses: Vec::new(),
+        },
+        group_id,
+        source,
+        place,
+    }
+}
+
+/// The permission rules in OpenCode's settings files, in the order OpenCode
+/// applies them. A file that isn't valid JSONC is reported and skipped.
+fn read_rules(home: &Path, problems: &mut Vec<Problem>) -> Vec<Rule> {
+    let mut rules = Vec::new();
+    for file in opencode::settings_files(home) {
+        let parsed = std::fs::read_to_string(&file)
+            .map_err(|e| e.to_string())
+            .and_then(|text| opencode::parse(&text));
+        match parsed {
+            Ok(settings) => rules.extend(opencode::rules_in(&settings)),
+            Err(reason) => problems.push(Problem::UnreadableFile {
+                file: folder::shown(home, &file),
+                reason,
+            }),
+        }
+    }
+    rules
+}

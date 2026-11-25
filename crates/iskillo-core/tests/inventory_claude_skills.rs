@@ -69,7 +69,8 @@ fn the_machine_home_groups_claude_code_skills_by_source() {
 
     let inventory = inventory(&home);
 
-    assert_eq!(inventory.harnesses, vec![Harness::ClaudeCode]);
+    // OpenCode's column comes from its own adapter (inventory_opencode_skills.rs).
+    assert_eq!(inventory.harnesses[0], Harness::ClaudeCode);
     assert_eq!(
         groups(&inventory),
         vec![
@@ -510,6 +511,9 @@ fn the_totals_add_up_every_group() {
 
     assert_eq!(
         inventory.skill_counts(),
-        vec![GroupCount::new(Harness::ClaudeCode, 5, 7, 1)]
+        vec![
+            GroupCount::new(Harness::ClaudeCode, 5, 7, 1),
+            GroupCount::new(Harness::OpenCode, 6, 7, 0)
+        ]
     );
 }

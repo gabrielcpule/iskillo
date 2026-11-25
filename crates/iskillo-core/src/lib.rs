@@ -19,6 +19,7 @@ mod harness_runner;
 mod http;
 pub mod inventory;
 mod library;
+mod opencode;
 mod plan;
 mod process_runner;
 pub mod safety;
@@ -95,9 +96,10 @@ impl Iskillo {
     }
 
     /// Every Skill the Harnesses load in `scope`, grouped by Source, with its
-    /// on/off state per Harness. So far: Claude Code Skills at Global scope,
-    /// from `npx skills` (Library links and its lock file), Orchestra, plain
-    /// folders and Plugins. Reads only; changes nothing, not even the lock.
+    /// on/off state per Harness. So far: Claude Code and OpenCode Skills at
+    /// Global scope, from `npx skills` (Library links and its lock file),
+    /// Orchestra, plain folders and Plugins, with every path each Harness
+    /// sees a Skill through. Reads only; changes nothing, not even the lock.
     pub fn inventory(&self, scope: Scope) -> Inventory {
         inventory::build(
             &inventory::Paths {

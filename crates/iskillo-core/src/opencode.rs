@@ -1,0 +1,246 @@
+//! OpenCode's own settings: where they live, how its permission rules turn a
+//! Skill off, and the edit that turns one off or back on (ADR 0002).
+//!
+//! Verified for OpenCode 2.4 (2026-11) against its docs and the 2.4.1 binary:
+//!
+//! - Settings: `~/.config/opencode/opencode.json` and `opencode.jsonc`, both
+//!   JSONC (comments and trailing commas allowed). OpenCode writes its own
+//!   changes to the last of those two that exists, or creates
+//!   `opencode.jsonc` (https://opencode.ai/docs/config/; `Config.update` in
+//!   the binary). iskillo writes to the same file.
+//! - Rules: an ordered list, `"permissions": [{ "action", "resource",
+//!   "effect" }]`, effect `allow`, `ask` or `deny`; `*` and `?` are
+//!   wildcards; the last matching rule wins
+//!   (https://opencode.ai/docs/permissions/). For Skills the action is
+//!   `skill` and the resource is the Skill's id, its folder name, not its
+//!   `SKILL.md` name; `deny` "hides matching skills from the model and
+//!   rejects loading" (https://opencode.ai/docs/skills/).
+//! - The older `permission` object (`"permission": { "skill": { "<id>":
+//!   "deny" } }`) is still read but marked deprecated in the schema
+//!   (https://opencode.ai/config.json). OpenCode turns it, and the older
+//!   `tools` switches, into rules placed before `permissions`, so a rule in
+//!   `permissions` overrides them. iskillo reads both and writes only
+//!   `permissions`.
+//! - Rules under `agents.<id>.permissions` apply to one agent only; iskillo
+//!   reads and writes the top-level rules that apply to every agent.
+//! - Takes effect when OpenCode reloads its settings (`opencode reload`, or
+//!   Reload configuration in OpenCode): its background service rebuilds and
+//!   running sessions pick the change up at their next step.
+
+use crate::ShownPath;
+use crate::config_doc::{ConfigDoc, Format, KeyEdit};
+use crate::detect::{join, shown_from_home};
+use crate::inventory::State;
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+/// OpenCode's settings folder, relative to the home.
+pub(crate) const FOLDER: &str = ".config/opencode";
+
+/// Its settings files, in the order OpenCode reads them.
+const FILES: [&str; 2] = ["opencode.json", "opencode.jsonc"];
+
+/// The file created when there's none.
+const NEW_FILE: &str = "opencode.jsonc";
+
+const PERMISSIONS: &str = "permissions";
+const SKILL: &str = "skill";
+
+/// One permission rule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Rule {
+    action: String,
+    resource: String,
+    effect: String,
+}
+
+/// The settings files that exist, in the order OpenCode reads them.
+pub(crate) fn settings_files(home: &Path) -> Vec<PathBuf> {
+    FILES
+        .iter()
+        .map(|name| join(home, FOLDER).join(name))
+        .filter(|path| path.is_file())
+        .collect()
+}
+
+/// The file OpenCode (and so iskillo) writes its settings to: the last
+/// settings file that exists, or a new `opencode.jsonc`.
+pub(crate) fn settings_file(home: &Path) -> ShownPath {
+    let path = settings_files(home)
+        .pop()
+        .unwrap_or_else(|| join(home, FOLDER).join(NEW_FILE));
+    ShownPath {
+        shown: shown_from_home(home, &path),
+        path,
+    }
+}
+
+/// Parses an OpenCode settings file (JSONC).
+pub(crate) fn parse(text: &str) -> Result<Value, String> {
+    if text.trim().is_empty() {
+        return Ok(Value::Object(Default::default()));
+    }
+    match jsonc_parser::parse_to_serde_value::<Value>(text, &Default::default()) {
+        Ok(value @ Value::Object(_)) => Ok(value),
+        Ok(_) => Err("its top level isn't an object".to_owned()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Every rule in one settings file, in the order OpenCode applies them: the
+/// older `tools` switches, then the older `permission` object, then
+/// `permissions`.
+pub(crate) fn rules_in(settings: &Value) -> Vec<Rule> {
+    let rule = |action: &str, resource: &str, effect: &str| Rule {
+        action: action.to_owned(),
+        resource: resource.to_owned(),
+        effect: effect.to_owned(),
+    };
+    let mut rules = Vec::new();
+    if let Some(tools) = settings.get("tools").and_then(Value::as_object) {
+        for (tool, on) in tools {
+            if let Some(on) = on.as_bool() {
+                rules.push(rule(tool, "*", if on { "allow" } else { "deny" }));
+            }
+        }
+    }
+    match settings.get("permission") {
+        Some(Value::String(effect)) => rules.push(rule("*", "*", effect)),
+        Some(Value::Object(actions)) => {
+            for (action, value) in actions {
+                match value {
+                    Value::String(effect) => rules.push(rule(action, "*", effect)),
+                    Value::Object(patterns) => {
+                        for (pattern, effect) in patterns {
+                            if let Some(effect) = effect.as_str() {
+                                rules.push(rule(action, pattern, effect));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
+    for item in settings
+        .get(PERMISSIONS)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let field = |key: &str| item.get(key).and_then(Value::as_str);
+        if let (Some(action), Some(resource), Some(effect)) =
+            (field("action"), field("resource"), field("effect"))
+        {
+            rules.push(rule(action, resource, effect));
+        }
+    }
+    rules
+}
+
+/// Off when the last rule matching Skill `id` denies it; on otherwise
+/// (`ask` still lists the Skill, and OpenCode's own defaults allow Skills).
+pub(crate) fn skill_state(rules: &[Rule], id: &str) -> State {
+    let last = rules
+        .iter()
+        .rev()
+        .find(|rule| matches(&rule.action, SKILL) && matches(&rule.resource, id));
+    match last {
+        Some(rule) if rule.effect == "deny" => State::Off,
+        _ => State::On,
+    }
+}
+
+/// Whether OpenCode's wildcard `pattern` matches all of `text`: `*` is any
+/// run of characters (even `/`), `?` exactly one, anything else itself.
+fn matches(pattern: &str, text: &str) -> bool {
+    let pattern: Vec<char> = pattern.chars().collect();
+    let text: Vec<char> = text.chars().collect();
+    let (mut p, mut t) = (0, 0);
+    let mut star: Option<(usize, usize)> = None;
+    while t < text.len() {
+        if p < pattern.len() && (pattern[p] == '?' || pattern[p] == text[t]) {
+            p += 1;
+            t += 1;
+        } else if p < pattern.len() && pattern[p] == '*' {
+            star = Some((p, t));
+            p += 1;
+        } else if let Some((sp, st)) = star {
+            p = sp + 1;
+            t = st + 1;
+            star = Some((sp, st + 1));
+        } else {
+            return false;
+        }
+    }
+    pattern[p..].iter().all(|&c| c == '*')
+}
+
+/// The rule iskillo writes to turn Skill `id` off or (over a wider deny) on.
+fn rule_value(id: &str, effect: &str) -> Value {
+    json!({ "action": SKILL, "resource": id, "effect": effect })
+}
+
+/// Edits `doc` (the file [`settings_file`] names) so that Skill `id` is on
+/// or off, with `others` the rules from OpenCode's other settings files.
+///
+/// Off appends a `deny` rule to `permissions`. On removes this file's own
+/// `deny` rules for exactly `id` (in `permissions`, and in the older
+/// `permission.skill`), and only if a wider rule still denies it appends an
+/// `allow` rule. So turning a Skill off and on again leaves the file as it
+/// was.
+pub(crate) fn turn_skill(
+    doc: &ConfigDoc,
+    others: &[Rule],
+    id: &str,
+    on: bool,
+) -> Result<Vec<KeyEdit>, String> {
+    let permissions = [PERMISSIONS.to_owned()];
+    if !on {
+        return Ok(vec![
+            doc.push_element(&permissions, rule_value(id, "deny"))?,
+        ]);
+    }
+    let mut edits = Vec::new();
+    let deny = rule_value(id, "deny");
+    while let Some(index) = doc
+        .elements(&permissions)
+        .iter()
+        .rposition(|rule| *rule == deny)
+    {
+        edits.push(doc.remove_element(&permissions, index)?);
+    }
+    let legacy = ["permission".to_owned(), SKILL.to_owned(), id.to_owned()];
+    if doc.get(&legacy) == Some(Value::from("deny")) {
+        edits.extend(doc.set(&legacy, None)?);
+    }
+    let mut rules = others.to_vec();
+    rules.extend(rules_in(&parse(&doc.text())?));
+    if skill_state(&rules, id) == State::Off {
+        edits.push(doc.push_element(&permissions, rule_value(id, "allow"))?);
+    }
+    Ok(edits)
+}
+
+/// Opens the settings file for editing, as JSONC.
+pub(crate) fn open(text: Option<&str>) -> Result<ConfigDoc, String> {
+    ConfigDoc::parse(Format::Jsonc, text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::matches;
+
+    #[test]
+    fn wildcards_match_the_whole_id() {
+        assert!(matches("*", "anything/at-all"));
+        assert!(matches("internal-*", "internal-docs"));
+        assert!(!matches("internal-*", "my-internal-docs"));
+        assert!(matches("a?c", "abc"));
+        assert!(!matches("a?c", "abbc"));
+        assert!(matches("legacy-deploy", "legacy-deploy"));
+        assert!(!matches("legacy", "legacy-deploy"));
+        assert!(matches("*-deploy*", "legacy-deploy"));
+    }
+}
