@@ -68,6 +68,49 @@ fn a_skill_in_a_plugin_installed_for_one_project_shows_only_in_that_project() {
 }
 
 #[test]
+fn a_codex_plugins_skills_are_managed_elsewhere_in_codexs_column() {
+    let home = FakeHome::machine();
+
+    let inventory = inventory(&home, Scope::Global);
+
+    let group = inventory
+        .skills
+        .iter()
+        .find(|g| g.id == "plugin:codex:lint-pack@acme-tools")
+        .expect("lint-pack's group");
+    let names: Vec<&str> = group.items.iter().map(|i| i.name.as_str()).collect();
+    assert_eq!(names, ["lint-fix"]);
+    let item = &group.items[0];
+    assert!(item.entry(Harness::ClaudeCode).is_none());
+    let entry = item.entry(Harness::Codex).unwrap();
+    assert_eq!(entry.placement, Placement::ManagedElsewhere);
+    assert_eq!(entry.state, State::On);
+    // A Plugin for Codex: Claude Code and OpenCode don't load it.
+    assert!(item.unseen.iter().any(|u| u.harness == Harness::ClaudeCode));
+}
+
+#[test]
+fn a_turned_off_codex_plugins_skills_are_off() {
+    let home = FakeHome::machine();
+    let config = std::fs::read_to_string(home.join(".codex/config.toml")).unwrap();
+    home.write(
+        ".codex/config.toml",
+        &config.replace(
+            "[plugins.\"lint-pack@acme-tools\"]\nenabled = true",
+            "[plugins.\"lint-pack@acme-tools\"]\nenabled = false",
+        ),
+    );
+
+    let inventory = inventory(&home, Scope::Global);
+
+    let lint = inventory
+        .all_skills()
+        .find(|i| i.name == "lint-fix")
+        .unwrap();
+    assert_eq!(lint.entry(Harness::Codex).unwrap().state, State::Off);
+}
+
+#[test]
 fn a_plugin_turned_off_just_for_me_in_a_project_has_its_skills_off_there() {
     let home = FakeHome::machine();
     home.write(

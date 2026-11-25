@@ -484,6 +484,61 @@ fn codex(home: &FakeHome) {
         ".codex/skills/commit-style/SKILL.md",
         &skill_md("commit-style", "Follow the house commit style."),
     );
+    codex_plugins(home);
+}
+
+/// Codex's Plugin cache, `~/.codex/plugins/cache/<marketplace>/<plugin>/<version>`
+/// (`PluginStore` in `codex-rs/core-plugins/src/store.rs`): the version is
+/// the manifest's, or `local` without one. A Plugin installed from the
+/// user's ChatGPT account has `.codex-remote-plugin-install.json` beside its
+/// versions and no entry in `config.toml`.
+fn codex_plugins(home: &FakeHome) {
+    let lint_pack = ".codex/plugins/cache/acme-tools/lint-pack/1.4.0";
+    home.write(
+        &format!("{lint_pack}/.codex-plugin/plugin.json"),
+        r#"{
+  "name": "lint-pack",
+  "version": "1.4.0",
+  "description": "Lint fixes for Codex.",
+  "skills": "./skills/"
+}
+"#,
+    );
+    home.write(
+        &format!("{lint_pack}/skills/style/lint-fix/SKILL.md"),
+        &skill_md("lint-fix", "Fix lint errors."),
+    );
+    home.write(
+        &format!("{lint_pack}/.mcp.json"),
+        r#"{ "mcpServers": { "eslint": { "command": "npx", "args": ["-y", "eslint-mcp@2.0.1"] } } }
+"#,
+    );
+    home.write(
+        &format!("{lint_pack}/hooks/hooks.json"),
+        r#"{ "hooks": { "SessionStart": [ { "hooks": [ { "type": "command", "command": "lint-pack warm" } ] } ] } }
+"#,
+    );
+    let notes_sync = ".codex/plugins/cache/acme-tools/notes-sync/local";
+    home.write(
+        &format!("{notes_sync}/.codex-plugin/plugin.json"),
+        r#"{ "name": "notes-sync", "description": "Sync notes." }
+"#,
+    );
+    let remote = ".codex/plugins/cache/openai-curated-remote/visualize";
+    home.write(
+        &format!("{remote}/.codex-remote-plugin-install.json"),
+        r#"{ "schema_version": 1, "remote_plugin_id": "plugin_example_0001" }
+"#,
+    );
+    home.write(
+        &format!("{remote}/1.0.89/.codex-plugin/plugin.json"),
+        r#"{ "name": "visualize", "version": "1.0.89", "description": "Draw charts.", "skills": "./skills/" }
+"#,
+    );
+    home.write(
+        &format!("{remote}/1.0.89/skills/chart/SKILL.md"),
+        &skill_md("chart", "Draw a chart."),
+    );
 }
 
 // `[[skills.config]]` with an absolute `path` to a `SKILL.md` and `enabled =
@@ -505,6 +560,17 @@ trust_level = "trusted"
 [mcp_servers.weather]
 command = "npx"
 args = ["-y", "weather-mcp@1.4.2"] # pinned on purpose
+
+# Plugins (`codex plugin add` writes these; Space in /plugins flips them).
+[plugins."lint-pack@acme-tools"]
+enabled = true
+
+[plugins."notes-sync@acme-tools"]
+enabled = false # too chatty
+
+[marketplaces.acme-tools]
+source_type = "git"
+source = "https://github.com/acme-labs/acme-tools.git"
 
 # Skills I keep off.
 [[skills.config]]

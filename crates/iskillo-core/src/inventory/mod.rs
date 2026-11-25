@@ -79,6 +79,12 @@ pub enum NotPossible {
     /// they're keyed by the Skill's path or name, not by Project. So a Skill
     /// Codex sees everywhere is on or off everywhere.
     CodexSwitchesAreEverywhere,
+    /// Codex reads a Project's `.codex/config.toml` (where a Plugin can be
+    /// turned on or off for it) only when it trusts the Project.
+    CodexProjectNotTrusted,
+    /// The Plugin came from the user's ChatGPT account, which turns it on and
+    /// off, not from a setting in Codex's files.
+    CodexRemotePlugin,
 }
 
 /// What the Harnesses load in one Scope.
@@ -332,6 +338,7 @@ pub(crate) fn build(paths: &Paths<'_>, scope: Scope) -> Inventory {
     let mut harnesses = vec![Harness::ClaudeCode];
     if codex::on_machine(paths) {
         codex::add_global_skills(paths, &mut found, &mut problems);
+        codex::add_plugin_skills(paths, project.as_deref(), &mut found);
         harnesses.push(Harness::Codex);
     }
     if opencode::global_skills(paths, &mut found, &mut problems) {

@@ -89,6 +89,15 @@ fn the_machine_home_groups_claude_code_skills_by_source() {
             ("folder".to_string(), strings(&["meeting-notes"])),
             // Codex's own folder; it has no Claude Code entry.
             ("folder:codex".to_string(), strings(&["commit-style"])),
+            // Codex Plugins' Skills; no Claude Code entry.
+            (
+                "plugin:codex:lint-pack@acme-tools".to_string(),
+                strings(&["lint-fix"])
+            ),
+            (
+                "plugin:codex:visualize@openai-curated-remote".to_string(),
+                strings(&["chart"])
+            ),
             (
                 "plugin:commit-helper@acme-tools".to_string(),
                 strings(&["write-commit"])
@@ -520,7 +529,7 @@ fn the_totals_add_up_every_group() {
         inventory.skill_counts(),
         vec![
             GroupCount::new(Harness::ClaudeCode, 5, 7, 3),
-            GroupCount::new(Harness::Codex, 3, 4, 0),
+            GroupCount::new(Harness::Codex, 3, 4, 2),
             GroupCount::new(Harness::OpenCode, 6, 7, 0)
         ]
     );

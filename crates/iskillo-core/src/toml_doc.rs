@@ -66,7 +66,7 @@ impl TomlDoc {
             Some(value) => {
                 let (table, created) = table_at_or_create(doc.as_table_mut(), parents)?;
                 edit.created_parents = created;
-                table.insert(key, Item::Value(to_toml(&value)?));
+                insert_keeping_decor(table, key, to_toml(&value)?);
             }
             None => {
                 let table =
@@ -154,7 +154,7 @@ impl TomlDoc {
             }
             Some(before) => {
                 let (table, _) = table_at_or_create(root, parents)?;
-                table.insert(key, Item::Value(to_toml(before)?));
+                insert_keeping_decor(table, key, to_toml(before)?);
             }
         }
         Ok(())
@@ -240,6 +240,16 @@ fn array_at<'a>(root: &'a mut Table, path: &[String]) -> Option<&'a mut ArrayOfT
     table_at(root, parents)?
         .get_mut(key)?
         .as_array_of_tables_mut()
+}
+
+/// Sets `key` in `table` to `value`, keeping the spaces and comment around
+/// the value it replaces (`enabled = true # too chatty` stays commented), as
+/// Codex's own editor does.
+fn insert_keeping_decor(table: &mut Table, key: &str, mut value: toml_edit::Value) {
+    if let Some(Item::Value(old)) = table.get(key) {
+        *value.decor_mut() = old.decor().clone();
+    }
+    table.insert(key, Item::Value(value));
 }
 
 /// The table at `path`, creating missing ones (implicit, so a table that only
