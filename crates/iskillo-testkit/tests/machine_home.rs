@@ -171,7 +171,12 @@ fn opencode_config_is_jsonc_with_comments_trailing_commas_an_mcp_server_and_a_sk
         "is not plain JSON"
     );
     assert_eq!(config["mcp"]["weather"]["type"], "local");
-    assert_eq!(config["permission"]["skill"]["legacy-deploy"], "deny");
+    // OpenCode's current shape: ordered rules under `permissions`, last match
+    // wins (https://opencode.ai/docs/permissions/).
+    assert_eq!(
+        config["permissions"][0],
+        serde_json::json!({ "action": "skill", "resource": "legacy-deploy", "effect": "deny" })
+    );
 }
 
 #[test]
