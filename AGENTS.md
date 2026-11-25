@@ -21,7 +21,7 @@ cargo run -p iskillo-cli -- check <github-url> # Safety Check a repo (--json too
 
 Crates (`crates/`):
 
-- `iskillo-core`: all domain logic behind one facade, `Iskillo::new(Environment)`. The `Environment` carries the home folder, the platform, and the external dependencies (`SourceClient`, `HarnessRunner`, `ExplainRunner`). `iskillo_core::stand_in` has stand-ins for each.
+- `iskillo-core`: all domain logic behind one facade, `Iskillo::new(Environment)`. The `Environment` carries the home folder, the platform, iskillo's own data folder (`data_folder`: settings and other extras, ADR 0004), and the external dependencies (`SourceClient`, `HarnessRunner`, `ExplainRunner`). `iskillo_core::stand_in` has stand-ins for each.
 - `iskillo-cli`: the `iskillo` binary, a thin wrapper over the core. Not shipped in installers.
 - `iskillo-testkit` (dev only): `FakeHome`, a per-test temp home. `FakeHome::machine()` is the full machine-shaped fixture; `FakeHome::builder()` picks pieces of it; `iskillo_testkit::names` lists its names.
 
