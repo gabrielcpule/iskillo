@@ -11,7 +11,7 @@ mod reading;
 mod report;
 mod rules;
 mod signals;
-mod tree;
+pub(crate) mod tree;
 
 pub use fetch::CheckedCopy;
 pub use files::{FileContents, ReadFileError};

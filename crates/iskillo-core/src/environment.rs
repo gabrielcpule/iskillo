@@ -1,7 +1,7 @@
 use crate::stand_in::{CannedExplainRunner, CannedSources, FixedClock, ScriptedHarnessRunner};
 use crate::{
-    Clock, Error, ExplainRunner, HarnessRunner, HttpSources, ProcessHarnessRunner, SourceClient,
-    SystemClock,
+    Clock, Error, ExplainRunner, HarnessExplainRunner, HarnessRunner, HttpSources,
+    ProcessHarnessRunner, SourceClient, SystemClock,
 };
 use std::path::{Path, PathBuf};
 
@@ -44,9 +44,8 @@ impl Environment {
 impl Environment {
     /// The real environment: the user's home folder, the current platform,
     /// Sources over HTTPS, Harness command lines run as processes (with a
-    /// time limit) and the computer's clock.
-    ///
-    /// Explain this isn't wired up yet: it's unavailable in every Harness.
+    /// time limit), Explain this through the Harness's own command line
+    /// (read-only, no tools) and the computer's clock.
     pub fn for_this_machine() -> Result<Environment, Error> {
         // Not deprecated in practice since Rust 1.85, which fixed it on
         // Windows; the allow keeps older toolchains quiet.
@@ -57,7 +56,7 @@ impl Environment {
             platform: Platform::current(),
             sources: Box::new(HttpSources::new()),
             harness_runner: Box::new(ProcessHarnessRunner::default()),
-            explain_runner: Box::new(CannedExplainRunner::unavailable()),
+            explain_runner: Box::new(HarnessExplainRunner::for_this_machine()),
             clock: Box::new(SystemClock),
         })
     }

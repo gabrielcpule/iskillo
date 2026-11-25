@@ -24,7 +24,10 @@ pub use clock::{Clock, SystemClock};
 pub use detect::{DetectedHarness, Detection, ShownPath, UnsupportedTool};
 pub use environment::{Environment, Platform};
 pub use error::Error;
-pub use explain::{ExplainError, ExplainRequest, ExplainRunner};
+pub use explain::{
+    EXPLAIN_HARNESSES, EXPLAIN_TIME_LIMIT, ExplainError, ExplainRequest, ExplainRunner,
+    Explanation, HarnessExplainRunner,
+};
 pub use harness::Harness;
 pub use harness_runner::{CommandOutput, HarnessCommand, HarnessRunner, RunError};
 pub use http::HttpSources;
