@@ -37,8 +37,7 @@
 .settings-lede { color: var(--ink-2); font-size: var(--text-m); }
 .settings-problem { background: var(--amber-soft); border-radius: var(--radius-m); padding: 12px 14px; display: grid; gap: 4px; max-width: 70ch; }
 .settings-detail { font-size: var(--text-s); overflow-wrap: anywhere; }
-.settings-saved { min-height: 0; font-size: var(--text-s); font-weight: 600; color: var(--on-ink); }
-.settings-saved:empty { display: none; }
+.settings-saved { font-size: var(--text-s); font-weight: 600; color: var(--on-ink); }
 .setting-row { display: flex; align-items: flex-start; gap: 12px; }
 .setting-text { display: grid; gap: 2px; }
 .setting-label { font-weight: 600; font-size: var(--text-m); }
