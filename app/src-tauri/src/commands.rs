@@ -588,6 +588,7 @@ mod tests {
                         { "harness": "codex", "on": 0, "of": 0, "managedElsewhere": 0 },
                     ],
                 }],
+                "mcpServers": [],
                 "problems": [{
                     "kind": "danglingLink",
                     "harness": "claude",
