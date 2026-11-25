@@ -7,7 +7,7 @@ import { copy } from "../copy";
  * page changes so screen readers announce where the user landed. `wide`
  * lets a page with a table use the whole width.
  */
-export function PageFrame({ title, lede, wide, children }: { title: string; lede?: string; wide?: boolean; children?: ReactNode }) {
+export function PageFrame({ title, lede, crumbs, wide, children }: { title: string; lede?: ReactNode; crumbs?: ReactNode; wide?: boolean; children?: ReactNode }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     document.title = copy.app.pageTitle(title);
@@ -17,6 +17,7 @@ export function PageFrame({ title, lede, wide, children }: { title: string; lede
   return (
     <div className={wide ? "page page-wide" : "page"}>
       <header className="page-head">
+        {crumbs}
         <h1 ref={heading} tabIndex={-1}>
           {title}
         </h1>

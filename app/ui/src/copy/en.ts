@@ -137,6 +137,113 @@ export const en = {
     close: "Close",
   },
 
+  searchAdd: {
+    linkHeading: "Check a GitHub link",
+    linkLabel: "Paste a GitHub link",
+    linkPlaceholder: "https://github.com/owner/repository",
+    linkHint: "iskillo fetches that exact version and checks it before anything is installed. Nothing in it runs.",
+    linkEmpty: "Paste a link to a GitHub repository first.",
+    check: "Check it",
+  },
+
+  // One severity scale everywhere; "Expected" is a separate, neutral label.
+  severity: {
+    "high-risk": "High risk",
+    "check-this": "Check this",
+    minor: "Minor",
+    info: "Info",
+    expected: "Expected",
+  },
+
+  safety: {
+    pageTitle: "Safety check",
+    crumb: "Safety check",
+    crumbLabel: "Breadcrumb",
+    /** "github.com/owner/repo" from a full link, for display. */
+    displayLink: (link: string) => link.replace(/^https?:\/\/(www\.)?/, "").replace(/\/+$/, ""),
+    kind: { plugin: "Plugin", skill: "Skill", skills: "Skills", mcp: "MCP server", repository: "Repository" },
+    source: (kind: string, link: string) => `${kind} from ${link}, at commit `,
+    exactVersion: "This exact version is what gets installed.",
+
+    checking: (link: string) => `Checking ${link}…`,
+    checkingBody: "Fetching that exact commit and reading every file. Nothing in it runs.",
+
+    noLinkTitle: "Nothing to check yet",
+    noLinkBody: "Paste a GitHub link and iskillo checks it before anything is installed.",
+    noLinkAction: "Paste a link on Search and add",
+
+    failure: {
+      notGitHubTitle: "That isn't a GitHub link",
+      notGitHubBody: "Paste a link to a GitHub repository, such as https://github.com/owner/repository.",
+      repoNotFoundTitle: (repo: string) => `There's no public repository ${repo}`,
+      repoNotFoundBody: "Check the spelling in the link. Private repositories can't be checked yet.",
+      refNotFoundTitle: (repo: string, ref: string) => `${repo} has no branch, tag or commit “${ref}”`,
+      refNotFoundBody: "Check the link, or check the repository's default branch instead.",
+      folderNotFoundTitle: (folder: string) => `There's no folder ${folder} in that version`,
+      folderNotFoundBody: "Check the link, or check the whole repository instead.",
+      networkTitle: "Couldn't reach GitHub",
+      networkBody: "Check your internet connection, then try again.",
+      otherTitle: "The check couldn't finish",
+      otherBody: "Try again. If it keeps happening, the details below may help.",
+      desktopOnlyTitle: "Safety checks run in the desktop app",
+      desktopOnlyBody: "Open iskillo on your computer to check this link.",
+      tryAgain: "Try again",
+      tryAnother: "Try another link",
+      checkDefaultBranch: "Check the default branch",
+      checkWholeRepo: "Check the whole repository",
+    },
+
+    checked: (things: string[]) => `Checked: ${things.join(", ")}.`,
+    canDoHeading: "What it can do once it's on",
+    findingsHeading: "Findings",
+    findingsCount: (n: number) => `${n}`,
+    seeIt: (file: string, line: number | null) => (line === null ? `See it in ${file}` : `See it in ${file}, line ${line}`),
+    alsoIn: (file: string, line: number | null) => (line === null ? `Also in ${file}` : `Also in ${file}, line ${line}`),
+    openInFiles: "Open in all files",
+    insideHeading: "What's inside",
+    insideColumns: { kind: "Kind", name: "Name", file: "File" },
+    insideKind: { plugin: "plugin", skill: "skill", mcp: "MCP server", hook: "hook", script: "script", binary: "program" },
+    hookName: (event: string, matcher: string | null) => (matcher ? `${event} (${matcher})` : event),
+    hookDetail: (command: string) => `Runs ${command}`,
+    binaryDetail: "Compiled program. Its code can't be read.",
+    scriptDetail: "A script your AI tool can run",
+    fileCount: (n: number) => (n === 1 ? "1 file in all." : `${n} files in all.`),
+    viewAllFiles: "View all files",
+    whoHeading: "Who made it",
+    flagged: "worth a look",
+
+    target: "Installs for every AI tool that can use it, everywhere.",
+    change: "Change",
+    changeLabel: "Change where it installs",
+    decisionLabel: "Install decision",
+    dontInstall: "Don't install",
+    installOff: "Install, keep it off",
+    installOn: "Install and turn on",
+
+    installStubTitle: "Installing comes next",
+    installStubBody: (commit: string) =>
+      `Installing from a Safety Check isn't built yet. When it is, it installs exactly commit ${commit}, and installing won't run anything in it.`,
+    installStubDone: "Done",
+  },
+
+  files: {
+    title: (name: string) => `All files in ${name}`,
+    intro: (link: string) => `${link}, at commit `,
+    readOnly: "Read only: nothing here runs.",
+    back: "Back to the report",
+    treeLabel: "Files",
+    wholeRepo: "About the whole repository",
+    findingsInFile: (n: number) => (n === 0 ? "No findings in this file" : n === 1 ? "1 finding in this file" : `${n} findings in this file`),
+    findingsCount: (n: number) => (n === 1 ? "1 finding" : `${n} findings`),
+    contents: (path: string) => `Contents of ${path}`,
+    findingsHeading: "Findings",
+    noFindings: "No warning signs in any file.",
+    opening: "Opening…",
+    binary: (bytes: number) => `This is a compiled program or other non-text file (${formatBytes(bytes)}). Its code can't be read here.`,
+    tooLarge: (bytes: number) => `This file is too big to show here (${formatBytes(bytes)}).`,
+    couldNotOpen: "This file couldn't be opened.",
+  },
+
   harness: {
     claude: "Claude Code",
     codex: "Codex",
@@ -145,3 +252,9 @@ export const en = {
 };
 
 export type Copy = typeof en;
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} bytes`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}

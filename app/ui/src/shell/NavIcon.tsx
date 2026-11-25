@@ -1,4 +1,4 @@
-import type { PageKey } from "../routes";
+import type { RailPage } from "../routes";
 
 const STROKE = {
   width: 18,
@@ -13,7 +13,7 @@ const STROKE = {
 };
 
 /** The rail icon for a page. Decorative; the link text names the page. */
-export function NavIcon({ page }: { page: PageKey }) {
+export function NavIcon({ page }: { page: RailPage }) {
   switch (page) {
     case "home":
       return (
