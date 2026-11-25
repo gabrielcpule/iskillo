@@ -1,5 +1,5 @@
 use crate::stand_in::{CannedExplainRunner, CannedSources, ScriptedHarnessRunner};
-use crate::{ExplainRunner, HarnessRunner, SourceClient};
+use crate::{Error, ExplainRunner, HarnessRunner, ProcessHarnessRunner, SourceClient};
 use std::path::{Path, PathBuf};
 
 /// Everything the core needs from the world outside the process.
@@ -20,6 +20,19 @@ pub struct Environment {
 }
 
 impl Environment {
+    /// The real machine: the user's home folder, this platform, and Harness
+    /// command lines run as processes (with a time limit).
+    ///
+    /// Sources and Explain this have no real implementation yet, so they stay
+    /// stand-ins: offline, and unavailable.
+    pub fn for_this_machine() -> Result<Environment, Error> {
+        let home = std::env::home_dir().ok_or(Error::NoHomeFolder)?;
+        Ok(Environment {
+            harness_runner: Box::new(ProcessHarnessRunner::default()),
+            ..Environment::stand_in(home)
+        })
+    }
+
     /// An environment over `home` on the current platform, with stand-ins that
     /// never leave the process: no Source answers, no Harness command line is
     /// installed and Explain this is unavailable. Swap fields to script them.

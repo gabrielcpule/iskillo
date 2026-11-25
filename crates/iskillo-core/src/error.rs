@@ -5,4 +5,6 @@ use std::path::PathBuf;
 pub enum Error {
     #[error("home folder not found: {0}")]
     HomeNotFound(PathBuf),
+    #[error("couldn't tell where your home folder is")]
+    NoHomeFolder,
 }
