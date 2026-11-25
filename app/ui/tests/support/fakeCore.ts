@@ -1,7 +1,9 @@
-// A stateful stand-in for the core's inventory, Turn on/off and Activity
-// commands, inside the page. It keeps the inventory and the Activity log in
-// step the way the core does: set_skill_state flips a switch and adds an
-// entry; undo_activity flips it back and marks the entry undone. Entries are
+// A stateful stand-in for the core's inventory, Turn on/off, Projects and
+// Activity commands, inside the page. It keeps the inventories and the
+// Activity log in step the way the core does: set_skill_state flips a switch
+// (in a project, marking it the project's own setting) and adds an entry;
+// use_everywhere puts a project's switch back to its Everywhere state;
+// undo_activity reverses either and marks the entry undone. Entries are
 // shaped like the core's (see
 // a_switch_change_and_its_undo_reach_the_ui_in_the_shape_bridge_core_ts_expects
 // in app/src-tauri/src/commands.rs).
@@ -20,6 +22,10 @@ export type FakeCoreOptions = {
   delayMs?: number;
   /** What detect_tools answers, for Home. */
   detection?: unknown;
+  /** What list_projects answers; none by default. */
+  projects?: unknown;
+  /** What list_inventory answers for each project folder. */
+  projectInventories?: Record<string, unknown>;
 };
 
 export const SETTINGS = shown(".claude/settings.json");
@@ -41,18 +47,30 @@ export function entry(id: number, on: boolean, item: string, at: string, undoneA
 export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
   await page.addInitScript(
     ({ options, inventory, settings, codexConfig, opencodeSettings }) => {
-      type Item = { id: string; name: string; harnesses: { harness: string; state: string; placement: string }[] };
+      type Setting = { everywhere: string; setHere: string | null; switch: { kind: string; sharing?: string } };
+      type HEntry = { harness: string; state: string; placement: string; project?: Setting };
+      type Item = { id: string; name: string; harnesses: HEntry[] };
       type Group = { items: Item[]; counts: { harness: string; on: number; of: number }[] };
-      type Entry = { id: number; steps: { harness: string; change: { kind: string; item: string } }[]; undoneAt: string | null; [k: string]: unknown };
+      type Inv = { skills: Group[] };
+      type Project = { name: string; folder: { path: string; shown: string }; foundIn: string[]; lastUsed: number | null; pinned: boolean; worktrees: unknown[] };
+      type Projects = { projects: Project[]; missing: unknown[] };
+      type Step = { harness: string; change: { kind: string; item: string }; project?: { path: string } };
+      type Entry = { id: number; steps: Step[]; undoneAt: string | null; [k: string]: unknown };
+      /** What undoing an entry puts back. */
+      type Restore = { where: string | null; itemId: string; harness: string; state: string; setHere: string | null };
       const w = window as unknown as Record<string, unknown>;
       const state = {
-        inventory: structuredClone(inventory) as { skills: Group[] },
+        inventory: structuredClone(inventory) as Inv,
+        projectInventories: structuredClone(options.projectInventories ?? {}) as Record<string, Inv>,
+        projects: structuredClone(options.projects ?? { projects: [], missing: [] }) as Projects,
         entries: structuredClone(options.activity ?? []) as Entry[],
+        restore: new Map<number, Restore>(),
       };
       const calls: { cmd: string; args: Record<string, unknown> }[] = [];
       w.__calls = calls;
-      const findItem = (match: (item: Item) => boolean) => {
-        for (const group of state.inventory.skills) for (const item of group.items) if (match(item)) return { group, item };
+      const inventoryAt = (where: string | null) => (where ? state.projectInventories[where] : state.inventory);
+      const findItem = (inv: Inv | undefined, match: (item: Item) => boolean) => {
+        for (const group of inv?.skills ?? []) for (const item of group.items) if (match(item)) return { group, item };
         return null;
       };
       const setState = (group: Group, item: Item, harness: string, on: boolean) => {
@@ -68,46 +86,100 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
           reject(error);
         }
       }, ms));
+      const tools = { claude: { name: "Claude Code", file: settings, base: "settings.json", format: "json" }, codex: { name: "Codex", file: codexConfig, base: "config.toml", format: "toml" }, opencode: { name: "OpenCode", file: opencodeSettings, base: "opencode.jsonc", format: "jsonc" } } as const;
+      const record = (harness: string, kind: string, name: string, where: string | null, sharing: string | null, restore: Restore) => {
+        const id = Math.max(0, ...state.entries.map((e) => e.id)) + 1;
+        const tool = tools[harness as "claude"];
+        const project = where ? { path: where, shown: where } : undefined;
+        const file = where ? { path: `${where}/.claude/settings.local.json`, shown: `${where}/.claude/settings.local.json` } : tool.file;
+        const made: Entry = {
+          id,
+          at: new Date().toISOString(),
+          summary: `${kind} ${name} in ${tool.name}.`,
+          steps: [{ harness, change: { kind, item: name }, file, sharing, ...(project ? { project } : {}) } as never],
+          files: [{ file, format: tool.format, backup: `backups/${id}/0-${tool.base}.before`, written: `backups/${id}/0-${tool.base}.after` }],
+          undoneAt: null,
+        };
+        state.entries.unshift(made);
+        state.restore.set(id, restore);
+        return structuredClone(made);
+      };
       w.isTauri = true;
       w.__TAURI_INTERNALS__ = {
         transformCallback: () => 0,
         invoke: (cmd: string, args: Record<string, unknown> = {}) => {
           calls.push({ cmd, args });
-          if (cmd === "list_inventory") return Promise.resolve(structuredClone(state.inventory));
+          const where = typeof args.project === "string" ? args.project : null;
+          if (cmd === "list_inventory") {
+            const found = inventoryAt(where);
+            return found ? Promise.resolve(structuredClone(found)) : Promise.reject(`no fake inventory for ${where}`);
+          }
           if (cmd === "detect_tools" && options.detection) return Promise.resolve(structuredClone(options.detection));
           if (cmd === "list_activity") return Promise.resolve(structuredClone(state.entries));
+          if (cmd === "list_projects") return Promise.resolve(structuredClone(state.projects));
+          if (cmd === "add_project") {
+            const folder = String(args.folder);
+            if (!folder.startsWith("/")) return Promise.reject(`${folder} isn't a folder`);
+            if (!state.projects.projects.some((p) => p.folder.path === folder)) {
+              state.projects.projects.push({ name: folder.split("/").filter(Boolean).pop()!, folder: { path: folder, shown: folder }, foundIn: ["added"], lastUsed: null, pinned: false, worktrees: [] });
+            }
+            return Promise.resolve(structuredClone(state.projects));
+          }
+          if (cmd === "pin_project") {
+            const found = state.projects.projects.find((p) => p.folder.path === args.folder);
+            if (found) found.pinned = Boolean(args.pinned);
+            state.projects.projects.sort((a, b) => Number(b.pinned) - Number(a.pinned) || (b.lastUsed ?? 0) - (a.lastUsed ?? 0));
+            return Promise.resolve(structuredClone(state.projects));
+          }
           if (cmd === "set_skill_state") {
             if (options.refuseTurn) return Promise.reject(options.refuseTurn);
             return later(() => {
-              const found = findItem((i) => i.id === args.itemId);
+              const found = findItem(inventoryAt(where), (i) => i.id === args.itemId);
               if (!found) throw `there's no skill ${String(args.itemId)}`;
               const on = Boolean(args.on);
-              setState(found.group, found.item, String(args.harness), on);
-              const id = Math.max(0, ...state.entries.map((e) => e.id)) + 1;
-              const name = found.item.name;
-              // Each AI tool's own switch file, as the core writes it.
               const harness = String(args.harness);
-              const tool = ({ claude: { name: "Claude Code", file: settings, base: "settings.json", format: "json" }, codex: { name: "Codex", file: codexConfig, base: "config.toml", format: "toml" }, opencode: { name: "OpenCode", file: opencodeSettings, base: "opencode.jsonc", format: "jsonc" } } as const)[harness as "claude"];
-              const made: Entry = {
-                id,
-                at: new Date().toISOString(),
-                summary: `Turn ${on ? "on" : "off"} ${name} in ${tool.name} everywhere.`,
-                steps: [{ harness, change: { kind: on ? "turnOn" : "turnOff", item: name }, file: tool.file, sharing: null } as never],
-                files: [{ file: tool.file, format: tool.format, backup: `backups/${id}/0-${tool.base}.before`, written: `backups/${id}/0-${tool.base}.after` }],
-                undoneAt: null,
-              };
-              state.entries.unshift(made);
-              return structuredClone(made);
+              const h = found.item.harnesses.find((e) => e.harness === harness)!;
+              const restore: Restore = { where, itemId: found.item.id, harness, state: h.state, setHere: h.project?.setHere ?? null };
+              let sharing: string | null = null;
+              if (where && h.project) {
+                if (h.project.switch.kind !== "saves") throw `${tools[harness as "claude"].name} can't turn ${found.item.name} on or off for one project`;
+                sharing = h.project.switch.sharing ?? null;
+                h.project.setHere = (on ? "on" : "off") === h.project.everywhere ? null : sharing;
+              }
+              setState(found.group, found.item, harness, on);
+              return record(harness, on ? "turnOn" : "turnOff", found.item.name, where, sharing, restore);
             }, options.delayMs ?? 0);
+          }
+          if (cmd === "use_everywhere") {
+            const found = findItem(inventoryAt(where), (i) => i.id === args.itemId);
+            if (!found) return Promise.reject(`there's no skill ${String(args.itemId)}`);
+            const harness = String(args.harness);
+            const h = found.item.harnesses.find((e) => e.harness === harness)!;
+            if (!h.project?.setHere) return Promise.reject(`${found.item.name} already follows the Everywhere setting`);
+            const restore: Restore = { where, itemId: found.item.id, harness, state: h.state, setHere: h.project.setHere };
+            const sharing = h.project.setHere;
+            h.project.setHere = null;
+            setState(found.group, found.item, harness, h.project.everywhere === "on");
+            return Promise.resolve(record(harness, "useEverywhere", found.item.name, where, sharing, restore));
           }
           if (cmd === "undo_activity") {
             if (options.refuseUndo) return Promise.reject(options.refuseUndo);
             const made = state.entries.find((e) => e.id === args.id);
             if (!made) return Promise.reject(`there's no Activity entry ${String(args.id)}`);
             if (made.undoneAt) return Promise.reject(`Activity entry ${made.id} was already undone`);
-            for (const step of made.steps) {
-              const found = findItem((i) => i.name === step.change.item);
-              if (found) setState(found.group, found.item, step.harness, step.change.kind !== "turnOn");
+            const restore = state.restore.get(made.id);
+            if (restore) {
+              const found = findItem(inventoryAt(restore.where), (i) => i.id === restore.itemId);
+              if (found) {
+                const h = found.item.harnesses.find((e) => e.harness === restore.harness)!;
+                if (h.project) h.project.setHere = restore.setHere;
+                setState(found.group, found.item, restore.harness, restore.state === "on");
+              }
+            } else {
+              for (const step of made.steps) {
+                const found = findItem(state.inventory, (i) => i.name === step.change.item);
+                if (found) setState(found.group, found.item, step.harness, step.change.kind !== "turnOn");
+              }
             }
             made.undoneAt = new Date().toISOString();
             return Promise.resolve(structuredClone(made));

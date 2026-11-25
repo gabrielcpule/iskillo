@@ -58,8 +58,8 @@ export async function detectTools(): Promise<Detection | null> {
 
 // --- Inventory (list_inventory) ---------------------------------------------
 
-/** Where the inventory is taken. Only "global" (shown as "Everywhere") so far. */
-export type Scope = "global";
+/** Where the inventory is taken: "global" (shown as "Everywhere") or one project, by its folder. */
+export type Scope = "global" | { project: string };
 
 /** Where a group of items came from. The UI words each kind (see copy.setup.source). */
 export type Source =
@@ -67,12 +67,28 @@ export type Source =
   | { kind: "library" }
   | { kind: "orchestra" }
   | { kind: "folder" }
-  | { kind: "plugin"; plugin: string; marketplace: string };
+  | { kind: "plugin"; plugin: string; marketplace: string }
+  | { kind: "project" };
 
 export type ItemState = "on" | "off";
 
 /** How an item reaches an AI tool. "managedElsewhere" items are shown but never switched here. */
 export type Placement = "native" | "linked" | "ownFolder" | "managedElsewhere";
+
+/** Why an AI tool can't turn an item on or off for one project (worded by copy.setup.notPossible). */
+export type NotPossible = "codexSwitchesAreEverywhere";
+
+/** How a switch in a project saves for one AI tool, or why there's none. */
+export type ProjectSwitch = { kind: "saves"; sharing: Sharing; choices: Sharing[] } | { kind: "notPossible"; reason: NotPossible };
+
+/** In a project: whether an AI tool follows its Everywhere setting for an item, or the project has its own (an exception). */
+export interface ProjectSetting {
+  /** The state it would have here without the project's own setting. */
+  everywhere: ItemState;
+  /** Set when the project has its own setting, with who it reaches; null when it follows Everywhere. */
+  setHere: Sharing | null;
+  switch: ProjectSwitch;
+}
 
 /** How one AI tool sees an item. */
 export interface HarnessEntry {
@@ -81,6 +97,8 @@ export interface HarnessEntry {
   placement: Placement;
   /** Every path the AI tool reaches it through, its own folder first. */
   seenAt: ShownPath[];
+  /** Only in a project's inventory, and not for items managed elsewhere. */
+  project?: ProjectSetting;
 }
 
 export interface InventoryItem {
@@ -149,12 +167,60 @@ export interface SeenTwice {
 }
 
 /**
- * The skills each AI tool loads everywhere, grouped by Source, or null
- * outside the desktop app. Rejects with the core's message if it fails.
+ * The skills each AI tool loads everywhere, or in the project in `project`,
+ * grouped by Source, or null outside the desktop app. Rejects with the
+ * core's message if it fails.
  */
-export async function listInventory(): Promise<Inventory | null> {
+export async function listInventory(project: string | null = null): Promise<Inventory | null> {
   if (!inDesktopApp()) return null;
-  return invoke<Inventory>("list_inventory");
+  return invoke<Inventory>("list_inventory", project ? { project } : {});
+}
+
+// --- Projects (list_projects, add_project, pin_project) ---------------------
+
+/** Who listed a project: an AI tool's own records, or the user in iskillo. */
+export type FoundIn = HarnessId | "added";
+
+/** A git worktree of a project's repo. Shown read-only: it follows the project. */
+export interface Worktree {
+  name: string;
+  folder: ShownPath;
+}
+
+export interface Project {
+  /** The folder's name, like "acme-web". */
+  name: string;
+  folder: ShownPath;
+  foundIn: FoundIn[];
+  /** When an AI tool was last used there (ms since 1970), when one records it. */
+  lastUsed: number | null;
+  pinned: boolean;
+  worktrees: Worktree[];
+}
+
+export interface Projects {
+  /** Pinned first, then the most recently used. */
+  projects: Project[];
+  /** Folders that are gone: hidden, but counted. */
+  missing: ShownPath[];
+}
+
+/** The user's projects, or null outside the desktop app. */
+export async function listProjects(): Promise<Projects | null> {
+  if (!inDesktopApp()) return null;
+  return invoke<Projects>("list_projects");
+}
+
+/** Adds a project folder (kept in iskillo's data folder). Resolves with the projects as they are now; rejects with the reason. */
+export async function addProject(folder: string): Promise<Projects> {
+  if (!inDesktopApp()) throw new Error("desktop only");
+  return invoke<Projects>("add_project", { folder });
+}
+
+/** Pins a project to the top, or unpins it. Resolves with the projects as they are now. */
+export async function pinProject(folder: string, pinned: boolean): Promise<Projects> {
+  if (!inDesktopApp()) throw new Error("desktop only");
+  return invoke<Projects>("pin_project", { folder, pinned });
 }
 
 /**
@@ -209,8 +275,12 @@ export async function explainCheck(id: string, harness: HarnessId | null = null)
 
 // --- Turn on / off and Activity (set_skill_state, list_activity, undo_activity)
 
-/** What one step of a change does to an item. */
-export type Change = { kind: "turnOn"; item: string } | { kind: "turnOff"; item: string };
+/** What one step of a change does to an item. "useEverywhere" drops a project's own setting; "setForProject" puts it back. */
+export type Change =
+  | { kind: "turnOn"; item: string }
+  | { kind: "turnOff"; item: string }
+  | { kind: "useEverywhere"; item: string }
+  | { kind: "setForProject"; item: string };
 
 /** Who a project setting reaches; null for the user's own settings (Everywhere). */
 export type Sharing = "justMe" | "sharedViaGit";
@@ -221,6 +291,8 @@ export interface Step {
   change: Change;
   file: ShownPath;
   sharing: Sharing | null;
+  /** The project the change is for; absent for a change everywhere. */
+  project?: ShownPath | null;
 }
 
 /** A file an Activity entry wrote. */
@@ -253,9 +325,19 @@ export interface ActivityEntry {
  * plan and safe-write pipeline. Resolves with the Activity entry (for Undo);
  * rejects with the core's reason, and nothing is changed.
  */
-export async function setSkillState(itemId: string, harness: HarnessId, on: boolean): Promise<ActivityEntry> {
+export async function setSkillState(itemId: string, harness: HarnessId, on: boolean, project: string | null = null, sharing: Sharing | null = null): Promise<ActivityEntry> {
   if (!inDesktopApp()) throw new Error("desktop only");
-  return invoke<ActivityEntry>("set_skill_state", { itemId, harness, on });
+  return invoke<ActivityEntry>("set_skill_state", { itemId, harness, on, ...(project ? { project } : {}), ...(sharing ? { sharing } : {}) });
+}
+
+/**
+ * "Use Everywhere setting": drops the project's own setting for one skill
+ * in one AI tool. Resolves with the Activity entry (for Undo); rejects with
+ * the core's reason, and nothing is changed.
+ */
+export async function followEverywhere(itemId: string, harness: HarnessId, project: string): Promise<ActivityEntry> {
+  if (!inDesktopApp()) throw new Error("desktop only");
+  return invoke<ActivityEntry>("use_everywhere", { itemId, harness, project });
 }
 
 /** Every change iskillo made, newest first, or null outside the desktop app. */

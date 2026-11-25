@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { listInventory, type Inventory } from "../bridge/core";
+import { listInventory, listProjects, pinProject, type Inventory, type Project, type Projects } from "../bridge/core";
 import { useChanges } from "../changes";
-import { InventoryTable, switchKey, type OnTurn } from "../components/InventoryTable";
+import { InventoryTable, switchKey, type OnFollowEverywhere, type OnTurn } from "../components/InventoryTable";
 import { copy } from "../copy";
+import { AddProjectDialog } from "../dialogs/AddProjectDialog";
 import { NotBuiltYet, PageFrame } from "../shell/PageFrame";
 
 type Loaded =
@@ -14,21 +15,29 @@ type Loaded =
 type Tab = "skills" | "mcp" | "plugins" | "bundles";
 const TABS: readonly Tab[] = ["skills", "mcp", "plugins", "bundles"];
 
+/** The picker's value for Everywhere; a project's is its folder. */
+const EVERYWHERE = "global";
+
 /**
- * My setup (Scope view A, the switchboard list): a Where column, tabs per
- * kind of item, and the items grouped by Source with one column per AI tool.
- * So far: Everywhere, Skills, Claude Code, Codex and OpenCode. Each item's switch turns it on or
- * off through the core; the toast offers Undo.
+ * My setup (Scope view A, the switchboard list): a Where column (Everywhere
+ * and each project, worktrees under their repo), tabs per kind of item, and
+ * the items grouped by Source with one column per AI tool. Below 1200px the
+ * Where column folds into a picker in the page header. In a project an
+ * outlined switch follows Everywhere and only the project's own settings
+ * carry text (Just me / Shared via git, with "Use Everywhere setting"). Each
+ * switch changes it through the core; the toast offers Undo.
  */
 export function SetupPage() {
   const changes = useChanges();
-  const loaded = useInventory(changes.version);
+  const [project, setProject] = useState<string | null>(null);
+  const loaded = useInventory(changes.version, project);
+  const [projects, setProjects] = useProjects();
   const [tab, setTab] = useState<Tab>("skills");
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
-  const onTurn: OnTurn = (item, harness, on, from) => {
-    const key = switchKey(item.id, harness);
+  const [adding, setAdding] = useState(false);
+  const busy = (key: string, change: Promise<void>) => {
     setPending((now) => new Set(now).add(key));
-    void changes.turn(item.id, harness, on, from).finally(() =>
+    void change.finally(() =>
       setPending((now) => {
         const next = new Set(now);
         next.delete(key);
@@ -36,29 +45,102 @@ export function SetupPage() {
       }),
     );
   };
+  const onTurn: OnTurn = (item, harness, on, from) => busy(switchKey(item.id, harness), changes.turn(item.id, harness, on, from, project));
+  const onFollowEverywhere: OnFollowEverywhere = (item, harness, from) => {
+    if (!project) return;
+    // The button goes away with the exception: focus moves to the switch next to it.
+    const target = from.closest(".setup-cell")?.querySelector<HTMLElement>('[role="switch"]') ?? from;
+    busy(switchKey(item.id, harness), changes.followEverywhere(item.id, harness, project, target));
+    target.focus();
+  };
+
+  const list = projects.state === "found" ? projects.projects.projects : [];
+  const current = list.find((p) => p.folder.path === project) ?? null;
   const skillCount = loaded.state === "found" ? loaded.inventory.skills.reduce((n, g) => n + g.items.length, 0) : null;
+  const harnesses = loaded.state === "found" ? loaded.inventory.harnesses : [];
+  const pin = (p: Project) => void pinProject(p.folder.path, !p.pinned).then((found) => setProjects({ state: "found", projects: found }));
 
   return (
     <PageFrame title={copy.nav.setup} lede={copy.pages.setup.lede} wide>
       <div className="setup">
         <aside className="setup-where" aria-label={copy.setup.whereLabel}>
           <h2 className="setup-where-title">{copy.setup.where}</h2>
-          <button type="button" className="setup-scope is-active" aria-pressed="true">
+          <button type="button" className={`setup-scope${project === null ? " is-active" : ""}`} aria-pressed={project === null} onClick={() => setProject(null)}>
             <span className="setup-scope-name">{copy.setup.everywhere}</span>
             <span className="setup-scope-sub">{copy.setup.everywhereSub}</span>
+          </button>
+          <h3 className="setup-where-sub">{copy.setup.projects}</h3>
+          {projects.state === "failed" && <p className="setup-where-note">{copy.setup.projectsFailed(projects.reason)}</p>}
+          {projects.state === "found" && list.length === 0 && <p className="setup-where-note">{copy.setup.noProjects}</p>}
+          {list.length > 0 && (
+            <ul className="setup-projects">
+              {list.map((p) => (
+                <li key={p.folder.path}>
+                  <div className="setup-project">
+                    <button type="button" className={`setup-scope${project === p.folder.path ? " is-active" : ""}`} aria-pressed={project === p.folder.path} onClick={() => setProject(p.folder.path)}>
+                      <span className="setup-scope-name">{p.name}</span>
+                      <span className="setup-scope-sub mono">{p.folder.shown}</span>
+                    </button>
+                    <button type="button" className={`setup-pin${p.pinned ? " is-pinned" : ""}`} aria-pressed={p.pinned} aria-label={p.pinned ? copy.setup.unpin(p.name) : copy.setup.pin(p.name)} title={p.pinned ? copy.setup.unpin(p.name) : copy.setup.pin(p.name)} onClick={() => pin(p)}>
+                      <PinIcon />
+                    </button>
+                  </div>
+                  {p.worktrees.length > 0 && (
+                    <ul className="setup-worktrees" aria-label={copy.setup.worktreesOf(p.name)}>
+                      {p.worktrees.map((w) => (
+                        <li key={w.folder.path} title={w.folder.shown}>
+                          <span className="mono">{w.name}</span> <span className="setup-follows">{copy.setup.follows(p.name)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {projects.state === "found" && projects.projects.missing.length > 0 && <p className="setup-where-note">{copy.setup.missingHidden(projects.projects.missing.length)}</p>}
+          <button type="button" className="btn btn-quiet btn-sm setup-add" onClick={() => setAdding(true)}>
+            {copy.setup.addProject}
           </button>
         </aside>
 
         <section className="setup-body" aria-labelledby="setup-scope-title">
           <label className="setup-picker">
             <span>{copy.setup.where}</span>
-            <select className="select" defaultValue="global">
-              <option value="global">{copy.setup.everywhere}</option>
+            <select className="select" value={project ?? EVERYWHERE} onChange={(event) => setProject(event.target.value === EVERYWHERE ? null : event.target.value)}>
+              <option value={EVERYWHERE}>{copy.setup.everywhere}</option>
+              {list.length > 0 && (
+                <optgroup label={copy.setup.projects}>
+                  {list.map((p) => (
+                    <option key={p.folder.path} value={p.folder.path}>
+                      {p.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </label>
           <header className="setup-head">
-            <h2 id="setup-scope-title">{copy.setup.everywhere}</h2>
-            <p className="muted">{copy.setup.everywhereLede}</p>
+            <h2 id="setup-scope-title">{current ? current.name : copy.setup.everywhere}</h2>
+            {current ? (
+              <>
+                <p className="muted">
+                  {copy.setup.projectLede} <span className="mono setup-path">{current.folder.shown}</span>
+                </p>
+                <p className="setup-legend">
+                  <span className="switch switch-sm is-inherited setup-legend-switch" aria-hidden="true">
+                    <span className="switch-track">
+                      <span className="switch-thumb" />
+                    </span>
+                  </span>
+                  {copy.setup.legend}
+                </p>
+                {harnesses.includes("codex") && <p className="setup-notice">{copy.setup.codexNotice}</p>}
+                {harnesses.includes("opencode") && <p className="setup-notice">{copy.setup.opencodeNotice}</p>}
+              </>
+            ) : (
+              <p className="muted">{copy.setup.everywhereLede}</p>
+            )}
           </header>
 
           <Tabs current={tab} onChange={setTab} skillCount={skillCount} />
@@ -79,13 +161,35 @@ export function SetupPage() {
                     {copy.setup.failed(loaded.reason)}
                   </p>
                 )}
-                {loaded.state === "found" && <InventoryTable inventory={loaded.inventory} onTurn={onTurn} pending={pending} />}
+                {loaded.state === "found" && (
+                  <InventoryTable key={project ?? EVERYWHERE} inventory={loaded.inventory} onTurn={onTurn} onFollowEverywhere={project ? onFollowEverywhere : undefined} pending={pending} />
+                )}
               </>
             )}
           </div>
         </section>
       </div>
+      {adding && (
+        <AddProjectDialog
+          onClose={() => setAdding(false)}
+          onAdded={(found, folder) => {
+            setProjects({ state: "found", projects: found });
+            setAdding(false);
+            const added = found.projects.find((p) => p.folder.path === folder || p.folder.shown === folder);
+            if (added) setProject(added.folder.path);
+          }}
+        />
+      )}
     </PageFrame>
+  );
+}
+
+function PinIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+      <path d="M5 1.5h4l-.6 4 2.1 2.2v1H3.5v-1L5.6 5.5 5 1.5Z" />
+      <path d="M7 8.7v3.8" fill="none" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
   );
 }
 
@@ -131,21 +235,45 @@ function Tabs({ current, onChange, skillCount }: { current: Tab; onChange: (tab:
 }
 
 /**
- * Asks the core for the inventory on each visit to My setup, and again after
- * every change (`version`). A re-read keeps the table on screen, so focus
- * stays on the switch that was pressed.
+ * Asks the core for the inventory on each visit to My setup, again after
+ * every change (`version`), and for the project in `project` when one is
+ * picked. A re-read keeps the table on screen, so focus stays on the switch
+ * that was pressed; a new place shows "loading" until it's read.
  */
-function useInventory(version: number): Loaded {
+function useInventory(version: number, project: string | null): Loaded {
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
+  const [place, setPlace] = useState(project);
+  if (place !== project) {
+    setPlace(project);
+    setLoaded({ state: "loading" });
+  }
   useEffect(() => {
     let current = true;
-    listInventory().then(
+    listInventory(project).then(
       (inventory) => current && setLoaded(inventory ? { state: "found", inventory } : { state: "outside-desktop-app" }),
       (error: unknown) => current && setLoaded({ state: "failed", reason: String(error) }),
     );
     return () => {
       current = false;
     };
-  }, [version]);
+  }, [version, project]);
   return loaded;
+}
+
+type LoadedProjects = { state: "loading" } | { state: "outside-desktop-app" } | { state: "failed"; reason: string } | { state: "found"; projects: Projects };
+
+/** The user's projects, read once per visit to My setup. */
+function useProjects(): [LoadedProjects, (projects: LoadedProjects) => void] {
+  const [loaded, setLoaded] = useState<LoadedProjects>({ state: "loading" });
+  useEffect(() => {
+    let current = true;
+    listProjects().then(
+      (projects) => current && setLoaded(projects ? { state: "found", projects } : { state: "outside-desktop-app" }),
+      (error: unknown) => current && setLoaded({ state: "failed", reason: String(error) }),
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+  return [loaded, setLoaded];
 }

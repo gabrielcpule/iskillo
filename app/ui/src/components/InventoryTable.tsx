@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { GroupCount, HarnessEntry, Inventory, InventoryItem, InventoryProblem, Source, SourceGroup } from "../bridge/core";
 import { copy } from "../copy";
 import type { HarnessId } from "../harness";
@@ -9,6 +9,9 @@ const COLLAPSE_OVER = 20;
 
 /** Turns `item` on or off in `harness`; `from` is the switch that asked. */
 export type OnTurn = (item: InventoryItem, harness: HarnessId, on: boolean, from: HTMLElement) => void;
+
+/** In a project: drops its own setting for `item` in `harness` ("Use Everywhere setting"). */
+export type OnFollowEverywhere = (item: InventoryItem, harness: HarnessId, from: HTMLElement) => void;
 
 /** The key of one switch: an item in one AI tool. */
 export function switchKey(itemId: string, harness: HarnessId): string {
@@ -21,7 +24,7 @@ export function switchKey(itemId: string, harness: HarnessId): string {
  * Each item's switch turns it on or off; items managed elsewhere show their
  * state but can't be switched here. Group switches are read only for now.
  */
-export function InventoryTable({ inventory, onTurn, pending }: { inventory: Inventory; onTurn?: OnTurn; pending?: ReadonlySet<string> }) {
+export function InventoryTable({ inventory, onTurn, onFollowEverywhere, pending }: { inventory: Inventory; onTurn?: OnTurn; onFollowEverywhere?: OnFollowEverywhere; pending?: ReadonlySet<string> }) {
   const groups = inventory.skills;
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(groups.filter((g) => g.items.length > COLLAPSE_OVER).map((g) => g.id)));
   const toggle = (id: string) =>
@@ -67,7 +70,7 @@ export function InventoryTable({ inventory, onTurn, pending }: { inventory: Inve
             </tr>
           </thead>
           {groups.map((group) => (
-            <Group key={group.id} group={group} harnesses={inventory.harnesses} open={!collapsed.has(group.id)} onToggle={() => toggle(group.id)} onTurn={onTurn} pending={pending} />
+            <Group key={group.id} group={group} harnesses={inventory.harnesses} open={!collapsed.has(group.id)} onToggle={() => toggle(group.id)} onTurn={onTurn} onFollowEverywhere={onFollowEverywhere} pending={pending} />
           ))}
         </table>
       </div>
@@ -76,8 +79,8 @@ export function InventoryTable({ inventory, onTurn, pending }: { inventory: Inve
   );
 }
 
-function Group({ group, harnesses, open, onToggle, onTurn, pending }: { group: SourceGroup; harnesses: HarnessId[]; open: boolean; onToggle: () => void; onTurn?: OnTurn; pending?: ReadonlySet<string> }) {
-  const { label, detail } = sourceWords(group.source);
+function Group({ group, harnesses, open, onToggle, onTurn, onFollowEverywhere, pending }: { group: SourceGroup; harnesses: HarnessId[]; open: boolean; onToggle: () => void; onTurn?: OnTurn; onFollowEverywhere?: OnFollowEverywhere; pending?: ReadonlySet<string> }) {
+  const { label, detail } = sourceWords(group.source, group.id);
   return (
     <tbody>
       <tr className="setup-group">
@@ -109,7 +112,7 @@ function Group({ group, harnesses, open, onToggle, onTurn, pending }: { group: S
         ))}
         <td className="setup-c-note" />
       </tr>
-      {open && group.items.map((item) => <Row key={item.id} item={item} source={group.source} harnesses={harnesses} onTurn={onTurn} pending={pending} />)}
+      {open && group.items.map((item) => <Row key={item.id} item={item} source={group.source} harnesses={harnesses} onTurn={onTurn} onFollowEverywhere={onFollowEverywhere} pending={pending} />)}
     </tbody>
   );
 }
@@ -138,7 +141,7 @@ function GroupState({ count, unseen }: { count: GroupCount | undefined; unseen?:
   );
 }
 
-function Row({ item, source, harnesses, onTurn, pending }: { item: InventoryItem; source: Source; harnesses: HarnessId[]; onTurn?: OnTurn; pending?: ReadonlySet<string> }) {
+function Row({ item, source, harnesses, onTurn, onFollowEverywhere, pending }: { item: InventoryItem; source: Source; harnesses: HarnessId[]; onTurn?: OnTurn; onFollowEverywhere?: OnFollowEverywhere; pending?: ReadonlySet<string> }) {
   const description = [item.category && categoryWords(item.category), item.description].filter(Boolean).join(" · ");
   const managed = item.harnesses.some((e) => e.placement === "managedElsewhere");
   // The AI tools that can't see it and say why.
@@ -155,7 +158,7 @@ function Row({ item, source, harnesses, onTurn, pending }: { item: InventoryItem
       </td>
       {harnesses.map((h) => (
         <td key={h} className="setup-c-h">
-          <Cell item={item} harness={h} entry={item.harnesses.find((e) => e.harness === h)} onTurn={onTurn} busy={pending?.has(switchKey(item.id, h)) ?? false} />
+          <Cell item={item} harness={h} entry={item.harnesses.find((e) => e.harness === h)} onTurn={onTurn} onFollowEverywhere={onFollowEverywhere} busy={pending?.has(switchKey(item.id, h)) ?? false} />
         </td>
       ))}
       <td className="setup-c-note">
@@ -199,8 +202,9 @@ function unseenWords(item: InventoryItem, harness: HarnessId): string {
  * readable (no greying out). While a change is being written the switch is
  * busy and ignores presses.
  */
-function Cell({ item, harness, entry, onTurn, busy }: { item: InventoryItem; harness: HarnessId; entry: HarnessEntry | undefined; onTurn?: OnTurn; busy: boolean }) {
+function Cell({ item, harness, entry, onTurn, onFollowEverywhere, busy }: { item: InventoryItem; harness: HarnessId; entry: HarnessEntry | undefined; onTurn?: OnTurn; onFollowEverywhere?: OnFollowEverywhere; busy: boolean }) {
   const tool = copy.harness[harness];
+  const whyId = useId();
   if (!entry) {
     const why = unseenWords(item, harness);
     return (
@@ -211,27 +215,88 @@ function Cell({ item, harness, entry, onTurn, busy }: { item: InventoryItem; har
     );
   }
   const on = entry.state === "on";
-  if (!onTurn || entry.placement === "managedElsewhere") {
+  // In a project: an outlined switch follows Everywhere; the project's own
+  // settings (exceptions) are labelled with who they reach.
+  const setting = entry.project;
+  const inherited = setting !== undefined && setting.setHere === null;
+  const label = inherited ? copy.setup.inheritedLabel(item.name, tool) : copy.setup.switchLabel(item.name, tool);
+  const notPossible = setting?.switch.kind === "notPossible" ? copy.setup.notPossible[setting.switch.reason](tool) : null;
+  if (!onTurn || entry.placement === "managedElsewhere" || notPossible) {
     return (
-      <button type="button" role="switch" aria-checked={on} aria-disabled="true" aria-label={copy.setup.switchLabel(item.name, tool)} className="switch switch-sm is-readonly">
-        <SwitchFace on={on} />
-      </button>
+      <>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-disabled="true"
+          aria-label={label}
+          aria-describedby={notPossible ? whyId : undefined}
+          title={notPossible ?? undefined}
+          className={`switch switch-sm is-readonly${inherited ? " is-inherited" : ""}`}
+        >
+          <SwitchFace on={on} />
+        </button>
+        {notPossible && (
+          <span id={whyId} className="sr-only">
+            {notPossible}
+          </span>
+        )}
+      </>
     );
   }
-  return (
+  const control = (
     <button
       type="button"
       role="switch"
       aria-checked={on}
       aria-busy={busy || undefined}
-      aria-label={copy.setup.switchLabel(item.name, tool)}
-      className={`switch switch-sm${busy ? " is-busy" : ""}`}
+      aria-label={label}
+      className={`switch switch-sm${busy ? " is-busy" : ""}${inherited ? " is-inherited" : ""}`}
       onClick={(event) => {
         if (!busy) onTurn(item, harness, !on, event.currentTarget);
       }}
     >
       <SwitchFace on={on} />
     </button>
+  );
+  if (!setting) return control;
+  const sharing = setting.setHere;
+  // The same wrapper either way, so the switch keeps focus when its exception
+  // comes or goes.
+  return (
+    <span className="setup-cell">
+      {control}
+      {sharing && (
+      <span className="setup-override">
+        <span className={`storage storage-${sharing}`} title={copy.setup.sharingTitle[sharing]}>
+          <SharingIcon sharing={sharing} />
+          {copy.setup.sharing[sharing]}
+        </span>
+        {onFollowEverywhere && (
+          <button type="button" className="setup-reset" aria-label={copy.setup.useEverywhereLabel(item.name, tool)} onClick={(event) => onFollowEverywhere(item, harness, event.currentTarget)}>
+            {copy.setup.useEverywhere}
+          </button>
+        )}
+      </span>
+      )}
+    </span>
+  );
+}
+
+/** Just me (a person) or Shared via git (a branching graph). Decorative: the tag's words carry the meaning. */
+function SharingIcon({ sharing }: { sharing: "justMe" | "sharedViaGit" }) {
+  return sharing === "sharedViaGit" ? (
+    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+      <circle cx="3" cy="3" r="1.6" />
+      <circle cx="3" cy="9" r="1.6" />
+      <circle cx="9" cy="6" r="1.6" />
+      <path d="M3 4.6v2.8M4.4 3.6 7.6 5.4" fill="none" strokeWidth="1.1" />
+    </svg>
+  ) : (
+    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+      <circle cx="6" cy="4" r="2.2" />
+      <path d="M2 11c.4-2.4 2-3.6 4-3.6s3.6 1.2 4 3.6" />
+    </svg>
   );
 }
 
@@ -273,7 +338,7 @@ function Problems({ problems }: { problems: InventoryProblem[] }) {
 }
 
 /** The Source in plain words, with a short secondary line. */
-function sourceWords(source: Source): { label: string; detail: string } {
+function sourceWords(source: Source, groupId: string): { label: string; detail: string } {
   const words = copy.setup.source;
   switch (source.kind) {
     case "npxSkills":
@@ -286,6 +351,8 @@ function sourceWords(source: Source): { label: string; detail: string } {
       return { label: words.folder, detail: words.folderDetail };
     case "plugin":
       return { label: words.plugin(source.plugin), detail: words.pluginDetail };
+    case "project":
+      return { label: words.project(groupId.replace(/^project:/, "")), detail: words.projectDetail };
   }
 }
 

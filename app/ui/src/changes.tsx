@@ -1,9 +1,10 @@
-// Changes the user makes from any page: turning an item on or off, and
-// undoing an Activity entry. Each goes through the core (plan, then the
-// safe-write pipeline). Afterwards `version` moves on so pages that show the
-// setup or Activity read it again, and a toast says what happened, with Undo.
+// Changes the user makes from any page: turning an item on or off (everywhere
+// or in one project), "Use Everywhere setting", and undoing an Activity
+// entry. Each goes through the core (plan, then the safe-write pipeline).
+// Afterwards `version` moves on so pages that show the setup or Activity read
+// it again, and a toast says what happened, with Undo.
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
-import { setSkillState, undoActivity, type ActivityEntry, type Step } from "./bridge/core";
+import { setSkillState, undoActivity, followEverywhere as followEverywhereSetting, type ActivityEntry, type Step } from "./bridge/core";
 import { copy } from "./copy";
 import type { HarnessId } from "./harness";
 
@@ -16,10 +17,14 @@ type Changes = {
   version: number;
   toast: ToastMessage | null;
   /**
-   * Turns `itemId` on or off in `harness`. `from` is the control that asked,
-   * so focus can go back to it after the toast's Undo. Resolves when done.
+   * Turns `itemId` on or off in `harness`, everywhere or in the project in
+   * `project` (saved the AI tool's default way there). `from` is the control
+   * that asked, so focus can go back to it after the toast's Undo. Resolves
+   * when done.
    */
-  turn: (itemId: string, harness: HarnessId, on: boolean, from?: HTMLElement | null) => Promise<void>;
+  turn: (itemId: string, harness: HarnessId, on: boolean, from?: HTMLElement | null, project?: string | null) => Promise<void>;
+  /** Drops the project's own setting for `itemId` in `harness`. Resolves when done. */
+  followEverywhere: (itemId: string, harness: HarnessId, project: string, from?: HTMLElement | null) => Promise<void>;
   /** Undoes Activity entry `id`. Resolves with the entry, or rejects with the reason (also shown in the toast when `fromToast`). */
   undo: (id: number, fromToast?: boolean) => Promise<ActivityEntry>;
   dismissToast: () => void;
@@ -38,10 +43,10 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     setToast({ ...message, id: seq.current });
   }, []);
 
-  const turn = useCallback<Changes["turn"]>(
-    async (itemId, harness, on, from) => {
+  const run = useCallback(
+    async (change: () => Promise<ActivityEntry>, from?: HTMLElement | null) => {
       try {
-        const entry = await setSkillState(itemId, harness, on);
+        const entry = await change();
         if (from) origins.current.set(entry.id, from);
         setVersion((v) => v + 1);
         show({ kind: "changed", entry });
@@ -51,6 +56,16 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
       }
     },
     [show],
+  );
+
+  const turn = useCallback<Changes["turn"]>(
+    (itemId, harness, on, from, project) => run(() => setSkillState(itemId, harness, on, project ?? null), from),
+    [run],
+  );
+
+  const followEverywhere = useCallback<Changes["followEverywhere"]>(
+    (itemId, harness, project, from) => run(() => followEverywhereSetting(itemId, harness, project), from),
+    [run],
   );
 
   const undo = useCallback<Changes["undo"]>(
@@ -77,7 +92,7 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
   );
 
   const dismissToast = useCallback(() => setToast(null), []);
-  const value = useMemo(() => ({ version, toast, turn, undo, dismissToast }), [version, toast, turn, undo, dismissToast]);
+  const value = useMemo(() => ({ version, toast, turn, followEverywhere, undo, dismissToast }), [version, toast, turn, followEverywhere, undo, dismissToast]);
   return <ChangesContext.Provider value={value}>{children}</ChangesContext.Provider>;
 }
 
@@ -87,19 +102,75 @@ export function useChanges(): Changes {
   return changes;
 }
 
+/** The name of the project a step is for, or null for a change everywhere. */
+function projectOf(step: Step): string | null {
+  const path = step.project?.path;
+  if (!path) return null;
+  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+}
+
+/** One step in the past tense; `everywhere` adds "everywhere" to changes that aren't for a project. */
+function stepWords(step: Step, everywhere: boolean): string {
+  const tool = copy.harness[step.harness];
+  const item = step.change.item;
+  const project = projectOf(step);
+  switch (step.change.kind) {
+    case "useEverywhere":
+      return copy.change.usedEverywhere(item, tool, project ?? "");
+    case "setForProject":
+      return copy.change.setForProject(item, tool, project ?? "");
+    default: {
+      const on = step.change.kind === "turnOn";
+      if (project) return copy.change.turnedIn(on, item, tool, project);
+      return everywhere ? copy.change.turnedEverywhere(on, item, tool) : copy.change.turned(on, item, tool);
+    }
+  }
+}
+
+/** The steps of one change, without repeating a change written to two files. */
+function distinct(steps: Step[]): Step[] {
+  const seen = new Set<string>();
+  return steps.filter((step) => {
+    const key = `${step.harness}|${step.change.kind}|${step.change.item}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 /** An entry's steps in the past tense, for Activity. */
 export function entryWords(steps: Step[]): string {
-  return steps.map((step) => copy.change.turnedEverywhere(step.change.kind === "turnOn", step.change.item, copy.harness[step.harness])).join(" ");
+  return distinct(steps)
+    .map((step) => stepWords(step, true))
+    .join(" ");
 }
 
 /** A change's steps in the past tense, short, for the toast. */
 export function changeWords(steps: Step[]): string {
-  return steps.map((step) => copy.change.turned(step.change.kind === "turnOn", step.change.item, copy.harness[step.harness])).join(" ");
+  return distinct(steps)
+    .map((step) => stepWords(step, false))
+    .join(" ");
+}
+
+/** Who a project change reaches, for the toast: Just me, or Shared via git (with OpenCode's reason). */
+export function sharingNotes(steps: Step[]): string[] {
+  const notes: string[] = [];
+  if (steps.some((s) => s.sharing === "sharedViaGit" && s.harness === "opencode")) notes.push(copy.change.opencodeSharedNote);
+  if (steps.some((s) => s.sharing === "sharedViaGit")) notes.push(copy.change.sharedNote);
+  else if (steps.some((s) => s.sharing === "justMe")) notes.push(copy.change.justMeNote);
+  return notes;
 }
 
 /** What an undo put back, for the toast. */
 function undoneWords(steps: Step[]): string {
-  return steps.map((step) => copy.change.undone(step.change.kind !== "turnOn", step.change.item, copy.harness[step.harness])).join(" ");
+  return distinct(steps)
+    .map((step) => {
+      const tool = copy.harness[step.harness];
+      const project = projectOf(step);
+      if (project) return copy.change.undoneIn(step.change.item, tool, project);
+      return copy.change.undone(step.change.kind !== "turnOn", step.change.item, tool);
+    })
+    .join(" ");
 }
 
 function reasonOf(error: unknown): string {
