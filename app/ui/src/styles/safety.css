@@ -84,6 +84,7 @@ a.btn { text-decoration: none; }
 .inside tbody tr:first-child td { border-top: 0; }
 .inside-kind { width: 104px; color: var(--ink-3); font-size: var(--text-s); }
 .inside-detail { font-size: var(--text-s); overflow-wrap: anywhere; }
+.inside-detail code { font-size: 1em; }
 .inside-path { font-size: 12.5px; white-space: nowrap; }
 .inside-foot { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
 
@@ -120,9 +121,9 @@ a.btn { text-decoration: none; }
 .files-whole .sev { white-space: normal; }
 .files-file { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .files-file-bar { display: flex; justify-content: space-between; gap: 12px; padding: 9px 14px; border-bottom: 1px solid var(--line); font-size: var(--text-s); }
-.files-file-path { overflow-wrap: anywhere; }
+.files-file-path { overflow-wrap: anywhere; font-size: var(--text-s); }
 .files-message { padding: 14px; color: var(--ink-2); }
-.code { list-style: none; margin: 0; padding: 8px 0 24px; overflow: auto; flex: 1; font: 13px/1.6 var(--mono); background: #fcfdfd; }
+.code { position: relative; list-style: none; margin: 0; padding: 8px 0 24px; overflow: auto; flex: 1; font: 13px/1.6 var(--mono); background: #fcfdfd; }
 .code li { display: grid; grid-template-columns: 44px 1fr; padding-right: 14px; scroll-margin: 40px; }
 .code-ln { color: var(--ink-3); text-align: right; padding-right: 12px; user-select: none; }
 .code code { white-space: pre-wrap; word-break: break-word; font-size: inherit; }

@@ -5,16 +5,17 @@ import { Modal } from "../components/Modal";
 import { Severity } from "../components/Severity";
 import { copy } from "../copy";
 
-type Pin = { finding: Finding; line: number | null };
+/** A Finding at one place; `primary` is its own place rather than an "also in". */
+type Pin = { finding: Finding; line: number | null; primary: boolean };
 type Loaded = { state: "loading" } | { state: "failed" } | { state: "loaded"; contents: FileContents };
 
 /** Where each Finding points: its own place and any "also in" places. */
 function pinsByFile(findings: Finding[]): Map<string, Pin[]> {
   const pins = new Map<string, Pin[]>();
   for (const finding of findings) {
-    for (const loc of finding.location ? [finding.location, ...finding.also_in] : []) {
+    for (const [i, loc] of (finding.location ? [finding.location, ...finding.also_in] : []).entries()) {
       const list = pins.get(loc.file) ?? [];
-      list.push({ finding, line: loc.line });
+      list.push({ finding, line: loc.line, primary: i === 0 });
       pins.set(loc.file, list);
     }
   }
@@ -51,10 +52,12 @@ export function FilesDialog({ result, name, startAt, onClose }: { result: CheckR
   }, [file, loaded, result.id]);
 
   // Bring the focused Finding's line into view once its file is showing.
+  // Only the code scrolls: scrollIntoView would also scroll the dialog.
   useEffect(() => {
-    if (!focus || current?.state !== "loaded") return;
-    const target = focus.line === null ? null : codeRef.current?.querySelector<HTMLElement>(`[data-line="${focus.line}"]`);
-    target?.scrollIntoView({ block: "center" });
+    const code = codeRef.current;
+    if (!focus || focus.line === null || current?.state !== "loaded" || !code) return;
+    const target = code.querySelector<HTMLElement>(`[data-line="${focus.line}"]`);
+    if (target) code.scrollTop = target.offsetTop - code.clientHeight / 3;
   }, [focus, current, file]);
 
   const jump = (finding: Finding) => {
@@ -141,7 +144,7 @@ export function FilesDialog({ result, name, startAt, onClose }: { result: CheckR
           {current?.state === "loaded" && current.contents.kind !== "text" && (
             <>
               {filePins.map((p) => (
-                <PinNote key={p.finding.id} finding={p.finding} />
+                <PinNote key={p.finding.id} pin={p} />
               ))}
               <p className="files-message">{current.contents.kind === "binary" ? t.binary(current.contents.bytes) : t.tooLarge(current.contents.bytes)}</p>
             </>
@@ -165,7 +168,7 @@ export function FilesDialog({ result, name, startAt, onClose }: { result: CheckR
                     </span>
                     <code>{text || " "}</code>
                     {hits.map((h) => (
-                      <PinNote key={h.finding.id} finding={h.finding} />
+                      <PinNote key={h.finding.id} pin={h} />
                     ))}
                   </li>
                 );
@@ -196,11 +199,12 @@ export function FilesDialog({ result, name, startAt, onClose }: { result: CheckR
   );
 }
 
-function PinNote({ finding }: { finding: Finding }) {
+/** A Finding pinned under its line. An "also in" place shows just the title; the explanation is at its main place. */
+function PinNote({ pin: { finding, primary } }: { pin: Pin }) {
   return (
     <div className={`pin pin-${finding.severity}`}>
       <Severity level={finding.severity}>{finding.title}</Severity>
-      <p>{finding.explanation}</p>
+      {primary && <p>{finding.explanation}</p>}
     </div>
   );
 }
