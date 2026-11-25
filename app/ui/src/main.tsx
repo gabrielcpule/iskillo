@@ -12,6 +12,8 @@ import "./styles/modal.css";
 import "./styles/safety.css";
 import "./styles/tools.css";
 import "./styles/setup.css";
+import "./styles/toast.css";
+import "./styles/activity.css";
 import { App } from "./App";
 
 createRoot(document.getElementById("root")!).render(
