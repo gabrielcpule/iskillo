@@ -1,63 +1,114 @@
 //! Stand-ins for the core's external dependencies, for tests and for driving
 //! the core without touching the network or running any program.
+//!
+//! Each is cheap to clone, and clones share state, so a test can hand one to
+//! an [`Environment`](crate::Environment) and keep a handle to inspect it.
 
 use crate::{
     CommandOutput, ExplainError, ExplainRequest, ExplainRunner, HarnessCommand, HarnessRunner,
     RunError, SourceClient, SourceError,
 };
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
-/// Sources that answer only what a test gave them, and refuse every other URL,
-/// so no test can reach the network.
+/// Sources that answer only the URLs a test gave them and refuse every other
+/// one, so no test can reach the network.
 #[derive(Debug, Clone, Default)]
-pub struct CannedSources {}
+pub struct CannedSources {
+    answers: HashMap<String, Vec<u8>>,
+}
 
 impl CannedSources {
+    /// Sources that answer nothing, as if offline.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Answers `url` with `body`.
+    pub fn answer(mut self, url: impl Into<String>, body: impl Into<Vec<u8>>) -> Self {
+        self.answers.insert(url.into(), body.into());
+        self
     }
 }
 
 impl SourceClient for CannedSources {
     fn get(&self, url: &str) -> Result<Vec<u8>, SourceError> {
-        Err(SourceError::Unreachable {
-            url: url.to_string(),
-            reason: "no canned answer for this URL".to_string(),
-        })
+        self.answers
+            .get(url)
+            .cloned()
+            .ok_or_else(|| SourceError::Unreachable {
+                url: url.to_string(),
+                reason: "no canned answer for this URL".to_string(),
+            })
     }
 }
 
-/// A Harness command runner that runs nothing.
+/// A Harness command runner that runs nothing. It answers the commands a test
+/// scripted, treats every other program as not installed, and records every
+/// command it was asked to run.
 #[derive(Debug, Clone, Default)]
-pub struct ScriptedHarnessRunner {}
+pub struct ScriptedHarnessRunner {
+    script: Vec<(HarnessCommand, CommandOutput)>,
+    commands_run: Arc<Mutex<Vec<HarnessCommand>>>,
+}
 
 impl ScriptedHarnessRunner {
+    /// A runner for a machine with no Harness command lines installed.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Answers `command` with `output`.
+    pub fn on(mut self, command: HarnessCommand, output: CommandOutput) -> Self {
+        self.script.push((command, output));
+        self
+    }
+
+    /// Every command this runner (or a clone of it) was asked to run, in order.
+    pub fn commands_run(&self) -> Vec<HarnessCommand> {
+        self.commands_run.lock().expect("not poisoned").clone()
     }
 }
 
 impl HarnessRunner for ScriptedHarnessRunner {
     fn run(&self, command: &HarnessCommand) -> Result<CommandOutput, RunError> {
-        Err(RunError::NotFound {
-            program: command.program.clone(),
-        })
+        self.commands_run
+            .lock()
+            .expect("not poisoned")
+            .push(command.clone());
+        self.script
+            .iter()
+            .find(|(scripted, _)| scripted == command)
+            .map(|(_, output)| output.clone())
+            .ok_or_else(|| RunError::NotFound {
+                program: command.program.clone(),
+            })
     }
 }
 
 /// An Explain-this runner with a fixed answer.
 #[derive(Debug, Clone)]
-pub struct CannedExplainRunner {}
+pub struct CannedExplainRunner {
+    answer: Option<String>,
+}
 
 impl CannedExplainRunner {
+    /// Every Harness explains with `text`.
+    pub fn answering(text: impl Into<String>) -> Self {
+        CannedExplainRunner {
+            answer: Some(text.into()),
+        }
+    }
+
     /// Explain this is unavailable in every Harness.
     pub fn unavailable() -> Self {
-        CannedExplainRunner {}
+        CannedExplainRunner { answer: None }
     }
 }
 
 impl ExplainRunner for CannedExplainRunner {
     fn explain(&self, request: &ExplainRequest) -> Result<String, ExplainError> {
-        Err(ExplainError::Unavailable {
+        self.answer.clone().ok_or(ExplainError::Unavailable {
             harness: request.harness,
         })
     }
