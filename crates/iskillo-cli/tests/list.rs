@@ -31,7 +31,12 @@ fn prints_each_source_group_with_x_of_y_on_and_each_skills_state() {
 
     assert!(stdout.starts_with("Skills, everywhere"), "{stdout}");
     assert!(
-        line_with(&stdout, "Orchestra").contains("2 of 3 on"),
+        line_with(&stdout, "Skills, everywhere").ends_with("Claude Code  OpenCode"),
+        "{stdout}"
+    );
+    // Claude Code's count, then OpenCode's.
+    assert!(
+        line_with(&stdout, "Orchestra").contains("2 of 3 on    3 of 3 on"),
         "{stdout}"
     );
     assert!(
@@ -50,16 +55,29 @@ fn prints_each_source_group_with_x_of_y_on_and_each_skills_state() {
         line_with(&stdout, "commit-helper plugin").contains("managed elsewhere"),
         "{stdout}"
     );
+    let states = |name: &str| -> Vec<String> {
+        line_with(&stdout, name)
+            .split_whitespace()
+            .skip(1)
+            .map(str::to_owned)
+            .collect()
+    };
+    assert_eq!(states("chart-maker"), ["off", "on"], "{stdout}");
+    assert_eq!(states("csv-wrangler"), ["on", "on"], "{stdout}");
+    assert_eq!(states("legacy-deploy"), ["off", "off"], "{stdout}");
+    // OpenCode doesn't load a Claude Code Plugin's Skills.
     assert!(
-        line_with(&stdout, "chart-maker").ends_with("off"),
+        line_with(&stdout, "write-commit").ends_with("-"),
         "{stdout}"
     );
+    let totals = line_with(&stdout, "8 skills");
     assert!(
-        line_with(&stdout, "csv-wrangler").ends_with("on"),
+        totals.contains("5 of 7 on in Claude Code (1 managed elsewhere)"),
         "{stdout}"
     );
+    assert!(totals.contains("6 of 7 on in OpenCode"), "{stdout}");
     assert!(
-        line_with(&stdout, "8 skills").contains("5 of 7 on in Claude Code (1 managed elsewhere)"),
+        stdout.contains("OpenCode sees 6 skills twice: through more than one folder."),
         "{stdout}"
     );
 }
@@ -89,13 +107,29 @@ fn json_prints_the_core_inventory() {
 
     let json: serde_json::Value = serde_json::from_str(&stdout).expect("valid JSON");
     assert_eq!(json["scope"], "global");
-    assert_eq!(json["harnesses"], serde_json::json!(["claude"]));
+    assert_eq!(json["harnesses"], serde_json::json!(["claude", "opencode"]));
     let orchestra = &json["skills"][0];
     assert_eq!(orchestra["id"], "orchestra");
     assert_eq!(orchestra["source"]["kind"], "orchestra");
     assert_eq!(
         orchestra["counts"],
-        serde_json::json!([{ "harness": "claude", "on": 2, "of": 3, "managedElsewhere": 0 }])
+        serde_json::json!([
+            { "harness": "claude", "on": 2, "of": 3, "managedElsewhere": 0 },
+            { "harness": "opencode", "on": 3, "of": 3, "managedElsewhere": 0 },
+        ])
+    );
+    assert_eq!(
+        json["seenTwice"],
+        serde_json::json!([
+            { "harness": "claude", "skills": 0 },
+            { "harness": "opencode", "skills": 6 },
+        ])
+    );
+    assert_eq!(
+        orchestra["items"][1]["harnesses"][1]["seenAt"]
+            .as_array()
+            .map(Vec::len),
+        Some(2)
     );
     assert_eq!(orchestra["items"][0]["name"], "chart-maker");
     assert_eq!(orchestra["items"][0]["harnesses"][0]["state"], "off");
