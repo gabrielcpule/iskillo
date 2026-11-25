@@ -255,6 +255,12 @@ fn turn_skill(
     };
     let plan = match planned {
         Ok(plan) => plan,
+        Err(e @ iskillo_core::TurnError::SharedThroughGit { .. }) => {
+            return fail(
+                err,
+                format!("{e}. To save it shared via git instead, add --shared."),
+            );
+        }
         Err(e) => return fail(err, e),
     };
     if turn.dry_run {
