@@ -6,13 +6,15 @@
 mod fetch;
 mod inventory;
 mod link;
+mod reading;
 mod report;
+mod rules;
 mod tree;
 
 pub use fetch::CheckedCopy;
 pub use report::{
-    CheckedSource, HookEntry, Inventory, McpServerEntry, McpTransport, PluginEntry, SafetyReport,
-    SkillEntry,
+    Capability, CheckedSource, Finding, HookEntry, Inventory, Location, McpServerEntry,
+    McpTransport, PluginEntry, Rating, SafetyReport, Severity, SkillEntry, Verdict,
 };
 
 use crate::{Iskillo, SourceError};
@@ -50,7 +52,18 @@ impl Iskillo {
         let link = GitHubLink::parse(link)?;
         let fetched = fetch::fetch(self.environment.sources.as_ref(), &link)?;
         let tree = Tree::read(fetched.copy.path()).map_err(|e| CheckError::Io(e.to_string()))?;
+        let inventory = inventory::inventory(&tree);
+        let has_license = fetched.meta.license.is_some() || has_license_file(&tree);
+        let rules = rules::RuleSet::builtin();
+        let raws = rules::combine(rules, rules::scan(rules, &tree, &inventory, has_license));
+        let findings = rules::findings(rules, raws);
+        let can_do = reading::can_do(rules, &findings, &inventory);
+        let findings: Vec<Finding> = findings.into_iter().map(|(f, _)| f).collect();
         let report = SafetyReport {
+            verdict: reading::verdict(&findings, &inventory),
+            can_do,
+            findings,
+            checked: reading::checked(),
             source: CheckedSource {
                 link: format!("https://github.com/{}", fetched.meta.full_name),
                 repository: fetched.meta.full_name.clone(),
@@ -58,11 +71,22 @@ impl Iskillo {
                 commit: fetched.commit.sha.clone(),
                 subfolder: link.subfolder.clone(),
             },
-            inventory: inventory::inventory(&tree),
+            inventory,
         };
         Ok(SafetyCheck {
             report,
             copy: fetched.copy,
         })
     }
+}
+
+/// Whether the checked folder has a licence file at its top.
+fn has_license_file(tree: &Tree) -> bool {
+    tree.files.iter().any(|file| {
+        let name = file.path.to_ascii_uppercase();
+        !name.contains('/')
+            && ["LICENSE", "LICENCE", "COPYING", "UNLICENSE"]
+                .iter()
+                .any(|stem| name.starts_with(stem))
+    })
 }

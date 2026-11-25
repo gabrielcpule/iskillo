@@ -1,0 +1,23 @@
+# Safety Check rules: fetching a program from the internet and running it
+# straight away, so nobody can check what runs.
+
+[[behaviour]]
+id = "download-and-run"
+severity = "high-risk"
+title = "Downloads and runs a program from {host}"
+explanation = "{name} fetches a program from {host} and runs it straight away. Nobody can check what that program does, and it can change at any time. iskillo never runs it; it would only run if you or your AI tool ran {name}."
+can_do = "Download and run a program from {host}"
+looks_in = ["any-text", "hook-commands"]
+patterns = [
+  # curl ... | sh, wget -qO- ... | sudo bash
+  '(?i)\b(curl|wget)\b[^|;&\n]*\|\s*(sudo\s+(-\w+\s+)*)?(ba|z|da|k|fi)?sh\b',
+  # curl ... | python, node, perl, ruby, php
+  '(?i)\b(curl|wget)\b[^|;&\n]*\|\s*(sudo\s+(-\w+\s+)*)?(python[0-9.]*|node|perl|ruby|php)\b',
+  # sh -c "$(curl ...)", bash <(curl ...), eval "$(wget ...)"
+  '(?i)\b((ba|z|da)?sh\s+(-c\s+)?|eval\s+)["\x27]?\$\(\s*(curl|wget)\b',
+  '(?i)\b(ba|z)?sh\s+<\(\s*(curl|wget)\b',
+  # PowerShell: iwr ... | iex, iex (irm ...), DownloadString
+  '(?i)\b(iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b.*\|\s*(iex|Invoke-Expression)\b',
+  '(?i)\b(iex|Invoke-Expression)\b\s*\(?\s*\(?\s*(iwr|irm|Invoke-WebRequest|Invoke-RestMethod|New-Object\s+Net\.WebClient)\b',
+  '(?i)\.DownloadString\s*\(.*\b(iex|Invoke-Expression)\b|\b(iex|Invoke-Expression)\b.*\.DownloadString\s*\(',
+]

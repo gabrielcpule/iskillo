@@ -50,10 +50,6 @@ impl Tree {
         files.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(Tree { files })
     }
-
-    pub fn get(&self, path: &str) -> Option<&TreeFile> {
-        self.files.iter().find(|f| f.path == path)
-    }
 }
 
 fn walk(dir: &Path, prefix: &str, out: &mut Vec<TreeFile>) -> std::io::Result<()> {

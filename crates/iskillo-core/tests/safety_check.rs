@@ -3,43 +3,13 @@
 //! signs, without running anything.
 
 use iskillo_core::safety::{McpServerEntry, McpTransport, PluginEntry};
+mod common;
+
+use common::Checker;
 use iskillo_core::stand_in::{CannedSources, ScriptedHarnessRunner};
-use iskillo_core::{CheckError, Environment, Iskillo, SafetyCheck};
+use iskillo_core::{CheckError, Environment, Iskillo};
 use iskillo_testkit::FakeHome;
 use iskillo_testkit::github::FakeRepo;
-
-struct Checker {
-    _home: FakeHome,
-    iskillo: Iskillo,
-}
-
-impl Checker {
-    fn serving(repos: &[FakeRepo]) -> Checker {
-        let sources = repos.iter().fold(CannedSources::new(), |sources, repo| {
-            sources.answer_all(repo.answers())
-        });
-        Checker::with_sources(sources)
-    }
-
-    fn with_sources(sources: CannedSources) -> Checker {
-        let home = FakeHome::empty();
-        let iskillo = Iskillo::new(Environment {
-            sources: Box::new(sources),
-            ..Environment::stand_in(home.path())
-        })
-        .expect("opens");
-        Checker {
-            _home: home,
-            iskillo,
-        }
-    }
-
-    fn check(&self, link: &str) -> SafetyCheck {
-        self.iskillo
-            .check_source(link)
-            .unwrap_or_else(|e| panic!("checking {link}: {e}"))
-    }
-}
 
 #[test]
 fn checks_the_commit_the_default_branch_points_to() {
