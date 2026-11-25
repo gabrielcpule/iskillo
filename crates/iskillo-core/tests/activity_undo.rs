@@ -186,7 +186,8 @@ fn undoing_an_older_change_keeps_the_later_ones() {
   },
   "enabledPlugins": {
     "commit-helper@acme-tools": true,
-    "pdf-kit@acme-tools": false
+    "pdf-kit@acme-tools": false,
+    "eng-kit@acme-tools": true
   }
 }
 "#

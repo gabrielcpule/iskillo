@@ -269,7 +269,7 @@ fn shared_via_git_writes_the_projects_committed_settings() {
 
     assert_eq!(
         read(&home, ACME_SHARED),
-        "{\n  \"skillOverrides\": {\n    \"sql-formatter\": \"on\",\n    \"csv-wrangler\": \"off\"\n  }\n}\n"
+        "{\n  \"skillOverrides\": {\n    \"sql-formatter\": \"on\",\n    \"csv-wrangler\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"release-bot@acme-tools\": true\n  }\n}\n"
     );
     assert_eq!(read(&home, ACME_LOCAL), local);
     iskillo.undo(id).expect("undoes");

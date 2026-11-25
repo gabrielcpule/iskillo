@@ -60,7 +60,8 @@ fn turning_a_skill_off_adds_it_to_skill_overrides_and_changes_nothing_else() {
   },
   "enabledPlugins": {
     "commit-helper@acme-tools": true,
-    "pdf-kit@acme-tools": false
+    "pdf-kit@acme-tools": false,
+    "eng-kit@acme-tools": true
   }
 }
 "#
@@ -90,7 +91,8 @@ fn turning_a_skill_on_removes_its_key_and_changes_nothing_else() {
   },
   "enabledPlugins": {
     "commit-helper@acme-tools": true,
-    "pdf-kit@acme-tools": false
+    "pdf-kit@acme-tools": false,
+    "eng-kit@acme-tools": true
   }
 }
 "#

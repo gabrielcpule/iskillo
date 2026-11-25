@@ -93,6 +93,11 @@ fn the_machine_home_groups_claude_code_skills_by_source() {
                 "plugin:commit-helper@acme-tools".to_string(),
                 strings(&["write-commit"])
             ),
+            // Nested Skills its manifest lists (inventory_plugin_skills.rs).
+            (
+                "plugin:eng-kit@acme-tools".to_string(),
+                strings(&["code-review", "tdd"])
+            ),
         ]
     );
     assert!(inventory.problems.is_empty(), "{:?}", inventory.problems);
@@ -514,7 +519,7 @@ fn the_totals_add_up_every_group() {
     assert_eq!(
         inventory.skill_counts(),
         vec![
-            GroupCount::new(Harness::ClaudeCode, 5, 7, 1),
+            GroupCount::new(Harness::ClaudeCode, 5, 7, 3),
             GroupCount::new(Harness::Codex, 3, 4, 0),
             GroupCount::new(Harness::OpenCode, 6, 7, 0)
         ]

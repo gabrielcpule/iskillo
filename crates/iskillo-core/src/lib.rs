@@ -21,6 +21,7 @@ pub mod inventory;
 mod library;
 mod opencode;
 mod plan;
+pub mod plugins;
 mod process_runner;
 mod projects;
 pub mod safety;

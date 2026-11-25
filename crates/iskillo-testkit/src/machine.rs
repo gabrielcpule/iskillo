@@ -28,6 +28,9 @@ fn projects(home: &FakeHome) {
         r#"{
   "skillOverrides": {
     "sql-formatter": "on"
+  },
+  "enabledPlugins": {
+    "release-bot@acme-tools": true
   }
 }
 "#,
@@ -242,6 +245,72 @@ fn claude_code(home: &FakeHome) {
         &format!("{commit_helper}/skills/write-commit/SKILL.md"),
         &skill_md("write-commit", "Write a commit message for staged changes."),
     );
+    // Commands (one in a subfolder, `/commit-helper:vcs:amend`), an agent
+    // and a hook that runs a command before each tool call.
+    home.write(
+        &format!("{commit_helper}/commands/commit.md"),
+        "Write a commit message.\n",
+    );
+    home.write(
+        &format!("{commit_helper}/commands/vcs/amend.md"),
+        "Amend the last commit.\n",
+    );
+    home.write(
+        &format!("{commit_helper}/agents/reviewer.md"),
+        "---\nname: reviewer\ndescription: Review a commit.\n---\n",
+    );
+    home.write(
+        &format!("{commit_helper}/hooks/hooks.json"),
+        r#"{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/scripts/check.sh" }
+        ]
+      }
+    ]
+  }
+}
+"#,
+    );
+    // Nested Skills, reached only through the folders its manifest lists
+    // (like mattpocock-skills' `skills/engineering/tdd`).
+    let eng_kit = ".claude/plugins/cache/acme-tools/eng-kit/2.0.0";
+    home.write(
+        &format!("{eng_kit}/.claude-plugin/plugin.json"),
+        r#"{
+  "name": "eng-kit",
+  "version": "2.0.0",
+  "description": "Engineering habits.",
+  "skills": [
+    "./skills/engineering/tdd",
+    "./skills/engineering/code-review"
+  ]
+}
+"#,
+    );
+    for (name, description) in [
+        ("tdd", "Work test-first."),
+        ("code-review", "Review a change."),
+    ] {
+        home.write(
+            &format!("{eng_kit}/skills/engineering/{name}/SKILL.md"),
+            &skill_md(name, description),
+        );
+    }
+    // Installed for acme-web only (`--scope project`): turned on in its
+    // shared settings.
+    let release_bot = ".claude/plugins/cache/acme-tools/release-bot/0.9.0";
+    home.write(
+        &format!("{release_bot}/.claude-plugin/plugin.json"),
+        &plugin_json("release-bot", "0.9.0", "Cut releases."),
+    );
+    home.write(
+        &format!("{release_bot}/skills/cut-release/SKILL.md"),
+        &skill_md("cut-release", "Cut a release."),
+    );
     let pdf_kit = ".claude/plugins/cache/acme-tools/pdf-kit/0.3.1";
     home.write(
         &format!("{pdf_kit}/.claude-plugin/plugin.json"),
@@ -290,6 +359,27 @@ const INSTALLED_PLUGINS: &str = r#"{
         "lastUpdated": "2026-08-01T10:05:00.000Z",
         "gitCommitSha": "5e4d3c2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f7e6d"
       }
+    ],
+    "eng-kit@acme-tools": [
+      {
+        "scope": "user",
+        "installPath": "{{path:.claude/plugins/cache/acme-tools/eng-kit/2.0.0}}",
+        "version": "2.0.0",
+        "installedAt": "2026-09-03T08:00:00.000Z",
+        "lastUpdated": "2026-09-03T08:00:00.000Z",
+        "gitCommitSha": "6f5e4d3c2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f7e"
+      }
+    ],
+    "release-bot@acme-tools": [
+      {
+        "scope": "project",
+        "projectPath": "{{path:code/acme-web}}",
+        "installPath": "{{path:.claude/plugins/cache/acme-tools/release-bot/0.9.0}}",
+        "version": "0.9.0",
+        "installedAt": "2026-10-01T09:00:00.000Z",
+        "lastUpdated": "2026-10-01T09:00:00.000Z",
+        "gitCommitSha": "7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f"
+      }
     ]
   }
 }
@@ -312,7 +402,9 @@ const MARKETPLACE_JSON: &str = r#"{
   "owner": { "name": "Acme Labs" },
   "plugins": [
     { "name": "commit-helper", "source": "./plugins/commit-helper", "description": "Write commit messages." },
-    { "name": "pdf-kit", "source": "./plugins/pdf-kit", "description": "Read and fill PDF forms." }
+    { "name": "pdf-kit", "source": "./plugins/pdf-kit", "description": "Read and fill PDF forms." },
+    { "name": "eng-kit", "source": "./plugins/eng-kit", "description": "Engineering habits." },
+    { "name": "release-bot", "source": "./plugins/release-bot", "description": "Cut releases." }
   ]
 }
 "#;
@@ -331,7 +423,8 @@ const CLAUDE_SETTINGS: &str = r#"{
   },
   "enabledPlugins": {
     "commit-helper@acme-tools": true,
-    "pdf-kit@acme-tools": false
+    "pdf-kit@acme-tools": false,
+    "eng-kit@acme-tools": true
   }
 }
 "#;

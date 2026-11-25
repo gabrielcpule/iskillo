@@ -16,7 +16,7 @@
 
 pub(crate) mod claude_code;
 pub(crate) mod codex;
-mod folder;
+pub(crate) mod folder;
 mod opencode;
 pub(crate) mod project;
 mod sources;
@@ -319,7 +319,13 @@ pub(crate) struct Paths<'a> {
 
 pub(crate) fn build(paths: &Paths<'_>, scope: Scope) -> Inventory {
     let mut problems = Vec::new();
-    let mut found = claude_code::global_skills(paths, &mut problems);
+    let project = match &scope {
+        Scope::Project(folder) => {
+            Some(folder::canonical(folder).unwrap_or_else(|_| folder.clone()))
+        }
+        Scope::Global => None,
+    };
+    let mut found = claude_code::global_skills(paths, project.as_deref(), &mut problems);
     let mut harnesses = vec![Harness::ClaudeCode];
     if codex::on_machine(paths) {
         codex::add_global_skills(paths, &mut found, &mut problems);
