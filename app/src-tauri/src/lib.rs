@@ -10,6 +10,7 @@ use tauri::{Emitter, Manager};
 pub mod checks;
 pub mod commands;
 pub mod explain;
+pub mod plugins;
 pub mod updates;
 pub mod watch;
 
@@ -69,6 +70,8 @@ pub fn run() {
             commands::get_settings,
             commands::save_settings,
             commands::update_status,
+            plugins::list_plugins,
+            plugins::set_plugin_state,
         ])
         .build(tauri::generate_context!())
         .expect("iskillo couldn't start its window");
