@@ -1,0 +1,397 @@
+//! Project scope: the Project's own Skills, and for every Skill whether each
+//! Harness follows its Everywhere setting there or the Project has a setting
+//! of its own (an exception), tagged Just me or Shared via git.
+//!
+//! Verified per Harness (November 2026):
+//!
+//! - Claude Code reads `skillOverrides` from the user's settings, the
+//!   Project's `.claude/settings.json` (Shared via git) and its
+//!   `.claude/settings.local.json` (Just me), the last winning for each Skill
+//!   name: "Project local" over "Shared project" over "User"
+//!   (https://code.claude.com/docs/en/settings#settings-precedence), and the
+//!   `/skills` menu itself saves to `.claude/settings.local.json`
+//!   (https://code.claude.com/docs/en/skills). In a git repository Claude
+//!   Code keeps that local file at the repository root; outside one, when
+//!   the root is the home folder, or on Windows, next to `.claude/settings.json`
+//!   (see [`claude_local_settings`]). Project Skills are in `.claude/skills`.
+//! - Codex reads `[[skills.config]]` only from the user's `config.toml` and
+//!   session flags (`skill_config_rules_from_stack` in
+//!   `codex-rs/config/src/skills_config.rs` skips Project layers), so a
+//!   Project's `.codex/config.toml` can't turn a Skill on or off, and a Skill
+//!   Codex sees everywhere is on or off everywhere. A Skill in the Project's
+//!   own `.agents/skills` (https://learn.chatgpt.com/docs/build-skills, REPO
+//!   scope) can be: a path rule for its `SKILL.md` in the user's
+//!   `config.toml` reaches only that Project, and only that user (Just me).
+//! - OpenCode merges the Project's `opencode.json(c)` (and
+//!   `.opencode/opencode.json(c)`) over the global settings and applies their
+//!   `permissions` rules after the global ones (see
+//!   [`crate::opencode::project_settings_files`]). It has no per-user Project
+//!   file and no Project key in the global settings, so a Project setting is
+//!   always Shared via git. Its Project Skills are in `.opencode/skills`,
+//!   `.claude/skills` and `.agents/skills` (https://opencode.ai/docs/skills/).
+//!
+//! The Harnesses also read these folders and files in folders above the one
+//! they're started in, up to the repository root. iskillo reads them in the
+//! Project's own folder.
+
+use super::folder::{self, Read};
+use super::{
+    Found, HarnessEntry, Item, ItemKind, NotPossible, Paths, Placement, Problem, ProjectSetting,
+    ProjectSwitch, Source, State, codex,
+};
+use crate::detect::join;
+use crate::opencode::{self, Rule};
+use crate::{Harness, Platform, Sharing};
+use serde_json::{Map, Value};
+use std::path::{Path, PathBuf};
+
+/// The folders in a Project each Harness loads Skills from.
+pub(crate) fn skill_folders(harness: Harness) -> &'static [&'static str] {
+    match harness {
+        Harness::ClaudeCode => &[".claude/skills"],
+        Harness::Codex => &[".agents/skills"],
+        Harness::OpenCode => &[".opencode/skills", ".claude/skills", ".agents/skills"],
+    }
+}
+
+/// Claude Code's shared Project settings file.
+pub(crate) fn claude_shared_settings(project: &Path) -> PathBuf {
+    join(project, ".claude/settings.json")
+}
+
+/// Claude Code's Just-me settings file for `project`: at the root of its git
+/// repository (the main checkout's root for a worktree), unless the Project
+/// isn't in one, the root is the home folder, or this is Windows; then next
+/// to `.claude/settings.json` (https://code.claude.com/docs/en/settings,
+/// "Where Claude Code keeps the local file in a git repository").
+pub(crate) fn claude_local_settings(home: &Path, project: &Path, platform: Platform) -> PathBuf {
+    let beside = join(project, ".claude/settings.local.json");
+    if platform == Platform::Windows {
+        return beside;
+    }
+    let Some(root) = repository_root(project) else {
+        return beside;
+    };
+    let home = folder::canonical(home).unwrap_or_else(|_| home.to_path_buf());
+    if root == home {
+        return beside;
+    }
+    join(&root, ".claude/settings.local.json")
+}
+
+/// The root of the git repository `folder` is in: the nearest folder (itself
+/// or above) with a `.git`, or for a worktree its main checkout.
+fn repository_root(folder: &Path) -> Option<PathBuf> {
+    let mut at = Some(folder);
+    while let Some(here) = at {
+        let dot_git = here.join(".git");
+        if dot_git.is_dir() {
+            return Some(here.to_path_buf());
+        }
+        if dot_git.is_file() {
+            return crate::projects::main_checkout_of_worktree(here)
+                .or_else(|| Some(here.to_path_buf()));
+        }
+        at = here.parent();
+    }
+    None
+}
+
+/// Adds the Project's own Skills: entries for every Harness in `harnesses`
+/// that reads the folder they're in, on Items matched by real folder, and
+/// new Items (Source [`Source::Project`]) for Skills only the Project has.
+pub(super) fn add_skills(
+    paths: &Paths<'_>,
+    project: &Path,
+    harnesses: &[Harness],
+    found: &mut Vec<Found>,
+    problems: &mut Vec<Problem>,
+) {
+    let home = folder::canonical(paths.home).unwrap_or_else(|_| paths.home.to_path_buf());
+    for &harness in harnesses {
+        for rel in skill_folders(harness) {
+            let place = join(project, rel);
+            for read in folder::read(&place) {
+                let entry = match read {
+                    Read::Skill(entry) => entry,
+                    Read::Dangling { link, target } => {
+                        let link = folder::shown(&home, &link);
+                        if !problems.iter().any(
+                            |p| matches!(p, Problem::DanglingLink { link: l, .. } if *l == link),
+                        ) {
+                            problems.push(Problem::DanglingLink {
+                                harness,
+                                link,
+                                target,
+                            });
+                        }
+                        continue;
+                    }
+                };
+                let seen = folder::shown(&home, &entry.seen_at);
+                let at = match found
+                    .iter()
+                    .position(|f| f.item.folder.path == entry.resolved)
+                {
+                    Some(at) => at,
+                    None => {
+                        let group_id = format!("project:{rel}");
+                        found.push(Found {
+                            item: Item {
+                                id: format!("{group_id}/{}", entry.folder_name),
+                                kind: ItemKind::Skill,
+                                name: entry
+                                    .skill
+                                    .name
+                                    .clone()
+                                    .unwrap_or_else(|| entry.folder_name.clone()),
+                                description: entry.skill.description.clone(),
+                                category: None,
+                                folder: folder::shown(&home, &entry.resolved),
+                                harnesses: Vec::new(),
+                                unseen: Vec::new(),
+                            },
+                            group_id,
+                            source: Source::Project,
+                            place: Some(folder::shown(&home, &place)),
+                        });
+                        found.len() - 1
+                    }
+                };
+                let item = &mut found[at].item;
+                match item.harnesses.iter_mut().find(|e| e.harness == harness) {
+                    Some(existing) => {
+                        if !existing.seen_at.contains(&seen) {
+                            existing.seen_at.push(seen);
+                        }
+                    }
+                    None => {
+                        item.harnesses.push(HarnessEntry {
+                            harness,
+                            // Worked out by `settle`.
+                            state: State::On,
+                            placement: if entry.linked {
+                                Placement::Linked
+                            } else {
+                                Placement::OwnFolder
+                            },
+                            seen_at: vec![seen],
+                            project: None,
+                        });
+                        item.harnesses.sort_by_key(|e| e.harness);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Works out every entry's state in the Project and its [`ProjectSetting`].
+pub(super) fn settle(
+    paths: &Paths<'_>,
+    project: &Path,
+    found: &mut [Found],
+    problems: &mut Vec<Problem>,
+) {
+    let home = folder::canonical(paths.home).unwrap_or_else(|_| paths.home.to_path_buf());
+    let claude = ClaudeLayers::read(&home, project, problems);
+    let codex_rules = read_codex_rules(&home);
+    let opencode_global = super::opencode::read_rules(&home, &mut Vec::new());
+    let opencode_project = read_opencode_project_rules(&home, project, problems);
+    for found in found.iter_mut() {
+        let item = &mut found.item;
+        let in_project = item.folder.path.starts_with(project);
+        for entry in &mut item.harnesses {
+            if entry.placement == Placement::ManagedElsewhere {
+                continue;
+            }
+            let folder_name = entry
+                .seen_at
+                .first()
+                .and_then(|seen| seen.path.file_name())
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let (state, setting) = match entry.harness {
+                Harness::ClaudeCode => claude.setting(&[item.name.as_str(), &folder_name]),
+                Harness::Codex => {
+                    let state = codex_rules.state(&item.name, &item.folder.path);
+                    if in_project {
+                        let set_here = codex_rules
+                            .has_path_rule(&item.folder.path)
+                            .then_some(Sharing::JustMe);
+                        (
+                            state,
+                            ProjectSetting {
+                                everywhere: codex_rules
+                                    .state_by_name(&item.name, &item.folder.path),
+                                set_here,
+                                switch: ProjectSwitch::Saves {
+                                    sharing: Sharing::JustMe,
+                                    choices: vec![Sharing::JustMe],
+                                },
+                            },
+                        )
+                    } else {
+                        (
+                            state,
+                            ProjectSetting {
+                                everywhere: state,
+                                set_here: None,
+                                switch: ProjectSwitch::NotPossible {
+                                    reason: NotPossible::CodexSwitchesAreEverywhere,
+                                },
+                            },
+                        )
+                    }
+                }
+                Harness::OpenCode => {
+                    let mut rules = opencode_global.clone();
+                    rules.extend(opencode_project.iter().cloned());
+                    (
+                        opencode::skill_state(&rules, &folder_name),
+                        ProjectSetting {
+                            everywhere: opencode::skill_state(&opencode_global, &folder_name),
+                            set_here: opencode::any_rule_for(&opencode_project, &folder_name)
+                                .then_some(Sharing::SharedViaGit),
+                            switch: ProjectSwitch::Saves {
+                                sharing: Sharing::SharedViaGit,
+                                choices: vec![Sharing::SharedViaGit],
+                            },
+                        },
+                    )
+                }
+            };
+            entry.state = state;
+            entry.project = Some(setting);
+        }
+    }
+}
+
+/// Claude Code's `skillOverrides` in the three files that apply in a
+/// Project, lowest first.
+struct ClaudeLayers {
+    user: Map<String, Value>,
+    shared: Map<String, Value>,
+    local: Map<String, Value>,
+}
+
+impl ClaudeLayers {
+    fn read(home: &Path, project: &Path, problems: &mut Vec<Problem>) -> ClaudeLayers {
+        let mut read = |path: PathBuf| -> Map<String, Value> {
+            match folder::read_json(&path) {
+                Ok(json) => skill_overrides(json.as_ref()),
+                Err(reason) => {
+                    let file = folder::shown(home, &path);
+                    if !problems
+                        .iter()
+                        .any(|p| matches!(p, Problem::UnreadableFile { file: f, .. } if *f == file))
+                    {
+                        problems.push(Problem::UnreadableFile { file, reason });
+                    }
+                    Map::new()
+                }
+            }
+        };
+        let user = read(join(home, ".claude/settings.json"));
+        let shared = read(claude_shared_settings(project));
+        // An older Claude Code kept the local file in the folder it started
+        // in; it still reads that one, under the root's.
+        let beside = join(project, ".claude/settings.local.json");
+        let root = claude_local_settings(home, project, crate::Platform::current());
+        let mut local = if root != beside {
+            read(beside)
+        } else {
+            Map::new()
+        };
+        local.extend(read(root));
+        ClaudeLayers {
+            user,
+            shared,
+            local,
+        }
+    }
+
+    /// The state for a Skill known by `keys` (its name, then its folder's),
+    /// and its Project setting.
+    fn setting(&self, keys: &[&str]) -> (State, ProjectSetting) {
+        let local = override_in(&self.local, keys);
+        let shared = override_in(&self.shared, keys);
+        let user = override_in(&self.user, keys);
+        let state = state_of(local.or(shared).or(user));
+        let set_here = if local.is_some() {
+            Some(Sharing::JustMe)
+        } else if shared.is_some() {
+            Some(Sharing::SharedViaGit)
+        } else {
+            None
+        };
+        (
+            state,
+            ProjectSetting {
+                everywhere: state_of(user),
+                set_here,
+                switch: ProjectSwitch::Saves {
+                    sharing: Sharing::JustMe,
+                    choices: vec![Sharing::JustMe, Sharing::SharedViaGit],
+                },
+            },
+        )
+    }
+}
+
+/// The `skillOverrides` object in a parsed settings file.
+pub(crate) fn skill_overrides(json: Option<&Value>) -> Map<String, Value> {
+    json.and_then(|json| json.get("skillOverrides"))
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// The value `overrides` has for the first of `keys` it has.
+pub(crate) fn override_in<'a>(overrides: &'a Map<String, Value>, keys: &[&str]) -> Option<&'a str> {
+    keys.iter()
+        .find_map(|key| overrides.get(*key))
+        .and_then(Value::as_str)
+}
+
+/// Off only for `"off"`; every other value still lists the Skill.
+pub(crate) fn state_of(value: Option<&str>) -> State {
+    if value == Some("off") {
+        State::Off
+    } else {
+        State::On
+    }
+}
+
+fn read_codex_rules(home: &Path) -> codex::SkillRules {
+    std::fs::read_to_string(join(
+        home,
+        crate::detect::description(Harness::Codex).skill_switches,
+    ))
+    .ok()
+    .and_then(|text| codex::SkillRules::parse(&text).ok())
+    .unwrap_or_default()
+}
+
+/// The `permissions` rules in the Project's OpenCode settings files, in the
+/// order OpenCode applies them.
+pub(crate) fn read_opencode_project_rules(
+    home: &Path,
+    project: &Path,
+    problems: &mut Vec<Problem>,
+) -> Vec<Rule> {
+    let mut rules = Vec::new();
+    for file in opencode::project_settings_files(project) {
+        let parsed = std::fs::read_to_string(&file)
+            .map_err(|e| e.to_string())
+            .and_then(|text| opencode::parse(&text));
+        match parsed {
+            Ok(settings) => rules.extend(opencode::rules_in(&settings)),
+            Err(reason) => problems.push(Problem::UnreadableFile {
+                file: folder::shown(home, &file),
+                reason,
+            }),
+        }
+    }
+    rules
+}

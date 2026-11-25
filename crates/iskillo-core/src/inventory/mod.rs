@@ -5,31 +5,80 @@
 //! cached and nothing is written. Each Harness adapter reports the Skills it
 //! sees; this module groups them by Source and counts how many are on.
 //!
-//! v0.1 so far: Claude Code, Codex and OpenCode Skills at Global scope.
-//! Each adapter after Claude Code's adds its [`HarnessEntry`] to the same
-//! [`Item`]s, matched by the folder the files really are in (so a Skill
+//! v0.1 so far: Claude Code, Codex and OpenCode Skills, Everywhere and in a
+//! Project. Each adapter after Claude Code's adds its [`HarnessEntry`] to the
+//! same [`Item`]s, matched by the folder the files really are in (so a Skill
 //! reached by two Harnesses is one Item), and Items for Skills only it sees.
-//! MCP Servers and Plugins add their own lists next to
-//! [`Inventory::skills`]; Projects add [`Scope`]s.
+//! At Project scope, [`project`] adds the Project's own Skills and works out,
+//! for each entry, whether it follows Everywhere or the Project has its own
+//! setting ([`ProjectSetting`]). MCP Servers and Plugins add their own lists
+//! next to [`Inventory::skills`].
 
 mod claude_code;
 pub(crate) mod codex;
 mod folder;
 mod opencode;
+pub(crate) mod project;
 mod sources;
 
-use crate::{Harness, ShownPath};
+use crate::{Harness, Sharing, ShownPath};
 use serde::Serialize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-/// Where the inventory is taken. Only Global (shown as "Everywhere") so far;
-/// Projects come later.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// Where the inventory is taken: Everywhere, or in one Project.
+///
+/// Serialized as `"global"` or `{ "project": "<folder>" }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub enum Scope {
     /// Everywhere, for each Harness.
     Global,
+    /// In the Project in this folder: what each Harness loads when it's
+    /// started there.
+    Project(PathBuf),
+}
+
+/// At Project scope, where one Harness's state for an Item comes from, and
+/// how a switch in this Project saves.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectSetting {
+    /// The state the Harness would have here without a setting of this
+    /// Project's own: its Everywhere setting.
+    pub everywhere: State,
+    /// Set when this Project has a setting of its own for the Item (an
+    /// exception), with who it reaches. `None` when it follows Everywhere.
+    pub set_here: Option<Sharing>,
+    /// How a switch here saves, or why there's none.
+    pub switch: ProjectSwitch,
+}
+
+/// How a switch in a Project saves for one Harness.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ProjectSwitch {
+    /// It saves as `sharing` unless another of `choices` is asked for.
+    #[serde(rename_all = "camelCase")]
+    Saves {
+        sharing: Sharing,
+        choices: Vec<Sharing>,
+    },
+    /// The Harness can't turn this Item on or off for one Project.
+    #[serde(rename_all = "camelCase")]
+    NotPossible { reason: NotPossible },
+}
+
+/// Why a Harness can't turn an Item on or off for one Project. The UI words
+/// each one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NotPossible {
+    /// Codex reads Skill switches only from the user's own `config.toml`
+    /// (and session flags), never from a Project's `.codex/config.toml`, and
+    /// they're keyed by the Skill's path or name, not by Project. So a Skill
+    /// Codex sees everywhere is on or off everywhere.
+    CodexSwitchesAreEverywhere,
 }
 
 /// What the Harnesses load in one Scope.
@@ -116,6 +165,9 @@ pub enum Source {
     /// Comes with a Plugin, which turns it on and off.
     #[serde(rename_all = "camelCase")]
     Plugin { plugin: String, marketplace: String },
+    /// In the Project's own files (such as its `.claude/skills`), so only
+    /// this Project has it. Teammates get it through git.
+    Project,
 }
 
 /// One manageable thing: so far, a Skill.
@@ -161,6 +213,11 @@ pub struct HarnessEntry {
     pub placement: Placement,
     /// Every path the Harness reaches it through, its own folder first.
     pub seen_at: Vec<ShownPath>,
+    /// At Project scope: whether this follows Everywhere or the Project has
+    /// its own setting, and how a switch here saves. `None` Everywhere, and
+    /// for Items managed elsewhere.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<ProjectSetting>,
 }
 
 /// A Harness that doesn't see an Item, and why.
@@ -261,7 +318,6 @@ pub(crate) struct Paths<'a> {
 }
 
 pub(crate) fn build(paths: &Paths<'_>, scope: Scope) -> Inventory {
-    let Scope::Global = scope;
     let mut problems = Vec::new();
     let mut found = claude_code::global_skills(paths, &mut problems);
     let mut harnesses = vec![Harness::ClaudeCode];
@@ -271,6 +327,11 @@ pub(crate) fn build(paths: &Paths<'_>, scope: Scope) -> Inventory {
     }
     if opencode::global_skills(paths, &mut found, &mut problems) {
         harnesses.push(Harness::OpenCode);
+    }
+    if let Scope::Project(folder) = &scope {
+        let folder = folder::canonical(folder).unwrap_or_else(|_| folder.clone());
+        project::add_skills(paths, &folder, &harnesses, &mut found, &mut problems);
+        project::settle(paths, &folder, &mut found, &mut problems);
     }
     let mut skills = group(&harnesses, found);
     explain_unseen(paths.home, &harnesses, &mut skills);
@@ -356,15 +417,16 @@ fn explain_unseen(home: &Path, harnesses: &[Harness], groups: &mut [SourceGroup]
     }
 }
 
-/// Other installers first, then repositories, then the user's own folders,
-/// then Plugins: the order of the prototype.
+/// In a Project, its own Skills first. Then other installers, repositories,
+/// the user's own folders and Plugins: the order of the prototype.
 fn order(source: &Source) -> u8 {
     match source {
-        Source::Orchestra => 0,
-        Source::NpxSkills { .. } => 1,
-        Source::Library => 2,
-        Source::Folder => 3,
-        Source::Plugin { .. } => 4,
+        Source::Project => 0,
+        Source::Orchestra => 1,
+        Source::NpxSkills { .. } => 2,
+        Source::Library => 3,
+        Source::Folder => 4,
+        Source::Plugin { .. } => 5,
     }
 }
 

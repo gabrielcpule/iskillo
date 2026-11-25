@@ -108,6 +108,7 @@ pub(super) fn add_global_skills(
                         state,
                         placement,
                         seen_at: vec![seen_at],
+                        project: None,
                     }),
                 }
                 continue;
@@ -136,6 +137,7 @@ pub(super) fn add_global_skills(
                         state,
                         placement,
                         seen_at: vec![seen_at],
+                        project: None,
                     }],
                     unseen: Vec::new(),
                 },
@@ -202,13 +204,32 @@ impl SkillRules {
     /// Whether Codex loads the Skill named `name` whose files are in
     /// `folder`: the last rule that matches it decides; on when none does.
     pub(crate) fn state(&self, name: &str, folder: &Path) -> State {
+        self.state_with(name, folder, true)
+    }
+
+    /// Whether a rule names exactly the Skill whose files are in `folder`
+    /// by its path.
+    pub(crate) fn has_path_rule(&self, folder: &Path) -> bool {
+        let skill_md = resolved(&folder.join("SKILL.md"));
+        self.rules
+            .iter()
+            .any(|rule| matches!(&rule.selector, Selector::Path(path) if *path == skill_md))
+    }
+
+    /// The state without the rules that name this Skill by its path: what
+    /// the rules for every Skill of that name give it.
+    pub(crate) fn state_by_name(&self, name: &str, folder: &Path) -> State {
+        self.state_with(name, folder, false)
+    }
+
+    fn state_with(&self, name: &str, folder: &Path, by_path: bool) -> State {
         let skill_md = resolved(&folder.join("SKILL.md"));
         let enabled = self
             .rules
             .iter()
             .rev()
             .find(|rule| match &rule.selector {
-                Selector::Path(path) => *path == skill_md,
+                Selector::Path(path) => by_path && *path == skill_md,
                 Selector::Name(rule_name) => rule_name == name,
             })
             .is_none_or(|rule| rule.enabled);

@@ -28,7 +28,7 @@
 //!   running sessions pick the change up at their next step.
 
 use crate::ShownPath;
-use crate::config_doc::{ConfigDoc, Format, KeyEdit};
+use crate::config_doc::{ConfigDoc, KeyEdit};
 use crate::detect::{join, shown_from_home};
 use crate::inventory::State;
 use serde_json::{Value, json};
@@ -73,6 +73,73 @@ pub(crate) fn settings_file(home: &Path) -> ShownPath {
         shown: shown_from_home(home, &path),
         path,
     }
+}
+
+/// A Project's settings files, relative to the Project, in the order OpenCode
+/// merges them: the files in the folder itself, then those in its
+/// `.opencode` folder, which override them (https://opencode.ai/docs/config/).
+const PROJECT_FILES: [&str; 4] = [
+    "opencode.json",
+    "opencode.jsonc",
+    ".opencode/opencode.json",
+    ".opencode/opencode.jsonc",
+];
+
+/// The file created in a Project that has none, as OpenCode's docs show it.
+const NEW_PROJECT_FILE: &str = "opencode.json";
+
+/// The Project settings files that exist in `project`, in the order OpenCode
+/// merges them. Their `permissions` rules come after the global ones: OpenCode
+/// gathers every file's rules in that order, lowest first, and the last
+/// matching rule wins (`config/plugin/agent.ts` in OpenCode's source:
+/// `loaded.documents.flatMap((document) => document.info.permissions ?? [])`).
+/// They're committed with the Project, so they're Shared via git; OpenCode
+/// has no per-user Project file.
+pub(crate) fn project_settings_files(project: &Path) -> Vec<PathBuf> {
+    PROJECT_FILES
+        .iter()
+        .map(|rel| join(project, rel))
+        .filter(|path| path.is_file())
+        .collect()
+}
+
+/// The Project file iskillo writes OpenCode's Project settings to: the last
+/// one that exists (it overrides the others), or a new `opencode.json`.
+pub(crate) fn project_settings_file(home: &Path, project: &Path) -> ShownPath {
+    let path = project_settings_files(project)
+        .pop()
+        .unwrap_or_else(|| project.join(NEW_PROJECT_FILE));
+    ShownPath {
+        shown: shown_from_home(home, &path),
+        path,
+    }
+}
+
+/// Whether any of `rules` is about Skill `id`.
+pub(crate) fn any_rule_for(rules: &[Rule], id: &str) -> bool {
+    rules
+        .iter()
+        .any(|rule| matches(&rule.action, SKILL) && matches(&rule.resource, id))
+}
+
+/// Edits `doc` so it has no rule of its own for exactly Skill `id` (in
+/// `permissions`, or the older `permission.skill`). Wider rules stay: they
+/// may cover other Skills.
+pub(crate) fn drop_skill_rules(doc: &ConfigDoc, id: &str) -> Result<Vec<KeyEdit>, String> {
+    let permissions = [PERMISSIONS.to_owned()];
+    let mut edits = Vec::new();
+    let own = |rule: &Value| {
+        rule.get("action").and_then(Value::as_str) == Some(SKILL)
+            && rule.get("resource").and_then(Value::as_str) == Some(id)
+    };
+    while let Some(index) = doc.elements(&permissions).iter().rposition(own) {
+        edits.push(doc.remove_element(&permissions, index)?);
+    }
+    let legacy = ["permission".to_owned(), SKILL.to_owned(), id.to_owned()];
+    if doc.get(&legacy).is_some() {
+        edits.extend(doc.set(&legacy, None)?);
+    }
+    Ok(edits)
 }
 
 /// Parses an OpenCode settings file (JSONC).
@@ -185,11 +252,13 @@ fn rule_value(id: &str, effect: &str) -> Value {
 /// Edits `doc` (the file [`settings_file`] names) so that Skill `id` is on
 /// or off, with `others` the rules from OpenCode's other settings files.
 ///
-/// Off appends a `deny` rule to `permissions`. On removes this file's own
-/// `deny` rules for exactly `id` (in `permissions`, and in the older
-/// `permission.skill`), and only if a wider rule still denies it appends an
-/// `allow` rule. So turning a Skill off and on again leaves the file as it
-/// was.
+/// Either way, this file's own rules for exactly `id` that pull the other
+/// way (`deny` when turning on, `allow` when turning off, in `permissions`
+/// and in the older `permission.skill`) are removed first; then, only if the
+/// Skill still isn't in the state asked for (because of a wider rule, or one
+/// in a file read before this one), a rule for exactly `id` is appended. So
+/// turning a Skill off and on again leaves the file as it was, and so does
+/// turning it on and off again over a wider deny.
 pub(crate) fn turn_skill(
     doc: &ConfigDoc,
     others: &[Rule],
@@ -197,35 +266,31 @@ pub(crate) fn turn_skill(
     on: bool,
 ) -> Result<Vec<KeyEdit>, String> {
     let permissions = [PERMISSIONS.to_owned()];
-    if !on {
-        return Ok(vec![
-            doc.push_element(&permissions, rule_value(id, "deny"))?,
-        ]);
-    }
+    let (wanted, opposite) = if on {
+        ("allow", "deny")
+    } else {
+        ("deny", "allow")
+    };
     let mut edits = Vec::new();
-    let deny = rule_value(id, "deny");
+    let pulling_away = rule_value(id, opposite);
     while let Some(index) = doc
         .elements(&permissions)
         .iter()
-        .rposition(|rule| *rule == deny)
+        .rposition(|rule| *rule == pulling_away)
     {
         edits.push(doc.remove_element(&permissions, index)?);
     }
     let legacy = ["permission".to_owned(), SKILL.to_owned(), id.to_owned()];
-    if doc.get(&legacy) == Some(Value::from("deny")) {
+    if doc.get(&legacy) == Some(Value::from(opposite)) {
         edits.extend(doc.set(&legacy, None)?);
     }
     let mut rules = others.to_vec();
     rules.extend(rules_in(&parse(&doc.text())?));
-    if skill_state(&rules, id) == State::Off {
-        edits.push(doc.push_element(&permissions, rule_value(id, "allow"))?);
+    let now = skill_state(&rules, id);
+    if (now == State::On) != on {
+        edits.push(doc.push_element(&permissions, rule_value(id, wanted))?);
     }
     Ok(edits)
-}
-
-/// Opens the settings file for editing, as JSONC.
-pub(crate) fn open(text: Option<&str>) -> Result<ConfigDoc, String> {
-    ConfigDoc::parse(Format::Jsonc, text)
 }
 
 #[cfg(test)]

@@ -95,6 +95,7 @@ pub(crate) fn global_skills(
                         state: opencode::skill_state(&rules, &entry.folder_name),
                         placement,
                         seen_at: vec![seen],
+                        project: None,
                     });
                     item.harnesses.sort_by_key(|e| e.harness);
                 }
@@ -153,7 +154,7 @@ fn new_item(
 
 /// The permission rules in OpenCode's settings files, in the order OpenCode
 /// applies them. A file that isn't valid JSONC is reported and skipped.
-fn read_rules(home: &Path, problems: &mut Vec<Problem>) -> Vec<Rule> {
+pub(super) fn read_rules(home: &Path, problems: &mut Vec<Problem>) -> Vec<Rule> {
     let mut rules = Vec::new();
     for file in opencode::settings_files(home) {
         let parsed = std::fs::read_to_string(&file)
