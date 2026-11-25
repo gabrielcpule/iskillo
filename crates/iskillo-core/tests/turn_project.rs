@@ -754,3 +754,61 @@ fn an_everywhere_change_still_carries_no_sharing_and_no_project() {
     assert_eq!(plan.steps[0].sharing, None);
     assert_eq!(plan.steps[0].project, None);
 }
+
+// --- Outside edits --------------------------------------------------------------
+
+#[test]
+fn a_projects_settings_files_and_skills_folders_are_watched() {
+    let home = FakeHome::machine();
+    let iskillo = open(&home);
+
+    let watched: Vec<_> = iskillo
+        .watched_paths_in(&home.join(names::ACME_WEB))
+        .into_iter()
+        .map(|w| w.path.path)
+        .collect();
+
+    for rel in [
+        ACME_SHARED,
+        ACME_LOCAL,
+        "code/acme-web/opencode.json",
+        "code/acme-web/.opencode/opencode.jsonc",
+        "code/acme-web/.claude/skills",
+        "code/acme-web/.agents/skills",
+        "code/acme-web/.opencode/skills",
+    ] {
+        assert!(watched.contains(&home.join(rel)), "{rel} in {watched:?}");
+    }
+    assert!(
+        !watched.contains(&home.join(names::ACME_WEB)),
+        "never the whole project"
+    );
+}
+
+#[test]
+fn a_project_change_is_planned_again_when_its_file_was_edited_elsewhere_meanwhile() {
+    let home = FakeHome::machine();
+    let iskillo = open(&home);
+    let scope = || project(&home, names::ACME_WEB);
+    let plan = iskillo
+        .plan_turn("csv-wrangler", Harness::ClaudeCode, scope(), false)
+        .expect("plans");
+    // Claude Code saves a permission to the same Just-me file meanwhile.
+    home.write(
+        ACME_LOCAL,
+        "{\n  \"permissions\": { \"allow\": [\"Bash(ls)\"] },\n  \"skillOverrides\": {\n    \"release-notes\": \"off\"\n  }\n}\n",
+    );
+
+    iskillo
+        .apply_replanning(&plan, |iskillo| {
+            iskillo.plan_turn("csv-wrangler", Harness::ClaudeCode, scope(), false)
+        })
+        .expect("applies the plan made again");
+
+    let written = read(&home, ACME_LOCAL);
+    assert!(
+        written.contains("Bash(ls)"),
+        "the outside edit stays: {written}"
+    );
+    assert!(written.contains("\"csv-wrangler\": \"off\""), "{written}");
+}

@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 const HARNESS: Harness = Harness::ClaudeCode;
 
 /// Claude Code's Plugin install records.
-const INSTALLED_PLUGINS: &str = ".claude/plugins/installed_plugins.json";
+pub(crate) const INSTALLED_PLUGINS: &str = ".claude/plugins/installed_plugins.json";
 
 pub(crate) fn global_skills(paths: &Paths<'_>, problems: &mut Vec<Problem>) -> Vec<Found> {
     // Shown paths are measured from the canonical home, the form links resolve to.

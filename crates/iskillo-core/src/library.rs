@@ -4,6 +4,10 @@
 //! The lock is read exactly as `npx skills` wrote it. Fields iskillo doesn't
 //! understand are kept, in order, so a later write can put them back.
 
+use crate::ShownPath;
+use crate::config_doc::{ConfigDoc, Format, KeyEdit};
+use crate::plan::FileWrite;
+use crate::writes::read_optional;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
@@ -75,6 +79,85 @@ impl SkillLock {
     }
 }
 
+/// A write to the lock file, started from the lock as it is on disk right
+/// now.
+///
+/// iskillo is never the lock's only writer (ADR 0001): `npx skills` and
+/// people change it too. So every change that touches the lock begins with
+/// [`LockWrite::read`], never from a lock read earlier (for the inventory,
+/// say), and edits it in place: only the records it sets change, and every
+/// other byte (unknown fields, their order, the indentation, escapes, dates
+/// in any style, a missing final newline) stays exactly as it was. The
+/// resulting [`FileWrite`] carries the text just read as its `before`, so
+/// [`Iskillo::apply`](crate::Iskillo::apply) refuses it if the lock changes
+/// again before it's written.
+///
+/// Install and Uninstall (#30) must plan their lock changes through this.
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "no change writes the lock until Install (#30)")
+)]
+pub(crate) struct LockWrite {
+    file: ShownPath,
+    before: Option<String>,
+    doc: ConfigDoc,
+    edits: Vec<KeyEdit>,
+}
+
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "no change writes the lock until Install (#30)")
+)]
+impl LockWrite {
+    /// Reads the lock at `file` afresh. A lock that doesn't exist yet reads
+    /// as empty. Fails when it isn't valid JSON or is older than version 3
+    /// (which `npx skills` would read as empty, so writing to it would lose
+    /// its records).
+    pub(crate) fn read(file: ShownPath) -> Result<LockWrite, String> {
+        let before = read_optional(&file.path).map_err(|e| e.to_string())?;
+        if let Some(text) = &before {
+            let lock: SkillLock = serde_json::from_str(text).map_err(|e| e.to_string())?;
+            if lock.version < LOCK_VERSION {
+                return Err(format!(
+                    "the lock is version {}, older than {LOCK_VERSION}",
+                    lock.version
+                ));
+            }
+        }
+        let doc = ConfigDoc::parse(Format::Json, before.as_deref())?;
+        Ok(LockWrite {
+            file,
+            before,
+            doc,
+            edits: Vec::new(),
+        })
+    }
+
+    /// Sets the record for the Library Skill in folder `name`, or removes it
+    /// when `record` is `None`. A new lock gets `"version": 3` first.
+    pub(crate) fn set_skill(&mut self, name: &str, record: Option<Value>) -> Result<(), String> {
+        if self.doc.get(&["version".to_owned()]).is_none() && record.is_some() {
+            let version = Some(Value::from(LOCK_VERSION));
+            self.edits
+                .extend(self.doc.set(&["version".to_owned()], version)?);
+        }
+        let path = ["skills".to_owned(), name.to_owned()];
+        self.edits.extend(self.doc.set(&path, record)?);
+        Ok(())
+    }
+
+    /// The file write that makes these changes.
+    pub(crate) fn into_file_write(self) -> FileWrite {
+        FileWrite {
+            after: Some(self.doc.text()),
+            file: self.file,
+            format: Format::Json,
+            before: self.before,
+            edits: self.edits,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,6 +209,197 @@ mod tests {
             .expect("parses");
 
         assert!(lock.entry("x").is_none());
+    }
+
+    // --- Writing the lock (ADR 0001: iskillo is never its only writer) -----
+
+    /// A lock as `npx skills` writes it (`JSON.stringify(lock, null, 2)`, no
+    /// newline at the end), after another tool stamped some dates in Python's
+    /// style, with fields iskillo doesn't know at the top and in a record.
+    const IN_THE_WILD: &str = r#"{
+  "version": 3,
+  "skills": {
+    "release-notes": {
+      "source": "acme-labs/agent-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/acme-labs/agent-skills.git",
+      "skillPath": "skills/release-notes/SKILL.md",
+      "skillFolderHash": "1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112",
+      "pluginName": "acme-pack",
+      "installedAt": "2026-05-28T01:40:31.853Z",
+      "updatedAt": "2026-11-01T13:59:51.174568+00:00"
+    },
+    "café-notes": {
+      "source": "jordan-example/notes",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/jordan-example/notes.git",
+      "skillPath": "SKILL.md",
+      "skillFolderHash": "2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b",
+      "installedAt": "2026-05-31T19:54:18.446Z",
+      "updatedAt": "2026-11-01T13:59:52.066640+00:00",
+      "ratio": 1.50,
+      "note": "uses é and \/ escapes"
+    }
+  },
+  "dismissed": {
+    "findSkillsPrompt": true
+  },
+  "lastSelectedAgents": [
+    "claude-code",
+    "codex"
+  ]
+}"#;
+
+    fn lock_file(text: Option<&str>) -> (tempfile::TempDir, ShownPath) {
+        let dir = tempfile::tempdir().expect("a temp folder");
+        let path = dir.path().join(".skill-lock.json");
+        if let Some(text) = text {
+            std::fs::write(&path, text).expect("writes the lock");
+        }
+        let file = ShownPath {
+            shown: "~/.agents/.skill-lock.json".to_owned(),
+            path,
+        };
+        (dir, file)
+    }
+
+    fn sql_formatter() -> Value {
+        serde_json::json!({
+            "source": "acme-labs/agent-skills",
+            "sourceType": "github",
+            "sourceUrl": "https://github.com/acme-labs/agent-skills.git",
+            "skillPath": "skills/sql-formatter/SKILL.md",
+            "skillFolderHash": "3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+            "installedAt": "2026-11-25T00:00:00.000Z",
+            "updatedAt": "2026-11-25T00:00:00.000Z"
+        })
+    }
+
+    #[test]
+    fn adding_a_record_keeps_every_other_byte_of_an_npx_skills_lock() {
+        let (_dir, file) = lock_file(Some(IN_THE_WILD));
+        let mut write = LockWrite::read(file).expect("reads");
+
+        write
+            .set_skill("sql-formatter", Some(sql_formatter()))
+            .expect("adds");
+        let write = write.into_file_write();
+
+        assert_eq!(write.before.as_deref(), Some(IN_THE_WILD));
+        let added = r#",
+    "sql-formatter": {
+      "source": "acme-labs/agent-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/acme-labs/agent-skills.git",
+      "skillPath": "skills/sql-formatter/SKILL.md",
+      "skillFolderHash": "3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+      "installedAt": "2026-11-25T00:00:00.000Z",
+      "updatedAt": "2026-11-25T00:00:00.000Z"
+    }"#;
+        let at = IN_THE_WILD
+            .find("\n  },\n  \"dismissed\"")
+            .expect("end of skills");
+        let expected = format!("{}{added}{}", &IN_THE_WILD[..at], &IN_THE_WILD[at..]);
+        assert_eq!(write.after.as_deref(), Some(expected.as_str()));
+        assert_eq!(write.format, Format::Json);
+        assert_eq!(write.edits.len(), 1);
+        assert_eq!(write.edits[0].path, ["skills", "sql-formatter"]);
+    }
+
+    #[test]
+    fn removing_a_record_keeps_every_other_byte() {
+        let (_dir, file) = lock_file(Some(IN_THE_WILD));
+        let mut write = LockWrite::read(file).expect("reads");
+
+        write.set_skill("release-notes", None).expect("removes");
+        let after = write.into_file_write().after.expect("text");
+
+        let start = IN_THE_WILD.find("\n    \"release-notes\"").unwrap();
+        let end = IN_THE_WILD.find("\n    \"café-notes\"").unwrap();
+        let expected = format!("{}{}", &IN_THE_WILD[..start], &IN_THE_WILD[end..]);
+        assert_eq!(after, expected);
+    }
+
+    #[test]
+    fn each_write_reads_the_lock_again_and_sees_what_another_tool_wrote() {
+        let (_dir, file) = lock_file(Some(IN_THE_WILD));
+        let mut first = LockWrite::read(file.clone()).expect("reads");
+        first
+            .set_skill("sql-formatter", Some(sql_formatter()))
+            .expect("adds");
+        let first = first.into_file_write();
+        // npx skills writes the lock before iskillo does.
+        let by_npx = IN_THE_WILD.replace("\"codex\"", "\"opencode\"");
+        std::fs::write(&file.path, &by_npx).unwrap();
+
+        let data = tempfile::tempdir().unwrap();
+        let refused = crate::writes::apply(data.path(), "now".to_owned(), &plan_of(first));
+        let again = LockWrite::read(file.clone()).expect("reads again");
+
+        assert!(
+            matches!(refused, Err(crate::WriteError::ChangedSincePlanned { .. })),
+            "{refused:?}"
+        );
+        assert_eq!(std::fs::read_to_string(&file.path).unwrap(), by_npx);
+        assert_eq!(
+            again.into_file_write().before.as_deref(),
+            Some(by_npx.as_str())
+        );
+    }
+
+    #[test]
+    fn a_write_planned_from_a_fresh_read_applies_and_reads_back() {
+        let (_dir, file) = lock_file(Some(IN_THE_WILD));
+        let mut write = LockWrite::read(file.clone()).expect("reads");
+        write
+            .set_skill("sql-formatter", Some(sql_formatter()))
+            .expect("adds");
+        let write = write.into_file_write();
+
+        let data = tempfile::tempdir().unwrap();
+        crate::writes::apply(data.path(), "now".to_owned(), &plan_of(write.clone()))
+            .expect("applies");
+
+        let text = std::fs::read_to_string(&file.path).unwrap();
+        assert_eq!(Some(text.as_str()), write.after.as_deref());
+        let lock = SkillLock::parse(&text).expect("still a lock");
+        assert_eq!(
+            lock.entry("sql-formatter").unwrap().source,
+            "acme-labs/agent-skills"
+        );
+        assert_eq!(lock.other["lastSelectedAgents"][1], "codex");
+    }
+
+    #[test]
+    fn a_new_lock_is_version_3() {
+        let (_dir, file) = lock_file(None);
+        let mut write = LockWrite::read(file).expect("reads nothing");
+
+        write
+            .set_skill("sql-formatter", Some(sql_formatter()))
+            .expect("adds");
+        let write = write.into_file_write();
+
+        assert_eq!(write.before, None);
+        let lock = SkillLock::parse(write.after.as_deref().unwrap()).expect("a lock");
+        assert_eq!(lock.version, 3);
+        assert!(lock.entry("sql-formatter").is_some());
+    }
+
+    #[test]
+    fn a_lock_older_than_version_3_is_not_written() {
+        let (_dir, file) = lock_file(Some(r#"{ "version": 2, "skills": {} }"#));
+
+        assert!(LockWrite::read(file).is_err());
+    }
+
+    fn plan_of(write: FileWrite) -> crate::Plan {
+        crate::Plan {
+            summary: "Add sql-formatter to the lock.".to_owned(),
+            steps: Vec::new(),
+            files: vec![write],
+            undoes: None,
+        }
     }
 
     #[test]

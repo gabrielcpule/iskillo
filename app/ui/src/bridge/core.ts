@@ -2,6 +2,7 @@
 // command in app/src-tauri/src/commands.rs. Components call these, never
 // `invoke` directly, so command names and argument shapes live in one place.
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import type { HarnessId } from "../harness";
 import type { CheckFailure, CheckResult, FileContents, ReadFailure } from "./safety";
 import type { ExplainFailure, Explanation } from "./safety";
@@ -321,23 +322,54 @@ export interface ActivityEntry {
 }
 
 /**
+ * Why a switch change wasn't made; nothing was written. "changed-outside":
+ * `file`, one of `harness`'s settings files, changed outside iskillo after
+ * the change was planned, and planning it again wasn't obviously safe.
+ */
+export type TurnFailure = { kind: "changed-outside"; harness: HarnessId | null; file: string } | { kind: "other"; message: string } | { kind: "desktop-only" };
+
+/**
  * Turns one skill on or off for one AI tool everywhere, through the core's
  * plan and safe-write pipeline. Resolves with the Activity entry (for Undo);
- * rejects with the core's reason, and nothing is changed.
+ * rejects with a {@link TurnFailure}, and nothing is changed.
  */
 export async function setSkillState(itemId: string, harness: HarnessId, on: boolean, project: string | null = null, sharing: Sharing | null = null): Promise<ActivityEntry> {
-  if (!inDesktopApp()) throw new Error("desktop only");
-  return invoke<ActivityEntry>("set_skill_state", { itemId, harness, on, ...(project ? { project } : {}), ...(sharing ? { sharing } : {}) });
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies TurnFailure;
+  try {
+    return await invoke<ActivityEntry>("set_skill_state", { itemId, harness, on, ...(project ? { project } : {}), ...(sharing ? { sharing } : {}) });
+  } catch (error) {
+    throw asFailure<TurnFailure>(error);
+  }
 }
 
 /**
  * "Use Everywhere setting": drops the project's own setting for one skill
  * in one AI tool. Resolves with the Activity entry (for Undo); rejects with
- * the core's reason, and nothing is changed.
+ * a {@link TurnFailure}, and nothing is changed.
  */
 export async function followEverywhere(itemId: string, harness: HarnessId, project: string): Promise<ActivityEntry> {
-  if (!inDesktopApp()) throw new Error("desktop only");
-  return invoke<ActivityEntry>("use_everywhere", { itemId, harness, project });
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies TurnFailure;
+  try {
+    return await invoke<ActivityEntry>("use_everywhere", { itemId, harness, project });
+  } catch (error) {
+    throw asFailure<TurnFailure>(error);
+  }
+}
+
+// --- Outside edits (the app's file watcher) ---------------------------------
+
+/** The event the app sends when an AI tool's settings or skills folders changed outside iskillo. */
+export const SETUP_CHANGED = "setup-changed";
+
+/**
+ * Calls `handler` each time the app notices an AI tool's settings, a skills
+ * folder or the skills library's lock changed outside iskillo (another
+ * installer, or a hand edit). Resolves with a function that stops listening.
+ * Outside the desktop app there's nothing to notice.
+ */
+export async function onSetupChanged(handler: () => void): Promise<() => void> {
+  if (!inDesktopApp()) return () => undefined;
+  return listen(SETUP_CHANGED, () => handler());
 }
 
 /** Every change iskillo made, newest first, or null outside the desktop app. */

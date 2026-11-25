@@ -54,11 +54,18 @@ pub(crate) struct Rule {
     effect: String,
 }
 
-/// The settings files that exist, in the order OpenCode reads them.
-pub(crate) fn settings_files(home: &Path) -> Vec<PathBuf> {
+/// Both places OpenCode reads settings from, whether or not they exist.
+pub(crate) fn every_settings_file(home: &Path) -> Vec<PathBuf> {
     FILES
         .iter()
         .map(|name| join(home, FOLDER).join(name))
+        .collect()
+}
+
+/// The settings files that exist, in the order OpenCode reads them.
+pub(crate) fn settings_files(home: &Path) -> Vec<PathBuf> {
+    every_settings_file(home)
+        .into_iter()
         .filter(|path| path.is_file())
         .collect()
 }
@@ -96,11 +103,16 @@ const NEW_PROJECT_FILE: &str = "opencode.json";
 /// They're committed with the Project, so they're Shared via git; OpenCode
 /// has no per-user Project file.
 pub(crate) fn project_settings_files(project: &Path) -> Vec<PathBuf> {
-    PROJECT_FILES
-        .iter()
-        .map(|rel| join(project, rel))
+    every_project_settings_file(project)
+        .into_iter()
         .filter(|path| path.is_file())
         .collect()
+}
+
+/// Every file OpenCode could read Project settings from, whether it exists
+/// or not.
+pub(crate) fn every_project_settings_file(project: &Path) -> Vec<PathBuf> {
+    PROJECT_FILES.iter().map(|rel| join(project, rel)).collect()
 }
 
 /// The Project file iskillo writes OpenCode's Project settings to: the last

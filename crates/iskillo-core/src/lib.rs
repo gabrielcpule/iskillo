@@ -29,6 +29,7 @@ mod source;
 pub mod stand_in;
 mod toml_doc;
 mod turn;
+mod watch;
 mod writes;
 
 pub use activity::{ActivityEntry, ActivityFile};
@@ -52,6 +53,7 @@ pub use safety::{CheckError, CheckedCopy, SafetyCheck, SafetyReport};
 pub use settings::{LoadedSettings, SETTINGS_FILE, Settings, SettingsError, SettingsProblem};
 pub use source::{ALLOWED_HOSTS, SourceClient, SourceError, is_allowed};
 pub use turn::TurnError;
+pub use watch::{WatchedKind, WatchedPath};
 pub use writes::WriteError;
 
 use std::path::Path;
@@ -115,6 +117,28 @@ impl Iskillo {
         )
     }
 
+    /// Every file and Skills folder the inventory reads, for every Harness,
+    /// plus the Library's lock file: what a front end watches so it can read
+    /// the inventory again when another tool or a person changes one. Paths
+    /// that don't exist yet are listed too; the home itself never is. Reads
+    /// nothing.
+    pub fn watched_paths(&self) -> Vec<WatchedPath> {
+        watch::watched_paths(
+            &self.environment.home,
+            self.environment.xdg_state_home.as_deref(),
+        )
+    }
+
+    /// Like [`Iskillo::watched_paths`], for the Project in `project`: Claude
+    /// Code's shared and Just-me settings, OpenCode's Project settings files
+    /// and each Harness's Project Skills folders. Paths that don't exist yet
+    /// are listed too; the Project folder itself never is. Reads nothing
+    /// beyond finding the repository root for Claude Code's Just-me file.
+    pub fn watched_paths_in(&self, project: &Path) -> Vec<WatchedPath> {
+        let project = dunce::canonicalize(project).unwrap_or_else(|_| project.to_path_buf());
+        watch::project_paths(&self.environment.home, &project, self.environment.platform)
+    }
+
     /// iskillo's own data folder, where backups and Activity live.
     pub fn data_dir(&self) -> &Path {
         &self.environment.data_dir
@@ -130,6 +154,30 @@ impl Iskillo {
         let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
         let now = clock::timestamp(self.environment.clock.now());
         writes::apply(&self.environment.data_dir, now, plan)
+    }
+
+    /// Applies `plan` like [`Iskillo::apply`]. When one of its files changed
+    /// after it was planned (another tool or a person edited it), plans the
+    /// change again with `replan` and applies that instead, but only when
+    /// that's obviously safe: the new plan makes exactly the same change to
+    /// the same keys, from the same values, so the outside edit was elsewhere
+    /// in the file and stays. Otherwise, or if planning again fails, returns
+    /// the [`WriteError::ChangedSincePlanned`] refusal and writes nothing.
+    /// Plans again at most once; never for an Undo plan.
+    pub fn apply_replanning<E>(
+        &self,
+        plan: &Plan,
+        replan: impl FnOnce(&Iskillo) -> Result<Plan, E>,
+    ) -> Result<ActivityEntry, WriteError> {
+        match self.apply(plan) {
+            Err(refused @ WriteError::ChangedSincePlanned { .. }) if plan.undoes.is_none() => {
+                match replan(self) {
+                    Ok(fresh) if fresh.same_change_as(plan) => self.apply(&fresh),
+                    _ => Err(refused),
+                }
+            }
+            applied => applied,
+        }
     }
 
     /// Every change iskillo made, newest first. Reads only.

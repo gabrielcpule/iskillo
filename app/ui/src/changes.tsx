@@ -2,9 +2,10 @@
 // or in one project), "Use Everywhere setting", and undoing an Activity
 // entry. Each goes through the core (plan, then the safe-write pipeline).
 // Afterwards `version` moves on so pages that show the setup or Activity read
-// it again, and a toast says what happened, with Undo.
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
-import { setSkillState, undoActivity, followEverywhere as followEverywhereSetting, type ActivityEntry, type Step } from "./bridge/core";
+// it again, and a toast says what happened, with Undo. `version` also moves
+// on when the app's file watcher notices an outside edit.
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { followEverywhere as followEverywhereSetting, onSetupChanged, setSkillState, undoActivity, type ActivityEntry, type Step, type TurnFailure } from "./bridge/core";
 import { copy } from "./copy";
 import type { HarnessId } from "./harness";
 
@@ -13,7 +14,7 @@ type NewToast = { kind: "changed"; entry: ActivityEntry } | { kind: "undone"; te
 export type ToastMessage = NewToast & { id: number };
 
 type Changes = {
-  /** Moves on after every change or undo. */
+  /** Moves on after every change or undo, and when the setup changed outside iskillo. */
   version: number;
   toast: ToastMessage | null;
   /**
@@ -51,8 +52,9 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
         setVersion((v) => v + 1);
         show({ kind: "changed", entry });
       } catch (error) {
+        // Read the setup again either way: after an outside edit, this shows its current state.
         setVersion((v) => v + 1);
-        show({ kind: "failed", text: copy.change.failed(reasonOf(error)) });
+        show({ kind: "failed", text: turnFailureWords(error as TurnFailure) });
       }
     },
     [show],
@@ -67,6 +69,21 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     (itemId, harness, project, from) => run(() => followEverywhereSetting(itemId, harness, project), from),
     [run],
   );
+
+  // The app's file watcher: another installer or a hand edit changed an AI
+  // tool's files, so pages that show the setup read it again, in place.
+  useEffect(() => {
+    let stop: (() => void) | null = null;
+    let current = true;
+    onSetupChanged(() => setVersion((v) => v + 1)).then(
+      (unlisten) => (current ? (stop = unlisten) : unlisten()),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+      stop?.();
+    };
+  }, []);
 
   const undo = useCallback<Changes["undo"]>(
     async (id, fromToast) => {
@@ -171,6 +188,18 @@ function undoneWords(steps: Step[]): string {
       return copy.change.undone(step.change.kind !== "turnOn", step.change.item, tool);
     })
     .join(" ");
+}
+
+/** Why a switch change wasn't made, for the toast. */
+function turnFailureWords(failure: TurnFailure): string {
+  switch (failure.kind) {
+    case "changed-outside":
+      return copy.change.changedOutside(failure.harness ? copy.harness[failure.harness] : null, failure.file);
+    case "other":
+      return copy.change.failed(failure.message);
+    case "desktop-only":
+      return copy.change.failed(copy.setup.outsideDesktopApp);
+  }
 }
 
 function reasonOf(error: unknown): string {

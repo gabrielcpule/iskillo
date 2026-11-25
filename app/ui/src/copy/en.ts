@@ -160,6 +160,9 @@ export const en = {
     sharedNote: "Shared via git: teammates get it once the project's files are committed.",
     opencodeSharedNote: "OpenCode has no Just me setting, so this is shared via git.",
     failed: (reason: string) => `Couldn't change that. ${reason}`,
+    // A file changed outside iskillo (another installer, a hand edit) after the change was planned.
+    changedOutside: (tool: string | null, file: string) =>
+      `${tool ? `${tool}'s settings` : file} changed outside iskillo, so nothing was written. Here's the current state. Try again if you still want the change.`,
     undoFailed: (reason: string) => `Couldn't undo that. ${reason}`,
   },
 
