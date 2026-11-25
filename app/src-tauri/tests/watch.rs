@@ -100,9 +100,16 @@ fn changes_to_files_iskillo_does_not_read_are_ignored() {
 fn reading_watched_files_is_not_a_change() {
     let home = FakeHome::machine();
     let iskillo = Iskillo::new(Environment::stand_in(home.path())).unwrap();
+    // The fixture's files were only just written. NTFS updates a new file's
+    // size and time in its folder lazily, on the first open, and Windows
+    // reports that as a change: the app's first read after an outside write
+    // may cost one extra refresh. What matters is that reading never sets
+    // off another, so the files have been read once already here.
+    let _ = iskillo.inventory(iskillo_core::Scope::Global);
     let (_watching, rx) = watch(&home);
 
     // What the app does after every notification: read the inventory again.
+    let _ = iskillo.inventory(iskillo_core::Scope::Global);
     let _ = iskillo.inventory(iskillo_core::Scope::Global);
 
     assert!(quiet(&rx), "reading must not set off another refresh");
