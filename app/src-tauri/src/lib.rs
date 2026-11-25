@@ -10,6 +10,7 @@ use tauri::{Emitter, Manager};
 pub mod checks;
 pub mod commands;
 pub mod explain;
+pub mod mcp;
 pub mod updates;
 pub mod watch;
 
@@ -60,6 +61,7 @@ pub fn run() {
             commands::explain_harness,
             commands::explain_check,
             commands::set_skill_state,
+            mcp::set_mcp_state,
             commands::list_activity,
             commands::undo_activity,
             commands::use_everywhere,

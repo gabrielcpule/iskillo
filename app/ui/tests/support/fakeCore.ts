@@ -3,6 +3,8 @@
 // Activity log in step the way the core does: set_skill_state flips a switch
 // (in a project, marking it the project's own setting) and adds an entry;
 // use_everywhere puts a project's switch back to its Everywhere state;
+// set_mcp_state does the same for an MCP server (refusing one managed
+// elsewhere or one its AI tool can't switch there, as the core does);
 // undo_activity reverses either and marks the entry undone. Entries are
 // shaped like the core's (see
 // a_switch_change_and_its_undo_reach_the_ui_in_the_shape_bridge_core_ts_expects
@@ -57,10 +59,10 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
   await page.addInitScript(
     ({ options, inventory, settings, codexConfig, opencodeSettings }) => {
       type Setting = { everywhere: string; setHere: string | null; switch: { kind: string; sharing?: string } };
-      type HEntry = { harness: string; state: string; placement: string; project?: Setting };
+      type HEntry = { harness: string; state: string; placement?: string; managedBy?: unknown; notPossible?: string | null; project?: Setting };
       type Item = { id: string; name: string; harnesses: HEntry[] };
       type Group = { items: Item[]; counts: { harness: string; on: number; of: number }[] };
-      type Inv = { skills: Group[] };
+      type Inv = { skills: Group[]; mcpServers?: Group[] };
       type Project = { name: string; folder: { path: string; shown: string }; foundIn: string[]; lastUsed: number | null; pinned: boolean; worktrees: unknown[] };
       type Projects = { projects: Project[]; missing: unknown[] };
       type Step = { harness: string; change: { kind: string; item: string }; project?: { path: string } };
@@ -79,14 +81,14 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
       w.__calls = calls;
       const inventoryAt = (where: string | null) => (where ? state.projectInventories[where] : state.inventory);
       const findItem = (inv: Inv | undefined, match: (item: Item) => boolean) => {
-        for (const group of inv?.skills ?? []) for (const item of group.items) if (match(item)) return { group, item };
+        for (const group of [...(inv?.skills ?? []), ...(inv?.mcpServers ?? [])]) for (const item of group.items) if (match(item)) return { group, item };
         return null;
       };
       const setState = (group: Group, item: Item, harness: string, on: boolean) => {
         const h = item.harnesses.find((e) => e.harness === harness)!;
         h.state = on ? "on" : "off";
         const c = group.counts.find((x) => x.harness === harness)!;
-        c.on = group.items.filter((i) => i.harnesses.some((e) => e.harness === harness && e.placement !== "managedElsewhere" && e.state === "on")).length;
+        c.on = group.items.filter((i) => i.harnesses.some((e) => e.harness === harness && e.placement !== "managedElsewhere" && !e.managedBy && e.state === "on")).length;
       };
       const later = <T,>(value: () => T, ms = 0) => new Promise<T>((resolve, reject) => setTimeout(() => {
         try {
@@ -209,6 +211,26 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
               if (where && h.project) {
                 if (h.project.switch.kind !== "saves") throw `${tools[harness as "claude"].name} can't turn ${found.item.name} on or off for one project`;
                 sharing = typeof args.sharing === "string" ? args.sharing : (h.project.switch.sharing ?? null);
+                h.project.setHere = (on ? "on" : "off") === h.project.everywhere ? null : sharing;
+              }
+              setState(found.group, found.item, harness, on);
+              return record(harness, on ? "turnOn" : "turnOff", found.item.name, where, sharing, restore);
+            }, options.delayMs ?? 0);
+          }
+          if (cmd === "set_mcp_state") {
+            if (options.refuseTurn) return Promise.reject(options.refuseTurn);
+            return later(() => {
+              const found = findItem(inventoryAt(where), (i) => i.id === args.itemId);
+              if (!found) throw { kind: "other", message: `there's no MCP server ${String(args.itemId)}` };
+              const on = Boolean(args.on);
+              const harness = String(args.harness);
+              const h = found.item.harnesses.find((e) => e.harness === harness)!;
+              if (h.managedBy) throw { kind: "other", message: `${found.item.name} is managed elsewhere` };
+              if (h.notPossible) throw { kind: "other", message: `${tools[harness as "claude"].name} can't turn ${found.item.name} on or off here` };
+              const restore: Restore = { where, itemId: found.item.id, harness, state: h.state, setHere: h.project?.setHere ?? null };
+              let sharing: string | null = null;
+              if (where && h.project) {
+                sharing = h.project.switch.sharing ?? null;
                 h.project.setHere = (on ? "on" : "off") === h.project.everywhere ? null : sharing;
               }
               setState(found.group, found.item, harness, on);

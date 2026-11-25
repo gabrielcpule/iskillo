@@ -91,6 +91,8 @@ pub struct Inventory {
     pub harnesses: Vec<Harness>,
     /// Skills, one group per Source, in the order they're shown.
     pub skills: Vec<SourceGroup>,
+    /// MCP Servers, one group per place they're defined (see [`crate::mcp`]).
+    pub mcp_servers: Vec<crate::mcp::McpGroup>,
     /// Things that couldn't be read, such as a link to a folder that's gone.
     /// Reported, never fatal.
     pub problems: Vec<Problem>,
@@ -350,6 +352,7 @@ pub(crate) fn build(paths: &Paths<'_>, scope: Scope) -> Inventory {
         scope,
         harnesses,
         skills,
+        mcp_servers: Vec::new(),
         problems,
         seen_twice,
     }
