@@ -19,6 +19,9 @@ pub fn run() {
             commands::list_inventory,
             commands::explain_harness,
             commands::explain_check,
+            commands::set_skill_state,
+            commands::list_activity,
+            commands::undo_activity,
         ])
         .run(tauri::generate_context!())
         .expect("iskillo couldn't start its window");

@@ -5,8 +5,8 @@
 use crate::checks::{CheckFailure, CheckResult, Checks, ReadFailure};
 use crate::explain::{self, ExplainFailure};
 use iskillo_core::safety::FileContents;
+use iskillo_core::{ActivityEntry, Explanation, Harness};
 use iskillo_core::{Detection, Environment, Inventory, Iskillo, Scope};
-use iskillo_core::{Explanation, Harness};
 use std::sync::Arc;
 use tauri::State;
 
@@ -152,6 +152,53 @@ fn inventory_of(iskillo: &Iskillo) -> Inventory {
     iskillo.inventory(Scope::Global)
 }
 
+/// Turns one Skill (by inventory id) on or off for one AI tool everywhere:
+/// plans the change, then applies exactly that plan through the core's
+/// safe-write pipeline. Returns the Activity entry, for the toast's Undo.
+#[tauri::command]
+pub async fn set_skill_state(
+    item_id: String,
+    harness: Harness,
+    on: bool,
+    state: State<'_, AppState>,
+) -> Result<ActivityEntry, String> {
+    let iskillo = state.iskillo.clone()?;
+    tauri::async_runtime::spawn_blocking(move || turn(&iskillo, &item_id, harness, on))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn turn(
+    iskillo: &Iskillo,
+    item_id: &str,
+    harness: Harness,
+    on: bool,
+) -> Result<ActivityEntry, String> {
+    let plan = iskillo
+        .plan_turn(item_id, harness, Scope::Global, on)
+        .map_err(|e| e.to_string())?;
+    iskillo.apply(&plan).map_err(|e| e.to_string())
+}
+
+/// Every change iskillo made, newest first (see `Iskillo::activity`).
+#[tauri::command]
+pub async fn list_activity(state: State<'_, AppState>) -> Result<Vec<ActivityEntry>, String> {
+    let iskillo = state.iskillo.clone()?;
+    tauri::async_runtime::spawn_blocking(move || iskillo.activity().map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Undoes one Activity entry and only that change (see `Iskillo::undo`).
+/// Returns the entry, now marked undone, or why it was refused.
+#[tauri::command]
+pub async fn undo_activity(id: u64, state: State<'_, AppState>) -> Result<ActivityEntry, String> {
+    let iskillo = state.iskillo.clone()?;
+    tauri::async_runtime::spawn_blocking(move || iskillo.undo(id).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,5 +325,66 @@ mod tests {
                 }],
             })
         );
+    }
+
+    #[test]
+    fn a_switch_change_and_its_undo_reach_the_ui_in_the_shape_bridge_core_ts_expects() {
+        let home = FakeHome::empty();
+        home.write(
+            ".claude/skills/chart-maker/SKILL.md",
+            "---\nname: chart-maker\ndescription: Turn a table into a chart.\n---\n",
+        );
+        let original = "{\n  \"skillOverrides\": {\n    \"chart-maker\": \"off\"\n  }\n}\n";
+        home.write(".claude/settings.json", original);
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+
+        let entry =
+            turn(&iskillo, "folder/chart-maker", Harness::ClaudeCode, true).expect("turns on");
+        let sent = serde_json::to_value(&entry).expect("serializes");
+
+        let sep = std::path::MAIN_SEPARATOR;
+        let settings = json!({
+            "path": home.join(".claude/settings.json"),
+            "shown": format!("~{sep}.claude{sep}settings.json"),
+        });
+        assert_eq!(
+            sent,
+            json!({
+                "id": 1,
+                "at": "2026-11-25T00:00:00Z",
+                "summary": "Turn on chart-maker in Claude Code everywhere.",
+                "steps": [{
+                    "harness": "claude",
+                    "change": { "kind": "turnOn", "item": "chart-maker" },
+                    "file": settings,
+                    "sharing": null,
+                }],
+                "files": [{
+                    "file": settings,
+                    "format": "json",
+                    "edits": [{
+                        "path": ["skillOverrides", "chart-maker"],
+                        "before": "off",
+                        "after": null,
+                        "index": 0,
+                    }],
+                    "backup": "backups/1/0-settings.json.before",
+                    "written": "backups/1/0-settings.json.after",
+                }],
+                "undoneAt": null,
+            })
+        );
+
+        let undone = iskillo.undo(entry.id).expect("undoes");
+        assert_eq!(
+            serde_json::to_value(&undone).unwrap()["undoneAt"],
+            "2026-11-25T00:00:00Z"
+        );
+        assert_eq!(
+            std::fs::read_to_string(home.join(".claude/settings.json")).unwrap(),
+            original
+        );
+        let refused = turn(&iskillo, "folder/no-such", Harness::ClaudeCode, false);
+        assert_eq!(refused, Err("there's no skill folder/no-such".to_owned()));
     }
 }
