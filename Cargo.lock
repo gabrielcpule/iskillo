@@ -1676,6 +1676,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "iskillo-core",
+ "iskillo-testkit",
 ]
 
 [[package]]

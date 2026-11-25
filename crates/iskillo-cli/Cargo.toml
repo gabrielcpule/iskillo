@@ -14,3 +14,6 @@ path = "src/main.rs"
 [dependencies]
 clap = { version = "4.6.10", features = ["derive"] }
 iskillo-core.workspace = true
+
+[dev-dependencies]
+iskillo-testkit.workspace = true
