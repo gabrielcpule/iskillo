@@ -26,15 +26,23 @@ pub(crate) fn done(step: &Step) -> String {
     let (verb, item) = match &step.change {
         Change::TurnOn { item } => ("Turned on", item),
         Change::TurnOff { item } => ("Turned off", item),
+        Change::UseEverywhere { item } => ("Set back to the Everywhere setting:", item),
+        Change::SetForProject { item } => ("Put back the project's own setting for", item),
     };
     format!("{verb} {item} in {} {}.", step.harness, where_(step))
 }
 
-fn where_(step: &Step) -> &'static str {
+fn where_(step: &Step) -> String {
+    let project = step
+        .project
+        .as_ref()
+        .and_then(|p| p.path.file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "this project".to_owned());
     match step.sharing {
-        None => "everywhere",
-        Some(iskillo_core::Sharing::JustMe) => "for this project (just me)",
-        Some(iskillo_core::Sharing::SharedViaGit) => "for this project (shared via git)",
+        None => "everywhere".to_owned(),
+        Some(iskillo_core::Sharing::JustMe) => format!("in {project} (just me)"),
+        Some(iskillo_core::Sharing::SharedViaGit) => format!("in {project} (shared via git)"),
     }
 }
 
@@ -59,6 +67,23 @@ pub(crate) fn applied(out: &mut dyn Write, entry: &ActivityEntry) -> io::Result<
     }
     for file in &entry.files {
         writeln!(out, "  Changed {} (backed up first)", file.file.shown)?;
+    }
+    if let Some(step) = entry
+        .steps
+        .iter()
+        .find(|s| s.sharing == Some(iskillo_core::Sharing::SharedViaGit))
+    {
+        if step.harness == Harness::OpenCode {
+            writeln!(
+                out,
+                "OpenCode has no Just me setting for a project, so this is saved in the project's own files."
+            )?;
+        }
+        writeln!(
+            out,
+            "Shared via git: teammates get this once {} is committed.",
+            step.file.shown
+        )?;
     }
     let mut harnesses: Vec<Harness> = entry.steps.iter().map(|s| s.harness).collect();
     harnesses.dedup();

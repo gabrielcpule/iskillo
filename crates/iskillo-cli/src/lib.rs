@@ -6,13 +6,15 @@
 
 mod activity;
 mod list;
+mod projects;
 mod render;
 mod tools;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use iskillo_core::{Environment, Error, Harness, Iskillo, Scope};
+use iskillo_core::{Environment, Error, Harness, Iskillo, Scope, Sharing};
 use std::ffi::OsString;
 use std::io::Write;
+use std::path::{Path, PathBuf};
 
 #[derive(Parser)]
 #[command(name = "iskillo", version = iskillo_core::VERSION, about)]
@@ -34,20 +36,34 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// List the Skills each AI tool loads everywhere, grouped by where they
-    /// came from, with whether each is on. Reads only; changes nothing.
+    /// List the Skills each AI tool loads everywhere (or in one project),
+    /// grouped by where they came from, with whether each is on. Reads only;
+    /// changes nothing.
     List {
         /// Print the inventory as JSON.
+        #[arg(long)]
+        json: bool,
+        /// List what each AI tool loads in this project folder instead, and
+        /// which settings are the project's own.
+        #[arg(long, value_name = "PATH")]
+        project: Option<PathBuf>,
+    },
+    /// List your projects: the folders Claude Code, Codex and OpenCode were
+    /// used in, plus the ones you added, most recent first. Reads only.
+    Projects {
+        /// Print the projects as JSON.
         #[arg(long)]
         json: bool,
     },
     /// List the AI tools on this computer: each one's version and where its
     /// settings live, or how to install it. Reads only; changes nothing.
     Tools,
-    /// Turn a skill off everywhere, with the AI tool's own off switch. Backs
-    /// the settings file up first; never deletes anything.
+    /// Turn a skill off everywhere (or in one project), with the AI tool's
+    /// own off switch. Backs the settings file up first; never deletes
+    /// anything.
     Off(Turn),
-    /// Turn a skill back on everywhere. Backs the settings file up first.
+    /// Turn a skill back on everywhere (or in one project). Backs the
+    /// settings file up first.
     On(Turn),
     /// List every change iskillo made, newest first, with its files.
     Activity {
@@ -69,6 +85,15 @@ struct Turn {
     /// The AI tool to change.
     #[arg(long, value_enum, default_value = "claude")]
     tool: Tool,
+    /// Change it only in this project folder. Saved just for you where the
+    /// AI tool can (Claude Code); OpenCode's project settings are shared via
+    /// git.
+    #[arg(long, value_name = "PATH")]
+    project: Option<PathBuf>,
+    /// With --project: save it in the project's own files, so teammates get
+    /// it through git.
+    #[arg(long, requires = "project")]
+    shared: bool,
     /// Show what would change, and change nothing.
     #[arg(long)]
     dry_run: bool,
@@ -147,8 +172,19 @@ where
             Ok(entry) => finish(activity::undone(out, &entry), err),
             Err(e) => fail(err, e),
         },
-        Command::List { json } => {
-            let inventory = iskillo.inventory(Scope::Global);
+        Command::Projects { json } => {
+            let found = iskillo.projects();
+            let written = if json {
+                serde_json::to_string_pretty(&found)
+                    .map_err(std::io::Error::other)
+                    .and_then(|text| writeln!(out, "{text}"))
+            } else {
+                projects::render(out, &found)
+            };
+            finish(written, err)
+        }
+        Command::List { json, project } => {
+            let inventory = iskillo.inventory(scope_of(project.as_deref()));
             let written = if json {
                 serde_json::to_string_pretty(&inventory)
                     .map_err(std::io::Error::other)
@@ -205,7 +241,19 @@ fn turn_skill(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> i32 {
-    let plan = match iskillo.plan_turn(&turn.skill, turn.tool.into(), Scope::Global, on) {
+    let scope = scope_of(turn.project.as_deref());
+    let planned = if turn.shared {
+        iskillo.plan_turn_as(
+            &turn.skill,
+            turn.tool.into(),
+            scope,
+            on,
+            Sharing::SharedViaGit,
+        )
+    } else {
+        iskillo.plan_turn(&turn.skill, turn.tool.into(), scope, on)
+    };
+    let plan = match planned {
         Ok(plan) => plan,
         Err(e) => return fail(err, e),
     };
@@ -215,6 +263,16 @@ fn turn_skill(
     match iskillo.apply(&plan) {
         Ok(entry) => finish(activity::applied(out, &entry), err),
         Err(e) => fail(err, e),
+    }
+}
+
+/// Everywhere, or the project in `folder` (relative to where iskillo runs).
+fn scope_of(folder: Option<&Path>) -> Scope {
+    match folder {
+        None => Scope::Global,
+        Some(folder) => {
+            Scope::Project(std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf()))
+        }
     }
 }
 

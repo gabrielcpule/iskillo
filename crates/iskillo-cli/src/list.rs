@@ -1,8 +1,8 @@
 //! The inventory `iskillo list` prints, as readable text: one block per
 //! Source group with "x of y on" per AI tool, then each Skill's state.
 
-use iskillo_core::Inventory;
 use iskillo_core::inventory::{GroupCount, Placement, Problem, Source, SourceGroup, State};
+use iskillo_core::{Inventory, Scope, Sharing};
 use std::io::{self, Write};
 
 /// Width of the name column, so states line up.
@@ -19,7 +19,23 @@ pub(crate) fn render(out: &mut dyn Write, inventory: &Inventory) -> io::Result<(
             .collect();
         padded.join("  ").trim_end().to_owned()
     };
-    row(out, "Skills, everywhere", &tools.join("  "))?;
+    let heading = match &inventory.scope {
+        Scope::Project(folder) => format!(
+            "Skills in {}",
+            folder
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| folder.display().to_string())
+        ),
+        _ => "Skills, everywhere".to_owned(),
+    };
+    row(out, &heading, &tools.join("  "))?;
+    if matches!(inventory.scope, Scope::Project(_)) {
+        writeln!(
+            out,
+            "A plain on or off follows your Everywhere setting; this project's own settings say who they reach."
+        )?;
+    }
     for group in &inventory.skills {
         writeln!(out)?;
         let title = match &group.place {
@@ -36,15 +52,21 @@ pub(crate) fn render(out: &mut dyn Write, inventory: &Inventory) -> io::Result<(
                 .harnesses
                 .iter()
                 .map(|&harness| match item.entry(harness) {
-                    Some(entry) => match (entry.state, entry.placement) {
-                        (State::On, Placement::ManagedElsewhere) => "on (managed elsewhere)",
-                        (State::Off, Placement::ManagedElsewhere) => "off (managed elsewhere)",
-                        (State::On, _) => "on",
-                        (State::Off, _) => "off",
-                    },
-                    None => "-",
+                    Some(entry) => {
+                        let state = match (entry.state, entry.placement) {
+                            (State::On, Placement::ManagedElsewhere) => "on (managed elsewhere)",
+                            (State::Off, Placement::ManagedElsewhere) => "off (managed elsewhere)",
+                            (State::On, _) => "on",
+                            (State::Off, _) => "off",
+                        };
+                        match entry.project.as_ref().and_then(|p| p.set_here) {
+                            Some(Sharing::JustMe) => format!("{state} (just me)"),
+                            Some(Sharing::SharedViaGit) => format!("{state} (shared via git)"),
+                            None => state.to_owned(),
+                        }
+                    }
+                    None => "-".to_owned(),
                 })
-                .map(str::to_owned)
                 .collect();
             row(out, &format!("  {}", item.name), &columns(states))?;
         }
@@ -111,6 +133,7 @@ fn label(group: &SourceGroup) -> String {
         Source::Library => "Skills library, origin unknown".to_owned(),
         Source::Orchestra => "Orchestra".to_owned(),
         Source::Folder => "Folders you added".to_owned(),
+        Source::Project => "This project's own skills".to_owned(),
         Source::Plugin { plugin, .. } => format!("{plugin} plugin"),
     }
 }
