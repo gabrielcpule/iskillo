@@ -120,7 +120,13 @@ fn a_saved_choice_of_an_ai_tool_explain_this_cant_use_falls_back_to_automatic() 
         },
         "the rest of the file still counts"
     );
-    assert!(loaded.problem.expect("reported").reason.contains("OpenCode"));
+    assert!(
+        loaded
+            .problem
+            .expect("reported")
+            .reason
+            .contains("OpenCode")
+    );
 }
 
 #[test]
@@ -190,10 +196,9 @@ fn settings_live_in_the_data_folder_the_environment_names_and_nowhere_in_the_hom
         })
         .unwrap();
 
-    let saved: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(data_folder.join("settings.json")).unwrap(),
-    )
-    .unwrap();
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(data_folder.join("settings.json")).unwrap())
+            .unwrap();
     assert_eq!(
         saved,
         serde_json::json!({ "explainHarness": "claude", "checkForUpdates": false })

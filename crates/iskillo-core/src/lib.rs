@@ -38,7 +38,7 @@ pub use inventory::{Inventory, Scope};
 pub use process_runner::ProcessHarnessRunner;
 pub use safety::{CheckError, CheckedCopy, SafetyCheck, SafetyReport};
 pub use settings::{LoadedSettings, SETTINGS_FILE, Settings, SettingsError, SettingsProblem};
-pub use source::{SourceClient, SourceError};
+pub use source::{ALLOWED_HOSTS, SourceClient, SourceError, is_allowed};
 
 use std::path::Path;
 
