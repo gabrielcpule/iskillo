@@ -15,6 +15,7 @@ cargo test                                    # every test, all crates
 cargo clippy --all-targets -- -D warnings     # lint; CI fails on warnings
 cargo fmt --all                               # format; CI checks it
 cargo run -p iskillo-cli -- --version         # the developer CLI
+cargo run -p iskillo-cli -- check <github-url> # Safety Check a repo (--json too); fetches the exact commit, runs nothing; rules in crates/iskillo-core/rules/safety/
 ```
 
 Crates (`crates/`):
