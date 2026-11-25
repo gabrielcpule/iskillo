@@ -88,6 +88,8 @@ export const en = {
     useEverywhereLabel: (item: string, tool: string) => `Use Everywhere setting for ${item} in ${tool}`,
     notPossible: {
       codexSwitchesAreEverywhere: (tool: string) => `${tool} can't turn this on or off for one project; it follows Everywhere`,
+      codexProjectNotTrusted: (tool: string) => `${tool} only reads this project's settings once you trust the project in ${tool}`,
+      codexRemotePlugin: (tool: string) => `Installed from your ChatGPT account, which turns it on and off in ${tool}`,
     },
     tabsLabel: "Kinds of things",
     tabs: {
@@ -145,6 +147,48 @@ export const en = {
     codex: "Restart Codex to pick this up.",
     // OpenCode's background service holds its settings until they're reloaded.
     opencode: "Takes effect once OpenCode reloads its settings: run opencode reload.",
+  },
+
+  // When a plugin change reaches each AI tool.
+  pluginTakesEffect: {
+    // https://code.claude.com/docs/en/plugins/loading
+    claude: "Takes effect in new Claude Code sessions, or after /reload-plugins.",
+    codex: "Restart Codex to pick this up.",
+    opencode: "Restart OpenCode to pick this up.",
+  },
+
+  // The Plugins tab in My setup.
+  plugins: {
+    loading: "Reading your plugins…",
+    outsideDesktopApp: "Your plugins show when iskillo runs as the desktop app.",
+    failed: (reason: string) => `Couldn't read your plugins: ${reason}`,
+    empty: "No plugins found. Plugins you add in Claude Code, Codex or OpenCode show up here.",
+    hint: "Turning a plugin off uses the AI tool's own switch. Nothing is uninstalled, and you can undo it in Activity.",
+    hooksNotice: "Some plugins run commands (hooks) when they're on. iskillo shows hooks but doesn't manage them yet.",
+    group: (marketplace: string) => marketplace,
+    groupDetail: (tool: string) => `${tool} plugins`,
+    groupItems: (n: number) => `${n} ${n === 1 ? "plugin" : "plugins"}`,
+    marketplaces: {
+      npm: "npm packages",
+      files: "Plugin files",
+    } as Record<string, string>,
+    version: (version: string) => `v${version}`,
+    parts: {
+      skills: (n: number) => `${n} ${n === 1 ? "skill" : "skills"}`,
+      mcpServers: (n: number) => `${n} ${n === 1 ? "MCP server" : "MCP servers"}`,
+      commands: (n: number) => `${n} ${n === 1 ? "command" : "commands"}`,
+      agents: (n: number) => `${n} ${n === 1 ? "agent" : "agents"}`,
+      hooks: (n: number) => `${n} ${n === 1 ? "hook" : "hooks"}`,
+    },
+    nothingListed: "No skills, servers or commands",
+    hooks: (events: string) => `Runs commands on ${events} · managed outside iskillo`,
+    opencodeCode: "Code that runs inside OpenCode",
+    installedFor: (project: string) => `Installed for ${project} only`,
+    installedJustMe: (project: string) => `Installed just for you in ${project}`,
+    noSwitch: {
+      codexRemotePlugin: "Managed elsewhere: your ChatGPT account turns it on and off",
+    },
+    otherTool: (tool: string, owner: string) => `A ${owner} plugin; ${tool} doesn't load it`,
   },
 
   // What a change did, in the past tense, for the toast and Activity.

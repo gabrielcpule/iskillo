@@ -284,7 +284,7 @@ function Cell({ item, harness, entry, onTurn, onFollowEverywhere, busy }: { item
 }
 
 /** Just me (a person) or Shared via git (a branching graph). Decorative: the tag's words carry the meaning. */
-function SharingIcon({ sharing }: { sharing: "justMe" | "sharedViaGit" }) {
+export function SharingIcon({ sharing }: { sharing: "justMe" | "sharedViaGit" }) {
   return sharing === "sharedViaGit" ? (
     <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
       <circle cx="3" cy="3" r="1.6" />
@@ -300,7 +300,7 @@ function SharingIcon({ sharing }: { sharing: "justMe" | "sharedViaGit" }) {
   );
 }
 
-function SwitchFace({ on }: { on: boolean }) {
+export function SwitchFace({ on }: { on: boolean }) {
   return (
     <>
       <span className="switch-track">

@@ -77,7 +77,7 @@ export type ItemState = "on" | "off";
 export type Placement = "native" | "linked" | "ownFolder" | "managedElsewhere";
 
 /** Why an AI tool can't turn an item on or off for one project (worded by copy.setup.notPossible). */
-export type NotPossible = "codexSwitchesAreEverywhere";
+export type NotPossible = "codexSwitchesAreEverywhere" | "codexProjectNotTrusted" | "codexRemotePlugin";
 
 /** How a switch in a project saves for one AI tool, or why there's none. */
 export type ProjectSwitch = { kind: "saves"; sharing: Sharing; choices: Sharing[] } | { kind: "notPossible"; reason: NotPossible };
@@ -294,6 +294,8 @@ export interface Step {
   sharing: Sharing | null;
   /** The project the change is for; absent for a change everywhere. */
   project?: ShownPath | null;
+  /** What kind of item it changes; absent for a skill. */
+  kind?: "skill" | "plugin";
 }
 
 /** A file an Activity entry wrote. */
@@ -351,6 +353,87 @@ export async function followEverywhere(itemId: string, harness: HarnessId, proje
   if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies TurnFailure;
   try {
     return await invoke<ActivityEntry>("use_everywhere", { itemId, harness, project });
+  } catch (error) {
+    throw asFailure<TurnFailure>(error);
+  }
+}
+
+// --- Plugins (list_plugins, set_plugin_state; app/src-tauri/src/plugins.rs) ---
+
+/** How many of each part a plugin brings. */
+export interface PluginContents {
+  skills: number;
+  mcpServers: number;
+  commands: number;
+  agents: number;
+  /** Hook commands the AI tool runs on some event. */
+  hooks: number;
+}
+
+/** Who a plugin was installed for. */
+export type PluginInstalled = { kind: "user" } | { kind: "project"; project: ShownPath } | { kind: "local"; project: ShownPath };
+
+/** Why a plugin can't be turned on or off here (worded by copy.plugins.noSwitch). */
+export type PluginNoSwitch = "codexRemotePlugin";
+
+/** One installed plugin of one AI tool. */
+export interface Plugin {
+  /** `<tool>:<key>`, like "claude:commit-helper@acme-tools". */
+  id: string;
+  /** The AI tool's own name for it (`name@marketplace`, or an OpenCode package or file). */
+  key: string;
+  name: string;
+  marketplace: string;
+  harness: HarnessId;
+  description: string | null;
+  version: string | null;
+  folder: ShownPath | null;
+  contents: PluginContents;
+  /** The events its hooks run commands on. */
+  hookEvents: string[];
+  /** Whether it runs commands or code of its own when it's on. */
+  runsCode: boolean;
+  state: ItemState;
+  installed: PluginInstalled;
+  /** Why it has no switch here; null when it has one. */
+  noSwitch: PluginNoSwitch | null;
+  /** Only in a project's list. */
+  project?: ProjectSetting;
+}
+
+/** One AI tool's plugins from one marketplace. */
+export interface PluginGroup {
+  id: string;
+  harness: HarnessId;
+  marketplace: string;
+  /** Where the marketplace comes from (owner/repo, a URL or a folder), when known. */
+  repository: string | null;
+  plugins: Plugin[];
+  counts: GroupCount[];
+}
+
+export interface Plugins {
+  scope: Scope;
+  harnesses: HarnessId[];
+  groups: PluginGroup[];
+  problems: InventoryProblem[];
+}
+
+/** Each AI tool's plugins everywhere, or in the project in `project`, or null outside the desktop app. */
+export async function listPlugins(project: string | null = null): Promise<Plugins | null> {
+  if (!inDesktopApp()) return null;
+  return invoke<Plugins>("list_plugins", project ? { project } : {});
+}
+
+/**
+ * Turns one plugin (by id) on or off for one AI tool with that tool's own
+ * switch, everywhere or in the project in `project`. Resolves with the
+ * Activity entry (for Undo); rejects with a {@link TurnFailure}.
+ */
+export async function setPluginState(pluginId: string, harness: HarnessId, on: boolean, project: string | null = null, sharing: Sharing | null = null): Promise<ActivityEntry> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies TurnFailure;
+  try {
+    return await invoke<ActivityEntry>("set_plugin_state", { pluginId, harness, on, ...(project ? { project } : {}), ...(sharing ? { sharing } : {}) });
   } catch (error) {
     throw asFailure<TurnFailure>(error);
   }

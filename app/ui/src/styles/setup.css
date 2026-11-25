@@ -136,3 +136,6 @@
   .setup-c-h { width: 150px; }
   .setup-c-note { width: 160px; }
 }
+
+/* Plugins: a hook runs commands, so its note stands out (words carry it; colour only helps). */
+.pill-note.pill-warn { color: var(--amber); font-weight: 600; }

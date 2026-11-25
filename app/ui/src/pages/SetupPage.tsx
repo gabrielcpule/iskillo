@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { listInventory, listProjects, pinProject, type Inventory, type Project, type Projects } from "../bridge/core";
 import { useChanges } from "../changes";
 import { InventoryTable, switchKey, type OnFollowEverywhere, type OnTurn } from "../components/InventoryTable";
+import { PluginsPanel } from "../components/PluginsTable";
 import { copy } from "../copy";
 import { AddProjectDialog } from "../dialogs/AddProjectDialog";
 import { NotBuiltYet, PageFrame } from "../shell/PageFrame";
@@ -35,6 +36,7 @@ export function SetupPage() {
   const [tab, setTab] = useState<Tab>("skills");
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [adding, setAdding] = useState(false);
+  const [pluginCount, setPluginCount] = useState<number | null>(null);
   const busy = (key: string, change: Promise<void>) => {
     setPending((now) => new Set(now).add(key));
     void change.finally(() =>
@@ -143,10 +145,12 @@ export function SetupPage() {
             )}
           </header>
 
-          <Tabs current={tab} onChange={setTab} skillCount={skillCount} />
+          <Tabs current={tab} onChange={setTab} skillCount={skillCount} pluginCount={pluginCount} />
 
           <div role="tabpanel" id={`setup-panel-${tab}`} aria-labelledby={`setup-tab-${tab}`} className="setup-panel">
-            {tab !== "skills" ? (
+            {tab === "plugins" ? (
+              <PluginsPanel project={project} onCount={setPluginCount} />
+            ) : tab !== "skills" ? (
               <NotBuiltYet />
             ) : (
               <>
@@ -194,7 +198,7 @@ function PinIcon() {
 }
 
 /** Tabs per kind of item, with arrow-key movement between them. */
-function Tabs({ current, onChange, skillCount }: { current: Tab; onChange: (tab: Tab) => void; skillCount: number | null }) {
+function Tabs({ current, onChange, skillCount, pluginCount }: { current: Tab; onChange: (tab: Tab) => void; skillCount: number | null; pluginCount?: number | null }) {
   const refs = useRef<Record<Tab, HTMLButtonElement | null>>({ skills: null, mcp: null, plugins: null, bundles: null });
   const onKeyDown = (event: KeyboardEvent) => {
     const at = TABS.indexOf(current);
@@ -228,6 +232,7 @@ function Tabs({ current, onChange, skillCount }: { current: Tab; onChange: (tab:
         >
           {copy.setup.tabs[tab]}
           {tab === "skills" && skillCount !== null && <span className="count">{skillCount}</span>}
+          {tab === "plugins" && pluginCount != null && <span className="count">{pluginCount}</span>}
         </button>
       ))}
     </div>
