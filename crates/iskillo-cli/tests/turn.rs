@@ -68,6 +68,39 @@ fn on_turns_a_skill_back_on() {
 }
 
 #[test]
+fn tool_codex_turns_a_skill_off_and_on_in_config_toml() {
+    let home = FakeHome::machine();
+    let config = || fs::read_to_string(home.join(".codex/config.toml")).expect("config.toml");
+    let original = config();
+    let claude_settings = settings(&home);
+
+    let stdout = ok(&home, &["off", "release-notes", "--tool", "codex"]);
+
+    assert!(
+        stdout.starts_with("Turned off release-notes in Codex everywhere."),
+        "{stdout}"
+    );
+    assert!(stdout.contains("config.toml"), "{stdout}");
+    assert!(
+        stdout.contains("Restart Codex to pick this up."),
+        "{stdout}"
+    );
+    assert!(config().starts_with(&original), "{}", config());
+    assert!(config().contains("release-notes"), "{}", config());
+    assert_eq!(settings(&home), claude_settings);
+
+    ok(&home, &["on", "release-notes", "--tool", "codex"]);
+    assert_eq!(config(), original);
+
+    let (code, _, stderr) = iskillo(&home, &["off", "csv-wrangler", "--tool", "codex"]);
+    assert_eq!(code, 1);
+    assert!(
+        stderr.contains("Codex doesn't load csv-wrangler"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn dry_run_shows_the_plan_and_changes_nothing() {
     let home = FakeHome::machine();
     let before = settings(&home);

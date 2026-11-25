@@ -4,10 +4,14 @@
 use iskillo_core::{ActivityEntry, Change, Harness, Plan, Step};
 use std::io::{self, Write};
 
-/// When a change reaches each Harness (Claude Code reads its settings when a
-/// session starts).
+/// When a change reaches each Harness: Claude Code reads its settings when a
+/// session starts; Codex's docs say "Restart Codex after changing the
+/// configuration" (https://learn.chatgpt.com/docs/build-skills).
 pub(crate) fn takes_effect(harness: Harness) -> String {
-    format!("Takes effect in new {harness} sessions.")
+    match harness {
+        Harness::Codex => "Restart Codex to pick this up.".to_owned(),
+        _ => format!("Takes effect in new {harness} sessions."),
+    }
 }
 
 /// A step in the past tense: "Turned off chart-maker in Claude Code
