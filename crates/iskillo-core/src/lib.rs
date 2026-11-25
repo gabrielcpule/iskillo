@@ -28,6 +28,7 @@ mod source;
 pub mod stand_in;
 mod toml_doc;
 mod turn;
+mod watch;
 mod writes;
 
 pub use activity::{ActivityEntry, ActivityFile};
@@ -50,6 +51,7 @@ pub use safety::{CheckError, CheckedCopy, SafetyCheck, SafetyReport};
 pub use settings::{LoadedSettings, SETTINGS_FILE, Settings, SettingsError, SettingsProblem};
 pub use source::{ALLOWED_HOSTS, SourceClient, SourceError, is_allowed};
 pub use turn::TurnError;
+pub use watch::{WatchedKind, WatchedPath};
 pub use writes::WriteError;
 
 use std::path::Path;
@@ -110,6 +112,18 @@ impl Iskillo {
                 xdg_state_home: self.environment.xdg_state_home.as_deref(),
             },
             scope,
+        )
+    }
+
+    /// Every file and Skills folder the inventory reads, for every Harness,
+    /// plus the Library's lock file: what a front end watches so it can read
+    /// the inventory again when another tool or a person changes one. Paths
+    /// that don't exist yet are listed too; the home itself never is. Reads
+    /// nothing.
+    pub fn watched_paths(&self) -> Vec<WatchedPath> {
+        watch::watched_paths(
+            &self.environment.home,
+            self.environment.xdg_state_home.as_deref(),
         )
     }
 

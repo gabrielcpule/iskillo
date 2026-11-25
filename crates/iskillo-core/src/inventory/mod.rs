@@ -12,7 +12,7 @@
 //! MCP Servers and Plugins add their own lists next to
 //! [`Inventory::skills`]; Projects add [`Scope`]s.
 
-mod claude_code;
+pub(crate) mod claude_code;
 pub(crate) mod codex;
 mod folder;
 mod opencode;

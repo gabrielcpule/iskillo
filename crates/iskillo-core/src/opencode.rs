@@ -54,11 +54,18 @@ pub(crate) struct Rule {
     effect: String,
 }
 
-/// The settings files that exist, in the order OpenCode reads them.
-pub(crate) fn settings_files(home: &Path) -> Vec<PathBuf> {
+/// Both places OpenCode reads settings from, whether or not they exist.
+pub(crate) fn every_settings_file(home: &Path) -> Vec<PathBuf> {
     FILES
         .iter()
         .map(|name| join(home, FOLDER).join(name))
+        .collect()
+}
+
+/// The settings files that exist, in the order OpenCode reads them.
+pub(crate) fn settings_files(home: &Path) -> Vec<PathBuf> {
+    every_settings_file(home)
+        .into_iter()
         .filter(|path| path.is_file())
         .collect()
 }
