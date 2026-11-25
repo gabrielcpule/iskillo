@@ -192,6 +192,7 @@ pub(crate) fn plugins(
                         .map(str::to_owned),
                     version,
                     folder: Some(folder::shown(home, root)),
+                    runs_code: contents.hooks > 0,
                     contents,
                     hook_events,
                     state,

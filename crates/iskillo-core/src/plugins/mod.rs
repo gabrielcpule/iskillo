@@ -89,6 +89,9 @@ pub struct Plugin {
     /// The events its hooks run commands on, such as `SessionStart`. Hooks
     /// are shown, never managed here (that's later, #6).
     pub hook_events: Vec<String>,
+    /// Whether it runs commands or code of its own when it's on: hooks, or
+    /// an OpenCode Plugin (which is code OpenCode runs).
+    pub runs_code: bool,
     pub state: State,
     /// Who installed it for where.
     pub installed: Installed,

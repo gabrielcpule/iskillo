@@ -80,6 +80,8 @@ fn turning_a_skill_off_adds_a_deny_rule_and_changes_nothing_else() {
       "enabled": true,
     },
   },
+  // Plugins: npm packages (and files); "-<id>" turns one off.
+  "plugins": ["opencode-wakatime@1.2.0"],
   "permissions": [
     { "action": "skill", "resource": "legacy-deploy", "effect": "deny" }, // off here too
     {

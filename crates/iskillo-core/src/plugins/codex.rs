@@ -252,6 +252,7 @@ fn found_plugin(
             // short commit for OpenAI's curated Plugins.
             version: text("version").or_else(|| Some(file_name(root))),
             folder: Some(folder::shown(home, root)),
+            runs_code: contents.hooks > 0,
             contents,
             hook_events,
             state,

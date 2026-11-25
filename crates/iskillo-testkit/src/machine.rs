@@ -582,6 +582,12 @@ enabled = false
 
 fn opencode(home: &FakeHome) {
     home.write(".config/opencode/opencode.jsonc", OPENCODE_CONFIG);
+    // A Plugin OpenCode finds on its own in its `plugins` folder
+    // (`packages/core/src/plugin/source-directory.ts`).
+    home.write(
+        ".config/opencode/plugins/notify.ts",
+        "export default { id: \"notify\" }\n",
+    );
     opencode_projects(home);
 }
 
@@ -648,6 +654,8 @@ const OPENCODE_CONFIG: &str = r#"{
       "enabled": true,
     },
   },
+  // Plugins: npm packages (and files); "-<id>" turns one off.
+  "plugins": ["opencode-wakatime@1.2.0"],
   "permissions": [
     { "action": "skill", "resource": "legacy-deploy", "effect": "deny" }, // off here too
   ],
