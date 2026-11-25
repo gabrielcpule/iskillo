@@ -18,12 +18,12 @@
 //! [`Iskillo::plan_setup_fix`] and [`Iskillo::apply`].
 
 use crate::detect::{description, join};
-use crate::inventory::{Inventory, Item, Placement, Scope, State};
+use crate::inventory::{Inventory, Item, Placement, Problem, Scope, State};
 use crate::safety::Severity;
 use crate::{Harness, Iskillo, Plan, ShownPath, TurnError};
 use serde::Serialize;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The result of one Check my setup.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -161,6 +161,9 @@ impl Iskillo {
     pub fn check_my_setup(&self) -> SetupCheck {
         let inventory = self.inventory(Scope::Global);
         let mut findings = mismatches(self, &inventory);
+        findings.extend(seen_twice(&inventory));
+        findings.extend(leftover_folders(self.home(), &inventory));
+        findings.extend(problems(self.home(), &inventory));
         let (rule_findings, items_checked) = rule_findings(self.home(), &inventory);
         findings.extend(rule_findings);
         findings.sort_by_key(|f| std::cmp::Reverse(f.severity));
@@ -301,6 +304,196 @@ fn mismatches(iskillo: &Iskillo, inventory: &Inventory) -> Vec<SetupFinding> {
             }
         })
         .collect()
+}
+
+/// One Finding per Harness that reaches Skills through more than one folder.
+fn seen_twice(inventory: &Inventory) -> Vec<SetupFinding> {
+    inventory
+        .harnesses
+        .iter()
+        .filter_map(|&harness| {
+            let mut skills: Vec<String> = inventory
+                .all_skills()
+                .filter(|item| item.entry(harness).is_some_and(|e| e.seen_at.len() > 1))
+                .map(|item| item.name.clone())
+                .collect();
+            skills.sort();
+            skills.dedup();
+            let count = skills.len();
+            (count > 0).then(|| SetupFinding {
+                id: format!("seen-twice:{}", ids(&[harness])),
+                severity: Severity::CheckThis,
+                title: format!(
+                    "{} {} up more than once in {harness}",
+                    skill_count(count),
+                    if count == 1 { "shows" } else { "show" },
+                ),
+                explanation: format!(
+                    "{harness} reads more than one skills folder, and some of them link to the same skills, so it sees {} two or more times. It may load the same instructions twice or pick the wrong copy.",
+                    if count == 1 { "this one" } else { "these" },
+                ),
+                harnesses: vec![harness],
+                item: None,
+                location: None,
+                also_in: Vec::new(),
+                kind: SetupFindingKind::SeenTwice { harness, skills },
+                fix: None,
+            })
+        })
+        .collect()
+}
+
+/// Every Global Skills folder: whose it is, and the Harnesses in the
+/// inventory that read it.
+fn skills_folders(home: &Path, inventory: &Inventory) -> Vec<(PathBuf, SkillsPlace, Vec<Harness>)> {
+    let mut folders: Vec<(PathBuf, SkillsPlace, Vec<Harness>)> = Vec::new();
+    for &harness in &inventory.harnesses {
+        for (n, folder) in description(harness).skill_folders.iter().enumerate() {
+            let path = join(home, folder);
+            match folders.iter_mut().find(|(p, _, _)| *p == path) {
+                Some((_, _, readers)) => readers.push(harness),
+                None => {
+                    let place = if *folder == LIBRARY_FOLDER {
+                        SkillsPlace::Library
+                    } else if n == 0 {
+                        SkillsPlace::Harness(harness)
+                    } else {
+                        // Another Harness's own folder, read here too.
+                        HARNESSES
+                            .into_iter()
+                            .find(|&h| description(h).skill_folders.first() == Some(folder))
+                            .map_or(SkillsPlace::Harness(harness), SkillsPlace::Harness)
+                    };
+                    folders.push((path, place, vec![harness]));
+                }
+            }
+        }
+    }
+    folders
+}
+
+const LIBRARY_FOLDER: &str = ".agents/skills";
+const HARNESSES: [Harness; 3] = [Harness::ClaudeCode, Harness::Codex, Harness::OpenCode];
+
+fn place_words(place: SkillsPlace) -> String {
+    match place {
+        SkillsPlace::Library => "the skills library".to_owned(),
+        SkillsPlace::Harness(harness) => format!("{harness}'s skills folder"),
+    }
+}
+
+/// Folders in a Skills folder that hold no `SKILL.md`: every Harness that
+/// reads that folder skips them. Hidden folders (such as Codex's `.system`)
+/// and broken links are left out.
+fn leftover_folders(home: &Path, inventory: &Inventory) -> Vec<SetupFinding> {
+    let mut findings = Vec::new();
+    for (folder, place, readers) in skills_folders(home, inventory) {
+        let Ok(listing) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        let mut names: Vec<String> = listing
+            .filter_map(Result::ok)
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| !name.starts_with('.'))
+            .collect();
+        names.sort();
+        for name in names {
+            let path = folder.join(&name);
+            // `is_dir` follows links, so a broken link isn't a folder here.
+            if !path.is_dir() || path.join("SKILL.md").is_file() {
+                continue;
+            }
+            let shown = inventory_shown(home, &path);
+            let where_ = place_words(place);
+            findings.push(SetupFinding {
+                id: format!("leftover:{}", shown.shown),
+                severity: Severity::Minor,
+                title: format!("A folder in {where_} isn't a skill"),
+                explanation: format!(
+                    "It has no SKILL.md, so {} {} it. It may be left over from an old install or a sync tool.",
+                    and_list(&readers),
+                    if readers.len() == 1 { "ignores" } else { "ignore" },
+                ),
+                harnesses: readers.clone(),
+                item: None,
+                location: None,
+                also_in: Vec::new(),
+                kind: SetupFindingKind::LeftoverFolder {
+                    folder: shown,
+                    place,
+                },
+                fix: None,
+            });
+        }
+    }
+    findings
+}
+
+/// The inventory's problems: broken links and files it couldn't read, each
+/// reported once.
+fn problems(home: &Path, inventory: &Inventory) -> Vec<SetupFinding> {
+    let folders = skills_folders(home, inventory);
+    let mut findings: Vec<SetupFinding> = Vec::new();
+    for problem in &inventory.problems {
+        let finding = match problem {
+            Problem::DanglingLink { harness, link, target } => {
+                let parent = link.path.parent();
+                let (place, readers) = folders
+                    .iter()
+                    .find(|(folder, _, _)| Some(folder.as_path()) == parent)
+                    .map_or((SkillsPlace::Harness(*harness), vec![*harness]), |(_, p, r)| {
+                        (*p, r.clone())
+                    });
+                SetupFinding {
+                    id: format!("dangling:{}", link.shown),
+                    severity: Severity::Minor,
+                    title: format!(
+                        "A link in {} points to a folder that's gone",
+                        place_words(place)
+                    ),
+                    explanation: format!(
+                        "It points to {target}, which isn't there any more, so {} {} nothing from it. The skill it linked to was probably moved or uninstalled.",
+                        and_list(&readers),
+                        if readers.len() == 1 { "loads" } else { "load" },
+                    ),
+                    harnesses: readers,
+                    item: None,
+                    location: None,
+                    also_in: Vec::new(),
+                    kind: SetupFindingKind::DanglingLink {
+                        link: link.clone(),
+                        target: target.clone(),
+                    },
+                    fix: None,
+                }
+            }
+            Problem::UnreadableFile { file, reason } => SetupFinding {
+                id: format!("unreadable:{}", file.shown),
+                severity: Severity::CheckThis,
+                title: "A settings file can't be read".to_owned(),
+                explanation: format!(
+                    "iskillo couldn't read it ({reason}). What it says may not be in effect, and iskillo won't change it until it reads again."
+                ),
+                harnesses: Vec::new(),
+                item: None,
+                location: Some(SetupLocation {
+                    file: file.clone(),
+                    line: None,
+                    snippet: None,
+                }),
+                also_in: Vec::new(),
+                kind: SetupFindingKind::UnreadableFile {
+                    file: file.clone(),
+                    reason: reason.clone(),
+                },
+                fix: None,
+            },
+        };
+        if !findings.iter().any(|f| f.id == finding.id) {
+            findings.push(finding);
+        }
+    }
+    findings
 }
 
 impl Iskillo {

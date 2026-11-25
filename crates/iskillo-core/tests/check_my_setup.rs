@@ -5,8 +5,8 @@
 
 use iskillo_core::inventory::{Scope, State};
 use iskillo_core::safety::Severity;
-use iskillo_core::{Environment, Harness, Iskillo, SetupFindingKind};
-use iskillo_testkit::FakeHome;
+use iskillo_core::{Environment, Harness, Iskillo, SetupFindingKind, SkillsPlace};
+use iskillo_testkit::{FakeHome, LinkTarget};
 use std::fs;
 
 fn open(home: &FakeHome) -> Iskillo {
@@ -120,4 +120,118 @@ fn the_mismatch_fix_turns_them_off_in_the_others_as_one_change_with_its_own_undo
         opencode_before
     );
     assert_eq!(state(&iskillo, "release-notes", Harness::Codex), State::On);
+}
+
+#[test]
+fn skills_opencode_sees_twice_are_reported_without_a_fix() {
+    let home = FakeHome::machine();
+    let iskillo = open(&home);
+
+    let check = iskillo.check_my_setup();
+
+    let twice = check
+        .findings
+        .iter()
+        .find(|f| matches!(f.kind, SetupFindingKind::SeenTwice { .. }))
+        .unwrap_or_else(|| panic!("no duplicates finding in {:#?}", check.findings));
+    // The Library's three Skills come through ~/.agents/skills and Claude
+    // Code's links to them; Orchestra's three through OpenCode's own folder
+    // and Claude Code's.
+    assert_eq!(twice.title, "6 skills show up more than once in OpenCode");
+    assert_eq!(twice.severity, Severity::CheckThis);
+    assert_eq!(twice.harnesses, vec![Harness::OpenCode]);
+    assert_eq!(twice.fix, None, "the fix is its own action (#36)");
+    let SetupFindingKind::SeenTwice { skills, .. } = &twice.kind else {
+        unreachable!()
+    };
+    assert!(skills.contains(&"release-notes".to_owned()), "{skills:?}");
+    assert!(skills.contains(&"csv-wrangler".to_owned()), "{skills:?}");
+}
+
+#[test]
+fn a_folder_without_skill_md_in_a_skills_folder_is_a_leftover_in_plain_words() {
+    let home = FakeHome::machine();
+    home.write(".claude/skills/synced/notes.txt", "left by a sync tool\n");
+    let iskillo = open(&home);
+
+    let check = iskillo.check_my_setup();
+
+    let leftover = check
+        .findings
+        .iter()
+        .find(|f| matches!(f.kind, SetupFindingKind::LeftoverFolder { .. }))
+        .unwrap_or_else(|| panic!("no leftover finding in {:#?}", check.findings));
+    assert_eq!(
+        leftover.title,
+        "A folder in Claude Code's skills folder isn't a skill"
+    );
+    assert!(
+        !leftover.title.contains('/'),
+        "the path is secondary, never the title"
+    );
+    assert_eq!(leftover.severity, Severity::Minor);
+    // OpenCode reads Claude Code's folder too, and ignores it as well.
+    assert_eq!(
+        leftover.harnesses,
+        vec![Harness::ClaudeCode, Harness::OpenCode]
+    );
+    let SetupFindingKind::LeftoverFolder { folder, place } = &leftover.kind else {
+        unreachable!()
+    };
+    assert_eq!(folder.shown, "~/.claude/skills/synced");
+    assert_eq!(*place, SkillsPlace::Harness(Harness::ClaudeCode));
+}
+
+#[test]
+fn a_link_to_a_folder_thats_gone_is_reported_once() {
+    let home = FakeHome::machine();
+    home.write(".old-skills/gone/SKILL.md", "---\nname: gone\n---\n");
+    home.link_dir(".claude/skills/gone", LinkTarget::InHome(".old-skills/gone"));
+    fs::remove_dir_all(home.join(".old-skills")).unwrap();
+    let iskillo = open(&home);
+
+    let check = iskillo.check_my_setup();
+
+    let dangling: Vec<_> = check
+        .findings
+        .iter()
+        .filter(|f| matches!(f.kind, SetupFindingKind::DanglingLink { .. }))
+        .collect();
+    assert_eq!(dangling.len(), 1, "{dangling:#?}");
+    assert_eq!(
+        dangling[0].title,
+        "A link in Claude Code's skills folder points to a folder that's gone"
+    );
+    let SetupFindingKind::DanglingLink { link, .. } = &dangling[0].kind else {
+        unreachable!()
+    };
+    assert_eq!(link.shown, "~/.claude/skills/gone");
+    assert!(
+        !check
+            .findings
+            .iter()
+            .any(|f| matches!(f.kind, SetupFindingKind::LeftoverFolder { .. })),
+        "a broken link isn't also a leftover folder"
+    );
+}
+
+#[test]
+fn a_settings_file_that_isnt_valid_is_reported() {
+    let home = FakeHome::machine();
+    home.write(".claude/settings.json", "{ not json");
+    let iskillo = open(&home);
+
+    let check = iskillo.check_my_setup();
+
+    let unreadable = check
+        .findings
+        .iter()
+        .find(|f| matches!(f.kind, SetupFindingKind::UnreadableFile { .. }))
+        .unwrap_or_else(|| panic!("no unreadable finding in {:#?}", check.findings));
+    assert_eq!(unreadable.title, "A settings file can't be read");
+    assert_eq!(unreadable.severity, Severity::CheckThis);
+    assert_eq!(
+        unreadable.location.as_ref().map(|l| l.file.shown.as_str()),
+        Some("~/.claude/settings.json")
+    );
 }
