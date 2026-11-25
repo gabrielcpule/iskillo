@@ -26,6 +26,7 @@ mod process_runner;
 mod projects;
 pub mod safety;
 mod settings;
+mod setup_check;
 mod source;
 pub mod stand_in;
 mod toml_doc;
@@ -55,6 +56,10 @@ pub use plan::{Change, FileWrite, Plan, Sharing, Step};
 pub use process_runner::ProcessHarnessRunner;
 pub use projects::{FoundIn, PROJECTS_FILE, Project, ProjectError, Projects, Worktree};
 pub use safety::{CheckError, CheckedCopy, SafetyCheck, SafetyReport};
+pub use setup_check::{
+    FixTarget, ItemRef, SetupCheck, SetupFinding, SetupFindingKind, SetupFix, SetupFixError,
+    SetupLocation, SkillsPlace,
+};
 pub use settings::{LoadedSettings, SETTINGS_FILE, Settings, SettingsError, SettingsProblem};
 pub use source::{ALLOWED_HOSTS, SourceClient, SourceError, is_allowed};
 pub use turn::TurnError;
