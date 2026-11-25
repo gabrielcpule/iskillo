@@ -5,7 +5,7 @@
 // it again, and a toast says what happened, with Undo. `version` also moves
 // on when the app's file watcher notices an outside edit.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { followEverywhere as followEverywhereSetting, onSetupChanged, setMcpState, setSkillState, undoActivity, type ActivityEntry, type Step, type TurnFailure } from "./bridge/core";
+import { followEverywhere as followEverywhereSetting, onSetupChanged, setMcpState, setSkillState, undoActivity, type ActivityEntry, type Sharing, type Step, type TurnFailure } from "./bridge/core";
 import { copy } from "./copy";
 import type { HarnessId } from "./harness";
 
@@ -19,13 +19,13 @@ type Changes = {
   toast: ToastMessage | null;
   /**
    * Turns `itemId` on or off in `harness`, everywhere or in the project in
-   * `project` (saved the AI tool's default way there). `from` is the control
-   * that asked, so focus can go back to it after the toast's Undo. Resolves
-   * when done.
+   * `project` (saved as `sharing`, or the AI tool's default way there).
+   * `from` is the control that asked, so focus can go back to it after the
+   * toast's Undo. Resolves when done.
    */
-  turn: (itemId: string, harness: HarnessId, on: boolean, from?: HTMLElement | null, project?: string | null) => Promise<void>;
+  turn: (itemId: string, harness: HarnessId, on: boolean, from?: HTMLElement | null, project?: string | null, sharing?: Sharing | null) => Promise<void>;
   /** Like `turn`, for the MCP server `itemId`. */
-  turnMcp: (itemId: string, harness: HarnessId, on: boolean, from?: HTMLElement | null, project?: string | null) => Promise<void>;
+  turnMcp: (itemId: string, harness: HarnessId, on: boolean, from?: HTMLElement | null, project?: string | null, sharing?: Sharing | null) => Promise<void>;
   /** Drops the project's own setting for `itemId` in `harness`. Resolves when done. */
   followEverywhere: (itemId: string, harness: HarnessId, project: string, from?: HTMLElement | null) => Promise<void>;
   /** Undoes Activity entry `id`. Resolves with the entry, or rejects with the reason (also shown in the toast when `fromToast`). */
@@ -63,12 +63,12 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
   );
 
   const turn = useCallback<Changes["turn"]>(
-    (itemId, harness, on, from, project) => run(() => setSkillState(itemId, harness, on, project ?? null), from),
+    (itemId, harness, on, from, project, sharing) => run(() => setSkillState(itemId, harness, on, project ?? null, sharing ?? null), from),
     [run],
   );
 
   const turnMcp = useCallback<Changes["turnMcp"]>(
-    (itemId, harness, on, from, project) => run(() => setMcpState(itemId, harness, on, project ?? null), from),
+    (itemId, harness, on, from, project, sharing) => run(() => setMcpState(itemId, harness, on, project ?? null, sharing ?? null), from),
     [run],
   );
 

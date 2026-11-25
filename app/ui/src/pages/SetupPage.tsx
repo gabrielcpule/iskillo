@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { listInventory, listProjects, pinProject, type Inventory, type Project, type Projects } from "../bridge/core";
 import { useChanges } from "../changes";
-import { InventoryTable, switchKey, type OnFollowEverywhere, type OnTurn } from "../components/InventoryTable";
+import { InventoryTable, ItemHrefContext, switchKey, type OnFollowEverywhere, type OnTurn } from "../components/InventoryTable";
 import { McpTable, type OnTurnMcp } from "../components/McpTable";
+import { hrefForItem } from "../routes";
 import { copy } from "../copy";
 import { AddProjectDialog } from "../dialogs/AddProjectDialog";
 import { NotBuiltYet, PageFrame } from "../shell/PageFrame";
@@ -165,7 +166,9 @@ export function SetupPage() {
                   </p>
                 )}
                 {loaded.state === "found" && tab === "skills" && (
-                  <InventoryTable key={project ?? EVERYWHERE} inventory={loaded.inventory} onTurn={onTurn} onFollowEverywhere={project ? onFollowEverywhere : undefined} pending={pending} />
+                  <ItemHrefContext.Provider value={(item) => hrefForItem(item.id, project)}>
+                    <InventoryTable key={project ?? EVERYWHERE} inventory={loaded.inventory} onTurn={onTurn} onFollowEverywhere={project ? onFollowEverywhere : undefined} pending={pending} />
+                  </ItemHrefContext.Provider>
                 )}
                 {loaded.state === "found" && tab === "mcp" && <McpTable key={project ?? EVERYWHERE} inventory={loaded.inventory} onTurn={onTurnMcp} pending={pending} />}
               </>

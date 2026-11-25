@@ -231,6 +231,84 @@ export async function listInventory(project: string | null = null): Promise<Inve
   return invoke<Inventory>("list_inventory", project ? { project } : {});
 }
 
+// --- Item detail (item_detail) ------------------------------------------------
+
+/** What an item's Source records about the version installed. */
+export interface ItemVersion {
+  /** Like "1.2.0", for a plugin. */
+  version: string | null;
+  commit: string | null;
+  /** When it was installed or last updated (RFC 3339). */
+  updatedAt: string | null;
+}
+
+/** Something other than iskillo that manages an item (worded by copy.detail.managed). */
+export type ManagedElsewhere = { kind: "installer"; installer: "orchestra" } | { kind: "plugin"; plugin: string; marketplace: string };
+
+/** Why an item only partly works in an AI tool (worded by copy.detail.partial). */
+export type PartialReason = "allowedToolsIgnored";
+
+/** Whether an item works in one AI tool, from the basic v0.1 check. */
+export type Compatibility = { level: "works" } | { level: "partial"; reasons: PartialReason[] } | { level: "unsupported"; reason: UnseenReason };
+
+/** How an item gets to one AI tool (worded by copy.detail.reach). */
+export type Reach =
+  | { kind: "native"; through: ShownPath[] }
+  | { kind: "linked"; through: ShownPath[]; folder: ShownPath }
+  | { kind: "ownFolder"; through: ShownPath[] }
+  | { kind: "plugin"; plugin: string }
+  | { kind: "unseen"; reason: UnseenReason };
+
+/** Which Scope a row of the switch grid is for. A worktree row is read-only and follows its project. */
+export type RowPlace = { kind: "everywhere" } | { kind: "project"; name: string; folder: ShownPath } | { kind: "worktree"; name: string; folder: ShownPath; follows: string };
+
+/** One AI tool in one Scope: its entry when it sees the item there, or why it doesn't. */
+export interface DetailCell {
+  harness: HarnessId;
+  entry: HarnessEntry | null;
+  unseen: UnseenReason | null;
+}
+
+export interface ScopeRow {
+  place: RowPlace;
+  /** One per AI tool in `ItemDetail.harnesses`. */
+  cells: DetailCell[];
+}
+
+/** Everything an item's page shows. */
+export interface ItemDetail {
+  item: InventoryItem;
+  source: Source;
+  groupId: string;
+  version: ItemVersion | null;
+  /** A newer version, when one is known; the page then offers "Review update". */
+  update: { version: string | null } | null;
+  managedElsewhere: ManagedElsewhere | null;
+  harnesses: HarnessId[];
+  compatibility: { harness: HarnessId; compatibility: Compatibility }[];
+  reach: { harness: HarnessId; reach: Reach }[];
+  /** Everywhere first (unless it's a project's own item), then each project followed by its worktrees. */
+  rows: ScopeRow[];
+}
+
+/** Why an item's page has nothing to show. "not-found": it's gone (uninstalled, or its folder went). */
+export type DetailFailure = { kind: "not-found" } | { kind: "other"; message: string } | { kind: "desktop-only" };
+
+/**
+ * One item's page: its switches per AI tool and place, compatibility, how
+ * it gets to each AI tool and who manages it. `project` is the project it
+ * was opened from (a project's own skills need it). Rejects with a
+ * {@link DetailFailure}.
+ */
+export async function itemDetail(itemId: string, project: string | null = null): Promise<ItemDetail> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies DetailFailure;
+  try {
+    return await invoke<ItemDetail>("item_detail", { itemId, ...(project ? { project } : {}) });
+  } catch (error) {
+    throw asFailure<DetailFailure>(error);
+  }
+}
+
 // --- Projects (list_projects, add_project, pin_project) ---------------------
 
 /** Who listed a project: an AI tool's own records, or the user in iskillo. */

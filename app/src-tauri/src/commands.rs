@@ -6,7 +6,7 @@ use crate::checks::{CheckFailure, CheckResult, Checks, ReadFailure};
 use crate::explain::{self, ExplainFailure};
 use crate::updates::{UpdateStatus, Updates};
 use iskillo_core::safety::FileContents;
-use iskillo_core::{ActivityEntry, Explanation, Harness};
+use iskillo_core::{ActivityEntry, Explanation, Harness, ItemDetail};
 use iskillo_core::{Detection, Environment, Inventory, Iskillo, Projects, Scope, Sharing};
 use iskillo_core::{LoadedSettings, Plan, Settings, SettingsError, WriteError};
 use serde::Serialize;
@@ -359,6 +359,49 @@ fn use_everywhere_in(
     iskillo
         .apply_replanning(&plan, plan_it)
         .map_err(|error| TurnFailure::of(&plan, error))
+}
+
+/// Why `item_detail` has nothing to show.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum DetailFailure {
+    /// There's no such Item (any more): it was uninstalled, or its folder went.
+    NotFound,
+    /// The core didn't open, or the read failed.
+    Other { message: String },
+}
+
+/// One Item's page (see `Iskillo::item_detail`): its switches per AI tool
+/// and Scope, Compatibility, how it gets to each AI tool and who manages it.
+/// `project` is the Project it was opened from, which a Project's own Item
+/// needs. Reads only; off the main thread, since it reads every Project.
+#[tauri::command]
+pub async fn item_detail(
+    item_id: String,
+    project: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<ItemDetail, DetailFailure> {
+    let iskillo = state
+        .iskillo
+        .clone()
+        .map_err(|message| DetailFailure::Other { message })?;
+    tauri::async_runtime::spawn_blocking(move || {
+        item_detail_in(&iskillo, &item_id, project.as_deref())
+    })
+    .await
+    .map_err(|e| DetailFailure::Other {
+        message: e.to_string(),
+    })?
+}
+
+fn item_detail_in(
+    iskillo: &Iskillo,
+    item_id: &str,
+    project: Option<&str>,
+) -> Result<ItemDetail, DetailFailure> {
+    iskillo
+        .item_detail(item_id, scope_of(project))
+        .ok_or(DetailFailure::NotFound)
 }
 
 /// The user's Projects (see `Iskillo::projects`). Reads only; off the main
@@ -866,6 +909,74 @@ mod tests {
         assert_eq!(
             sent["steps"][0]["change"],
             json!({ "kind": "useEverywhere", "item": "csv-wrangler" })
+        );
+    }
+
+    #[test]
+    fn an_items_detail_reaches_the_ui_in_the_shape_bridge_core_ts_expects() {
+        let home = FakeHome::empty();
+        home.write(
+            ".orchestra/skills/01-data-tools/chart-maker/SKILL.md",
+            "---\nname: chart-maker\ndescription: Turn a table into a chart.\n---\n",
+        );
+        home.link_dir(
+            ".claude/skills/chart-maker",
+            iskillo_testkit::LinkTarget::InHome(".orchestra/skills/01-data-tools/chart-maker"),
+        );
+        home.write(".codex/config.toml", "");
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+
+        let detail = item_detail_in(&iskillo, "orchestra/chart-maker", None).expect("found");
+        let sent = serde_json::to_value(&detail).expect("serializes");
+
+        let sep = std::path::MAIN_SEPARATOR;
+        let shown = |rel: &str| format!("~{sep}{}", rel.replace('/', &sep.to_string()));
+        assert_eq!(sent["item"]["id"], "orchestra/chart-maker");
+        assert_eq!(sent["source"], json!({ "kind": "orchestra" }));
+        assert_eq!(sent["groupId"], "orchestra");
+        assert_eq!(sent["version"], json!(null));
+        assert_eq!(sent["update"], json!(null));
+        assert_eq!(
+            sent["managedElsewhere"],
+            json!({ "kind": "installer", "installer": "orchestra" })
+        );
+        assert_eq!(sent["harnesses"], json!(["claude", "codex"]));
+        assert_eq!(
+            sent["compatibility"],
+            json!([
+                { "harness": "claude", "compatibility": { "level": "works" } },
+                { "harness": "codex", "compatibility": { "level": "unsupported", "reason": { "kind": "orchestraFolder" } } },
+            ])
+        );
+        assert_eq!(
+            sent["reach"],
+            json!([
+                { "harness": "claude", "reach": {
+                    "kind": "linked",
+                    "through": [{ "path": home.join(".claude/skills/chart-maker"), "shown": shown(".claude/skills/chart-maker") }],
+                    "folder": {
+                        "path": home.join(".orchestra/skills/01-data-tools/chart-maker"),
+                        "shown": shown(".orchestra/skills/01-data-tools/chart-maker"),
+                    },
+                } },
+                { "harness": "codex", "reach": { "kind": "unseen", "reason": { "kind": "orchestraFolder" } } },
+            ])
+        );
+        assert_eq!(
+            sent["rows"],
+            json!([{
+                "place": { "kind": "everywhere" },
+                "cells": [
+                    { "harness": "claude", "entry": sent["item"]["harnesses"][0], "unseen": null },
+                    { "harness": "codex", "entry": null, "unseen": { "kind": "orchestraFolder" } },
+                ],
+            }])
+        );
+
+        let missing = item_detail_in(&iskillo, "orchestra/gone", None).expect_err("not found");
+        assert_eq!(
+            serde_json::to_value(missing).unwrap(),
+            json!({ "kind": "not-found" })
         );
     }
 }

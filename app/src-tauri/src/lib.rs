@@ -65,6 +65,7 @@ pub fn run() {
             commands::list_activity,
             commands::undo_activity,
             commands::use_everywhere,
+            commands::item_detail,
             commands::list_projects,
             commands::add_project,
             commands::pin_project,
