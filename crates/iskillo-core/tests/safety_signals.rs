@@ -142,6 +142,17 @@ fn ages_are_counted_from_the_environments_clock() {
 }
 
 #[test]
+fn a_license_file_github_does_not_recognise_still_counts() {
+    let mut repo = FakeRepo::known_clean();
+    repo.license = None;
+
+    let report = report_for(&repo);
+
+    assert!(rows(&report.signals).contains(&("License", "LICENSE file", false)));
+    assert!(report.findings.iter().all(|f| f.behaviour != "no-license"));
+}
+
+#[test]
 fn a_hundred_contributors_or_more_reads_as_100_plus() {
     let mut repo = FakeRepo::known_clean();
     repo.contributors = 100;

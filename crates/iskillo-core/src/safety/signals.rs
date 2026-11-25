@@ -46,6 +46,7 @@ pub(crate) fn read(
     link: &GitHubLink,
     fetched: &Fetched,
     has_mcp_servers: bool,
+    license_file: Option<&str>,
     now: i64,
 ) -> SourceSignals {
     let meta = &fetched.meta;
@@ -86,12 +87,16 @@ pub(crate) fn read(
         .committer
         .as_ref()
         .and_then(|c| c.date.clone());
-    let license = meta.license.as_ref().and_then(|l| {
-        l.spdx_id
-            .clone()
-            .filter(|id| id != "NOASSERTION")
-            .or_else(|| l.name.clone())
-    });
+    let license = meta
+        .license
+        .as_ref()
+        .and_then(|l| {
+            l.spdx_id
+                .clone()
+                .filter(|id| id != "NOASSERTION")
+                .or_else(|| l.name.clone())
+        })
+        .or_else(|| license_file.map(|name| format!("{name} file")));
     let mcp_registry = has_mcp_servers.then(|| registry(sources, link));
 
     let mut signals = SourceSignals {

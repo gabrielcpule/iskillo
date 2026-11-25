@@ -43,32 +43,28 @@ pub(crate) fn can_do(
             }),
         }
     }
-    let expected = |text: String| Capability {
-        text,
-        rating: Rating::Expected,
-        findings: Vec::new(),
-    };
+    let mut expected: Vec<String> = Vec::new();
     for server in &inventory.mcp_servers {
-        lines.push(expected(
-            match (&server.transport, &server.command, &server.url) {
-                (McpTransport::Stdio, Some(command), _) => {
-                    format!("Run `{command}` on your computer as an MCP server")
-                }
-                (_, _, Some(url)) => format!("Connect your AI tool to the MCP server at {url}"),
-                _ => format!("Add the MCP server {}", server.name),
-            },
-        ));
+        expected.push(match (&server.transport, &server.command, &server.url) {
+            (McpTransport::Stdio, Some(command), _) => {
+                format!("Run `{command}` on your computer as an MCP server")
+            }
+            (_, _, Some(url)) => format!("Connect your AI tool to the MCP server at {url}"),
+            _ => format!("Add the MCP server {}", server.name),
+        });
     }
     match inventory.skills.as_slice() {
         [] => {}
-        [skill] => lines.push(expected(format!(
+        [skill] => expected.push(format!(
             "Add instructions your AI tool can load: {}",
             skill.name
-        ))),
-        skills => lines.push(expected(format!(
-            "Add {} skills your AI tool can load",
-            skills.len()
-        ))),
+        )),
+        skills => expected.push(format!("Add {} skills your AI tool can load", skills.len())),
+    }
+    match inventory.scripts.len() {
+        0 => {}
+        1 => expected.push("Include 1 script your AI tool can run".to_string()),
+        n => expected.push(format!("Include {n} scripts your AI tool can run")),
     }
     let runs_something = !inventory.scripts.is_empty()
         || !inventory.hooks.is_empty()
@@ -78,9 +74,16 @@ pub(crate) fn can_do(
             .iter()
             .any(|s| s.transport == McpTransport::Stdio);
     if !runs_something {
-        lines.push(expected(
-            "Nothing runs on its own: no scripts, hooks or programs".to_string(),
-        ));
+        expected.push("Nothing runs on its own: no scripts, hooks or programs".to_string());
+    }
+    for text in expected {
+        if !lines.iter().any(|line| line.text == text) {
+            lines.push(Capability {
+                text,
+                rating: Rating::Expected,
+                findings: Vec::new(),
+            });
+        }
     }
     lines.sort_by_key(|line| std::cmp::Reverse(line.rating.rank()));
     lines

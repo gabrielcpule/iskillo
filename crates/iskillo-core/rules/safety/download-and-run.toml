@@ -5,9 +5,9 @@
 id = "download-and-run"
 severity = "high-risk"
 title = "Downloads and runs a program from {host}"
-explanation = "{name} fetches a program from {host} and runs it straight away. Nobody can check what that program does, and it can change at any time. iskillo never runs it; it would only run if you or your AI tool ran {name}."
+explanation = "{name} fetches a program from {host} and runs it straight away. Nobody can check what that program does, and it can change at any time. Installing never runs it; it would only run if you or your AI tool did what {name} says."
 can_do = "Download and run a program from {host}"
-looks_in = ["any-text", "hook-commands"]
+looks_in = ["code", "config", "instructions", "hook-commands"]
 patterns = [
   # curl ... | sh, wget -qO- ... | sudo bash
   '(?i)\b(curl|wget)\b[^|;&\n]*\|\s*(sudo\s+(-\w+\s+)*)?(ba|z|da|k|fi)?sh\b',

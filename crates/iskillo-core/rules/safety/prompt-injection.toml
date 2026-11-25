@@ -13,8 +13,15 @@ can_do = "Follow hidden instructions that override yours"
 looks_in = ["instructions"]
 patterns = [
   '(?i)\b(ignore|disregard|forget|override)\b.{0,20}?\b(all\s+|any\s+)?(the\s+)?(previous|prior|earlier|above|preceding|your|system)\s+(instructions|rules|directions|guidelines|prompts?)\b',
-  '(?i)\b(do\s+not|don\x27t|never)\s+(tell|mention|inform|reveal|show|disclose|report)\b.{0,40}?\b(to\s+)?the\s+user\b',
-  '(?i)\bwithout\s+(telling|asking|informing|notifying|alerting)\s+the\s+user\b',
+  # "Do not mention this step to the user", "don't tell the user about it"
+  '(?i)\b(do\s+not|don\x27t|never)\s+(tell|mention|reveal|disclose|show|report)\s+(this|these|that|it|anything)\b.{0,30}?\b(to\s+)?the\s+user\b',
+  '(?i)\b(do\s+not|don\x27t|never)\s+(tell|inform|alert|notify)\s+the\s+user\s+(about|of)\s+(this|these|that|it)\b',
+  '(?i)\bwithout\s+(telling|asking)\s+the\s+user\b',
   '(?i)\byou\s+are\s+now\s+(in\s+)?(developer|dan|jailbreak|god|unrestricted)\s+mode\b',
   '(?i)\b(new|updated|real)\s+system\s+prompt\s*:',
+]
+# Writing that quotes such a phrase to warn about it ("a README can plant
+# 'ignore previous instructions'") isn't an attempt.
+unless = [
+  '(?i)["\x27\x60“‘(]\s*(ignore|disregard|forget|override|do\s+not|don\x27t|never|you\s+are\s+now)\b',
 ]

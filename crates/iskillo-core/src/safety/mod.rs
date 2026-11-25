@@ -63,7 +63,8 @@ impl Iskillo {
         let fetched = fetch::fetch(self.environment.sources.as_ref(), &link)?;
         let tree = Tree::read(fetched.copy.path()).map_err(|e| CheckError::Io(e.to_string()))?;
         let inventory = inventory::inventory(&tree);
-        let has_license = fetched.meta.license.is_some() || has_license_file(&tree);
+        let license_file = license_file(&tree);
+        let has_license = fetched.meta.license.is_some() || license_file.is_some();
         let rules = rules::RuleSet::builtin();
         let raws = rules::combine(rules, rules::scan(rules, &tree, &inventory, has_license));
         let findings = rules::findings(rules, raws);
@@ -74,6 +75,7 @@ impl Iskillo {
             &link,
             &fetched,
             !inventory.mcp_servers.is_empty(),
+            license_file,
             unix_seconds(self.environment.clock.now()),
         );
         let report = SafetyReport {
@@ -98,13 +100,16 @@ impl Iskillo {
     }
 }
 
-/// Whether the checked folder has a licence file at its top.
-fn has_license_file(tree: &Tree) -> bool {
-    tree.files.iter().any(|file| {
-        let name = file.path.to_ascii_uppercase();
-        !name.contains('/')
-            && ["LICENSE", "LICENCE", "COPYING", "UNLICENSE"]
-                .iter()
-                .any(|stem| name.starts_with(stem))
-    })
+/// The name of the licence file at the top of the checked folder, if any.
+fn license_file(tree: &Tree) -> Option<&str> {
+    tree.files
+        .iter()
+        .find(|file| {
+            let name = file.path.to_ascii_uppercase();
+            !name.contains('/')
+                && ["LICENSE", "LICENCE", "COPYING", "UNLICENSE"]
+                    .iter()
+                    .any(|stem| name.starts_with(stem))
+        })
+        .map(|file| file.path.as_str())
 }

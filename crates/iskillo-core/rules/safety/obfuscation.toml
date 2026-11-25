@@ -6,7 +6,7 @@ severity = "high-risk"
 title = "Decodes hidden code and runs it"
 explanation = "{name} turns an encoded blob back into code and runs it, so the code that runs can't be read in the file. Legitimate tools have no reason to hide what they run."
 can_do = "Run code that is hidden in an encoded blob"
-looks_in = ["any-text", "hook-commands"]
+looks_in = ["code", "config", "instructions", "hook-commands"]
 patterns = [
   '(?i)\bbase64\s+(-d|--decode|-D)\b.*\|\s*(sudo\s+)?(ba|z|da)?sh\b',
   '(?i)\beval\b.*\bbase64\s+(-d|--decode|-D)\b',
@@ -37,9 +37,10 @@ severity = "check-this"
 title = "Contains characters you can't see"
 explanation = "{name} has invisible or direction-changing characters. Your AI tool reads them, but you won't see them, so the text may say something different from what it looks like."
 can_do = "Show your AI tool text you can't see"
-looks_in = ["instructions", "code"]
+looks_in = ["instructions", "docs", "code"]
 patterns = [
-  # Zero-width characters, word joiner, bidirectional overrides and
-  # isolates, and Unicode tag characters. A byte-order mark is fine.
-  '[\x{200B}-\x{200D}\x{2060}-\x{2064}\x{202A}-\x{202E}\x{2066}-\x{2069}\x{E0000}-\x{E007F}]',
+  # Zero-width space and non-joiner, word joiner, bidirectional overrides and
+  # isolates, and Unicode tag characters. A byte-order mark is fine, and so
+  # is the zero-width joiner, which emoji are built with.
+  '[\x{200B}\x{200C}\x{2060}-\x{2064}\x{202A}-\x{202E}\x{2066}-\x{2069}\x{E0000}-\x{E007F}]',
 ]

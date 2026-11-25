@@ -15,7 +15,9 @@
 //! - `title`, `explanation`: plain-language copy;
 //! - `can_do` (optional): the "What it can do" line this Finding rates;
 //! - `looks_in`: any of `code` (scripts and source files), `instructions`
-//!   (Markdown such as `SKILL.md`), `config` (JSON, TOML, YAML), `any-text`,
+//!   (Markdown an AI tool loads: `SKILL.md`, agents, commands, rules),
+//!   `docs` (other Markdown, such as a README), `config` (JSON, TOML, YAML),
+//!   `any-text`,
 //!   `hook-commands` (each hook's command), `binaries` (each compiled
 //!   program) and `license` (raised when the Source has no licence);
 //! - `patterns`: regular expressions (Rust `regex` syntax) matched one line
@@ -91,6 +93,7 @@ const RULE_FILES: &[(&str, &str)] = &[
 enum Place {
     Code,
     Instructions,
+    Docs,
     Config,
     AnyText,
     HookCommands,
@@ -362,7 +365,11 @@ fn places(file: &TreeFile, inventory: &Inventory) -> Vec<Place> {
     let mut places = vec![Place::AnyText];
     let extension = file.extension().unwrap_or_default();
     if matches!(extension.as_str(), "md" | "mdc" | "markdown" | "txt") {
-        places.push(Place::Instructions);
+        places.push(if is_instructions(&file.path) {
+            Place::Instructions
+        } else {
+            Place::Docs
+        });
     }
     if matches!(
         extension.as_str(),
@@ -374,6 +381,19 @@ fn places(file: &TreeFile, inventory: &Inventory) -> Vec<Place> {
         places.push(Place::Code);
     }
     places
+}
+
+/// Whether a text file is something an AI tool loads as instructions (a
+/// Skill, agent, command or rule), rather than documentation for people.
+fn is_instructions(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    matches!(name, "SKILL.md" | "AGENTS.md" | "CLAUDE.md" | "GEMINI.md")
+        || path.split('/').any(|part| {
+            matches!(
+                part,
+                "skills" | "agents" | "commands" | "prompts" | "rules" | ".claude" | ".cursor"
+            )
+        })
 }
 
 /// Merges matches of one behaviour in one file that read the same.
