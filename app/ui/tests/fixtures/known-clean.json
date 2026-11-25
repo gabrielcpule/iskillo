@@ -1,0 +1,153 @@
+{
+  "result": {
+    "id": "check-1",
+    "report": {
+      "source": {
+        "link": "https://github.com/brightline-labs/agent-skills",
+        "repository": "brightline-labs/agent-skills",
+        "reference": "main",
+        "commit": "b81f03d5a7c9e1f3b5d7a9c1e3f5b7d9a1c3e5f7",
+        "subfolder": null
+      },
+      "verdict": {
+        "headline": "Nothing worrying found.",
+        "install_note": "Installing only copies these files and writes settings. Nothing in it runs until your AI tool loads it."
+      },
+      "can_do": [
+        {
+          "text": "Use any tool in OpenCode, which ignores the limited tools it asks for",
+          "rating": "info",
+          "findings": [
+            "f1"
+          ]
+        },
+        {
+          "text": "Add instructions your AI tool can load: web-design-guidelines",
+          "rating": "expected",
+          "findings": []
+        },
+        {
+          "text": "Nothing runs on its own: no scripts, hooks or programs",
+          "rating": "expected",
+          "findings": []
+        }
+      ],
+      "findings": [
+        {
+          "id": "f1",
+          "behaviour": "opencode-ignores-allowed-tools",
+          "severity": "info",
+          "title": "In OpenCode it can use any tool",
+          "explanation": "The skill asks for a limited set of tools (allowed-tools). Claude Code and Codex respect that. OpenCode ignores it, so there the skill can use any tool your AI tool has.",
+          "location": {
+            "file": "skills/web-design-guidelines/SKILL.md",
+            "line": 3,
+            "snippet": "allowed-tools: Read, Grep"
+          },
+          "also_in": []
+        }
+      ],
+      "checked": [
+        "scripts",
+        "hooks",
+        "network calls",
+        "hidden instructions",
+        "source"
+      ],
+      "inventory": {
+        "plugins": [],
+        "skills": [
+          {
+            "name": "web-design-guidelines",
+            "description": "Review UI code for accessibility, layout and interaction quality.",
+            "path": "skills/web-design-guidelines/SKILL.md"
+          }
+        ],
+        "mcp_servers": [],
+        "hooks": [],
+        "scripts": [],
+        "binaries": [],
+        "files": 5
+      },
+      "signals": {
+        "repository_created": "2024-10-02T10:00:00Z",
+        "repository_age_days": 783,
+        "stars": 18400,
+        "contributors": 41,
+        "contributors_capped": false,
+        "last_change": "2026-11-19T15:00:00Z",
+        "last_change_days": 5,
+        "license": "MIT",
+        "owner": {
+          "login": "brightline-labs",
+          "organization": true,
+          "created": "2019-02-11T10:00:00Z",
+          "age_days": 2843
+        },
+        "mcp_registry": null,
+        "rows": [
+          {
+            "label": "Repository age",
+            "value": "2 years",
+            "flagged": false
+          },
+          {
+            "label": "Stars",
+            "value": "18,400",
+            "flagged": false
+          },
+          {
+            "label": "Contributors",
+            "value": "41",
+            "flagged": false
+          },
+          {
+            "label": "Last change",
+            "value": "5 days ago",
+            "flagged": false
+          },
+          {
+            "label": "License",
+            "value": "MIT",
+            "flagged": false
+          },
+          {
+            "label": "Owner account",
+            "value": "Organization, created 7 years ago",
+            "flagged": false
+          }
+        ],
+        "reading": "An established project from an organization, with a clear license."
+      }
+    },
+    "files": [
+      "LICENSE",
+      "README.md",
+      "skills/web-design-guidelines/SKILL.md",
+      "skills/web-design-guidelines/references/examples.md",
+      "skills/web-design-guidelines/references/rules.md"
+    ]
+  },
+  "contents": {
+    "LICENSE": {
+      "kind": "text",
+      "text": "MIT License\n\nCopyright (c) 2024 Brightline Labs\n"
+    },
+    "README.md": {
+      "kind": "text",
+      "text": "# agent-skills\n\nSkills for AI coding tools.\n"
+    },
+    "skills/web-design-guidelines/SKILL.md": {
+      "kind": "text",
+      "text": "---\nname: web-design-guidelines\nallowed-tools: Read, Grep\ndescription: Review UI code for accessibility, layout and interaction quality.\n---\n\n# Web design guidelines\n\nUse when reviewing components or pages.\n\nRead references/rules.md, then check the files the user names.\nReport problems grouped by file with the rule that applies.\n"
+    },
+    "skills/web-design-guidelines/references/examples.md": {
+      "kind": "text",
+      "text": "# Examples\n\nA button without a label fails the first rule.\n"
+    },
+    "skills/web-design-guidelines/references/rules.md": {
+      "kind": "text",
+      "text": "# Rules\n\n- Every image has alt text.\n- Focus is always visible.\n"
+    }
+  }
+}
