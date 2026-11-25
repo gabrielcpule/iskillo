@@ -628,6 +628,12 @@ fn snapshot(home: &FakeHome, data_dir: &Path) -> Vec<(PathBuf, String)> {
             if path == data_dir {
                 continue;
             }
+            if data_dir.starts_with(&path) {
+                // A folder on the way to iskillo's data folder (on macOS
+                // `~/Library/Application Support`), made by the first change.
+                walk(&path, data_dir, out);
+                continue;
+            }
             if is_link(&path) {
                 out.push((path.clone(), "link".into()));
             } else if path.is_dir() {
