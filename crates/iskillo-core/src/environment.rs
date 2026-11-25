@@ -25,17 +25,22 @@ pub struct Environment {
     /// `$XDG_STATE_HOME`, when set. `npx skills` keeps its lock file there
     /// (`skills/.skill-lock.json`) instead of in `~/.agents`.
     pub xdg_state_home: Option<PathBuf>,
+    /// iskillo's own data folder, for extras only (ADR 0004): settings,
+    /// backups, Activity and the like. Never anything a Harness needs.
+    pub data_folder: PathBuf,
 }
 
 impl Environment {
     /// An environment over `home` on the current platform, with stand-ins that
     /// never leave the process: no Source answers, no Harness command line is
     /// installed, Explain this is unavailable, and the clock is stopped at
-    /// [`stand_in::NOW`](crate::stand_in::NOW), and `$XDG_STATE_HOME` is unset.
+    /// [`stand_in::NOW`](crate::stand_in::NOW), `$XDG_STATE_HOME` is unset,
+    /// and iskillo's data folder is `.local/share/iskillo` inside `home`.
     /// Swap fields to script them.
     pub fn stand_in(home: impl AsRef<Path>) -> Environment {
         Environment {
             home: home.as_ref().to_path_buf(),
+            data_folder: home.as_ref().join(".local/share/iskillo"),
             platform: Platform::current(),
             sources: Box::new(CannedSources::new()),
             harness_runner: Box::new(ScriptedHarnessRunner::new()),
@@ -50,14 +55,20 @@ impl Environment {
     /// The real environment: the user's home folder, the current platform,
     /// Sources over HTTPS, Harness command lines run as processes (with a
     /// time limit), Explain this through the Harness's own command line
-    /// (read-only, no tools) and the computer's clock.
+    /// (read-only, no tools), the computer's clock, and iskillo's data folder
+    /// in the OS's app-data folder (`~/.local/share/iskillo`,
+    /// `~/Library/Application Support/iskillo`, `%APPDATA%\iskillo`).
     pub fn for_this_machine() -> Result<Environment, Error> {
         // Not deprecated in practice since Rust 1.85, which fixed it on
         // Windows; the allow keeps older toolchains quiet.
         #[allow(deprecated)]
         let home = std::env::home_dir().ok_or_else(|| Error::HomeNotFound(PathBuf::new()))?;
+        let data_folder = dirs::data_dir()
+            .unwrap_or_else(|| home.join(".local/share"))
+            .join("iskillo");
         Ok(Environment {
             home,
+            data_folder,
             platform: Platform::current(),
             sources: Box::new(HttpSources::new()),
             harness_runner: Box::new(ProcessHarnessRunner::default()),

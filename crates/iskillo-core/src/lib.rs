@@ -19,6 +19,7 @@ pub mod inventory;
 mod library;
 mod process_runner;
 pub mod safety;
+mod settings;
 mod source;
 pub mod stand_in;
 
@@ -36,6 +37,7 @@ pub use http::HttpSources;
 pub use inventory::{Inventory, Scope};
 pub use process_runner::ProcessHarnessRunner;
 pub use safety::{CheckError, CheckedCopy, SafetyCheck, SafetyReport};
+pub use settings::{LoadedSettings, SETTINGS_FILE, Settings, SettingsError, SettingsProblem};
 pub use source::{SourceClient, SourceError};
 
 use std::path::Path;
