@@ -29,6 +29,11 @@ pub struct Environment {
     /// the projects it was used in, in `opencode/` there (in
     /// `~/.local/share/opencode` otherwise).
     pub xdg_data_home: Option<PathBuf>,
+    /// `$XDG_CONFIG_HOME`, when set. Git reads the user's global config
+    /// (`git/config`) and default excludes file (`git/ignore`) there (in
+    /// `~/.config` otherwise), which decides whether git already ignores a
+    /// Just-me settings file.
+    pub xdg_config_home: Option<PathBuf>,
     /// iskillo's own data folder (ADR 0004): backups, the Activity log and
     /// settings.
     /// Nothing a Harness needs to run is kept here.
@@ -39,7 +44,7 @@ impl Environment {
     /// An environment over `home` on the current platform, with stand-ins that
     /// never leave the process: no Source answers, no Harness command line is
     /// installed, Explain this is unavailable, and the clock is stopped at
-    /// [`stand_in::NOW`](crate::stand_in::NOW), and `$XDG_STATE_HOME` is unset.
+    /// [`stand_in::NOW`](crate::stand_in::NOW), and `$XDG_STATE_HOME`, `$XDG_DATA_HOME` and `$XDG_CONFIG_HOME` are unset.
     /// iskillo's data folder is where this platform keeps it, inside `home`.
     /// Swap fields to script them.
     pub fn stand_in(home: impl AsRef<Path>) -> Environment {
@@ -54,6 +59,7 @@ impl Environment {
             clock: Box::new(FixedClock::at(crate::stand_in::NOW)),
             xdg_state_home: None,
             xdg_data_home: None,
+            xdg_config_home: None,
         }
     }
 }
@@ -88,6 +94,9 @@ impl Environment {
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from),
             xdg_data_home: std::env::var_os("XDG_DATA_HOME")
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from),
+            xdg_config_home: std::env::var_os("XDG_CONFIG_HOME")
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from),
         })

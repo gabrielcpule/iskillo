@@ -15,6 +15,7 @@ mod detect;
 mod environment;
 mod error;
 mod explain;
+mod git_ignore;
 mod harness;
 mod harness_runner;
 mod http;

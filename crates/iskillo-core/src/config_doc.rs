@@ -15,6 +15,7 @@ use jsonc_parser::ParseOptions;
 use jsonc_parser::cst::{CstArray, CstInputValue, CstObject, CstObjectProp, CstRootNode};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::cell::RefCell;
 
 use crate::toml_doc::TomlDoc;
 
@@ -29,6 +30,9 @@ pub enum Format {
     Jsonc,
     /// TOML, such as Codex's `config.toml`, edited by [`TomlDoc`].
     Toml,
+    /// Plain lines of text, such as git's `info/exclude`: edits add or take
+    /// out whole lines ([`ConfigDoc::add_line`]).
+    Lines,
 }
 
 /// One key's change in a config file. `None` means the key is absent.
@@ -66,6 +70,8 @@ pub(crate) struct ConfigDoc {
     /// The document when `format` is TOML. `get`, `set`, `reverse` and
     /// `text` forward to it; TOML's entry edits are [`TomlDoc`]'s own.
     toml: Option<TomlDoc>,
+    /// The text when `format` is [`Format::Lines`].
+    lines: Option<RefCell<String>>,
 }
 
 impl ConfigDoc {
@@ -79,6 +85,16 @@ impl ConfigDoc {
                 root: CstRootNode::parse("", &ParseOptions::default())
                     .map_err(|e| e.to_string())?,
                 toml: Some(TomlDoc::parse(text)?),
+                lines: None,
+            });
+        }
+        if format == Format::Lines {
+            return Ok(ConfigDoc {
+                format,
+                root: CstRootNode::parse("", &ParseOptions::default())
+                    .map_err(|e| e.to_string())?,
+                toml: None,
+                lines: Some(RefCell::new(text.unwrap_or("").to_owned())),
             });
         }
         let text = text.unwrap_or("");
@@ -93,7 +109,57 @@ impl ConfigDoc {
             format,
             root,
             toml: None,
+            lines: None,
         })
+    }
+
+    /// Adds `line` at the end of a [`Format::Lines`] file, starting a new
+    /// line first if the last one isn't finished.
+    pub(crate) fn add_line(&self, line: &str) -> Result<KeyEdit, String> {
+        let text = self.lines.as_ref().ok_or("not a file of lines")?;
+        let mut text = text.borrow_mut();
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        let index = text.lines().count();
+        text.push_str(line);
+        text.push('\n');
+        Ok(KeyEdit {
+            path: Vec::new(),
+            before: None,
+            after: Some(Value::from(line)),
+            index: None,
+            created_parents: 0,
+            element: Some(index),
+        })
+    }
+
+    /// Reverses a line edit: takes out the line it added (which must still
+    /// be there) or puts back the one it took out, where it was.
+    fn reverse_line(&self, text: &RefCell<String>, edit: &KeyEdit) -> Result<(), String> {
+        let mut text = text.borrow_mut();
+        let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+        let at = edit.element.unwrap_or(usize::MAX);
+        match (&edit.before, &edit.after) {
+            (None, Some(Value::String(added))) => {
+                let same = |n: &usize| lines[*n] == *added;
+                let found = Some(at)
+                    .filter(|n| *n < lines.len() && same(n))
+                    .or_else(|| (0..lines.len()).rev().find(same))
+                    .ok_or("the line has changed since")?;
+                lines.remove(found);
+            }
+            (Some(Value::String(removed)), None) => {
+                lines.insert(at.min(lines.len()), removed.clone());
+            }
+            _ => return Err("not a line edit".to_owned()),
+        }
+        let mut joined = lines.join("\n");
+        if !joined.is_empty() {
+            joined.push('\n');
+        }
+        *text = joined;
+        Ok(())
     }
 
     /// The value at `path`, if every key on the way exists.
@@ -116,6 +182,9 @@ impl ConfigDoc {
     ) -> Result<Option<KeyEdit>, String> {
         if let Some(toml) = &self.toml {
             return toml.set(path, value);
+        }
+        if self.lines.is_some() {
+            return Err("a file of lines has no keys".to_owned());
         }
         let before = self.get(path);
         if before == value {
@@ -272,6 +341,9 @@ impl ConfigDoc {
         if let Some(toml) = &self.toml {
             return toml.reverse(edit);
         }
+        if let Some(text) = &self.lines {
+            return self.reverse_line(text, edit);
+        }
         if let Some(at) = edit.element {
             return self.reverse_element(edit, at);
         }
@@ -309,6 +381,9 @@ impl ConfigDoc {
     pub(crate) fn text(&self) -> String {
         if let Some(toml) = &self.toml {
             return toml.text();
+        }
+        if let Some(text) = &self.lines {
+            return text.borrow().clone();
         }
         self.root.to_string()
     }
@@ -366,6 +441,7 @@ pub(crate) fn validate(format: Format, text: &str) -> Result<(), String> {
                 })
         }
         Format::Toml => crate::toml_doc::validate(text),
+        Format::Lines => Ok(()),
     }
 }
 
