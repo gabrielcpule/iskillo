@@ -230,8 +230,8 @@ fn turning_something_on_or_off_that_cant_be_is_refused_with_a_reason() {
         }
     );
     assert_eq!(
-        plan("csv-wrangler", Harness::Codex, false),
-        TurnError::NotSupportedYet(Harness::Codex)
+        plan("csv-wrangler", Harness::OpenCode, false),
+        TurnError::NotSupportedYet(Harness::OpenCode)
     );
     assert_eq!(
         plan("csv-wrangler", Harness::ClaudeCode, true).to_string(),

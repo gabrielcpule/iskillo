@@ -13,7 +13,7 @@
 //! [`Inventory::skills`]; Projects add [`Scope`]s.
 
 mod claude_code;
-mod codex;
+pub(crate) mod codex;
 mod folder;
 
 use crate::{Harness, ShownPath};
