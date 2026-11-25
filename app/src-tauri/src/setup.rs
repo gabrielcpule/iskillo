@@ -1,0 +1,125 @@
+//! Commands for Check my setup and the first-launch walkthrough. Thin
+//! wrappers over `iskillo-core`, like [`crate::commands`]; the UI side is in
+//! `app/ui/src/bridge/core.ts`.
+
+use crate::commands::{AppState, TurnFailure};
+use iskillo_core::{ActivityEntry, Iskillo, SetupCheck};
+use tauri::State;
+
+/// Check my setup (see `Iskillo::check_my_setup`): every Finding over what's
+/// installed. Reads only; off the main thread, since it reads every
+/// installed Item's files.
+#[tauri::command]
+pub async fn check_setup(state: State<'_, AppState>) -> Result<SetupCheck, String> {
+    let iskillo = state.iskillo().ok_or_else(core_not_open)?;
+    tauri::async_runtime::spawn_blocking(move || iskillo.check_my_setup())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Applies the fix for Finding `finding_id`, as it is now, through the
+/// safe-write pipeline (planning again only when that's obviously safe, as
+/// for a switch). Returns the Activity entry, for the toast's Undo.
+#[tauri::command]
+pub async fn fix_setup_finding(
+    finding_id: String,
+    state: State<'_, AppState>,
+) -> Result<ActivityEntry, TurnFailure> {
+    let iskillo = state.iskillo().ok_or_else(|| TurnFailure::Other {
+        message: core_not_open(),
+    })?;
+    tauri::async_runtime::spawn_blocking(move || fix_in(&iskillo, &finding_id))
+        .await
+        .map_err(|e| TurnFailure::Other {
+            message: e.to_string(),
+        })?
+}
+
+pub fn fix_in(iskillo: &Iskillo, finding_id: &str) -> Result<ActivityEntry, TurnFailure> {
+    let plan_it = |iskillo: &Iskillo| iskillo.plan_setup_fix(finding_id);
+    let plan = plan_it(iskillo).map_err(|e| TurnFailure::Other {
+        message: e.to_string(),
+    })?;
+    iskillo
+        .apply_replanning(&plan, plan_it)
+        .map_err(|error| TurnFailure::of(&plan, error))
+}
+
+/// Whether this is the first launch, so the walkthrough opens. False when
+/// the core didn't open: then there's nothing to walk through.
+#[tauri::command]
+pub fn first_launch(state: State<'_, AppState>) -> bool {
+    state
+        .iskillo()
+        .is_some_and(|iskillo| iskillo.first_launch())
+}
+
+/// Remembers that the walkthrough was closed, in iskillo's data folder.
+#[tauri::command]
+pub fn close_walkthrough(state: State<'_, AppState>) -> Result<(), String> {
+    let iskillo = state.iskillo().ok_or_else(core_not_open)?;
+    iskillo.close_walkthrough().map_err(|e| e.to_string())
+}
+
+fn core_not_open() -> String {
+    "iskillo couldn't read this computer's settings".to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iskillo_core::Environment;
+    use iskillo_testkit::FakeHome;
+    use serde_json::json;
+
+    #[test]
+    fn the_check_and_its_fix_reach_the_ui_in_the_shape_bridge_core_ts_expects() {
+        let home = FakeHome::machine();
+        home.write(".claude/skills/synced/notes.txt", "left over\n");
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+
+        let sent = serde_json::to_value(iskillo.check_my_setup()).expect("serializes");
+
+        let findings = sent["findings"].as_array().expect("findings");
+        let leftover = findings
+            .iter()
+            .find(|f| f["kind"]["kind"] == "leftoverFolder")
+            .expect("a leftover folder");
+        assert_eq!(leftover["severity"], "minor");
+        assert_eq!(leftover["kind"]["place"], json!({ "harness": "claude" }));
+        assert_eq!(
+            leftover["harnesses"],
+            json!(["claude", "opencode"]),
+            "{leftover}"
+        );
+        let mismatch = findings
+            .iter()
+            .find(|f| f["kind"]["kind"] == "mismatch")
+            .expect("a mismatch");
+        assert_eq!(
+            mismatch["kind"],
+            json!({ "kind": "mismatch", "offIn": ["claude"], "onIn": ["opencode"], "skills": ["chart-maker"] })
+        );
+        assert_eq!(mismatch["fix"]["label"], "Turn it off in OpenCode too");
+        assert_eq!(mismatch["fix"]["turnOff"][0]["skills"], 1);
+        let twice = findings
+            .iter()
+            .find(|f| f["kind"]["kind"] == "seenTwice")
+            .expect("seen twice");
+        assert_eq!(twice["kind"]["harness"], "opencode");
+        assert_eq!(twice["fix"], json!(null));
+
+        let id = mismatch["id"].as_str().unwrap();
+        let entry = fix_in(&iskillo, id).expect("fixes");
+        let entry = serde_json::to_value(&entry).unwrap();
+        assert_eq!(
+            entry["steps"][0]["change"],
+            json!({ "kind": "turnOff", "item": "chart-maker" })
+        );
+        assert_eq!(entry["steps"][0]["harness"], "opencode");
+        assert_eq!(
+            serde_json::to_value(fix_in(&iskillo, id).expect_err("already fixed")).unwrap(),
+            json!({ "kind": "other", "message": format!("there's nothing to fix for {id} any more") })
+        );
+    }
+}

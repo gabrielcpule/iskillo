@@ -104,9 +104,13 @@ pub enum SetupFindingKind {
         folder: ShownPath,
         place: SkillsPlace,
     },
-    /// A link in a Skills folder whose folder is gone.
+    /// A link in the Skills folder `place` whose folder is gone.
     #[serde(rename_all = "camelCase")]
-    DanglingLink { link: ShownPath, target: String },
+    DanglingLink {
+        link: ShownPath,
+        target: String,
+        place: SkillsPlace,
+    },
     /// A settings or lock file that couldn't be read.
     #[serde(rename_all = "camelCase")]
     UnreadableFile { file: ShownPath, reason: String },
@@ -469,6 +473,7 @@ fn problems(home: &Path, inventory: &Inventory) -> Vec<SetupFinding> {
                     kind: SetupFindingKind::DanglingLink {
                         link: link.clone(),
                         target: target.clone(),
+                        place,
                     },
                     fix: None,
                 }
