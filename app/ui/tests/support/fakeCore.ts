@@ -28,6 +28,8 @@ export type FakeCoreOptions = {
   projects?: unknown;
   /** What list_inventory answers for each project folder. */
   projectInventories?: Record<string, unknown>;
+  /** What item_detail answers about each item, by id, besides its rows (built from the inventories); an item without facts is not found. */
+  itemFacts?: Record<string, unknown>;
 };
 
 /** A switch another tool or a person sets outside iskillo. */
@@ -145,6 +147,34 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             const found = inventoryAt(where);
             return found ? Promise.resolve(structuredClone(found)) : Promise.reject(`no fake inventory for ${where}`);
           }
+          if (cmd === "item_detail") {
+            // Built like the core's: Everywhere (unless it's a project's own
+            // item), then each project with its worktrees following it.
+            const id = String(args.itemId);
+            const facts = (options.itemFacts ?? {})[id] as { source: { kind: string } } | undefined;
+            const opened = findItem(inventoryAt(where), (i) => i.id === id);
+            if (!facts || !opened) return Promise.reject({ kind: "not-found" });
+            const harnesses = (inventoryAt(where) as unknown as { harnesses: string[] }).harnesses;
+            const cells = (inv: Inv | undefined) => {
+              const found = findItem(inv, (i) => i.id === id)?.item as (Item & { unseen?: { harness: string; reason: unknown }[] }) | undefined;
+              return harnesses.map((harness) => ({
+                harness,
+                entry: found?.harnesses.find((e) => e.harness === harness) ?? null,
+                unseen: found?.unseen?.find((u) => u.harness === harness)?.reason ?? null,
+              }));
+            };
+            const own = facts.source.kind === "project";
+            const rows: unknown[] = own ? [] : [{ place: { kind: "everywhere" }, cells: cells(state.inventory) }];
+            for (const p of state.projects.projects) {
+              if (own && p.folder.path !== where) continue;
+              const inv = state.projectInventories[p.folder.path];
+              if (!inv) continue;
+              const projectCells = cells(inv);
+              rows.push({ place: { kind: "project", name: p.name, folder: p.folder }, cells: projectCells });
+              for (const w of p.worktrees as { name: string; folder: unknown }[]) rows.push({ place: { kind: "worktree", name: w.name, folder: w.folder, follows: p.name }, cells: projectCells });
+            }
+            return Promise.resolve(structuredClone({ ...facts, item: opened.item, harnesses, rows }));
+          }
           if (cmd === "detect_tools" && options.detection) return Promise.resolve(structuredClone(options.detection));
           if (cmd === "list_activity") return Promise.resolve(structuredClone(state.entries));
           if (cmd === "list_projects") return Promise.resolve(structuredClone(state.projects));
@@ -175,7 +205,7 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
               let sharing: string | null = null;
               if (where && h.project) {
                 if (h.project.switch.kind !== "saves") throw `${tools[harness as "claude"].name} can't turn ${found.item.name} on or off for one project`;
-                sharing = h.project.switch.sharing ?? null;
+                sharing = typeof args.sharing === "string" ? args.sharing : (h.project.switch.sharing ?? null);
                 h.project.setHere = (on ? "on" : "off") === h.project.everywhere ? null : sharing;
               }
               setState(found.group, found.item, harness, on);

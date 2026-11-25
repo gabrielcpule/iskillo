@@ -1,0 +1,490 @@
+import { useEffect, useId, useState, type KeyboardEvent, type ReactNode } from "react";
+import { itemDetail, type Compatibility, type DetailCell, type DetailFailure, type ItemDetail, type Reach, type RowPlace, type Sharing, type UnseenReason } from "../bridge/core";
+import type { PageProps } from "../App";
+import { useChanges } from "../changes";
+import { HarnessShape } from "../components/HarnessShape";
+import { SharingIcon, sourceWords } from "../components/InventoryTable";
+import { copy } from "../copy";
+import type { HarnessId } from "../harness";
+import { hrefFor } from "../routes";
+import { PageFrame } from "../shell/PageFrame";
+
+type Loaded = { state: "loading" } | { state: "found"; detail: ItemDetail } | { state: "failed"; failure: DetailFailure };
+
+const words = copy.detail;
+
+/**
+ * An item's page (Item detail A, matrix first): a header with what it is and
+ * where it came from ("Review update" when an Update is known), then an AI
+ * tool × place grid of switches (Everywhere, each project, worktrees
+ * following their project), arrow keys moving between cells. Column headers
+ * carry only Compatibility; how it gets to each AI tool is a plain note
+ * below. Inherited cells are outlined and only a project's own settings carry
+ * text. Uninstall waits at the foot (#33), Pin under Advanced (#26).
+ */
+export function ItemDetailPage({ params }: PageProps) {
+  const id = params.get("id") ?? "";
+  const project = params.get("project");
+  const changes = useChanges();
+  const loaded = useDetail(id, project, changes.version);
+
+  const crumbs = (name: string | null) => (
+    <nav className="crumbs" aria-label={words.crumbLabel}>
+      <a href={hrefFor("setup")}>{copy.nav.setup}</a>
+      <span aria-hidden="true">/</span>
+      <span>{name ?? words.pageTitle}</span>
+    </nav>
+  );
+
+  if (loaded.state !== "found") {
+    const gone = loaded.state === "failed" && loaded.failure.kind === "not-found";
+    return (
+      <PageFrame title={gone ? words.goneTitle : words.pageTitle} crumbs={crumbs(null)}>
+        {loaded.state === "loading" && (
+          <p className="muted" role="status">
+            {words.loading}
+          </p>
+        )}
+        {gone && (
+          <div className="detail-gone">
+            <p className="muted">{words.goneBody}</p>
+            <p className="detail-gone-actions">
+              <a className="btn btn-primary" href={hrefFor("activity")}>
+                {words.openActivity}
+              </a>
+              <a className="btn" href={hrefFor("setup")}>
+                {words.backToSetup}
+              </a>
+            </p>
+          </div>
+        )}
+        {loaded.state === "failed" && loaded.failure.kind === "desktop-only" && <p className="muted">{words.outsideDesktopApp}</p>}
+        {loaded.state === "failed" && loaded.failure.kind === "other" && (
+          <p className="setup-failed" role="alert">
+            {words.failed(loaded.failure.message)}
+          </p>
+        )}
+      </PageFrame>
+    );
+  }
+
+  return <Detail detail={loaded.detail} crumbs={crumbs(loaded.detail.item.name)} />;
+}
+
+function Detail({ detail, crumbs }: { detail: ItemDetail; crumbs: ReactNode }) {
+  const { item } = detail;
+  const changes = useChanges();
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
+  const [saveAs, setSaveAs] = useState<Sharing>("justMe");
+  const busy = (key: string, change: Promise<void>) => {
+    setPending((now) => new Set(now).add(key));
+    void change.finally(() =>
+      setPending((now) => {
+        const next = new Set(now);
+        next.delete(key);
+        return next;
+      }),
+    );
+  };
+
+  const projectRows = detail.rows.filter((row) => row.place.kind === "project");
+  // Offer Shared via git only where an AI tool can save either way in a project.
+  const canChooseSharing = projectRows.some((row) => row.cells.some((c) => c.entry?.project?.switch.kind === "saves" && c.entry.project.switch.choices.length > 1));
+  const codexEverywhereOnly = projectRows.some((row) => row.cells.some((c) => c.harness === "codex" && c.entry?.project?.switch.kind === "notPossible"));
+  const { label: sourceLabel } = sourceWords(detail.source, detail.groupId);
+  const meta = [words.from(sourceLabel), detail.version?.version && words.version(detail.version.version), detail.version?.commit && words.commit(detail.version.commit), detail.version?.updatedAt && words.updated(words.date(detail.version.updatedAt))].filter(Boolean).join(", ");
+  const managed = detail.managedElsewhere;
+
+  const onTurn = (cell: DetailCell, place: RowPlace, from: HTMLElement) => {
+    const entry = cell.entry!;
+    const folder = place.kind === "project" ? place.folder.path : null;
+    const sw = entry.project?.switch;
+    const sharing = folder && sw?.kind === "saves" && sw.choices.includes(saveAs) ? saveAs : null;
+    busy(`${rowKey(place)}|${cell.harness}`, changes.turn(item.id, cell.harness, entry.state !== "on", from, folder, sharing));
+  };
+  const onFollowEverywhere = (cell: DetailCell, place: RowPlace, from: HTMLElement) => {
+    if (place.kind !== "project") return;
+    // The button goes away with the exception: focus moves to the switch next to it.
+    const target = from.closest(".detail-cell")?.querySelector<HTMLElement>('[role="switch"]') ?? from;
+    busy(`${rowKey(place)}|${cell.harness}`, changes.followEverywhere(item.id, cell.harness, place.folder.path, target));
+    target.focus();
+  };
+
+  return (
+    <PageFrame title={item.name} crumbs={crumbs} wide>
+      <div className="detail">
+        <header className="detail-head">
+          <div className="detail-head-main">
+            <span className="detail-kind">{words.kind[item.kind]}</span>
+            {item.description && <p className="detail-lede">{item.description}</p>}
+            <p className="detail-meta">{meta}.</p>
+          </div>
+          {detail.update && (
+            <div className="detail-head-actions">
+              <a className="btn btn-primary" href={hrefFor("updates")}>
+                {words.reviewUpdate}
+              </a>
+              <p className="detail-hint">{words.updateHint(detail.update.version)}</p>
+            </div>
+          )}
+        </header>
+
+        {managed && (
+          <p className="detail-managed">
+            <b>{words.managedTitle}</b> {managed.kind === "installer" ? words.managed.orchestra : words.managed.plugin(managed.plugin)}
+          </p>
+        )}
+
+        <p className="setup-legend detail-legend" id="detail-legend">
+          <span className="switch switch-sm is-inherited setup-legend-switch" aria-hidden="true">
+            <span className="switch-track">
+              <span className="switch-thumb" />
+            </span>
+          </span>
+          {words.legend}
+        </p>
+        {projectRows.length > 0 && detail.harnesses.includes("opencode") && <p className="setup-notice">{copy.setup.opencodeNotice}</p>}
+        {canChooseSharing && <SaveAs value={saveAs} onChange={setSaveAs} />}
+
+        <Grid detail={detail} pending={pending} onTurn={onTurn} onFollowEverywhere={onFollowEverywhere} />
+
+        <section className="detail-notes" aria-label={words.notesLabel}>
+          {detail.harnesses.map((h) => (
+            <Note key={h} detail={detail} harness={h} codexEverywhereOnly={h === "codex" && codexEverywhereOnly} />
+          ))}
+        </section>
+
+        <section className="detail-foot" aria-labelledby="detail-remove-h">
+          <h2 id="detail-remove-h">{words.removeHeading}</h2>
+          <Uninstall detail={detail} />
+        </section>
+      </div>
+    </PageFrame>
+  );
+}
+
+/** Just me or Shared via git, for project changes in AI tools that can save either way. */
+function SaveAs({ value, onChange }: { value: Sharing; onChange: (sharing: Sharing) => void }) {
+  const hint = useId();
+  return (
+    <fieldset className="detail-save-as" aria-describedby={hint}>
+      <legend>{words.saveAs}</legend>
+      {(["justMe", "sharedViaGit"] as const).map((sharing) => (
+        <label key={sharing} className={`detail-seg${value === sharing ? " is-on" : ""}`} title={copy.setup.sharingTitle[sharing]}>
+          <input type="radio" name="detail-save-as" value={sharing} checked={value === sharing} onChange={() => onChange(sharing)} />
+          <SharingIcon sharing={sharing} />
+          {copy.setup.sharing[sharing]}
+        </label>
+      ))}
+      <span id={hint} className="detail-hint">
+        {words.saveAsHint}
+      </span>
+    </fieldset>
+  );
+}
+
+function rowKey(place: RowPlace): string {
+  return place.kind === "everywhere" ? "everywhere" : place.folder.path;
+}
+
+/** Arrow keys, Home and End move focus between cells; one cell is in the tab order at a time. */
+function useRovingGrid(rows: number, cols: number) {
+  const [pos, setPos] = useState({ r: 0, c: 0 });
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    const target = event.target as HTMLElement;
+    if (target.dataset.r === undefined) return;
+    let r = Number(target.dataset.r);
+    let c = Number(target.dataset.c);
+    if (event.key === "ArrowRight") c = Math.min(cols - 1, c + 1);
+    else if (event.key === "ArrowLeft") c = Math.max(0, c - 1);
+    else if (event.key === "ArrowDown") r = Math.min(rows - 1, r + 1);
+    else if (event.key === "ArrowUp") r = Math.max(0, r - 1);
+    else if (event.key === "Home") c = 0;
+    else if (event.key === "End") c = cols - 1;
+    else return;
+    event.preventDefault();
+    setPos({ r, c });
+    event.currentTarget.querySelector<HTMLElement>(`[data-r="${r}"][data-c="${c}"]`)?.focus();
+  };
+  const cellProps = (r: number, c: number) => ({
+    "data-r": r,
+    "data-c": c,
+    tabIndex: pos.r === r && pos.c === c ? 0 : -1,
+    onFocus: () => setPos({ r, c }),
+  });
+  return { onKeyDown, cellProps };
+}
+
+type CellProps = ReturnType<ReturnType<typeof useRovingGrid>["cellProps"]>;
+
+function Grid({ detail, pending, onTurn, onFollowEverywhere }: { detail: ItemDetail; pending: ReadonlySet<string>; onTurn: (cell: DetailCell, place: RowPlace, from: HTMLElement) => void; onFollowEverywhere: (cell: DetailCell, place: RowPlace, from: HTMLElement) => void }) {
+  const grid = useRovingGrid(detail.rows.length, detail.harnesses.length);
+  return (
+    <div className="detail-grid-wrap">
+      <table className="detail-grid" role="grid" aria-describedby="detail-legend" onKeyDown={grid.onKeyDown}>
+        <caption className="sr-only">{words.gridCaption(detail.item.name)}</caption>
+        <thead>
+          <tr role="row">
+            <th role="columnheader" scope="col" className="detail-corner">
+              {words.where}
+            </th>
+            {detail.harnesses.map((h) => (
+              <th role="columnheader" scope="col" key={h} className="detail-col">
+                <span className="htoken">
+                  <span className="htoken-tile">
+                    <HarnessShape id={h} size={13} />
+                  </span>
+                  {copy.harness[h]}
+                </span>
+                <CompatBadge compatibility={compatibilityOf(detail, h)} />
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {detail.rows.map((row, r) => (
+            <tr role="row" key={rowKey(row.place)} className={`detail-row is-${row.place.kind}`}>
+              <th role="rowheader" scope="row" className="detail-rowh">
+                <span className="detail-row-label">{row.place.kind === "everywhere" ? copy.setup.everywhere : row.place.name}</span>
+                <span className="detail-row-sub">{row.place.kind === "everywhere" ? words.everywhereSub : row.place.kind === "worktree" ? words.worktreeSub(row.place.follows) : row.place.folder.shown}</span>
+              </th>
+              {row.cells.map((cell, c) => (
+                <GridCell key={cell.harness} detail={detail} cell={cell} place={row.place} focus={grid.cellProps(r, c)} busy={pending.has(`${rowKey(row.place)}|${cell.harness}`)} onTurn={onTurn} onFollowEverywhere={onFollowEverywhere} />
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function compatibilityOf(detail: ItemDetail, harness: HarnessId): Compatibility {
+  return detail.compatibility.find((c) => c.harness === harness)?.compatibility ?? { level: "works" };
+}
+
+function CompatBadge({ compatibility }: { compatibility: Compatibility }) {
+  return <span className={`compat compat-${compatibility.level}`}>{words.compat[compatibility.level]}</span>;
+}
+
+/** Why `harness` can't use the item, as a sentence. */
+function unseenWords(reason: UnseenReason | null, harness: HarnessId): string {
+  const tool = copy.harness[harness];
+  switch (reason?.kind) {
+    case "orchestraFolder":
+      return words.unsupported.orchestraFolder(tool);
+    case "plugin":
+      return words.unsupported.plugin(tool, copy.harness[reason.harness]);
+    case "onlyIn":
+      return words.unsupported.onlyIn(tool, reason.folder.shown);
+    default:
+      return copy.setup.notSeen(tool);
+  }
+}
+
+/**
+ * One AI tool in one place. A dash with the reason where it can't use the
+ * item; a read-only switch in a worktree (it follows its project), where the
+ * AI tool can't switch it for one project (Codex, ADR 0008) or where
+ * something else manages it; otherwise a switch, outlined when it follows
+ * Everywhere, tagged Just me / Shared via git with "Use Everywhere setting"
+ * when it's the project's own setting.
+ */
+function GridCell({ detail, cell, place, focus, busy, onTurn, onFollowEverywhere }: { detail: ItemDetail; cell: DetailCell; place: RowPlace; focus: CellProps; busy: boolean; onTurn: (cell: DetailCell, place: RowPlace, from: HTMLElement) => void; onFollowEverywhere: (cell: DetailCell, place: RowPlace, from: HTMLElement) => void }) {
+  const tool = copy.harness[cell.harness];
+  const where = place.kind === "everywhere" ? words.everywhereWhere : place.name;
+  const whyId = useId();
+  const entry = cell.entry;
+  if (!entry) {
+    const why = unseenWords(cell.unseen, cell.harness);
+    return (
+      <td role="gridcell" className="detail-cell is-na">
+        <span {...focus} role="img" className="detail-na" aria-label={words.cellUnseen(tool, where, why)} title={why}>
+          <span aria-hidden="true">–</span>
+        </span>
+      </td>
+    );
+  }
+  const on = entry.state === "on";
+  if (place.kind === "worktree") {
+    return (
+      <td role="gridcell" className="detail-cell is-follows">
+        <button type="button" {...focus} role="switch" aria-checked={on} aria-disabled="true" aria-label={words.cellFollows(tool, where, on, place.follows)} className="switch switch-sm is-readonly is-inherited">
+          <SwitchFace on={on} showText={false} />
+        </button>
+      </td>
+    );
+  }
+  const setting = entry.project;
+  const inherited = setting !== undefined && setting.setHere === null;
+  const notPossible = setting?.switch.kind === "notPossible" ? words.codexEverywhereOnly : null;
+  const managed = entry.placement === "managedElsewhere";
+  if (notPossible || managed) {
+    return (
+      <td role="gridcell" className={`detail-cell${inherited ? " is-inherited" : ""}`}>
+        <button
+          type="button"
+          {...focus}
+          role="switch"
+          aria-checked={on}
+          aria-disabled="true"
+          aria-label={managed ? words.cellManaged(tool, where) : words.cellInherited(tool, where)}
+          aria-describedby={notPossible ? whyId : undefined}
+          title={notPossible ?? undefined}
+          className={`switch switch-sm is-readonly${inherited ? " is-inherited" : ""}`}
+        >
+          <SwitchFace on={on} showText={!inherited} />
+        </button>
+        {notPossible && (
+          <span id={whyId} className="sr-only">
+            {notPossible}
+          </span>
+        )}
+      </td>
+    );
+  }
+  const sharing = setting?.setHere ?? null;
+  return (
+    <td role="gridcell" className={`detail-cell${inherited ? " is-inherited" : ""}${sharing ? " is-exception" : ""}`}>
+      <span className="detail-cell-in">
+        <button
+          type="button"
+          {...focus}
+          role="switch"
+          aria-checked={on}
+          aria-busy={busy || undefined}
+          aria-label={inherited ? words.cellInherited(tool, where) : words.cellLabel(tool, where)}
+          className={`switch switch-sm${busy ? " is-busy" : ""}${inherited ? " is-inherited" : ""}`}
+          onClick={(event) => {
+            if (!busy) onTurn(cell, place, event.currentTarget);
+          }}
+        >
+          <SwitchFace on={on} showText={!inherited} />
+        </button>
+        {sharing && (
+          <span className="setup-override">
+            <span className={`storage storage-${sharing}`} title={copy.setup.sharingTitle[sharing]}>
+              <SharingIcon sharing={sharing} />
+              {copy.setup.sharing[sharing]}
+            </span>
+            <button type="button" className="setup-reset" aria-label={copy.setup.useEverywhereLabel(detail.item.name, `${tool} in ${where}`)} onClick={(event) => onFollowEverywhere(cell, place, event.currentTarget)}>
+              {copy.setup.useEverywhere}
+            </button>
+          </span>
+        )}
+      </span>
+    </td>
+  );
+}
+
+function SwitchFace({ on, showText }: { on: boolean; showText: boolean }) {
+  return (
+    <>
+      <span className="switch-track">
+        <span className="switch-thumb" />
+      </span>
+      {showText && (
+        <span className="switch-text" aria-hidden="true">
+          {on ? copy.setup.on : copy.setup.off}
+        </span>
+      )}
+    </>
+  );
+}
+
+/** How the item gets to one AI tool, in plain words, with what Compatibility found and Advanced (Pin, #26). */
+function Note({ detail, harness, codexEverywhereOnly }: { detail: ItemDetail; harness: HarnessId; codexEverywhereOnly: boolean }) {
+  const tool = copy.harness[harness];
+  const compatibility = compatibilityOf(detail, harness);
+  const reach = detail.reach.find((r) => r.harness === harness)?.reach;
+  const everywhere = detail.rows.find((row) => row.place.kind === "everywhere") ?? detail.rows[0];
+  const entry = everywhere?.cells.find((c) => c.harness === harness)?.entry ?? null;
+  const switchable = entry !== null && entry.placement !== "managedElsewhere";
+  return (
+    <div className="detail-note">
+      <h3 className="htoken detail-note-h">
+        <span className="htoken-tile">
+          <HarnessShape id={harness} size={13} />
+        </span>
+        {tool}
+      </h3>
+      <p>{compatibility.level === "unsupported" ? unseenWords(compatibility.reason, harness) : reach ? reachWords(reach, harness, detail) : null}</p>
+      {compatibility.level === "partial" &&
+        compatibility.reasons.map((reason) => (
+          <p key={reason} className="detail-hint">
+            {words.partial[reason]}
+          </p>
+        ))}
+      {reach && "through" in reach && reach.through.length > 1 && <p className="detail-hint">{words.reach.seenTwice(tool, reach.through.length)}</p>}
+      {codexEverywhereOnly && <p className="detail-hint">{words.codexEverywhereOnly}</p>}
+      {switchable && <p className="detail-hint">{copy.takesEffect[harness]}</p>}
+      {compatibility.level !== "unsupported" && (
+        <details className="detail-adv">
+          <summary>{words.advanced}</summary>
+          <p className="detail-hint">{words.advancedBody}</p>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function parentOf(shown: string): string {
+  const at = Math.max(shown.lastIndexOf("/"), shown.lastIndexOf("\\"));
+  return at > 0 ? shown.slice(0, at) : shown;
+}
+
+function reachWords(reach: Reach, harness: HarnessId, detail: ItemDetail): string {
+  const tool = copy.harness[harness];
+  switch (reach.kind) {
+    case "native":
+      return words.reach.native(tool, parentOf(reach.through[0]?.shown ?? detail.item.folder.shown));
+    case "linked": {
+      const text = words.reach.linked(tool, parentOf(reach.through[0]?.shown ?? ""), reach.folder.shown);
+      return detail.managedElsewhere?.kind === "installer" ? `${text} ${words.reach.orchestraLinked}` : text;
+    }
+    case "ownFolder":
+      return words.reach.ownFolder(tool, parentOf(reach.through[0]?.shown ?? detail.item.folder.shown));
+    case "plugin":
+      return words.reach.plugin(reach.plugin);
+    case "unseen":
+      return unseenWords(reach.reason, harness);
+  }
+}
+
+/** The page foot: Uninstall (#33) waits here, or the installer that owns the item. */
+function Uninstall({ detail }: { detail: ItemDetail }) {
+  const hint = useId();
+  const managed = detail.managedElsewhere;
+  const [label, text] =
+    managed?.kind === "installer"
+      ? [words.uninstallWithOrchestra, words.uninstallWithOrchestraHint]
+      : managed?.kind === "plugin"
+        ? [words.uninstallWithPlugin(managed.plugin), words.uninstallWithPluginHint(managed.plugin)]
+        : [words.uninstall, `${words.removeHint} ${words.uninstallSoon}`];
+  return (
+    <>
+      <p id={hint} className="detail-hint">
+        {text}
+      </p>
+      <button type="button" className="btn btn-danger-quiet" aria-disabled="true" aria-describedby={hint}>
+        {label}
+      </button>
+    </>
+  );
+}
+
+/** Reads the item's page on each visit, and again after every change (`version`). A re-read keeps the page on screen. */
+function useDetail(id: string, project: string | null, version: number): Loaded {
+  const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
+  useEffect(() => {
+    let current = true;
+    itemDetail(id, project).then(
+      (detail) => current && setLoaded({ state: "found", detail }),
+      (failure: DetailFailure) => current && setLoaded({ state: "failed", failure }),
+    );
+    return () => {
+      current = false;
+    };
+  }, [id, project, version]);
+  return loaded;
+}

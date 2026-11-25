@@ -6,14 +6,16 @@ import { useEffect, useState } from "react";
 /** The pages on the rail, in rail order. */
 export type RailPage = "home" | "setup" | "add" | "updates" | "activity" | "settings";
 /** Every page, including ones reached from another page rather than the rail. */
-export type PageKey = RailPage | "check";
+export type PageKey = RailPage | "check" | "item";
 
 export const PAGES: readonly RailPage[] = ["home", "setup", "add", "updates", "activity", "settings"];
-const ALL_PAGES: readonly PageKey[] = [...PAGES, "check"];
+const ALL_PAGES: readonly PageKey[] = [...PAGES, "check", "item"];
 
 /** Which rail entry a page belongs under. */
 export function railPageFor(page: PageKey): RailPage {
-  return page === "check" ? "add" : page;
+  if (page === "check") return "add";
+  if (page === "item") return "setup";
+  return page;
 }
 
 export function hrefFor(page: PageKey, params?: Record<string, string>): string {
@@ -24,6 +26,11 @@ export function hrefFor(page: PageKey, params?: Record<string, string>): string 
 /** The Safety Check page for a GitHub link. */
 export function hrefForCheck(link: string): string {
   return hrefFor("check", { link });
+}
+
+/** An item's page, opened from everywhere or from the project in `project` (a project's own skills need it). */
+export function hrefForItem(id: string, project: string | null = null): string {
+  return hrefFor("item", project ? { id, project } : { id });
 }
 
 export type Route = { page: PageKey; params: URLSearchParams; hash: string };

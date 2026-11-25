@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { createContext, useContext, useId, useState } from "react";
 import type { GroupCount, HarnessEntry, Inventory, InventoryItem, InventoryProblem, Source, SourceGroup } from "../bridge/core";
 import { copy } from "../copy";
 import type { HarnessId } from "../harness";
@@ -12,6 +12,12 @@ export type OnTurn = (item: InventoryItem, harness: HarnessId, on: boolean, from
 
 /** In a project: drops its own setting for `item` in `harness` ("Use Everywhere setting"). */
 export type OnFollowEverywhere = (item: InventoryItem, harness: HarnessId, from: HTMLElement) => void;
+
+/** The address of an item's page, for the link on its name. */
+export type ItemHref = (item: InventoryItem) => string;
+
+/** When set, each item's name links to its page. */
+export const ItemHrefContext = createContext<ItemHref | null>(null);
 
 /** The key of one switch: an item in one AI tool. */
 export function switchKey(itemId: string, harness: HarnessId): string {
@@ -143,13 +149,14 @@ function GroupState({ count, unseen }: { count: GroupCount | undefined; unseen?:
 
 function Row({ item, source, harnesses, onTurn, onFollowEverywhere, pending }: { item: InventoryItem; source: Source; harnesses: HarnessId[]; onTurn?: OnTurn; onFollowEverywhere?: OnFollowEverywhere; pending?: ReadonlySet<string> }) {
   const description = [item.category && categoryWords(item.category), item.description].filter(Boolean).join(" · ");
+  const itemHref = useContext(ItemHrefContext);
   const managed = item.harnesses.some((e) => e.placement === "managedElsewhere");
   // The AI tools that can't see it and say why.
   const unseenNotes = harnesses.filter((h) => !item.harnesses.some((e) => e.harness === h) && item.unseen?.some((u) => u.harness === h));
   return (
     <tr className="setup-row">
       <td className="setup-c-name">
-        <div className="setup-name">{item.name}</div>
+        <div className="setup-name">{itemHref ? <a className="setup-name-link" href={itemHref(item)}>{item.name}</a> : item.name}</div>
         {description && (
           <div className="setup-desc" title={description}>
             {description}
@@ -284,7 +291,7 @@ function Cell({ item, harness, entry, onTurn, onFollowEverywhere, busy }: { item
 }
 
 /** Just me (a person) or Shared via git (a branching graph). Decorative: the tag's words carry the meaning. */
-function SharingIcon({ sharing }: { sharing: "justMe" | "sharedViaGit" }) {
+export function SharingIcon({ sharing }: { sharing: "justMe" | "sharedViaGit" }) {
   return sharing === "sharedViaGit" ? (
     <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
       <circle cx="3" cy="3" r="1.6" />
@@ -338,7 +345,7 @@ function Problems({ problems }: { problems: InventoryProblem[] }) {
 }
 
 /** The Source in plain words, with a short secondary line. */
-function sourceWords(source: Source, groupId: string): { label: string; detail: string } {
+export function sourceWords(source: Source, groupId: string): { label: string; detail: string } {
   const words = copy.setup.source;
   switch (source.kind) {
     case "npxSkills":

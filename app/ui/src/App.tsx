@@ -4,6 +4,7 @@ import { Toast } from "./components/Toast";
 import { copy } from "./copy";
 import { ActivityPage } from "./pages/ActivityPage";
 import { HomePage } from "./pages/HomePage";
+import { ItemDetailPage } from "./pages/ItemDetailPage";
 import { SafetyCheckPage } from "./pages/SafetyCheckPage";
 import { SearchAddPage } from "./pages/SearchAddPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -23,6 +24,7 @@ const PAGE_COMPONENTS: Record<PageKey, ComponentType<PageProps>> = {
   activity: ActivityPage,
   settings: SettingsPage,
   check: SafetyCheckPage,
+  item: ItemDetailPage,
 };
 
 /** The app frame: the rail on the left, the current page on the right. */
