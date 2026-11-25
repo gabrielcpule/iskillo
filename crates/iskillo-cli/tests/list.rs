@@ -29,21 +29,25 @@ fn prints_each_source_group_with_x_of_y_on_and_each_skills_state() {
 
     let stdout = list(&home, &[]);
 
-    assert!(stdout.starts_with("Skills, everywhere"), "{stdout}");
     assert!(
-        line_with(&stdout, "Orchestra").contains("2 of 3 on"),
+        line_with(&stdout, "Skills, everywhere").ends_with("Claude Code  Codex"),
+        "{stdout}"
+    );
+    // Claude Code, then Codex; a dash where Codex can't see the group.
+    assert!(
+        line_with(&stdout, "Orchestra").ends_with("2 of 3 on  -"),
         "{stdout}"
     );
     assert!(
-        line_with(&stdout, "acme-labs/agent-skills").contains("2 of 2 on"),
+        line_with(&stdout, "acme-labs/agent-skills").ends_with("2 of 2 on  2 of 2 on"),
         "{stdout}"
     );
     assert!(
-        line_with(&stdout, "jordan-example/deploy-skills").contains("0 of 1 on"),
+        line_with(&stdout, "jordan-example/deploy-skills").ends_with("0 of 1 on  0 of 1 on"),
         "{stdout}"
     );
     assert!(
-        line_with(&stdout, "Folders you added").contains("1 of 1 on"),
+        line_with(&stdout, "Folders you added").ends_with("1 of 1 on  -"),
         "{stdout}"
     );
     assert!(
@@ -51,15 +55,24 @@ fn prints_each_source_group_with_x_of_y_on_and_each_skills_state() {
         "{stdout}"
     );
     assert!(
-        line_with(&stdout, "chart-maker").ends_with("off"),
+        line_with(&stdout, "chart-maker").ends_with("off  -"),
         "{stdout}"
     );
     assert!(
-        line_with(&stdout, "csv-wrangler").ends_with("on"),
+        line_with(&stdout, "csv-wrangler").ends_with("on  -"),
         "{stdout}"
     );
     assert!(
-        line_with(&stdout, "8 skills").contains("5 of 7 on in Claude Code (1 managed elsewhere)"),
+        line_with(&stdout, "legacy-deploy").ends_with("off  off"),
+        "{stdout}"
+    );
+    assert!(
+        line_with(&stdout, "commit-style").ends_with("-  on"),
+        "{stdout}"
+    );
+    assert!(
+        line_with(&stdout, "9 skills")
+            .contains("5 of 7 on in Claude Code (1 managed elsewhere); 3 of 4 on in Codex"),
         "{stdout}"
     );
 }
@@ -89,14 +102,21 @@ fn json_prints_the_core_inventory() {
 
     let json: serde_json::Value = serde_json::from_str(&stdout).expect("valid JSON");
     assert_eq!(json["scope"], "global");
-    assert_eq!(json["harnesses"], serde_json::json!(["claude"]));
+    assert_eq!(json["harnesses"], serde_json::json!(["claude", "codex"]));
     let orchestra = &json["skills"][0];
     assert_eq!(orchestra["id"], "orchestra");
     assert_eq!(orchestra["source"]["kind"], "orchestra");
     assert_eq!(
         orchestra["counts"],
-        serde_json::json!([{ "harness": "claude", "on": 2, "of": 3, "managedElsewhere": 0 }])
+        serde_json::json!([
+            { "harness": "claude", "on": 2, "of": 3, "managedElsewhere": 0 },
+            { "harness": "codex", "on": 0, "of": 0, "managedElsewhere": 0 }
+        ])
     );
     assert_eq!(orchestra["items"][0]["name"], "chart-maker");
     assert_eq!(orchestra["items"][0]["harnesses"][0]["state"], "off");
+    assert_eq!(
+        orchestra["items"][0]["unseen"],
+        serde_json::json!([{ "harness": "codex", "reason": { "kind": "orchestraFolder" } }])
+    );
 }

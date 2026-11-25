@@ -277,6 +277,8 @@ mod tests {
             ".claude/settings.json",
             r#"{ "skillOverrides": { "chart-maker": "off" } }"#,
         );
+        // Codex is on the machine but can't see Orchestra's folder.
+        home.write(".codex/config.toml", "");
 
         let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
         let inventory = inventory_of(&iskillo);
@@ -290,7 +292,7 @@ mod tests {
             sent,
             json!({
                 "scope": "global",
-                "harnesses": ["claude"],
+                "harnesses": ["claude", "codex"],
                 "skills": [{
                     "id": "orchestra",
                     "source": { "kind": "orchestra" },
@@ -314,8 +316,12 @@ mod tests {
                                 "shown": shown(".claude/skills/chart-maker"),
                             }],
                         }],
+                        "unseen": [{ "harness": "codex", "reason": { "kind": "orchestraFolder" } }],
                     }],
-                    "counts": [{ "harness": "claude", "on": 0, "of": 1, "managedElsewhere": 0 }],
+                    "counts": [
+                        { "harness": "claude", "on": 0, "of": 1, "managedElsewhere": 0 },
+                        { "harness": "codex", "on": 0, "of": 0, "managedElsewhere": 0 },
+                    ],
                 }],
                 "problems": [{
                     "kind": "danglingLink",

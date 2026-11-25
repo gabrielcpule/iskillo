@@ -372,8 +372,10 @@ fn codex(home: &FakeHome) {
     );
 }
 
-// The `[[skills.config]]` shape follows the spec and is marked UNVERIFIED there:
-// check it against Codex's docs before relying on it.
+// `[[skills.config]]` with an absolute `path` to a `SKILL.md` and `enabled =
+// false` is Codex's own off switch, verified against
+// https://developers.openai.com/codex/config-reference and
+// https://learn.chatgpt.com/docs/build-skills (November 2026).
 const CODEX_CONFIG: &str = r#"# Codex settings. Edited by hand; keep the comments.
 model = "gpt-5-codex"
 approval_policy = "on-request"

@@ -5,11 +5,15 @@
 //! cached and nothing is written. Each Harness adapter reports the Skills it
 //! sees; this module groups them by Source and counts how many are on.
 //!
-//! v0.1 so far: Claude Code Skills at Global scope. Codex and OpenCode add
-//! their [`HarnessEntry`] to the same [`Item`]s; MCP Servers and Plugins add
-//! their own lists next to [`Inventory::skills`]; Projects add [`Scope`]s.
+//! v0.1 so far: Claude Code and Codex Skills at Global scope. Each adapter
+//! adds its [`HarnessEntry`] to the [`Item`]s already found for the same
+//! folder (matched by real path, so a Skill reached by two Harnesses is one
+//! Item) and adds new Items only for folders nobody found yet. OpenCode does
+//! the same; MCP Servers and Plugins add their own lists next to
+//! [`Inventory::skills`]; Projects add [`Scope`]s.
 
 mod claude_code;
+mod codex;
 mod folder;
 
 use crate::{Harness, ShownPath};
@@ -107,6 +111,9 @@ pub struct Item {
     pub folder: ShownPath,
     /// One entry per Harness that sees it, in [`Harness`] order.
     pub harnesses: Vec<HarnessEntry>,
+    /// For each Harness in [`Inventory::harnesses`] without an entry, why it
+    /// can't see this Item (shown as a dash, with the reason in its note).
+    pub unseen: Vec<Unseen>,
 }
 
 impl Item {
@@ -131,6 +138,29 @@ pub struct HarnessEntry {
     pub placement: Placement,
     /// Every path the Harness reaches it through, its own folder first.
     pub seen_at: Vec<ShownPath>,
+}
+
+/// A Harness that doesn't see an Item, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Unseen {
+    pub harness: Harness,
+    pub reason: UnseenReason,
+}
+
+/// Why a Harness doesn't see an Item. The UI words each one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum UnseenReason {
+    /// It's in Orchestra's store, which this Harness doesn't read, and
+    /// Orchestra didn't link it into this Harness's folder.
+    OrchestraFolder,
+    /// It comes with a Plugin for another Harness.
+    #[serde(rename_all = "camelCase")]
+    Plugin { harness: Harness },
+    /// It's only in `folder`, which this Harness doesn't read.
+    #[serde(rename_all = "camelCase")]
+    OnlyIn { folder: ShownPath },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -210,9 +240,14 @@ pub(crate) struct Paths<'a> {
 pub(crate) fn build(paths: &Paths<'_>, scope: Scope) -> Inventory {
     let Scope::Global = scope;
     let mut problems = Vec::new();
-    let found = claude_code::global_skills(paths, &mut problems);
-    let harnesses = vec![Harness::ClaudeCode];
-    let skills = group(&harnesses, found);
+    let mut found = claude_code::global_skills(paths, &mut problems);
+    let mut harnesses = vec![Harness::ClaudeCode];
+    if codex::on_machine(paths) {
+        codex::add_global_skills(paths, &mut found, &mut problems);
+        harnesses.push(Harness::Codex);
+    }
+    let mut skills = group(&harnesses, found);
+    explain_unseen(paths.home, &harnesses, &mut skills);
     Inventory {
         scope,
         harnesses,
@@ -248,6 +283,39 @@ fn group(harnesses: &[Harness], found: Vec<Found>) -> Vec<SourceGroup> {
             .then(a.id.cmp(&b.id))
     });
     groups
+}
+
+/// Fills in [`Item::unseen`]: for each Harness with a column but no entry,
+/// why it can't see the Item.
+fn explain_unseen(home: &Path, harnesses: &[Harness], groups: &mut [SourceGroup]) {
+    let home = folder::canonical(home).unwrap_or_else(|_| home.to_path_buf());
+    for group in groups {
+        for item in &mut group.items {
+            let Some(seen) = item.harnesses.first() else {
+                continue;
+            };
+            let reason = match &group.source {
+                Source::Orchestra => UnseenReason::OrchestraFolder,
+                Source::Plugin { .. } => UnseenReason::Plugin {
+                    harness: seen.harness,
+                },
+                _ => match seen.seen_at.first().and_then(|at| at.path.parent()) {
+                    Some(parent) => UnseenReason::OnlyIn {
+                        folder: folder::shown(&home, parent),
+                    },
+                    None => continue,
+                },
+            };
+            item.unseen = harnesses
+                .iter()
+                .filter(|&&harness| item.entry(harness).is_none())
+                .map(|&harness| Unseen {
+                    harness,
+                    reason: reason.clone(),
+                })
+                .collect();
+        }
+    }
 }
 
 /// Other installers first, then repositories, then the user's own folders,

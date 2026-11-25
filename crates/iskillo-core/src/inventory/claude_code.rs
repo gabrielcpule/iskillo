@@ -3,9 +3,9 @@
 
 use super::folder::{self, Read};
 use super::{Found, HarnessEntry, Item, ItemKind, Paths, Placement, Problem, Source, State};
-use crate::Harness;
 use crate::detect::{description, join};
 use crate::library::{self, SkillLock};
+use crate::{Harness, ShownPath};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -47,20 +47,23 @@ pub(crate) fn global_skills(paths: &Paths<'_>, problems: &mut Vec<Problem>) -> V
     found
 }
 
-/// Where other installers keep the Skills they link into Claude Code's folder.
-struct Stores {
+/// Where other installers keep the Skills they link into a Harness's folder.
+pub(super) struct Stores {
     library: Option<PathBuf>,
     orchestra: Option<PathBuf>,
 }
 
 impl Stores {
-    fn in_home(home: &Path) -> Stores {
+    pub(super) fn in_home(home: &Path) -> Stores {
         Stores {
             library: folder::canonical(&join(home, library::FOLDER)).ok(),
             orchestra: folder::canonical(&join(home, ORCHESTRA)).ok(),
         }
     }
 }
+
+/// A found Skill's group id, Source, place and Orchestra category.
+pub(super) type SourceOf = (String, Source, Option<ShownPath>, Option<String>);
 
 fn from_folder(
     home: &Path,
@@ -69,6 +72,25 @@ fn from_folder(
     settings: &Settings,
     entry: folder::Entry,
 ) -> Found {
+    let (group_id, source, place, category) = store_source(home, stores, lock, &entry)
+        .unwrap_or_else(|| {
+            let place = entry
+                .seen_at
+                .parent()
+                .map(|parent| folder::shown(home, parent));
+            ("folder".to_owned(), Source::Folder, place, None)
+        });
+    from_parts(home, settings, entry, (group_id, source, place, category))
+}
+
+/// The Source of a Skill whose files are in the Library (named by the lock)
+/// or in Orchestra's store; `None` for any other folder.
+pub(super) fn store_source(
+    home: &Path,
+    stores: &Stores,
+    lock: Option<&SkillLock>,
+    entry: &folder::Entry,
+) -> Option<SourceOf> {
     let inside = |store: &Option<PathBuf>| {
         store.as_ref().and_then(|store| {
             entry
@@ -78,10 +100,10 @@ fn from_folder(
                 .map(|rel| (store.clone(), rel.to_path_buf()))
         })
     };
-    let (group_id, source, place, category) = if let Some((store, rel)) = inside(&stores.library) {
+    if let Some((store, rel)) = inside(&stores.library) {
         let library_name = first_component(&rel).unwrap_or_else(|| entry.folder_name.clone());
         let place = Some(folder::shown(home, &store));
-        match lock.and_then(|lock| lock.entry(&library_name)) {
+        Some(match lock.and_then(|lock| lock.entry(&library_name)) {
             Some(record) => (
                 format!("npx-skills:{}", record.source),
                 Source::NpxSkills {
@@ -92,26 +114,29 @@ fn from_folder(
                 None,
             ),
             None => ("library".to_owned(), Source::Library, place, None),
-        }
+        })
     } else if let Some((store, rel)) = inside(&stores.orchestra) {
         // `<category>/<skill>`; a standalone Skill has no category folder.
         let category = (rel.components().count() > 1)
             .then(|| first_component(&rel))
             .flatten();
-        (
+        Some((
             "orchestra".to_owned(),
             Source::Orchestra,
             Some(folder::shown(home, &store)),
             category,
-        )
+        ))
     } else {
-        let place = entry
-            .seen_at
-            .parent()
-            .map(|parent| folder::shown(home, parent));
-        ("folder".to_owned(), Source::Folder, place, None)
-    };
+        None
+    }
+}
 
+fn from_parts(
+    home: &Path,
+    settings: &Settings,
+    entry: folder::Entry,
+    (group_id, source, place, category): SourceOf,
+) -> Found {
     let name = entry
         .skill
         .name
@@ -139,6 +164,7 @@ fn from_folder(
                 placement,
                 seen_at: vec![folder::shown(home, &entry.seen_at)],
             }],
+            unseen: Vec::new(),
         },
         group_id,
         source,
@@ -213,6 +239,7 @@ fn plugin_skills(home: &Path, settings: &Settings, problems: &mut Vec<Problem>) 
                         placement: Placement::ManagedElsewhere,
                         seen_at: vec![folder::shown(home, &skill_folder)],
                     }],
+                    unseen: Vec::new(),
                 },
             });
         }
@@ -246,7 +273,11 @@ fn first_component(rel: &Path) -> Option<String> {
 
 /// The `npx skills` lock, read without changing it. A missing lock is no
 /// lock; an unreadable one is reported.
-fn read_lock(home: &Path, paths: &Paths<'_>, problems: &mut Vec<Problem>) -> Option<SkillLock> {
+pub(super) fn read_lock(
+    home: &Path,
+    paths: &Paths<'_>,
+    problems: &mut Vec<Problem>,
+) -> Option<SkillLock> {
     let file = library::lock_path(home, paths.xdg_state_home);
     let text = match fs::read_to_string(&file) {
         Ok(text) => text,

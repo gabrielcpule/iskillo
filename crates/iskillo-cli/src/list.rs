@@ -94,6 +94,9 @@ fn label(group: &SourceGroup) -> String {
 fn count(count: &GroupCount) -> String {
     if count.of == 0 && count.managed_elsewhere > 0 {
         "managed elsewhere".to_owned()
+    } else if count.of == 0 {
+        // The AI tool doesn't see any of the group.
+        "-".to_owned()
     } else {
         format!("{} of {} on", count.on, count.of)
     }

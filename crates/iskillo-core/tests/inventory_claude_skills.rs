@@ -69,7 +69,10 @@ fn the_machine_home_groups_claude_code_skills_by_source() {
 
     let inventory = inventory(&home);
 
-    assert_eq!(inventory.harnesses, vec![Harness::ClaudeCode]);
+    assert_eq!(
+        inventory.harnesses,
+        vec![Harness::ClaudeCode, Harness::Codex]
+    );
     assert_eq!(
         groups(&inventory),
         vec![
@@ -86,6 +89,8 @@ fn the_machine_home_groups_claude_code_skills_by_source() {
                 strings(&["legacy-deploy"])
             ),
             ("folder".to_string(), strings(&["meeting-notes"])),
+            // Codex's own folder; it has no Claude Code entry.
+            ("folder:codex".to_string(), strings(&["commit-style"])),
             (
                 "plugin:commit-helper@acme-tools".to_string(),
                 strings(&["write-commit"])
@@ -510,6 +515,9 @@ fn the_totals_add_up_every_group() {
 
     assert_eq!(
         inventory.skill_counts(),
-        vec![GroupCount::new(Harness::ClaudeCode, 5, 7, 1)]
+        vec![
+            GroupCount::new(Harness::ClaudeCode, 5, 7, 1),
+            GroupCount::new(Harness::Codex, 3, 4, 0)
+        ]
     );
 }

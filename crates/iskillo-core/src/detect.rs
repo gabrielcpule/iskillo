@@ -56,7 +56,7 @@ pub(crate) struct Description {
     /// Its command line, asked for `--version`.
     program: &'static str,
     /// The folder that holds its settings.
-    folder: &'static str,
+    pub(crate) folder: &'static str,
     /// Its main config files (and folders), in the order they're shown. When
     /// none exist but `folder` does, the folder is shown instead.
     config: &'static [&'static str],
