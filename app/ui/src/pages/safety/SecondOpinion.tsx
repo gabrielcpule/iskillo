@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { explainCheck, explainHarness } from "../../bridge/core";
+import { explainCheck, explainHarness, savedExplainHarness } from "../../bridge/core";
 import type { ExplainFailure, Explanation } from "../../bridge/safety";
 import { SparkIcon } from "../../components/SparkIcon";
 import { copy } from "../../copy";
 import type { HarnessId } from "../../harness";
+import { hrefFor } from "../../routes";
 
 type State =
   | { s: "looking" }
@@ -23,6 +24,8 @@ export function SecondOpinion({ checkId, onCheckAgain }: { checkId: string; onCh
   const headingId = useId();
   const noticeId = useId();
   const [state, setState] = useState<State>({ s: "looking" });
+  // The AI tool chosen in Settings, if any (null: the first one found).
+  const [chosen, setChosen] = useState<HarnessId | null>(null);
   // Which run is current: a cancelled or superseded run's answer is ignored.
   const run = useRef(0);
   // Focus follows the user's own actions only, never the first load.
@@ -35,10 +38,15 @@ export function SecondOpinion({ checkId, onCheckAgain }: { checkId: string; onCh
   const look = () => {
     const mine = ++run.current;
     setState({ s: "looking" });
-    explainHarness().then(
-      (harness) => mine === run.current && setState({ s: "ready", harness, cancelled: false }),
-      (failure: ExplainFailure) => mine === run.current && setState({ s: "failed", failure, harness: null }),
-    );
+    savedExplainHarness()
+      .then((saved) => {
+        if (mine === run.current) setChosen(saved);
+        return explainHarness(saved);
+      })
+      .then(
+        (harness) => mine === run.current && setState({ s: "ready", harness, cancelled: false }),
+        (failure: ExplainFailure) => mine === run.current && setState({ s: "failed", failure, harness: null }),
+      );
   };
 
   useEffect(() => {
@@ -129,6 +137,7 @@ export function SecondOpinion({ checkId, onCheckAgain }: { checkId: string; onCh
         <Failure
           failure={state.failure}
           harness={state.harness}
+          chosenInSettings={chosen !== null}
           headingRef={setFocusTarget}
           onRetry={state.harness ? () => explain(state.harness!) : look}
           onLookAgain={() => {
@@ -153,6 +162,7 @@ function paragraphs(text: string): string[] {
 function Failure({
   failure,
   harness,
+  chosenInSettings,
   headingRef,
   onRetry,
   onLookAgain,
@@ -160,6 +170,7 @@ function Failure({
 }: {
   failure: ExplainFailure;
   harness: HarnessId | null;
+  chosenInSettings: boolean;
   headingRef: (el: HTMLElement | null) => void;
   onRetry: () => void;
   onLookAgain: () => void;
@@ -182,7 +193,15 @@ function Failure({
       [title, body, action] = [e.noHarnessTitle, e.noHarnessBody, button(e.lookAgain, onLookAgain)];
       break;
     case "unavailable":
-      [title, body, action] = [e.unavailableTitle(tool(failure.harness)), e.unavailableBody, button(e.lookAgain, onLookAgain)];
+      [title, body, action] = chosenInSettings
+        ? [
+            e.unavailableTitle(tool(failure.harness)),
+            e.unavailableChosenBody,
+            <a className="btn btn-sm" href={hrefFor("settings")}>
+              {e.openSettings}
+            </a>,
+          ]
+        : [e.unavailableTitle(tool(failure.harness)), e.unavailableBody, button(e.lookAgain, onLookAgain)];
       break;
     case "not-offered":
       [title, body, action] = [e.notOfferedTitle(tool(failure.harness)), e.notOfferedBody, button(e.lookAgain, onLookAgain)];

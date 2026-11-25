@@ -16,10 +16,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub const NOW: &str = "2026-11-25T00:00:00Z";
 
 /// Sources that answer only the URLs a test gave them and refuse every other
-/// one, so no test can reach the network.
+/// one, so no test can reach the network. Records every URL asked for.
 #[derive(Debug, Clone, Default)]
 pub struct CannedSources {
     answers: HashMap<String, Vec<u8>>,
+    requested: Arc<Mutex<Vec<String>>>,
 }
 
 impl CannedSources {
@@ -43,10 +44,20 @@ impl CannedSources {
             .into_iter()
             .fold(self, |sources, (url, body)| sources.answer(url, body))
     }
+
+    /// Every URL these Sources (or a clone of them) were asked for, in order,
+    /// answered or not.
+    pub fn requested(&self) -> Vec<String> {
+        self.requested.lock().expect("not poisoned").clone()
+    }
 }
 
 impl SourceClient for CannedSources {
     fn get(&self, url: &str) -> Result<Vec<u8>, SourceError> {
+        self.requested
+            .lock()
+            .expect("not poisoned")
+            .push(url.to_string());
         self.answers
             .get(url)
             .cloned()

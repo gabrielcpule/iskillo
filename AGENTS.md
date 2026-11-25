@@ -21,7 +21,7 @@ cargo run -p iskillo-cli -- check <github-url> # Safety Check a repo (--json too
 
 Crates (`crates/`):
 
-- `iskillo-core`: all domain logic behind one facade, `Iskillo::new(Environment)`. The `Environment` carries the home folder, the platform, iskillo's data folder (`data_dir`: backups and Activity), and the external dependencies (`SourceClient`, `HarnessRunner`, `ExplainRunner`). `iskillo_core::stand_in` has stand-ins for each; `Environment::stand_in` keeps the data folder inside the fake home. Every write is a `plan_*` call returning a `Plan`, then `Iskillo::apply(&plan)` through the safe-write pipeline (`writes.rs`), logged to Activity with its own Undo.
+- `iskillo-core`: all domain logic behind one facade, `Iskillo::new(Environment)`. The `Environment` carries the home folder, the platform, iskillo's data folder (`data_dir`: backups, Activity and settings), and the external dependencies (`SourceClient`, `HarnessRunner`, `ExplainRunner`). `iskillo_core::stand_in` has stand-ins for each; `Environment::stand_in` keeps the data folder inside the fake home. Every write is a `plan_*` call returning a `Plan`, then `Iskillo::apply(&plan)` through the safe-write pipeline (`writes.rs`), logged to Activity with its own Undo.
 - `iskillo-cli`: the `iskillo` binary, a thin wrapper over the core. Not shipped in installers.
 - `iskillo-testkit` (dev only): `FakeHome`, a per-test temp home. `FakeHome::machine()` is the full machine-shaped fixture; `FakeHome::builder()` picks pieces of it; `iskillo_testkit::names` lists its names.
 

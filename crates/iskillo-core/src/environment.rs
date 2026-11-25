@@ -25,7 +25,8 @@ pub struct Environment {
     /// `$XDG_STATE_HOME`, when set. `npx skills` keeps its lock file there
     /// (`skills/.skill-lock.json`) instead of in `~/.agents`.
     pub xdg_state_home: Option<PathBuf>,
-    /// iskillo's own data folder (ADR 0004): backups and the Activity log.
+    /// iskillo's own data folder (ADR 0004): backups, the Activity log and
+    /// settings.
     /// Nothing a Harness needs to run is kept here.
     pub data_dir: PathBuf,
 }
