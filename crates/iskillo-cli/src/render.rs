@@ -1,0 +1,171 @@
+//! The Safety Report as readable text, in the order the Safety Check screen
+//! shows it: verdict, what it can do, Findings, what's inside, who made it.
+
+use iskillo_core::SafetyReport;
+use iskillo_core::safety::{Finding, Location};
+use std::io::{self, Write};
+
+/// Width of the `[High risk]` column, so text lines up.
+const LABEL_WIDTH: usize = 13;
+
+pub(crate) fn report(out: &mut dyn Write, report: &SafetyReport) -> io::Result<()> {
+    let source = &report.source;
+    let inventory = &report.inventory;
+    let name = match (inventory.plugins.as_slice(), inventory.skills.as_slice()) {
+        ([plugin], _) => plugin.name.clone(),
+        ([], [skill]) => skill.name.clone(),
+        _ => source.repository.clone(),
+    };
+    let place = match &source.subfolder {
+        Some(folder) => format!("{} ({folder})", source.link),
+        None => source.link.clone(),
+    };
+    writeln!(out, "{name} · {place}")?;
+    writeln!(
+        out,
+        "Checked commit {} ({}). This exact version is what gets installed.",
+        source.commit, source.reference
+    )?;
+    writeln!(out)?;
+    writeln!(out, "{}", report.verdict.headline)?;
+    writeln!(out, "{}", report.verdict.install_note)?;
+
+    writeln!(out)?;
+    writeln!(out, "What it can do once it's on")?;
+    for line in &report.can_do {
+        writeln!(out, "  {}{}", label(line.rating.label()), line.text)?;
+    }
+
+    writeln!(out)?;
+    if report.findings.is_empty() {
+        writeln!(out, "Findings: none")?;
+    } else {
+        writeln!(out, "Findings ({})", report.findings.len())?;
+        for finding in &report.findings {
+            self::finding(out, finding)?;
+        }
+    }
+
+    writeln!(out)?;
+    writeln!(out, "What's inside")?;
+    for plugin in &inventory.plugins {
+        let version = plugin
+            .version
+            .as_ref()
+            .map(|v| format!(" {v}"))
+            .unwrap_or_default();
+        item(
+            out,
+            "Plugin",
+            &format!("{}{version} ({})", plugin.name, plugin.manifest),
+        )?;
+    }
+    for skill in &inventory.skills {
+        item(out, "Skill", &format!("{} ({})", skill.name, skill.path))?;
+    }
+    for server in &inventory.mcp_servers {
+        let transport = serde_json::to_value(server.transport)
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_string))
+            .unwrap_or_default();
+        let target = server
+            .command
+            .as_deref()
+            .or(server.url.as_deref())
+            .unwrap_or("");
+        item(
+            out,
+            "MCP server",
+            &format!("{} ({transport}): {target} ({})", server.name, server.file),
+        )?;
+    }
+    for hook in &inventory.hooks {
+        let when = match &hook.matcher {
+            Some(matcher) => format!("{}, {matcher}", hook.event),
+            None => hook.event.clone(),
+        };
+        item(
+            out,
+            "Hook",
+            &format!("{when}: {} ({}:{})", hook.command, hook.file, hook.line),
+        )?;
+    }
+    for script in &inventory.scripts {
+        item(out, "Script", script)?;
+    }
+    for binary in &inventory.binaries {
+        item(out, "Binary", binary)?;
+    }
+    writeln!(
+        out,
+        "  {} file{} in all",
+        inventory.files,
+        if inventory.files == 1 { "" } else { "s" }
+    )?;
+
+    writeln!(out)?;
+    writeln!(out, "Who made it")?;
+    let width = report
+        .signals
+        .rows
+        .iter()
+        .map(|r| r.label.len())
+        .max()
+        .unwrap_or(0)
+        + 2;
+    for row in &report.signals.rows {
+        let flag = if row.flagged { "  (!)" } else { "" };
+        writeln!(out, "  {:width$}{}{flag}", row.label, row.value)?;
+    }
+    writeln!(out, "  {}", report.signals.reading)?;
+
+    writeln!(out)?;
+    writeln!(out, "Checked: {}", report.checked.join(", "))?;
+    Ok(())
+}
+
+fn finding(out: &mut dyn Write, finding: &Finding) -> io::Result<()> {
+    let indent = " ".repeat(2 + LABEL_WIDTH);
+    writeln!(
+        out,
+        "  {}{}",
+        label(finding.severity.label()),
+        finding.title
+    )?;
+    writeln!(out, "{indent}{}", finding.explanation)?;
+    if let Some(location) = &finding.location {
+        // Other lines in the same file go on the same line: "SKILL.md:34, 36".
+        let mut lines: Vec<String> = location.line.iter().map(usize::to_string).collect();
+        let mut elsewhere: Vec<&Location> = Vec::new();
+        for other in &finding.also_in {
+            match other.line {
+                Some(line) if other.file == location.file => lines.push(line.to_string()),
+                _ => elsewhere.push(other),
+            }
+        }
+        if lines.is_empty() {
+            writeln!(out, "{indent}{}", location.file)?;
+        } else {
+            writeln!(out, "{indent}{}:{}", location.file, lines.join(", "))?;
+        }
+        for other in elsewhere {
+            writeln!(out, "{indent}also {}", place(other))?;
+        }
+    }
+    Ok(())
+}
+
+fn place(location: &Location) -> String {
+    match location.line {
+        Some(line) => format!("{}:{line}", location.file),
+        None => location.file.clone(),
+    }
+}
+
+fn item(out: &mut dyn Write, kind: &str, text: &str) -> io::Result<()> {
+    writeln!(out, "  {kind:<12}{text}")
+}
+
+fn label(text: &str) -> String {
+    format!("{:<LABEL_WIDTH$}", format!("[{text}]"))
+}

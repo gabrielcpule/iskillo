@@ -1,12 +1,13 @@
-//! `iskillo`: the developer command line. Each subcommand is a thin wrapper
-//! over `iskillo-core`'s facade; no domain logic lives here.
+//! `iskillo`: the developer command line. See [`iskillo_cli::run`].
 
-use clap::Parser;
-
-#[derive(Parser)]
-#[command(name = "iskillo", version = iskillo_core::VERSION, about)]
-struct Cli {}
+use iskillo_core::Environment;
 
 fn main() {
-    Cli::parse();
+    let code = iskillo_cli::run(
+        std::env::args_os(),
+        Environment::for_this_machine,
+        &mut std::io::stdout(),
+        &mut std::io::stderr(),
+    );
+    std::process::exit(code);
 }
