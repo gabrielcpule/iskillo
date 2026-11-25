@@ -74,10 +74,18 @@ fn turning_a_skill_off_adds_a_deny_rule_and_changes_nothing_else() {
   /* MCP Servers. "local" runs a command,
      "remote" talks to a URL. */
   "mcp": {
-    "weather": {
-      "type": "local",
-      "command": ["npx", "-y", "weather-mcp@1.4.2"],
-      "enabled": true,
+    "servers": {
+      "weather": {
+        "type": "local",
+        "command": ["npx", "-y", "weather-mcp@1.4.2"],
+        "environment": { "WEATHER_API_KEY": "wx-fixture-secret-0001" },
+      },
+      "docs-search": {
+        "type": "remote",
+        "url": "https://mcp.docs-search.example/mcp",
+        "headers": { "Authorization": "Bearer docs-fixture-secret-0002" },
+        "disabled": true, // not yet
+      },
     },
   },
   "permissions": [
