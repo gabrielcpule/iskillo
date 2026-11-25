@@ -73,7 +73,9 @@ impl FakeHomeBuilder {
         self.with(Piece::Codex)
     }
 
-    /// `~/.config/opencode/opencode.jsonc` with comments and trailing commas.
+    /// `~/.config/opencode/opencode.jsonc` with comments and trailing commas,
+    /// and OpenCode's database recording that it was used in the notes-cli
+    /// project.
     pub fn opencode(self) -> Self {
         self.with(Piece::OpenCode)
     }
@@ -93,8 +95,10 @@ impl FakeHomeBuilder {
     }
 
     /// Project folders: a git repo with a Claude Code worktree inside it and
-    /// both Just-me and Shared-via-git Claude Code settings, plus a second
-    /// repo. The missing Project is listed in Harness configs but never created.
+    /// both Just-me and Shared-via-git Claude Code settings and project Skills
+    /// in `.claude/skills` and `.agents/skills`, plus a second repo with
+    /// OpenCode project settings. The missing Project is listed in Harness
+    /// configs but never created.
     pub fn projects(self) -> Self {
         self.with(Piece::Projects)
     }

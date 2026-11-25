@@ -69,10 +69,30 @@ fn projects(home: &FakeHome) {
         "# acme-web\n",
     );
 
+    // A project Skill in the folder Codex and OpenCode read in a repo.
+    home.write(
+        "code/acme-web/.agents/skills/acme-lint/SKILL.md",
+        &skill_md("acme-lint", "Lint acme-web the team's way."),
+    );
+
     git_repo(home, "code/notes-cli");
     home.write("code/notes-cli/README.md", "# notes-cli\n");
+    // OpenCode's project settings, committed with the repo (Shared via git).
+    home.write("code/notes-cli/opencode.jsonc", NOTES_CLI_OPENCODE);
     // code/old-prototype is deliberately never created.
 }
+
+// OpenCode reads project settings from `opencode.json(c)` in the project and
+// adds its `permissions` rules after the global ones, so the last matching
+// rule wins (verified in OpenCode's source, `config/plugin/agent.ts`).
+const NOTES_CLI_OPENCODE: &str = r#"{
+  // Team settings for notes-cli.
+  "$schema": "https://opencode.ai/config.json",
+  "permissions": [
+    { "action": "skill", "resource": "csv-wrangler", "effect": "deny" }, // not here
+  ],
+}
+"#;
 
 fn git_repo(home: &FakeHome, rel: &str) {
     home.write(&format!("{rel}/.git/HEAD"), "ref: refs/heads/main\n");
@@ -341,7 +361,8 @@ const CLAUDE_JSON: &str = r#"{
       "enabledMcpjsonServers": [],
       "disabledMcpjsonServers": [],
       "hasTrustDialogAccepted": true,
-      "lastSessionId": "0b5c2f1e-1111-4a2b-9c3d-000000000001"
+      "lastSessionId": "0b5c2f1e-1111-4a2b-9c3d-000000000001",
+      "lastStartTime": 1780000000000
     },
     "{{path:code/acme-web/.claude/worktrees/fix-login}}": {
       "allowedTools": [],
@@ -402,6 +423,51 @@ enabled = false
 
 fn opencode(home: &FakeHome) {
     home.write(".config/opencode/opencode.jsonc", OPENCODE_CONFIG);
+    opencode_projects(home);
+}
+
+/// OpenCode's own record of the projects it was used in: the `project` table
+/// of its SQLite database, `~/.local/share/opencode/opencode.db` (OpenCode
+/// 2.4, checked on a real install). `worktree` is the project folder and
+/// `time_updated` is in milliseconds; the row with id `global` is OpenCode's
+/// stand-in for "no project".
+fn opencode_projects(home: &FakeHome) {
+    let db = home.join(".local/share/opencode/opencode.db");
+    std::fs::create_dir_all(db.parent().expect("a parent")).expect("create the data folder");
+    let conn = rusqlite::Connection::open(&db).expect("create opencode.db");
+    conn.execute_batch(
+        "CREATE TABLE `project` (
+            `id` text PRIMARY KEY,
+            `worktree` text NOT NULL,
+            `vcs` text,
+            `name` text,
+            `icon_url` text,
+            `icon_color` text,
+            `time_created` integer NOT NULL,
+            `time_updated` integer NOT NULL,
+            `time_initialized` integer,
+            `sandboxes` text NOT NULL,
+            `commands` text,
+            `icon_url_override` text
+        );",
+    )
+    .expect("create the project table");
+    let rows = [
+        ("global", "/".to_owned(), 1_700_000_000_000_i64),
+        (
+            "5f0c2a9e1b3d4c6e8f7a9b0c1d2e3f4a5b6c7d8e",
+            home.join("code/notes-cli").display().to_string(),
+            1_790_000_000_000,
+        ),
+    ];
+    for (id, worktree, updated) in rows {
+        conn.execute(
+            "INSERT INTO project (id, worktree, vcs, time_created, time_updated, sandboxes)
+             VALUES (?1, ?2, 'git', ?3, ?3, '[]')",
+            rusqlite::params![id, worktree, updated],
+        )
+        .expect("insert a project");
+    }
 }
 
 // Skills are turned off with OpenCode's current permission rules: an ordered

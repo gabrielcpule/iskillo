@@ -31,3 +31,12 @@ pub const REAL_FOLDER_SKILLS: [&str; 3] = [
 
 /// Listed in Harness configs, but the folder was deleted.
 pub const MISSING_PROJECT: &str = "code/old-prototype";
+
+/// A project Skill in [`ACME_WEB`]'s `.agents/skills`, which Codex and
+/// OpenCode read in that project.
+pub const ACME_WEB_AGENTS_SKILL: &str = "acme-lint";
+/// A project Skill in [`ACME_WEB`]'s `.claude/skills`, which Claude Code and
+/// OpenCode read in that project.
+pub const ACME_WEB_CLAUDE_SKILL: &str = "acme-release";
+/// OpenCode's database, where it records the projects it was used in.
+pub const OPENCODE_DB: &str = ".local/share/opencode/opencode.db";
