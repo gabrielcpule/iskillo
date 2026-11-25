@@ -1,0 +1,186 @@
+//! The Install commands' side: they work from a kept check's copy, a check
+//! that's no longer kept fails as `unknown-check` (so the UI asks to check
+//! again), and plans, entries and refusals reach the UI in the shape
+//! `app/ui/src/bridge/install.ts` expects.
+
+use iskillo_app_lib::checks::{Checks, KEPT_CHECKS};
+use iskillo_app_lib::install::{self, InstallFailure};
+use iskillo_core::stand_in::CannedSources;
+use iskillo_core::{Environment, InstallChoices, Iskillo};
+use iskillo_testkit::FakeHome;
+use iskillo_testkit::github::FakeRepo;
+use serde_json::json;
+
+struct App {
+    home: FakeHome,
+    iskillo: Iskillo,
+    checks: Checks,
+}
+
+fn app_serving(repos: &[FakeRepo]) -> App {
+    let home = FakeHome::builder()
+        .claude_code()
+        .codex()
+        .opencode()
+        .library()
+        .build();
+    let sources = repos
+        .iter()
+        .fold(CannedSources::new(), |s, r| s.answer_all(r.answers()));
+    let iskillo = Iskillo::new(Environment {
+        sources: Box::new(sources),
+        ..Environment::stand_in(home.path())
+    })
+    .expect("opens");
+    App {
+        home,
+        iskillo,
+        checks: Checks::default(),
+    }
+}
+
+fn on() -> InstallChoices {
+    InstallChoices {
+        turn_on: true,
+        ..InstallChoices::default()
+    }
+}
+
+#[test]
+fn installs_from_a_kept_check_and_the_entry_reaches_the_ui_with_its_folders() {
+    let repo = FakeRepo::known_clean();
+    let app = app_serving(std::slice::from_ref(&repo));
+    let id = app.checks.run(&app.iskillo, &repo.link()).unwrap().id;
+
+    let plan = install::plan_install(&app.iskillo, &app.checks, &id, &on()).expect("plans");
+    let sent = serde_json::to_value(&plan).unwrap();
+    assert_eq!(
+        sent["itemId"],
+        "npx-skills:brightline-labs/agent-skills/web-design-guidelines"
+    );
+    assert_eq!(sent["choices"]["turnOn"], true);
+    assert_eq!(
+        sent["choices"]["harnesses"][0],
+        json!({ "harness": "claude", "sharing": null })
+    );
+    assert_eq!(
+        sent["outcome"]["getsIt"],
+        json!(["claude", "codex", "opencode"])
+    );
+    assert_eq!(sent["plan"]["steps"][0]["harness"], json!(null));
+    assert_eq!(sent["plan"]["steps"][0]["change"]["kind"], "addToLibrary");
+    assert_eq!(sent["plan"]["folders"][0]["kind"], "addFolder");
+    assert_eq!(sent["targets"][0]["readsLibrary"], false);
+    // The UI sends the plan back as it got it.
+    let back: iskillo_core::InstallPlan = serde_json::from_value(sent).expect("parses back");
+
+    let entry = install::install(&app.iskillo, &app.checks, &id, &back).expect("installs");
+
+    let sent = serde_json::to_value(&entry).unwrap();
+    assert_eq!(sent["folders"][1]["kind"], "addLink");
+    assert!(
+        app.home
+            .join(".agents/skills/web-design-guidelines/SKILL.md")
+            .is_file()
+    );
+    app.iskillo.undo(entry.id).expect("undoes");
+    assert!(
+        !app.home
+            .join(".agents/skills/web-design-guidelines")
+            .exists()
+    );
+}
+
+#[test]
+fn a_check_that_is_no_longer_kept_fails_as_unknown_check() {
+    let clean = FakeRepo::known_clean();
+    let others: Vec<FakeRepo> = (0..KEPT_CHECKS)
+        .map(|n| FakeRepo::new("someone", &format!("repo-{n}")).file("README.md", "hi\n"))
+        .collect();
+    let mut repos = others.clone();
+    repos.push(clean.clone());
+    let app = app_serving(&repos);
+    let id = app.checks.run(&app.iskillo, &clean.link()).unwrap().id;
+    let plan = install::plan_install(&app.iskillo, &app.checks, &id, &on()).unwrap();
+    for repo in &others {
+        app.checks.run(&app.iskillo, &repo.link()).unwrap();
+    }
+
+    let planned = install::plan_install(&app.iskillo, &app.checks, &id, &on());
+    let installed = install::install(&app.iskillo, &app.checks, &id, &plan);
+
+    assert_eq!(planned.unwrap_err(), InstallFailure::UnknownCheck);
+    let failure = installed.unwrap_err();
+    assert_eq!(
+        serde_json::to_value(&failure).unwrap(),
+        json!({ "kind": "unknown-check" })
+    );
+    assert!(
+        !app.home
+            .join(".agents/skills/web-design-guidelines")
+            .exists()
+    );
+}
+
+#[test]
+fn an_outside_edit_reaches_the_ui_as_changed_outside_naming_the_ai_tool() {
+    let repo = FakeRepo::known_clean();
+    let app = app_serving(std::slice::from_ref(&repo));
+    let id = app.checks.run(&app.iskillo, &repo.link()).unwrap().id;
+    let choices = InstallChoices {
+        harnesses: Some(vec![iskillo_core::HarnessChoice {
+            harness: iskillo_core::Harness::ClaudeCode,
+            sharing: None,
+        }]),
+        ..on()
+    };
+    let plan = install::plan_install(&app.iskillo, &app.checks, &id, &choices).unwrap();
+    // Someone turns it off in OpenCode meanwhile, so the plan no longer fits.
+    app.home.write(
+        ".config/opencode/opencode.jsonc",
+        r#"{ "permissions": [{ "action": "skill", "resource": "web-design-guidelines", "effect": "deny" }] }"#,
+    );
+
+    let failure = install::install(&app.iskillo, &app.checks, &id, &plan).unwrap_err();
+
+    let sep = std::path::MAIN_SEPARATOR;
+    assert_eq!(
+        serde_json::to_value(&failure).unwrap(),
+        json!({
+            "kind": "changed-outside",
+            "harness": "opencode",
+            "file": format!("~{sep}.config{sep}opencode{sep}opencode.jsonc"),
+        })
+    );
+}
+
+#[test]
+fn refusals_reach_the_ui_as_kinds_it_can_word() {
+    let (clean, plugin) = (FakeRepo::known_clean(), FakeRepo::known_risky());
+    let app = app_serving(&[clean.clone(), plugin.clone()]);
+    let clean_id = app.checks.run(&app.iskillo, &clean.link()).unwrap().id;
+    let plugin_id = app.checks.run(&app.iskillo, &plugin.link()).unwrap().id;
+    app.home
+        .write(".agents/skills/web-design-guidelines/SKILL.md", "mine\n");
+
+    let failure = |id: &str| {
+        serde_json::to_value(
+            install::plan_install(&app.iskillo, &app.checks, id, &on()).unwrap_err(),
+        )
+        .unwrap()
+    };
+
+    let sep = std::path::MAIN_SEPARATOR;
+    assert_eq!(
+        failure(&clean_id),
+        json!({
+            "kind": "already-installed",
+            "name": "web-design-guidelines",
+            "folder": format!("~{sep}.agents{sep}skills{sep}web-design-guidelines"),
+        })
+    );
+    assert_eq!(
+        failure(&plugin_id),
+        json!({ "kind": "plugin-not-yet", "plugin": "deploy-helper" })
+    );
+}

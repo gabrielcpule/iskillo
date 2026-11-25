@@ -62,3 +62,133 @@ fn the_known_risky_fixture_matches_the_commands() {
 fn the_known_clean_fixture_matches_the_commands() {
     check_fixture("known-clean", FakeRepo::known_clean());
 }
+
+#[test]
+fn the_risky_skill_fixture_matches_the_commands() {
+    check_fixture("risky-skill", FakeRepo::risky_skill());
+}
+
+/// What `plan_install` returns for the choices the UI tests make, for the
+/// known-clean Skill and the risky Skill, on a machine with all three AI
+/// tools and the acme-web Project. Paths read `/home/you/...` and the
+/// checked copy `/checked-copy/...`.
+fn install_plans() -> Value {
+    use iskillo_app_lib::install;
+    use iskillo_core::{Harness, HarnessChoice, InstallChoices, Sharing};
+
+    let home = FakeHome::builder()
+        .claude_code()
+        .codex()
+        .opencode()
+        .library()
+        .projects()
+        .build();
+    let (clean, risky) = (FakeRepo::known_clean(), FakeRepo::risky_skill());
+    let iskillo = Iskillo::new(Environment {
+        sources: Box::new(
+            CannedSources::new()
+                .answer_all(clean.answers())
+                .answer_all(risky.answers()),
+        ),
+        ..Environment::stand_in(home.path())
+    })
+    .expect("opens");
+    let checks = Checks::default();
+    let clean_id = checks.run(&iskillo, &clean.link()).expect("checks").id;
+    let risky_id = checks.run(&iskillo, &risky.link()).expect("checks").id;
+    let acme = home.join("code/acme-web");
+    let pick = |picked: &[(Harness, Option<Sharing>)]| {
+        Some(
+            picked
+                .iter()
+                .map(|&(harness, sharing)| HarnessChoice { harness, sharing })
+                .collect(),
+        )
+    };
+    let (claude, codex, opencode) = (Harness::ClaudeCode, Harness::Codex, Harness::OpenCode);
+    let (just_me, shared) = (Some(Sharing::JustMe), Some(Sharing::SharedViaGit));
+    let here = |harnesses, turn_on| InstallChoices {
+        project: Some(acme.clone()),
+        harnesses,
+        turn_on,
+        ..InstallChoices::default()
+    };
+    let everywhere = |harnesses, turn_on, risk_acknowledged| InstallChoices {
+        harnesses,
+        turn_on,
+        risk_acknowledged,
+        ..InstallChoices::default()
+    };
+    let cases: Vec<(&str, &str, InstallChoices)> = vec![
+        ("clean", &clean_id, everywhere(None, true, false)),
+        ("clean", &clean_id, everywhere(None, false, false)),
+        (
+            "clean",
+            &clean_id,
+            everywhere(pick(&[(claude, None), (codex, None)]), true, false),
+        ),
+        ("clean", &clean_id, here(None, true)),
+        ("clean", &clean_id, here(None, false)),
+        (
+            "clean",
+            &clean_id,
+            here(pick(&[(claude, just_me), (opencode, shared)]), true),
+        ),
+        (
+            "clean",
+            &clean_id,
+            here(pick(&[(claude, just_me), (codex, None)]), true),
+        ),
+        ("clean", &clean_id, here(pick(&[(claude, shared)]), true)),
+        ("risky", &risky_id, everywhere(None, false, false)),
+        ("risky", &risky_id, everywhere(None, false, true)),
+        ("risky", &risky_id, everywhere(None, true, true)),
+    ];
+    let mut plans = Vec::new();
+    let mut copies = Vec::new();
+    for (repo, id, choices) in cases {
+        let plan = install::plan_install(&iskillo, &checks, id, &choices).expect("plans");
+        copies.push(checks.copy(id).expect("kept").path().to_path_buf());
+        plans.push(json!({ "repo": repo, "sent": choices, "plan": plan }));
+    }
+    let mut text = serde_json::to_string_pretty(&Value::Array(plans)).unwrap();
+    let mut replace = |from: &std::path::Path, to: &str| {
+        let canonical = dunce::canonicalize(from).unwrap_or_default();
+        for form in [from.to_path_buf(), canonical] {
+            let form = form.display().to_string();
+            if !form.is_empty() {
+                text = text.replace(&form, to);
+            }
+        }
+    };
+    for copy in copies {
+        replace(&copy, "/checked-copy");
+    }
+    replace(home.path(), "/home/you");
+    serde_json::from_str(&text).unwrap()
+}
+
+#[test]
+fn the_install_plans_fixture_matches_the_commands() {
+    if cfg!(windows) {
+        // Paths and separators differ on Windows; the Linux and macOS runs
+        // keep the fixture honest.
+        return;
+    }
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ui/tests/fixtures/install-plans.json");
+    let actual = install_plans();
+    if std::env::var_os("UPDATE_UI_FIXTURES").is_some() {
+        let text = serde_json::to_string_pretty(&actual).unwrap() + "\n";
+        std::fs::write(&path, text).unwrap();
+        return;
+    }
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
+    let saved: Value = serde_json::from_str(&text).expect("valid JSON");
+    assert!(
+        saved == actual,
+        "{} is out of date; regenerate it with UPDATE_UI_FIXTURES=1 cargo test -p iskillo-app --test ui_fixtures",
+        path.display()
+    );
+}

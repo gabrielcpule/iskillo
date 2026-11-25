@@ -4,10 +4,12 @@
 
 use crate::checks::{CheckFailure, CheckResult, Checks, ReadFailure};
 use crate::explain::{self, ExplainFailure};
+use crate::install::{self, InstallFailure};
 use crate::updates::{UpdateStatus, Updates};
 use iskillo_core::safety::FileContents;
 use iskillo_core::{ActivityEntry, Explanation, Harness};
 use iskillo_core::{Detection, Environment, Inventory, Iskillo, Projects, Scope, Sharing};
+use iskillo_core::{InstallChoices, InstallPlan};
 use iskillo_core::{LoadedSettings, Plan, Settings, SettingsError, WriteError};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -422,6 +424,43 @@ pub async fn undo_activity(id: u64, state: State<'_, AppState>) -> Result<Activi
     tauri::async_runtime::spawn_blocking(move || iskillo.undo(id).map_err(|e| e.to_string()))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// Plans installing a Skill from a kept check's copy (see
+/// `Iskillo::plan_install`): what the Install dialog shows. Reads only; off
+/// the UI thread. An id that's no longer kept fails as `unknown-check`, so
+/// the UI can ask to check again.
+#[tauri::command]
+pub async fn plan_install(
+    check_id: String,
+    choices: InstallChoices,
+    state: State<'_, AppState>,
+) -> Result<InstallPlan, InstallFailure> {
+    let iskillo = state.iskillo.clone().map_err(InstallFailure::other)?;
+    let checks = state.checks.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        install::plan_install(&iskillo, &checks, &check_id, &choices)
+    })
+    .await
+    .map_err(InstallFailure::other)?
+}
+
+/// Installs exactly the plan the Install dialog showed, from the same kept
+/// check's copy (see `Iskillo::install`): refuses as `changed-outside` if a
+/// file changed meanwhile. Returns the Activity entry, for the toast's Undo.
+#[tauri::command]
+pub async fn install(
+    check_id: String,
+    plan: InstallPlan,
+    state: State<'_, AppState>,
+) -> Result<ActivityEntry, InstallFailure> {
+    let iskillo = state.iskillo.clone().map_err(InstallFailure::other)?;
+    let checks = state.checks.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        install::install(&iskillo, &checks, &check_id, &plan)
+    })
+    .await
+    .map_err(InstallFailure::other)?
 }
 
 #[cfg(test)]
