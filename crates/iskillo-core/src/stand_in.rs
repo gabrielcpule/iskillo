@@ -29,6 +29,16 @@ impl CannedSources {
         self.answers.insert(url.into(), body.into());
         self
     }
+
+    /// Answers each `(url, body)` pair, such as a fake repository's answers.
+    pub fn answer_all<U: Into<String>, B: Into<Vec<u8>>>(
+        self,
+        answers: impl IntoIterator<Item = (U, B)>,
+    ) -> Self {
+        answers
+            .into_iter()
+            .fold(self, |sources, (url, body)| sources.answer(url, body))
+    }
 }
 
 impl SourceClient for CannedSources {

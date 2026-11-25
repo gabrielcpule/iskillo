@@ -12,6 +12,7 @@ mod error;
 mod explain;
 mod harness;
 mod harness_runner;
+mod safety;
 mod source;
 pub mod stand_in;
 
@@ -20,6 +21,7 @@ pub use error::Error;
 pub use explain::{ExplainError, ExplainRequest, ExplainRunner};
 pub use harness::Harness;
 pub use harness_runner::{CommandOutput, HarnessCommand, HarnessRunner, RunError};
+pub use safety::{CheckError, CheckedCopy, SafetyCheck, SafetyReport};
 pub use source::{SourceClient, SourceError};
 
 use std::path::Path;
