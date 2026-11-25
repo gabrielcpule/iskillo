@@ -38,6 +38,7 @@ export const en = {
     notInstalled: "Not installed",
     howToInstall: (tool: string) => `How to install ${tool}`,
     notCountedYet: "Not counted yet",
+    onCount: (on: number, of: number) => `${on} of ${of} on`,
     notSupportedYet: (names: string[]) =>
       `${new Intl.ListFormat("en", { type: "conjunction" }).format(names)} ${names.length === 1 ? "is" : "are"} installed but not supported yet.`,
     loading: "Looking at your AI tools…",
