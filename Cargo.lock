@@ -1666,6 +1666,8 @@ name = "iskillo-app"
 version = "0.1.0"
 dependencies = [
  "iskillo-core",
+ "iskillo-testkit",
+ "serde_json",
  "tauri",
  "tauri-build",
 ]
@@ -1684,6 +1686,7 @@ name = "iskillo-core"
 version = "0.1.0"
 dependencies = [
  "iskillo-testkit",
+ "serde",
  "thiserror 2.0.21",
 ]
 

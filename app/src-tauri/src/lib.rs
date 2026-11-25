@@ -6,7 +6,10 @@ pub mod commands;
 /// Starts the app window.
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![commands::core_version])
+        .invoke_handler(tauri::generate_handler![
+            commands::core_version,
+            commands::detect_tools
+        ])
         .run(tauri::generate_context!())
         .expect("iskillo couldn't start its window");
 }

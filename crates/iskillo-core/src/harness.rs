@@ -1,8 +1,13 @@
+use serde::Serialize;
 use std::fmt;
 
 /// An AI coding tool iskillo manages.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+///
+/// Serialized as the short ids the UI uses: `claude`, `codex`, `opencode`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Harness {
+    #[serde(rename = "claude")]
     ClaudeCode,
     Codex,
     OpenCode,

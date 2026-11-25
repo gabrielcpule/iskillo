@@ -2,10 +2,12 @@
 //! but doesn't support yet.
 
 use crate::{Harness, HarnessCommand, HarnessRunner};
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 /// What iskillo found out about the AI tools in the home folder.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Detection {
     /// Every supported Harness, installed or not, in [`Harness`] order.
     pub harnesses: Vec<DetectedHarness>,
@@ -14,7 +16,8 @@ pub struct Detection {
 }
 
 /// One supported Harness, as found on the machine.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DetectedHarness {
     pub harness: Harness,
     /// Whether its settings were found or its command line answered.
@@ -28,7 +31,8 @@ pub struct DetectedHarness {
 }
 
 /// An AI tool iskillo noticed but doesn't support yet, such as Continue.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct UnsupportedTool {
     pub name: &'static str,
     /// The folder that gave it away.
@@ -36,7 +40,8 @@ pub struct UnsupportedTool {
 }
 
 /// A file or folder in the home, with the short form shown to people.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Location {
     pub path: PathBuf,
     /// The path from the home folder, like `~/.codex/config.toml`.
