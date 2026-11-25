@@ -23,6 +23,7 @@ mod opencode;
 mod plan;
 mod process_runner;
 pub mod safety;
+mod settings;
 mod source;
 pub mod stand_in;
 mod turn;
@@ -45,7 +46,8 @@ pub use inventory::{Inventory, Scope};
 pub use plan::{Change, FileWrite, Plan, Sharing, Step};
 pub use process_runner::ProcessHarnessRunner;
 pub use safety::{CheckError, CheckedCopy, SafetyCheck, SafetyReport};
-pub use source::{SourceClient, SourceError};
+pub use settings::{LoadedSettings, SETTINGS_FILE, Settings, SettingsError, SettingsProblem};
+pub use source::{ALLOWED_HOSTS, SourceClient, SourceError, is_allowed};
 pub use turn::TurnError;
 pub use writes::WriteError;
 

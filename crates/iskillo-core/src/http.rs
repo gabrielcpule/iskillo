@@ -8,7 +8,8 @@ const MAX_BODY_BYTES: u64 = 300 * 1024 * 1024;
 
 /// Fetches Sources over HTTPS. Sends only what each Source needs: an
 /// `iskillo/<version>` user agent, `DNT: 1`, and the GitHub API's media type.
-/// Never user paths or identity.
+/// Never user paths or identity. Refuses, before connecting, any address
+/// that isn't on one of the [`ALLOWED_HOSTS`](crate::ALLOWED_HOSTS).
 pub struct HttpSources {
     agent: ureq::Agent,
 }
@@ -35,6 +36,11 @@ impl Default for HttpSources {
 
 impl SourceClient for HttpSources {
     fn get(&self, url: &str) -> Result<Vec<u8>, SourceError> {
+        if !crate::source::is_allowed(url) {
+            return Err(SourceError::NotAllowed {
+                url: url.to_string(),
+            });
+        }
         let unreachable = |reason: String| SourceError::Unreachable {
             url: url.to_string(),
             reason,

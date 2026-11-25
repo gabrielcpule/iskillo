@@ -4,9 +4,12 @@
 
 use crate::checks::{CheckFailure, CheckResult, Checks, ReadFailure};
 use crate::explain::{self, ExplainFailure};
+use crate::updates::{UpdateStatus, Updates};
 use iskillo_core::safety::FileContents;
 use iskillo_core::{ActivityEntry, Explanation, Harness};
 use iskillo_core::{Detection, Environment, Inventory, Iskillo, Scope};
+use iskillo_core::{LoadedSettings, Settings, SettingsError};
+use serde::Serialize;
 use std::sync::Arc;
 use tauri::State;
 
@@ -16,6 +19,7 @@ pub struct AppState {
     /// The core, or why it couldn't open.
     iskillo: Result<Arc<Iskillo>, String>,
     checks: Arc<Checks>,
+    updates: Arc<Updates>,
 }
 
 impl AppState {
@@ -28,7 +32,18 @@ impl AppState {
         AppState {
             iskillo,
             checks: Arc::new(Checks::default()),
+            updates: Arc::new(Updates::default()),
         }
+    }
+
+    /// The core, if it opened.
+    pub fn iskillo(&self) -> Option<Arc<Iskillo>> {
+        self.iskillo.clone().ok()
+    }
+
+    /// The launch-time update check's result.
+    pub fn updates(&self) -> Arc<Updates> {
+        self.updates.clone()
     }
 
     /// The checks run so far, for later commands (Install, Explain this).
@@ -117,6 +132,58 @@ pub async fn explain_check(
         .map_err(|e| ExplainFailure::Other {
             message: e.to_string(),
         })?
+}
+
+/// iskillo's settings (see `Iskillo::settings`): the defaults, plus a
+/// problem to show, when the saved file can't be used.
+#[tauri::command]
+pub fn get_settings(state: State<'_, AppState>) -> Result<LoadedSettings, String> {
+    let iskillo = state.iskillo.clone()?;
+    Ok(settings_of(&iskillo))
+}
+
+fn settings_of(iskillo: &Iskillo) -> LoadedSettings {
+    iskillo.settings()
+}
+
+/// Why `save_settings` didn't save, as kinds the UI words itself.
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum SettingsFailure {
+    /// That AI tool can't run Explain this (OpenCode).
+    NotOffered { harness: Harness },
+    /// The file couldn't be written, or the core didn't open.
+    Other { message: String },
+}
+
+/// Saves iskillo's settings to its own data folder.
+#[tauri::command]
+pub fn save_settings(
+    settings: Settings,
+    state: State<'_, AppState>,
+) -> Result<(), SettingsFailure> {
+    let iskillo = state
+        .iskillo
+        .clone()
+        .map_err(|message| SettingsFailure::Other { message })?;
+    save_settings_in(&iskillo, settings)
+}
+
+fn save_settings_in(iskillo: &Iskillo, settings: Settings) -> Result<(), SettingsFailure> {
+    iskillo
+        .save_settings(&settings)
+        .map_err(|error| match error {
+            SettingsError::NotOffered { harness } => SettingsFailure::NotOffered { harness },
+            other => SettingsFailure::Other {
+                message: other.to_string(),
+            },
+        })
+}
+
+/// What the launch-time update check found so far.
+#[tauri::command]
+pub fn update_status(state: State<'_, AppState>) -> UpdateStatus {
+    state.updates.status()
 }
 
 /// The AI tools on this computer (see `Iskillo::detect_harnesses`).
@@ -209,6 +276,46 @@ mod tests {
     fn core_version_is_the_core_crates_version() {
         // The app and the core share the workspace version.
         assert_eq!(core_version(), env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    fn settings_reach_the_ui_in_the_shape_bridge_core_ts_expects() {
+        let home = FakeHome::empty();
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+
+        assert_eq!(
+            serde_json::to_value(settings_of(&iskillo)).unwrap(),
+            json!({
+                "settings": { "explainHarness": null, "checkForUpdates": true },
+                "problem": null,
+            })
+        );
+
+        let chosen: Settings =
+            serde_json::from_value(json!({ "explainHarness": "codex", "checkForUpdates": false }))
+                .expect("the UI's settings parse");
+        save_settings_in(&iskillo, chosen).expect("saves");
+        assert_eq!(
+            serde_json::to_value(settings_of(&iskillo)).unwrap()["settings"],
+            json!({ "explainHarness": "codex", "checkForUpdates": false })
+        );
+    }
+
+    #[test]
+    fn a_refused_setting_reaches_the_ui_as_a_kind_it_can_word() {
+        let home = FakeHome::empty();
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+        let opencode: Settings = serde_json::from_value(
+            json!({ "explainHarness": "opencode", "checkForUpdates": true }),
+        )
+        .unwrap();
+
+        let failure = save_settings_in(&iskillo, opencode).expect_err("refused");
+
+        assert_eq!(
+            serde_json::to_value(failure).unwrap(),
+            json!({ "kind": "not-offered", "harness": "opencode" })
+        );
     }
 
     #[test]

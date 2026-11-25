@@ -253,6 +253,66 @@ export async function undoActivity(id: number): Promise<ActivityEntry> {
   return invoke<ActivityEntry>("undo_activity", { id });
 }
 
+// --- Settings and the update check (get_settings, save_settings, update_status)
+
+/** What the user chose on the Settings page. */
+export interface Settings {
+  /** The AI tool that runs Explain this; null picks the first found of Claude Code and Codex. */
+  explainHarness: HarnessId | null;
+  /** Whether iskillo asks GitHub Releases for a newer version when it opens. */
+  checkForUpdates: boolean;
+}
+
+export interface LoadedSettings {
+  settings: Settings;
+  /** Why the saved settings file was set aside; the defaults apply instead. */
+  problem: { file: string; reason: string } | null;
+}
+
+export type SettingsFailure = { kind: "not-offered"; harness: HarnessId } | { kind: "other"; message: string } | { kind: "desktop-only" };
+
+/** iskillo's settings, or null outside the desktop app. Rejects with the core's message if it didn't open. */
+export async function getSettings(): Promise<LoadedSettings | null> {
+  if (!inDesktopApp()) return null;
+  return invoke<LoadedSettings>("get_settings");
+}
+
+/** Saves iskillo's settings. Rejects with a {@link SettingsFailure}. */
+export async function saveSettings(settings: Settings): Promise<void> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies SettingsFailure;
+  try {
+    await invoke("save_settings", { settings });
+  } catch (error) {
+    throw asFailure<SettingsFailure>(error);
+  }
+}
+
+/** The AI tool chosen in Settings for Explain this; null for automatic, or when settings can't be read. */
+export async function savedExplainHarness(): Promise<HarnessId | null> {
+  try {
+    return (await getSettings())?.settings.explainHarness ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** What the launch-time update check found. Only "available" is worth showing. */
+export type UpdateStatus =
+  | { state: "checking" }
+  | { state: "off" }
+  | { state: "up-to-date" }
+  | { state: "available"; version: string }
+  | { state: "unknown" };
+
+/** The launch-time update check's result, or null outside the desktop app. */
+export async function updateStatus(): Promise<UpdateStatus | null> {
+  if (!inDesktopApp()) return null;
+  return invoke<UpdateStatus>("update_status");
+}
+
+/** Where new versions of iskillo are published. */
+export const RELEASES_URL = "https://github.com/gabrielcpule/iskillo/releases/latest";
+
 /** Commands reject with a tagged object; anything else (a dropped IPC call, say) becomes "other". */
 function asFailure<T extends { kind: string }>(error: unknown): T {
   if (error && typeof error === "object" && "kind" in error) return error as T;
