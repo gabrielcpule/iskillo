@@ -9,14 +9,17 @@ mod link;
 mod reading;
 mod report;
 mod rules;
+mod signals;
 mod tree;
 
 pub use fetch::CheckedCopy;
 pub use report::{
     Capability, CheckedSource, Finding, HookEntry, Inventory, Location, McpServerEntry,
-    McpTransport, PluginEntry, Rating, SafetyReport, Severity, SkillEntry, Verdict,
+    McpTransport, OwnerSignal, PluginEntry, Rating, RegistryListing, SafetyReport, Severity,
+    SignalRow, SkillEntry, SourceSignals, Verdict,
 };
 
+use crate::clock::unix_seconds;
 use crate::{Iskillo, SourceError};
 use link::GitHubLink;
 use tree::Tree;
@@ -59,6 +62,13 @@ impl Iskillo {
         let findings = rules::findings(rules, raws);
         let can_do = reading::can_do(rules, &findings, &inventory);
         let findings: Vec<Finding> = findings.into_iter().map(|(f, _)| f).collect();
+        let signals = signals::read(
+            self.environment.sources.as_ref(),
+            &link,
+            &fetched,
+            !inventory.mcp_servers.is_empty(),
+            unix_seconds(self.environment.clock.now()),
+        );
         let report = SafetyReport {
             verdict: reading::verdict(&findings, &inventory),
             can_do,
@@ -72,6 +82,7 @@ impl Iskillo {
                 subfolder: link.subfolder.clone(),
             },
             inventory,
+            signals,
         };
         Ok(SafetyCheck {
             report,

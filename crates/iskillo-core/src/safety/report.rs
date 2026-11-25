@@ -18,6 +18,62 @@ pub struct SafetyReport {
     pub checked: Vec<String>,
     /// What the Source would add.
     pub inventory: Inventory,
+    /// "Who made it".
+    pub signals: SourceSignals,
+}
+
+/// "Who made it": what GitHub and the MCP Registry say about the Source.
+/// `None` means it couldn't be fetched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SourceSignals {
+    pub repository_created: Option<String>,
+    pub repository_age_days: Option<i64>,
+    pub stars: Option<u64>,
+    pub contributors: Option<u64>,
+    /// GitHub lists one page of contributors; true means there are more.
+    pub contributors_capped: bool,
+    /// When the checked commit was made.
+    pub last_change: Option<String>,
+    pub last_change_days: Option<i64>,
+    /// The licence GitHub detected (an SPDX id where it has one).
+    pub license: Option<String>,
+    pub owner: OwnerSignal,
+    /// Only asked when the Source has MCP Servers; `None` otherwise.
+    pub mcp_registry: Option<RegistryListing>,
+    /// The rows to show, in order, with flagged ones marked.
+    pub rows: Vec<SignalRow>,
+    /// One plain line reading the signals.
+    pub reading: String,
+}
+
+/// The account that owns the repository.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OwnerSignal {
+    pub login: String,
+    pub organization: bool,
+    pub created: Option<String>,
+    pub age_days: Option<i64>,
+}
+
+/// Whether the official MCP Registry lists a server from this repository.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "kebab-case")]
+pub enum RegistryListing {
+    Listed {
+        name: String,
+    },
+    NotListed,
+    /// The Registry couldn't be reached.
+    Unknown,
+}
+
+/// One row of "Who made it".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SignalRow {
+    pub label: String,
+    pub value: String,
+    /// Shown with a warning icon.
+    pub flagged: bool,
 }
 
 /// The one-sentence reading of the report, and the promise that installing

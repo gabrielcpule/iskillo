@@ -5,11 +5,15 @@
 //! an [`Environment`](crate::Environment) and keep a handle to inspect it.
 
 use crate::{
-    CommandOutput, ExplainError, ExplainRequest, ExplainRunner, HarnessCommand, HarnessRunner,
-    RunError, SourceClient, SourceError,
+    Clock, CommandOutput, ExplainError, ExplainRequest, ExplainRunner, HarnessCommand,
+    HarnessRunner, RunError, SourceClient, SourceError,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// When the stand-in clock says it is now.
+pub const NOW: &str = "2026-11-25T00:00:00Z";
 
 /// Sources that answer only the URLs a test gave them and refuse every other
 /// one, so no test can reach the network.
@@ -121,5 +125,33 @@ impl ExplainRunner for CannedExplainRunner {
         self.answer.clone().ok_or(ExplainError::Unavailable {
             harness: request.harness,
         })
+    }
+}
+
+/// A clock stopped at one moment.
+#[derive(Debug, Clone, Copy)]
+pub struct FixedClock {
+    now: SystemTime,
+}
+
+impl FixedClock {
+    /// Stopped at `timestamp`, such as `2026-11-25T00:00:00Z`.
+    ///
+    /// # Panics
+    ///
+    /// If `timestamp` isn't an RFC 3339 time after 1970.
+    pub fn at(timestamp: &str) -> FixedClock {
+        let seconds = crate::clock::parse_timestamp(timestamp)
+            .filter(|s| *s >= 0)
+            .unwrap_or_else(|| panic!("not a timestamp after 1970: {timestamp:?}"));
+        FixedClock {
+            now: UNIX_EPOCH + Duration::from_secs(seconds as u64),
+        }
+    }
+}
+
+impl Clock for FixedClock {
+    fn now(&self) -> SystemTime {
+        self.now
     }
 }

@@ -9,7 +9,8 @@
 //!
 //! [`FakeRepo::known_risky`] and [`FakeRepo::known_clean`] are the two
 //! reference repositories, taken from the final UI prototype's Safety Check
-//! screens. Every name is invented.
+//! screens. Their dates are relative to the core's stand-in clock,
+//! 2026-11-25. Every name is invented.
 
 use flate2::Compression;
 use flate2::write::GzEncoder;
@@ -18,9 +19,6 @@ use std::path::Path;
 
 /// One `(url, body)` pair a fake Source serves.
 pub type Answer = (String, Vec<u8>);
-
-/// When the fake clock in the core's stand-in environment says it is now.
-pub const NOW: &str = "2026-11-25T00:00:00Z";
 
 /// A repository on the fake GitHub, at one commit.
 #[derive(Debug, Clone)]
@@ -296,10 +294,10 @@ impl FakeRepo {
             );
         repo.stars = 4;
         repo.contributors = 1;
-        repo.created_at = "2026-11-16T10:00:00Z".into();
-        repo.commit_date = "2026-11-23T08:00:00Z".into();
+        repo.created_at = "2026-11-16T00:00:00Z".into();
+        repo.commit_date = "2026-11-23T00:00:00Z".into();
         repo.license = None;
-        repo.owner_created_at = "2026-11-04T12:00:00Z".into();
+        repo.owner_created_at = "2026-11-04T00:00:00Z".into();
         repo
     }
 

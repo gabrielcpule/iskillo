@@ -7,6 +7,7 @@
 //! are thin wrappers over the facade. Tests open it over a fake home with the
 //! [`stand_in`] implementations.
 
+mod clock;
 mod environment;
 mod error;
 mod explain;
@@ -16,6 +17,7 @@ pub mod safety;
 mod source;
 pub mod stand_in;
 
+pub use clock::{Clock, SystemClock};
 pub use environment::{Environment, Platform};
 pub use error::Error;
 pub use explain::{ExplainError, ExplainRequest, ExplainRunner};

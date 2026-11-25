@@ -1,0 +1,10 @@
+# Safety Check: when a Source signal ("Who made it") gets flagged.
+
+# A repository younger than this many days is new.
+new_repository_days = 30
+# Fewer stars than this is few.
+few_stars = 10
+# An owner account younger than this many days is new.
+new_owner_days = 90
+# No change for longer than this many days is stale.
+stale_days = 730
