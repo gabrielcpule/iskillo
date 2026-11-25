@@ -4,6 +4,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { HarnessId } from "../harness";
 import type { CheckFailure, CheckResult, FileContents, ReadFailure } from "./safety";
+import type { ExplainFailure, Explanation } from "./safety";
 
 /** True inside the desktop app; false in a plain browser (the Vite dev server, UI tests). */
 export function inDesktopApp(): boolean {
@@ -74,6 +75,34 @@ export async function readCheckedFile(id: string, path: string): Promise<FileCon
     return await invoke<FileContents>("read_checked_file", { id, path });
   } catch (error) {
     throw asFailure<ReadFailure>(error);
+  }
+}
+
+/**
+ * The AI tool Explain this would use: `harness` if given and usable, or the
+ * first found of Claude Code and Codex. Rejects with an {@link ExplainFailure}
+ * ("no-harness" when there's none).
+ */
+export async function explainHarness(harness: HarnessId | null = null): Promise<HarnessId> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies ExplainFailure;
+  try {
+    return await invoke<HarnessId>("explain_harness", { harness });
+  } catch (error) {
+    throw asFailure<ExplainFailure>(error);
+  }
+}
+
+/**
+ * Explain this: asks the AI tool to explain check `id`'s copy, read-only and
+ * with no tools. Takes up to the core's time limit. Rejects with an
+ * {@link ExplainFailure} ("unknown-check" once the check is no longer kept).
+ */
+export async function explainCheck(id: string, harness: HarnessId | null = null): Promise<Explanation> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies ExplainFailure;
+  try {
+    return await invoke<Explanation>("explain_check", { id, harness });
+  } catch (error) {
+    throw asFailure<ExplainFailure>(error);
   }
 }
 

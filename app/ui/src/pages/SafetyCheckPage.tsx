@@ -58,7 +58,7 @@ export function SafetyCheckPage({ params }: PageProps) {
   );
 
   if (state.state === "done") {
-    return <SafetyReportView result={state.result} crumbs={crumbs} />;
+    return <SafetyReportView result={state.result} crumbs={crumbs} onCheckAgain={() => setAttempt(++attempts)} />;
   }
 
   return (

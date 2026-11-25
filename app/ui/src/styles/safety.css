@@ -99,6 +99,26 @@ a.btn { text-decoration: none; }
 .signals dd { margin: 0; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; text-align: right; }
 .signals .is-flagged dd { color: var(--amber); }
 
+/* Second opinion (Explain this): neutral, never purple "AI" styling. Its answer
+   sits in its own sunk panel, apart from the Findings. */
+.explain { display: grid; gap: 10px; justify-items: start; }
+.explain h2 { font-size: 17px; }
+.explain h3 { font-size: var(--text-body); }
+.explain h3:focus { outline: none; }
+.explain h3:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+.explain-intro { font-size: var(--text-m); }
+.explain-notice { font-size: var(--text-s); font-weight: 600; color: var(--ink-2); }
+.explain-run .spark { color: var(--ink-2); }
+.explain-cancelled { font-size: var(--text-m); font-weight: 600; color: var(--ink-2); }
+.explain-running { display: flex; gap: 10px; align-items: flex-start; font-size: var(--text-m); font-weight: 600; color: var(--ink-2); }
+.explain-running .spinner { width: 16px; height: 16px; }
+.explain-done { display: grid; gap: 8px; justify-items: start; width: 100%; }
+.explain-text { display: grid; gap: 8px; width: 100%; background: var(--sunk); border-radius: var(--radius-s); padding: 10px 12px; font-size: var(--text-m); white-space: pre-line; overflow-wrap: anywhere; }
+.explain-note { font-size: var(--text-s); font-weight: 600; color: var(--ink-3); }
+.explain-failure { display: grid; gap: 6px; justify-items: start; width: 100%; }
+.explain-failure p { font-size: var(--text-m); }
+.explain-detail { font-size: var(--text-s) !important; overflow-wrap: anywhere; }
+
 /* The install decision, pinned to the bottom of the window */
 .decision { position: fixed; left: 212px; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--line); padding: 12px 32px; display: flex; align-items: center; gap: 10px; justify-content: flex-end; box-shadow: 0 -6px 20px rgba(22, 32, 42, 0.06); z-index: 10; }
 .decision-target { margin-right: auto; font-size: var(--text-m); color: var(--ink-2); min-width: 0; }
