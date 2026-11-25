@@ -31,3 +31,17 @@
 .hshape-codex { fill: var(--h-codex); }
 .hshape-opencode { fill: var(--h-opencode); }
 .hlabel { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+
+/* Settings */
+.settings-section { max-width: 70ch; justify-items: stretch; }
+.settings-lede { color: var(--ink-2); font-size: var(--text-m); }
+.settings-problem { background: var(--amber-soft); border-radius: var(--radius-m); padding: 12px 14px; display: grid; gap: 4px; max-width: 70ch; }
+.settings-detail { font-size: var(--text-s); overflow-wrap: anywhere; }
+.settings-saved { min-height: 0; font-size: var(--text-s); font-weight: 600; color: var(--on-ink); }
+.settings-saved:empty { display: none; }
+.setting-row { display: flex; align-items: flex-start; gap: 12px; }
+.setting-text { display: grid; gap: 2px; }
+.setting-label { font-weight: 600; font-size: var(--text-m); }
+.setting-detail { font-size: var(--text-s); }
+.update-note { font-size: var(--text-m); font-weight: 600; }
+.update-note a { color: var(--focus); }

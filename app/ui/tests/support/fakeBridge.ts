@@ -27,20 +27,38 @@ export type ExplainAnswer = { value: unknown } | { failure: Record<string, unkno
 /** How the fake answers explain_harness and explain_check. By default Claude Code is found and explaining never finishes. */
 export type ExplainFake = { harness?: ExplainAnswer; check?: ExplainAnswer };
 
+/** How the fake answers the Settings commands and the update check. Defaults: nothing saved, newest version. */
+export type AppFake = {
+  /** What get_settings answers; a failure rejects. */
+  settings?: { value: unknown } | { failure: unknown };
+  /** How save_settings fails; it succeeds (and get_settings then answers the saved settings) by default. */
+  saveFailure?: Record<string, unknown>;
+  /** What update_status answers. */
+  updateStatus?: unknown;
+};
+
+export const DEFAULT_SETTINGS = { settings: { explainHarness: null, checkForUpdates: true }, problem: null };
+
 /** Every command the page sent, in order. */
 export type Call = { cmd: string; args: Record<string, unknown> };
 
 /**
  * Installs a fake Tauri IPC that answers check_source per link,
- * read_checked_file from the last check's fixture, and the Explain this
- * commands as `explain` says.
+ * read_checked_file from the last check's fixture, the Explain this
+ * commands as `explain` says, and the Settings and update commands as `app`
+ * says.
  */
-export async function fakeBridge(page: Page, answers: Record<string, FakeAnswer>, explain: ExplainFake = {}) {
-  const fake = { answers, explain: { harness: { value: "claude" }, check: { pending: true }, ...explain } as Required<ExplainFake> };
-  await page.addInitScript(({ answers, explain }: { answers: Record<string, FakeAnswer>; explain: Required<ExplainFake> }) => {
+export async function fakeBridge(page: Page, answers: Record<string, FakeAnswer>, explain: ExplainFake = {}, app: AppFake = {}) {
+  const fake = {
+    answers,
+    explain: { harness: { value: "claude" }, check: { pending: true }, ...explain } as Required<ExplainFake>,
+    app: { settings: { value: DEFAULT_SETTINGS }, updateStatus: { state: "up-to-date" }, ...app },
+  };
+  await page.addInitScript(({ answers, explain, app }: { answers: Record<string, FakeAnswer>; explain: Required<ExplainFake>; app: AppFake }) => {
     const w = window as unknown as Record<string, unknown>;
     const calls: Call[] = [];
     let last: Fixture | null = null;
+    let settings = app.settings!;
     w.__calls = calls;
     w.isTauri = true;
     w.__TAURI_INTERNALS__ = {
@@ -66,6 +84,17 @@ export async function fakeBridge(page: Page, answers: Record<string, FakeAnswer>
           if ("failure" in answer) return Promise.reject(answer.failure);
           return Promise.resolve(structuredClone(answer.value));
         }
+        if (cmd === "get_settings") {
+          if ("failure" in settings) return Promise.reject(settings.failure);
+          return Promise.resolve(structuredClone(settings.value));
+        }
+        if (cmd === "save_settings") {
+          if (app.saveFailure) return Promise.reject(app.saveFailure);
+          settings = { value: { settings: structuredClone(args.settings), problem: null } };
+          return Promise.resolve(null);
+        }
+        if (cmd === "update_status") return Promise.resolve(structuredClone(app.updateStatus));
+        if (cmd === "core_version") return Promise.resolve("0.1.0");
         return Promise.reject(new Error(`unknown command ${cmd}`));
       },
     };
