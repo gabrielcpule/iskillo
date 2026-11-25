@@ -42,6 +42,9 @@ pub struct Step {
     /// Who the setting reaches, for a Project setting. `None` at Global
     /// scope: the user's own settings for that Harness.
     pub sharing: Option<Sharing>,
+    /// The Project the change is for; `None` for a change everywhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<ShownPath>,
 }
 
 /// What a step does to an Item.
@@ -52,6 +55,12 @@ pub enum Change {
     TurnOn { item: String },
     /// Turn off the Item named `item`.
     TurnOff { item: String },
+    /// Drop a Project's own setting for the Item named `item`, so it follows
+    /// the Everywhere setting there again ("Use Everywhere setting").
+    UseEverywhere { item: String },
+    /// Put a Project's own setting for the Item named `item` back (undoing
+    /// [`Change::UseEverywhere`]).
+    SetForProject { item: String },
 }
 
 impl Change {
@@ -60,6 +69,18 @@ impl Change {
         match self {
             Change::TurnOn { item } => Change::TurnOff { item: item.clone() },
             Change::TurnOff { item } => Change::TurnOn { item: item.clone() },
+            Change::UseEverywhere { item } => Change::SetForProject { item: item.clone() },
+            Change::SetForProject { item } => Change::UseEverywhere { item: item.clone() },
+        }
+    }
+
+    /// The name of the Item it changes.
+    pub fn item(&self) -> &str {
+        match self {
+            Change::TurnOn { item }
+            | Change::TurnOff { item }
+            | Change::UseEverywhere { item }
+            | Change::SetForProject { item } => item,
         }
     }
 }
