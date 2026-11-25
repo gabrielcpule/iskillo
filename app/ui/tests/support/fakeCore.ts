@@ -12,8 +12,10 @@ export type FakeCoreOptions = {
   inventory?: unknown;
   /** Activity entries already there, newest first. */
   activity?: unknown[];
-  /** set_skill_state rejects with this reason. */
-  refuseTurn?: string;
+  /** set_skill_state rejects with this reason (a string, or a TurnFailure such as { kind: "changed-outside", … }). */
+  refuseTurn?: string | Record<string, unknown>;
+  /** Just before set_skill_state answers, another tool sets this switch (an outside edit). */
+  outsideEditOnTurn?: OutsideEdit;
   /** undo_activity rejects with this reason. */
   refuseUndo?: string;
   /** set_skill_state waits this long before answering. */
@@ -21,6 +23,9 @@ export type FakeCoreOptions = {
   /** What detect_tools answers, for Home. */
   detection?: unknown;
 };
+
+/** A switch another tool or a person sets outside iskillo. */
+export type OutsideEdit = { itemId: string; harness: string; on: boolean };
 
 export const SETTINGS = shown(".claude/settings.json");
 export const CODEX_CONFIG = shown(".codex/config.toml");
@@ -68,15 +73,42 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
           reject(error);
         }
       }, ms));
+      // Tauri events: the page listens through plugin:event|listen with a
+      // callback id; the test sends an event with __emit (see emitSetupChanged).
+      const callbacks = new Map<number, (message: unknown) => void>();
+      const listeners = new Map<string, Set<number>>();
+      let nextCallback = 1;
+      w.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: (event: string, id: number) => listeners.get(event)?.delete(id) };
+      w.__emit = (event: string) => {
+        for (const id of listeners.get(event) ?? []) callbacks.get(id)?.({ event, id, payload: null });
+      };
+      // Another tool (or a person) changes a switch's file behind iskillo's back.
+      const editOutside = (edit: { itemId: string; harness: string; on: boolean }) => {
+        const found = findItem((i) => i.id === edit.itemId);
+        if (found) setState(found.group, found.item, edit.harness, edit.on);
+      };
+      w.__editOutside = editOutside;
       w.isTauri = true;
       w.__TAURI_INTERNALS__ = {
-        transformCallback: () => 0,
+        transformCallback: (callback: (message: unknown) => void) => {
+          const id = nextCallback++;
+          callbacks.set(id, callback);
+          return id;
+        },
         invoke: (cmd: string, args: Record<string, unknown> = {}) => {
           calls.push({ cmd, args });
+          if (cmd === "plugin:event|listen") {
+            const event = String(args.event);
+            if (!listeners.has(event)) listeners.set(event, new Set());
+            listeners.get(event)!.add(Number(args.handler));
+            return Promise.resolve(Number(args.handler));
+          }
+          if (cmd === "plugin:event|unlisten") return Promise.resolve(null);
           if (cmd === "list_inventory") return Promise.resolve(structuredClone(state.inventory));
           if (cmd === "detect_tools" && options.detection) return Promise.resolve(structuredClone(options.detection));
           if (cmd === "list_activity") return Promise.resolve(structuredClone(state.entries));
           if (cmd === "set_skill_state") {
+            if (options.outsideEditOnTurn) editOutside(options.outsideEditOnTurn);
             if (options.refuseTurn) return Promise.reject(options.refuseTurn);
             return later(() => {
               const found = findItem((i) => i.id === args.itemId);
@@ -118,6 +150,16 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
     },
     { options, inventory: options.inventory ?? INVENTORY, settings: SETTINGS, codexConfig: CODEX_CONFIG, opencodeSettings: OPENCODE_SETTINGS },
   );
+}
+
+/** Another tool sets a switch outside iskillo; nothing tells the page until {@link emitSetupChanged}. */
+export async function editOutside(page: Page, edit: OutsideEdit) {
+  await page.evaluate((edit) => (window as unknown as { __editOutside: (e: OutsideEdit) => void }).__editOutside(edit), edit);
+}
+
+/** The app's file watcher says the setup changed outside iskillo. */
+export async function emitSetupChanged(page: Page) {
+  await page.evaluate(() => (window as unknown as { __emit: (event: string) => void }).__emit("setup-changed"));
 }
 
 export async function callsTo(page: Page, cmd: string) {

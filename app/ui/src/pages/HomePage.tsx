@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { detectTools, listInventory, type Detection, type GroupCount, type SeenTwice } from "../bridge/core";
+import { useChanges } from "../changes";
 import { ToolsTable } from "../components/ToolsTable";
 import { copy } from "../copy";
 import { PageFrame } from "../shell/PageFrame";
@@ -11,8 +12,10 @@ type Tools =
   | { state: "found"; detection: Detection };
 
 export function HomePage() {
-  const tools = useDetectedTools();
-  const { counts: skillCounts, seenTwice } = useSkillCounts();
+  // Moves on after a change, and when the setup changed outside iskillo.
+  const { version } = useChanges();
+  const tools = useDetectedTools(version);
+  const { counts: skillCounts, seenTwice } = useSkillCounts(version);
   return (
     <PageFrame title={copy.nav.home} lede={copy.pages.home.lede}>
       <section className="page-section tools-section" aria-labelledby="home-tools">
@@ -41,8 +44,11 @@ export function HomePage() {
   );
 }
 
-/** Asks the core which AI tools are on this computer, once per visit to Home. */
-function useDetectedTools(): Tools {
+/**
+ * Asks the core which AI tools are on this computer, on each visit to Home
+ * and again when `version` moves on. A re-read keeps the table on screen.
+ */
+function useDetectedTools(version: number): Tools {
   const [tools, setTools] = useState<Tools>({ state: "loading" });
   useEffect(() => {
     let current = true;
@@ -53,16 +59,17 @@ function useDetectedTools(): Tools {
     return () => {
       current = false;
     };
-  }, []);
+  }, [version]);
   return tools;
 }
 
 /**
  * How many Skills are on in each AI tool, added up over the inventory's
  * groups, and how many each one sees twice. Empty until it arrives, or if it
- * can't be read: the cells then stay "not counted yet".
+ * can't be read: the cells then stay "not counted yet". Read again when
+ * `version` moves on.
  */
-function useSkillCounts(): { counts: GroupCount[]; seenTwice: SeenTwice[] } {
+function useSkillCounts(version: number): { counts: GroupCount[]; seenTwice: SeenTwice[] } {
   const [counts, setCounts] = useState<{ counts: GroupCount[]; seenTwice: SeenTwice[] }>({ counts: [], seenTwice: [] });
   useEffect(() => {
     let current = true;
@@ -86,6 +93,6 @@ function useSkillCounts(): { counts: GroupCount[]; seenTwice: SeenTwice[] } {
     return () => {
       current = false;
     };
-  }, []);
+  }, [version]);
   return counts;
 }

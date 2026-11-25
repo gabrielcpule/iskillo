@@ -116,6 +116,9 @@ export const en = {
     turnedEverywhere: (on: boolean, item: string, tool: string) => `Turned ${on ? "on" : "off"} ${item} in ${tool} everywhere.`,
     undone: (on: boolean, item: string, tool: string) => `Undone: ${item} is ${on ? "on" : "off"} again in ${tool}.`,
     failed: (reason: string) => `Couldn't change that. ${reason}`,
+    // A file changed outside iskillo (another installer, a hand edit) after the change was planned.
+    changedOutside: (tool: string | null, file: string) =>
+      `${tool ? `${tool}'s settings` : file} changed outside iskillo, so nothing was written. Here's the current state. Try again if you still want the change.`,
     undoFailed: (reason: string) => `Couldn't undo that. ${reason}`,
   },
 
