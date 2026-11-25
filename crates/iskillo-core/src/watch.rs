@@ -44,6 +44,8 @@ pub(crate) fn watched_paths(home: &Path, xdg_state_home: Option<&Path>) -> Vec<W
             Harness::ClaudeCode => vec![
                 join(home, description.skill_switches),
                 join(home, claude_code::INSTALLED_PLUGINS),
+                // MCP Servers and their per-Project off switches.
+                join(home, crate::mcp::CLAUDE_STATE_FILE),
             ],
             Harness::Codex => vec![join(home, description.skill_switches)],
             Harness::OpenCode => opencode::every_settings_file(home),
@@ -85,6 +87,9 @@ pub(crate) fn project_paths(home: &Path, project: &Path, platform: Platform) -> 
         WatchedKind::File,
     );
     for file in opencode::every_project_settings_file(project) {
+        add(file, WatchedKind::File);
+    }
+    for file in crate::mcp::project_files(project) {
         add(file, WatchedKind::File);
     }
     for harness in [Harness::ClaudeCode, Harness::Codex, Harness::OpenCode] {

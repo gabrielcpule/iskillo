@@ -159,6 +159,60 @@ export interface Inventory {
   problems: InventoryProblem[];
   /** How many skills each AI tool reaches through more than one path, one per AI tool in `harnesses`. */
   seenTwice: SeenTwice[];
+  /** MCP servers, one group per place they're defined (absent from older cores). */
+  mcpServers?: McpGroup[];
+}
+
+// --- MCP servers (in list_inventory; set_mcp_state) --------------------------
+
+/** Where a group of MCP servers is defined (worded by copy.mcp.source). */
+export type McpSource =
+  | { kind: "settings" }
+  | { kind: "project"; sharing: Sharing }
+  | { kind: "plugin"; plugin: string; marketplace: string }
+  | { kind: "claudeAi" }
+  | { kind: "organization" };
+
+/** How an MCP server runs. Secret values never reach the UI: variables and headers come by name only. */
+export type McpTransport =
+  | { kind: "command"; command: string; args: string[]; env: string[] }
+  | { kind: "url"; url: string; protocol: "http" | "sse" | "ws"; headers: string[]; tokenFrom: string | null }
+  | { kind: "unknown" };
+
+/** Who turns a server on and off when iskillo doesn't. */
+export type ManagedBy = { kind: "plugin"; plugin: string } | { kind: "claudeAiAccount" } | { kind: "organization" };
+
+/** Why an AI tool can't turn an MCP server on or off in a place (worded by copy.mcp.notPossible). */
+export type McpNotPossible = "claudeCodeTurnsOffPerProject" | "claudeCodeOffInYourSettings" | "openCodeWouldCopyTheServer" | "codexProjectNotTrusted";
+
+/** How one AI tool has an MCP server. */
+export interface McpEntry {
+  harness: HarnessId;
+  state: ItemState;
+  transport: McpTransport;
+  /** The file its definition is in; null for a claude.ai connector. */
+  definedIn: ShownPath | null;
+  /** Set when something else turns it on and off: shown, never switched here. */
+  managedBy: ManagedBy | null;
+  /** Set when this AI tool can't switch it here, with why. */
+  notPossible: McpNotPossible | null;
+  /** Only in a project's inventory. */
+  project?: { everywhere: ItemState; setHere: Sharing | null; switch: { kind: "saves"; sharing: Sharing; choices: Sharing[] } | { kind: "notPossible"; reason: McpNotPossible } };
+}
+
+export interface McpServer {
+  id: string;
+  kind: "mcpServer";
+  name: string;
+  harnesses: McpEntry[];
+}
+
+export interface McpGroup {
+  id: string;
+  source: McpSource;
+  place: ShownPath | null;
+  items: McpServer[];
+  counts: GroupCount[];
 }
 
 /** How many skills one AI tool sees twice (OpenCode reads the library and Claude Code's folder, which links back into it). */
@@ -373,7 +427,7 @@ export interface Step {
   /** The project the change is for; absent for a change everywhere. */
   project?: ShownPath | null;
   /** What kind of item it changes; absent for a skill. */
-  kind?: "skill" | "plugin";
+  kind?: "skill" | "plugin" | "mcpServer";
 }
 
 /** A file an Activity entry wrote. */
@@ -417,6 +471,21 @@ export async function setSkillState(itemId: string, harness: HarnessId, on: bool
   if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies TurnFailure;
   try {
     return await invoke<ActivityEntry>("set_skill_state", { itemId, harness, on, ...(project ? { project } : {}), ...(sharing ? { sharing } : {}) });
+  } catch (error) {
+    throw asFailure<TurnFailure>(error);
+  }
+}
+
+/**
+ * Turns one MCP server on or off for one AI tool, everywhere or in the
+ * project in `project`, with that AI tool's own off switch (set_mcp_state in
+ * app/src-tauri/src/mcp.rs). Resolves with the Activity entry (for Undo);
+ * rejects with a {@link TurnFailure}, and nothing is changed.
+ */
+export async function setMcpState(itemId: string, harness: HarnessId, on: boolean, project: string | null = null, sharing: Sharing | null = null): Promise<ActivityEntry> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies TurnFailure;
+  try {
+    return await invoke<ActivityEntry>("set_mcp_state", { itemId, harness, on, ...(project ? { project } : {}), ...(sharing ? { sharing } : {}) });
   } catch (error) {
     throw asFailure<TurnFailure>(error);
   }

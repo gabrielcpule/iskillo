@@ -29,6 +29,12 @@ pub struct Environment {
     /// the projects it was used in, in `opencode/` there (in
     /// `~/.local/share/opencode` otherwise).
     pub xdg_data_home: Option<PathBuf>,
+    /// Claude Code's system folder, where an organization puts
+    /// `managed-mcp.json` and `managed-settings.json`
+    /// (<https://code.claude.com/docs/en/managed-mcp>): `/etc/claude-code` on
+    /// Linux, `/Library/Application Support/ClaudeCode` on macOS,
+    /// `C:\Program Files\ClaudeCode` on Windows. Only read.
+    pub claude_code_system: PathBuf,
     /// iskillo's own data folder (ADR 0004): backups, the Activity log and
     /// settings.
     /// Nothing a Harness needs to run is kept here.
@@ -54,6 +60,8 @@ impl Environment {
             clock: Box::new(FixedClock::at(crate::stand_in::NOW)),
             xdg_state_home: None,
             xdg_data_home: None,
+            // Inside the fake home, so tests never read the real system folder.
+            claude_code_system: home.as_ref().join("etc").join("claude-code"),
         }
     }
 }
@@ -90,6 +98,7 @@ impl Environment {
             xdg_data_home: std::env::var_os("XDG_DATA_HOME")
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from),
+            claude_code_system: claude_code_system(platform),
         })
     }
 }
@@ -113,6 +122,15 @@ pub fn data_dir_in(home: &Path, platform: Platform, os_data_home: Option<&Path>)
         (_, Platform::Windows) => home.join("AppData").join("Roaming"),
     };
     base.join("iskillo")
+}
+
+/// Claude Code's system folder on `platform`.
+fn claude_code_system(platform: Platform) -> PathBuf {
+    PathBuf::from(match platform {
+        Platform::Linux => "/etc/claude-code",
+        Platform::MacOs => "/Library/Application Support/ClaudeCode",
+        Platform::Windows => r"C:\Program Files\ClaudeCode",
+    })
 }
 
 /// The desktop OSes iskillo runs on.

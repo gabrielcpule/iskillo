@@ -49,6 +49,12 @@ fn projects(home: &FakeHome) {
         "code/acme-web/.claude/skills/acme-release/SKILL.md",
         &skill_md("acme-release", "Cut a release of acme-web."),
     );
+    // Project MCP Servers, committed with the repo (Shared via git): Claude
+    // Code's `.mcp.json` (https://code.claude.com/docs/en/mcp, project scope)
+    // and Codex's project `.codex/config.toml`, which Codex reads in trusted
+    // projects (https://learn.chatgpt.com/docs/extend/mcp).
+    home.write("code/acme-web/.mcp.json", ACME_WEB_MCP_JSON);
+    home.write("code/acme-web/.codex/config.toml", ACME_WEB_CODEX_CONFIG);
 
     // A worktree made by Claude Code, linked to the main repo the way git does.
     home.write(
@@ -85,12 +91,32 @@ fn projects(home: &FakeHome) {
     // code/old-prototype is deliberately never created.
 }
 
+const ACME_WEB_MCP_JSON: &str = r#"{
+  "mcpServers": {
+    "acme-search": {
+      "type": "http",
+      "url": "https://search.acme.example/mcp?team=web&key=acme-fixture-secret-0003"
+    }
+  }
+}
+"#;
+
+const ACME_WEB_CODEX_CONFIG: &str = r#"# Team Codex settings for acme-web.
+[mcp_servers.acme-search]
+url = "https://search.acme.example/mcp"
+"#;
+
 // OpenCode reads project settings from `opencode.json(c)` in the project and
 // adds its `permissions` rules after the global ones, so the last matching
 // rule wins (verified in OpenCode's source, `config/plugin/agent.ts`).
 const NOTES_CLI_OPENCODE: &str = r#"{
   // Team settings for notes-cli.
   "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "notes-db": { "type": "local", "command": ["notes-db-mcp", "--readonly"] },
+    },
+  },
   "permissions": [
     { "action": "skill", "resource": "csv-wrangler", "effect": "deny" }, // not here
   ],
@@ -429,6 +455,11 @@ const CLAUDE_SETTINGS: &str = r#"{
 }
 "#;
 
+// User MCP Servers are `mcpServers` at the top of `~/.claude.json`; local
+// ones (Just me, one project) are `projects.<folder>.mcpServers`, and the
+// `/mcp` panel's per-project off switch is `projects.<folder>.disabledMcpServers`
+// (https://code.claude.com/docs/en/mcp). `claudeAiMcpEverConnected` is Claude
+// Code's own record of the claude.ai connectors it has connected.
 const CLAUDE_JSON: &str = r#"{
   "numStartups": 42,
   "hasCompletedOnboarding": true,
@@ -437,9 +468,19 @@ const CLAUDE_JSON: &str = r#"{
       "type": "stdio",
       "command": "npx",
       "args": ["-y", "weather-mcp@1.4.2"],
-      "env": {}
+      "env": {
+        "WEATHER_API_KEY": "wx-fixture-secret-0001"
+      }
+    },
+    "docs-search": {
+      "type": "http",
+      "url": "https://mcp.docs-search.example/mcp",
+      "headers": {
+        "Authorization": "Bearer docs-fixture-secret-0002"
+      }
     }
   },
+  "claudeAiMcpEverConnected": ["claude.ai Calendar"],
   "projects": {
     "{{path:code/acme-web}}": {
       "allowedTools": [],
@@ -451,6 +492,7 @@ const CLAUDE_JSON: &str = r#"{
           "env": {}
         }
       },
+      "disabledMcpServers": ["docs-search"],
       "enabledMcpjsonServers": [],
       "disabledMcpjsonServers": [],
       "hasTrustDialogAccepted": true,
@@ -545,6 +587,9 @@ fn codex_plugins(home: &FakeHome) {
 // false` is Codex's own off switch, verified against
 // https://developers.openai.com/codex/config-reference and
 // https://learn.chatgpt.com/docs/build-skills (November 2026).
+// `[mcp_servers.<name>]` with `command`/`args`/`env` (stdio) or `url` (HTTP),
+// and `enabled = false` to keep one without connecting it, verified against
+// https://learn.chatgpt.com/docs/extend/mcp (November 2026).
 const CODEX_CONFIG: &str = r#"# Codex settings. Edited by hand; keep the comments.
 model = "gpt-5-codex"
 approval_policy = "on-request"
@@ -560,6 +605,14 @@ trust_level = "trusted"
 [mcp_servers.weather]
 command = "npx"
 args = ["-y", "weather-mcp@1.4.2"] # pinned on purpose
+
+[mcp_servers.weather.env]
+WEATHER_API_KEY = "wx-fixture-secret-0001"
+
+[mcp_servers.docs-search]
+url = "https://mcp.docs-search.example/mcp"
+bearer_token_env_var = "DOCS_SEARCH_TOKEN"
+enabled = false # off until I get a token
 
 # Plugins (`codex plugin add` writes these; Space in /plugins flips them).
 [plugins."lint-pack@acme-tools"]
@@ -641,6 +694,9 @@ fn opencode_projects(home: &FakeHome) {
 // against https://opencode.ai/docs/permissions/, https://opencode.ai/docs/skills/
 // and the schema at https://opencode.ai/config.json (where the older
 // `permission` object is marked deprecated), for OpenCode 2.4.
+// MCP Servers are in the current shape, `mcp.servers.<name>` with `disabled`
+// (https://opencode.ai/docs/mcp-servers/; the schema still reads the older
+// `mcp.<name>` with `enabled`, marked deprecated).
 const OPENCODE_CONFIG: &str = r#"{
   // OpenCode settings.
   "$schema": "https://opencode.ai/config.json",
@@ -648,10 +704,18 @@ const OPENCODE_CONFIG: &str = r#"{
   /* MCP Servers. "local" runs a command,
      "remote" talks to a URL. */
   "mcp": {
-    "weather": {
-      "type": "local",
-      "command": ["npx", "-y", "weather-mcp@1.4.2"],
-      "enabled": true,
+    "servers": {
+      "weather": {
+        "type": "local",
+        "command": ["npx", "-y", "weather-mcp@1.4.2"],
+        "environment": { "WEATHER_API_KEY": "wx-fixture-secret-0001" },
+      },
+      "docs-search": {
+        "type": "remote",
+        "url": "https://mcp.docs-search.example/mcp",
+        "headers": { "Authorization": "Bearer docs-fixture-secret-0002" },
+        "disabled": true, // not yet
+      },
     },
   },
   // Plugins: npm packages (and files); "-<id>" turns one off.

@@ -11,6 +11,8 @@ use iskillo_testkit::{FakeHome, names};
 use std::fs;
 
 const CODEX: &str = ".codex/config.toml";
+/// acme-web's own Codex config, committed with the Project.
+const ACME_CODEX: &str = "code/acme-web/.codex/config.toml";
 
 fn open(home: &FakeHome) -> Iskillo {
     Iskillo::new(Environment::stand_in(home.path())).expect("opens")
@@ -187,16 +189,16 @@ fn in_a_trusted_project_it_saves_in_the_projects_shared_codex_config() {
         }
     );
 
+    let original = read(&home, ACME_CODEX);
     let plan = iskillo
         .plan_turn_plugin("lint-pack@acme-tools", Harness::Codex, scope(), false)
         .expect("plans");
     assert_eq!(plan.steps[0].sharing, Some(Sharing::SharedViaGit));
     let id = iskillo.apply(&plan).expect("applies").id;
 
-    let project_config = read(&home, "code/acme-web/.codex/config.toml");
     assert_eq!(
-        project_config,
-        "[plugins.\"lint-pack@acme-tools\"]\nenabled = false\n"
+        read(&home, ACME_CODEX),
+        format!("{original}\n[plugins.\"lint-pack@acme-tools\"]\nenabled = false\n")
     );
     let here = codex(&iskillo.plugins(scope()), "lint-pack@acme-tools").clone();
     assert_eq!(here.state, State::Off);
@@ -210,7 +212,7 @@ fn in_a_trusted_project_it_saves_in_the_projects_shared_codex_config() {
     );
 
     iskillo.undo(id).expect("undoes");
-    assert!(!home.join("code/acme-web/.codex/config.toml").exists());
+    assert_eq!(read(&home, ACME_CODEX), original);
 }
 
 #[test]

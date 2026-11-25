@@ -141,6 +141,55 @@ export const en = {
     unreadableFile: (file: string) => `${file} couldn't be read.`,
   },
 
+  // The MCP servers tab in My setup.
+  mcp: {
+    empty: "No MCP servers found. Servers you add to Claude Code, Codex or OpenCode show up here.",
+    groupItems: (n: number) => `${n} ${n === 1 ? "server" : "servers"}`,
+    source: {
+      settings: "Your settings",
+      settingsDetail: "In each AI tool's own settings, so they're there in every folder",
+      projectJustMe: "This project, just for you",
+      projectJustMeDetail: "Only you get these, only in this project",
+      projectShared: "This project, shared via git",
+      projectSharedDetail: "In the project's files, so teammates get them through git",
+      plugin: (plugin: string) => `${plugin} plugin`,
+      pluginDetail: "They come with the plugin, which turns them on and off",
+      claudeAi: "Your claude.ai account",
+      claudeAiDetail: "Connectors from claude.ai/customize/connectors",
+      organization: "Your organization",
+      organizationDetail: "Set up for everyone by your organization",
+    },
+    // How a server runs, in plain words. Secret values are never shown.
+    runs: (command: string) => `Runs ${command}`,
+    talksTo: (url: string) => `Talks to ${url}`,
+    sse: "older server-sent events",
+    given: (names: string) => `given ${names}`,
+    sends: (names: string) => `sends ${names}`,
+    tokenFrom: (name: string) => `token from $${name}`,
+    hidden: "values hidden",
+    unknown: "Set up in your claude.ai account",
+    managedBy: {
+      plugin: (plugin: string) => `Comes with the ${plugin} plugin`,
+      claudeAiAccount: "From your claude.ai account",
+      organization: "From your organization",
+    },
+    notPossible: {
+      claudeCodeTurnsOffPerProject: (tool: string) => `${tool} turns MCP servers off one project at a time. Pick a project to turn it off there.`,
+      claudeCodeOffInYourSettings: (tool: string) => `Turned off for every project in your ${tool} settings`,
+      openCodeWouldCopyTheServer: (tool: string) => `${tool} could only turn this off here by copying the whole server, keys included, into the project's shared file`,
+      codexProjectNotTrusted: (tool: string) => `${tool} ignores this project's settings until you trust the project`,
+    },
+    // The same reasons, short, for the Notes column.
+    notPossibleShort: {
+      claudeCodeTurnsOffPerProject: (tool: string) => `${tool}: per project only`,
+      claudeCodeOffInYourSettings: (tool: string) => `${tool}: off in your settings`,
+      openCodeWouldCopyTheServer: (tool: string) => `${tool}: everywhere only`,
+      codexProjectNotTrusted: (tool: string) => `${tool}: project not trusted`,
+    },
+    notSetUp: (tool: string) => `Not set up in ${tool}`,
+    legend: "Secret values, such as keys and tokens, are never shown.",
+  },
+
   // When a change reaches each AI tool.
   takesEffect: {
     claude: "Takes effect in new Claude Code sessions.",

@@ -6,6 +6,7 @@
 
 mod activity;
 mod list;
+mod mcp;
 mod plugins;
 mod projects;
 mod render;
@@ -48,6 +49,10 @@ enum Command {
         /// which settings are the project's own.
         #[arg(long, value_name = "PATH")]
         project: Option<PathBuf>,
+        /// List MCP servers instead of skills: how each runs (secret values
+        /// hidden) and whether it's on in each AI tool.
+        #[arg(long)]
+        mcp: bool,
     },
     /// List each AI tool's plugins everywhere (or in one project), grouped by
     /// marketplace, with version, what each contains and whether it's on.
@@ -92,11 +97,12 @@ enum Command {
 
 #[derive(clap::Args)]
 struct Turn {
-    /// The skill's name, as `iskillo list` shows it.
+    /// The skill's name, as `iskillo list` shows it (with --mcp, the MCP
+    /// server's, as `iskillo list --mcp` shows it).
     #[arg(required_unless_present = "plugin", conflicts_with = "plugin")]
     skill: Option<String>,
     /// A plugin instead, as `iskillo plugins` shows it (`name@marketplace`).
-    #[arg(long, value_name = "NAME@MARKETPLACE")]
+    #[arg(long, value_name = "NAME@MARKETPLACE", conflicts_with = "mcp")]
     plugin: Option<String>,
     /// The AI tool to change.
     #[arg(long, value_enum, default_value = "claude")]
@@ -110,6 +116,10 @@ struct Turn {
     /// it through git.
     #[arg(long, requires = "project")]
     shared: bool,
+    /// Turn an MCP server on or off instead of a skill, by its name in
+    /// `iskillo list --mcp`.
+    #[arg(long)]
+    mcp: bool,
     /// Show what would change, and change nothing.
     #[arg(long)]
     dry_run: bool,
@@ -210,9 +220,21 @@ where
             };
             finish(written, err)
         }
-        Command::List { json, project } => {
+        Command::List { json, project, mcp } => {
             let inventory = iskillo.inventory(scope_of(project.as_deref()));
-            let written = if json {
+            let written = if mcp && json {
+                let servers = serde_json::json!({
+                    "scope": inventory.scope,
+                    "harnesses": inventory.harnesses,
+                    "mcpServers": inventory.mcp_servers,
+                    "problems": inventory.problems,
+                });
+                serde_json::to_string_pretty(&servers)
+                    .map_err(std::io::Error::other)
+                    .and_then(|text| writeln!(out, "{text}"))
+            } else if mcp {
+                mcp::render(out, &inventory)
+            } else if json {
                 serde_json::to_string_pretty(&inventory)
                     .map_err(std::io::Error::other)
                     .and_then(|text| writeln!(out, "{text}"))
@@ -269,29 +291,53 @@ fn turn_skill(
     err: &mut dyn Write,
 ) -> i32 {
     let scope = scope_of(turn.project.as_deref());
-    let planned = match (&turn.plugin, &turn.skill) {
-        (Some(plugin), _) if turn.shared => iskillo
-            .plan_turn_plugin_as(plugin, turn.tool.into(), scope, on, Sharing::SharedViaGit)
-            .map_err(|e| e.to_string()),
-        (Some(plugin), _) => iskillo
-            .plan_turn_plugin(plugin, turn.tool.into(), scope, on)
-            .map_err(|e| e.to_string()),
-        (None, Some(skill)) if turn.shared => iskillo
-            .plan_turn_as(skill, turn.tool.into(), scope, on, Sharing::SharedViaGit)
-            .map_err(|e| e.to_string()),
-        (None, Some(skill)) => iskillo
-            .plan_turn(skill, turn.tool.into(), scope, on)
-            .map_err(|e| e.to_string()),
-        (None, None) => unreachable!("clap requires a skill or --plugin"),
+    if let Some(plugin) = &turn.plugin {
+        let planned = if turn.shared {
+            iskillo.plan_turn_plugin_as(plugin, turn.tool.into(), scope, on, Sharing::SharedViaGit)
+        } else {
+            iskillo.plan_turn_plugin(plugin, turn.tool.into(), scope, on)
+        };
+        return match planned {
+            Ok(plan) => apply_turn(iskillo, &plan, turn.dry_run, out, err),
+            Err(e) => fail(err, e),
+        };
+    }
+    let skill = turn.skill.as_deref().unwrap_or_default();
+    if turn.mcp {
+        let planned = if turn.shared {
+            iskillo.plan_mcp_turn_as(skill, turn.tool.into(), scope, on, Sharing::SharedViaGit)
+        } else {
+            iskillo.plan_mcp_turn(skill, turn.tool.into(), scope, on)
+        };
+        return match planned {
+            Ok(plan) => apply_turn(iskillo, &plan, turn.dry_run, out, err),
+            Err(e) => fail(err, e),
+        };
+    }
+    let planned = if turn.shared {
+        iskillo.plan_turn_as(skill, turn.tool.into(), scope, on, Sharing::SharedViaGit)
+    } else {
+        iskillo.plan_turn(skill, turn.tool.into(), scope, on)
     };
     let plan = match planned {
         Ok(plan) => plan,
         Err(e) => return fail(err, e),
     };
-    if turn.dry_run {
-        return finish(activity::plan(out, &plan), err);
+    apply_turn(iskillo, &plan, turn.dry_run, out, err)
+}
+
+/// Applies exactly `plan` (or only prints it, with `dry_run`).
+fn apply_turn(
+    iskillo: &Iskillo,
+    plan: &iskillo_core::Plan,
+    dry_run: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    if dry_run {
+        return finish(activity::plan(out, plan), err);
     }
-    match iskillo.apply(&plan) {
+    match iskillo.apply(plan) {
         Ok(entry) => finish(activity::applied(out, &entry), err),
         Err(e) => fail(err, e),
     }
