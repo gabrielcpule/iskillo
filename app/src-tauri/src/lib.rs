@@ -1,23 +1,46 @@
 //! The iskillo desktop app. Tauri commands live in [`commands`]; each is a
 //! thin wrapper over `iskillo-core`'s facade, with no domain logic here.
 //! [`checks`] keeps the Safety Checks the app has run; [`explain`] runs
-//! Explain this on them; [`updates`] runs the launch-time update check.
+//! Explain this on them; [`updates`] runs the launch-time update check;
+//! [`watch`] notices outside edits and tells the UI.
 
-use tauri::Manager;
+use std::sync::Mutex;
+use tauri::{Emitter, Manager};
 
 pub mod checks;
 pub mod commands;
 pub mod explain;
 pub mod updates;
+pub mod watch;
 
-/// Starts the app window, and the update check in the background.
+/// The file watcher, while the app runs (see [`watch`]).
+#[derive(Default)]
+struct Watcher(Mutex<Option<watch::Watching>>);
+
+/// Starts the app window, the update check in the background, and the file
+/// watcher that tells the UI when the setup changed outside iskillo. The
+/// watcher stops when the app exits.
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(commands::AppState::for_this_machine())
+        .manage(Watcher::default())
         .setup(|app| {
             let state = app.state::<commands::AppState>();
             let (iskillo, updates) = (state.iskillo(), state.updates());
+            if let Some(iskillo) = &iskillo {
+                let handle = app.handle().clone();
+                let notify = move || {
+                    let _ = handle.emit(watch::SETUP_CHANGED, ());
+                };
+                // Without a watcher the app still works; it just doesn't
+                // refresh on its own.
+                if let Ok(watching) =
+                    watch::Watching::start(iskillo.watched_paths(), watch::QUIET, notify)
+                {
+                    *lock(&app.state::<Watcher>().0) = Some(watching);
+                }
+            }
             let feed = updates::GitHubReleases::new(app.handle().clone());
             tauri::async_runtime::spawn_blocking(move || {
                 updates.check_on_launch(iskillo.as_deref(), &feed);
@@ -39,6 +62,17 @@ pub fn run() {
             commands::save_settings,
             commands::update_status,
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("iskillo couldn't start its window");
+    app.run(|app, event| {
+        if let tauri::RunEvent::Exit = event
+            && let Some(watching) = lock(&app.state::<Watcher>().0).take()
+        {
+            watching.stop();
+        }
+    });
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
