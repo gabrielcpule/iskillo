@@ -25,6 +25,26 @@ export const en = {
     settings: "Settings",
   },
 
+  tools: {
+    heading: "What each AI tool loads",
+    columns: {
+      tool: "AI tool",
+      skills: "Skills",
+      mcp: "MCP servers",
+      plugins: "Plugins",
+    },
+    version: (version: string) => `Version ${version}`,
+    versionUnknown: "Version unknown",
+    notInstalled: "Not installed",
+    howToInstall: (tool: string) => `How to install ${tool}`,
+    notCountedYet: "Not counted yet",
+    notSupportedYet: (names: string[]) =>
+      `${new Intl.ListFormat("en", { type: "conjunction" }).format(names)} ${names.length === 1 ? "is" : "are"} installed but not supported yet.`,
+    loading: "Looking at your AI tools…",
+    outsideDesktopApp: "Your AI tools show when iskillo runs as the desktop app.",
+    failed: (reason: string) => `Couldn't look at your AI tools: ${reason}`,
+  },
+
   pages: {
     home: {
       lede: "What each AI tool has turned on, and anything that needs a look.",
