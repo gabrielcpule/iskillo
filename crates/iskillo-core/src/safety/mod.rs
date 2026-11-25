@@ -4,6 +4,7 @@
 //! Report. Nothing fetched is ever run (ADR 0007).
 
 mod fetch;
+mod files;
 mod inventory;
 mod link;
 mod reading;
@@ -13,6 +14,7 @@ mod signals;
 mod tree;
 
 pub use fetch::CheckedCopy;
+pub use files::{FileContents, ReadFileError};
 pub use report::{
     Capability, CheckedSource, Finding, HookEntry, Inventory, Location, McpServerEntry,
     McpTransport, OwnerSignal, PluginEntry, Rating, RegistryListing, SafetyReport, Severity,
