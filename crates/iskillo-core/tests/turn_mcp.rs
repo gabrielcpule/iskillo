@@ -369,7 +369,12 @@ fn claude_code_files_a_project_it_has_never_seen_under_its_folder() {
     );
 
     let written: serde_json::Value = serde_json::from_str(&read(&home, CLAUDE_STATE)).unwrap();
-    let key = home.join("code/scratch").display().to_string();
+    // Keyed by the folder (with `/` on Windows, as Claude Code writes it).
+    let key = home
+        .join("code/scratch")
+        .display()
+        .to_string()
+        .replace('\\', "/");
     assert_eq!(
         written["projects"][&key]["disabledMcpServers"],
         serde_json::json!(["weather"])
