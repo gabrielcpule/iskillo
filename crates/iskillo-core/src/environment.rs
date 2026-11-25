@@ -25,6 +25,10 @@ pub struct Environment {
     /// `$XDG_STATE_HOME`, when set. `npx skills` keeps its lock file there
     /// (`skills/.skill-lock.json`) instead of in `~/.agents`.
     pub xdg_state_home: Option<PathBuf>,
+    /// `$XDG_DATA_HOME`, when set. OpenCode keeps its database, which records
+    /// the projects it was used in, in `opencode/` there (in
+    /// `~/.local/share/opencode` otherwise).
+    pub xdg_data_home: Option<PathBuf>,
     /// iskillo's own data folder (ADR 0004): backups, the Activity log and
     /// settings.
     /// Nothing a Harness needs to run is kept here.
@@ -49,6 +53,7 @@ impl Environment {
             explain_runner: Box::new(CannedExplainRunner::unavailable()),
             clock: Box::new(FixedClock::at(crate::stand_in::NOW)),
             xdg_state_home: None,
+            xdg_data_home: None,
         }
     }
 }
@@ -80,6 +85,9 @@ impl Environment {
             explain_runner: Box::new(HarnessExplainRunner::for_this_machine()),
             clock: Box::new(SystemClock),
             xdg_state_home: std::env::var_os("XDG_STATE_HOME")
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from),
+            xdg_data_home: std::env::var_os("XDG_DATA_HOME")
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from),
         })
