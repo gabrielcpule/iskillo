@@ -15,7 +15,7 @@ cargo test                                    # every test, all crates
 cargo clippy --all-targets -- -D warnings     # lint; CI fails on warnings
 cargo fmt --all                               # format; CI checks it
 cargo run -p iskillo-cli -- --version         # the developer CLI
-cargo run -p iskillo-cli -- list              # the Skills Claude Code and Codex load everywhere, grouped by Source (--json too); reads only
+cargo run -p iskillo-cli -- list              # the Skills Claude Code, Codex and OpenCode load everywhere, grouped by Source, with how many OpenCode sees twice (--json too); reads only
 cargo run -p iskillo-cli -- check <github-url> # Safety Check a repo (--json too); fetches the exact commit, runs nothing; rules in crates/iskillo-core/rules/safety/
 ```
 

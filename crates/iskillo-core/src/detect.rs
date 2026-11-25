@@ -99,13 +99,17 @@ const HARNESSES: [Description; 3] = [
             ".config/opencode/opencode.json",
         ],
         install_url: "https://opencode.ai/docs/",
-        // OpenCode also reads Claude Code's folder and the Library.
+        // OpenCode also reads the Library and Claude Code's folder. Listed in
+        // the order it prefers them: for the same id, its own folder beats
+        // the Library, which beats Claude Code's (https://opencode.ai/docs/skills/).
         skill_folders: &[
             ".config/opencode/skills",
-            ".claude/skills",
             ".agents/skills",
+            ".claude/skills",
         ],
-        // `permission.skill` "deny" (verify before writing it).
+        // A `permissions` rule `{ "action": "skill", "resource": "<id>",
+        // "effect": "deny" }`, verified (see `crate::opencode`). Written to
+        // `opencode.json` instead when that exists and this doesn't.
         skill_switches: ".config/opencode/opencode.jsonc",
     },
 ];

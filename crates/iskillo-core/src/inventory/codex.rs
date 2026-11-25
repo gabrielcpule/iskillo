@@ -19,8 +19,8 @@
 //!   a skill, the last one wins." Codex compares paths after resolving links
 //!   (`normalize_skill_config_path` canonicalises them).
 
-use super::claude_code::{self, Stores};
 use super::folder::{self, Read};
+use super::sources::{self, Origin, Stores};
 use super::{Found, HarnessEntry, Item, ItemKind, Paths, Placement, Problem, Source, State};
 use crate::Harness;
 use crate::detect::{description, join};
@@ -60,7 +60,7 @@ pub(super) fn add_global_skills(
         Err(_) => SkillRules::default(),
     };
     // Claude Code's adapter already reports a lock it can't read.
-    let lock = claude_code::read_lock(home, paths, &mut Vec::new());
+    let lock = sources::read_lock(home, paths.xdg_state_home, &mut Vec::new());
     let stores = Stores::in_home(home);
 
     for rel in description.skill_folders {
@@ -113,16 +113,16 @@ pub(super) fn add_global_skills(
                 continue;
             }
 
-            let (group_id, source, place, category) =
-                claude_code::store_source(home, &stores, lock.as_ref(), &entry).unwrap_or_else(
-                    || {
-                        let place = entry
-                            .seen_at
-                            .parent()
-                            .map(|parent| folder::shown(home, parent));
-                        (OWN_FOLDER_GROUP.to_owned(), Source::Folder, place, None)
-                    },
-                );
+            let Origin {
+                mut group_id,
+                source,
+                place,
+                category,
+            } = sources::origin(home, &stores, lock.as_ref(), &entry);
+            if source == Source::Folder {
+                // Codex's own folder, apart from Claude Code's.
+                group_id = OWN_FOLDER_GROUP.to_owned();
+            }
             found.push(Found {
                 item: Item {
                     id: format!("{group_id}/{}", entry.folder_name),

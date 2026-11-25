@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { detectTools, listInventory, type Detection, type GroupCount } from "../bridge/core";
+import { detectTools, listInventory, type Detection, type GroupCount, type SeenTwice } from "../bridge/core";
 import { ToolsTable } from "../components/ToolsTable";
 import { copy } from "../copy";
 import { PageFrame } from "../shell/PageFrame";
@@ -12,7 +12,7 @@ type Tools =
 
 export function HomePage() {
   const tools = useDetectedTools();
-  const skillCounts = useSkillCounts();
+  const { counts: skillCounts, seenTwice } = useSkillCounts();
   return (
     <PageFrame title={copy.nav.home} lede={copy.pages.home.lede}>
       <section className="page-section tools-section" aria-labelledby="home-tools">
@@ -30,7 +30,7 @@ export function HomePage() {
         )}
         {tools.state === "found" && (
           <>
-            <ToolsTable detection={tools.detection} labelledBy="home-tools" skillCounts={skillCounts} />
+            <ToolsTable detection={tools.detection} labelledBy="home-tools" skillCounts={skillCounts} seenTwice={seenTwice} />
             {tools.detection.unsupported.length > 0 && (
               <p className="muted tools-unsupported">{copy.tools.notSupportedYet(tools.detection.unsupported.map((u) => u.name))}</p>
             )}
@@ -59,11 +59,11 @@ function useDetectedTools(): Tools {
 
 /**
  * How many Skills are on in each AI tool, added up over the inventory's
- * groups. Empty until it arrives, or if it can't be read: the cells then
- * stay "not counted yet".
+ * groups, and how many each one sees twice. Empty until it arrives, or if it
+ * can't be read: the cells then stay "not counted yet".
  */
-function useSkillCounts(): GroupCount[] {
-  const [counts, setCounts] = useState<GroupCount[]>([]);
+function useSkillCounts(): { counts: GroupCount[]; seenTwice: SeenTwice[] } {
+  const [counts, setCounts] = useState<{ counts: GroupCount[]; seenTwice: SeenTwice[] }>({ counts: [], seenTwice: [] });
   useEffect(() => {
     let current = true;
     listInventory().then(
@@ -79,7 +79,7 @@ function useSkillCounts(): GroupCount[] {
             total.managedElsewhere += count.managedElsewhere;
           }
         }
-        setCounts(totals);
+        setCounts({ counts: totals, seenTwice: inventory.seenTwice ?? [] });
       },
       () => undefined,
     );

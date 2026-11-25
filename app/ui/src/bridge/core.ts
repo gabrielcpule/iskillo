@@ -138,6 +138,14 @@ export interface Inventory {
   /** Skills, one group per Source, in the order they're shown. */
   skills: SourceGroup[];
   problems: InventoryProblem[];
+  /** How many skills each AI tool reaches through more than one path, one per AI tool in `harnesses`. */
+  seenTwice: SeenTwice[];
+}
+
+/** How many skills one AI tool sees twice (OpenCode reads the library and Claude Code's folder, which links back into it). */
+export interface SeenTwice {
+  harness: HarnessId;
+  skills: number;
 }
 
 /**
@@ -218,7 +226,7 @@ export interface Step {
 /** A file an Activity entry wrote. */
 export interface ActivityFile {
   file: ShownPath;
-  format: "json" | "toml";
+  format: "json" | "jsonc" | "toml";
   /** Backup of the file from before the change, relative to iskillo's data folder; null if the change created it. */
   backup: string | null;
   /** The file as the change left it, relative to iskillo's data folder. */

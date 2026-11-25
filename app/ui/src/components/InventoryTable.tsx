@@ -104,7 +104,7 @@ function Group({ group, harnesses, open, onToggle, onTurn, pending }: { group: S
         </th>
         {harnesses.map((h) => (
           <td key={h} className="setup-c-h">
-            <GroupState count={group.counts.find((c) => c.harness === h)} unseen={group.items[0] && unseenWords(group.items[0], h)} />
+            <GroupState count={group.counts.find((c) => c.harness === h)} unseen={group.items[0]?.unseen?.some((u) => u.harness === h) ? unseenWords(group.items[0], h) : undefined} />
           </td>
         ))}
         <td className="setup-c-note" />
@@ -141,6 +141,8 @@ function GroupState({ count, unseen }: { count: GroupCount | undefined; unseen?:
 function Row({ item, source, harnesses, onTurn, pending }: { item: InventoryItem; source: Source; harnesses: HarnessId[]; onTurn?: OnTurn; pending?: ReadonlySet<string> }) {
   const description = [item.category && categoryWords(item.category), item.description].filter(Boolean).join(" · ");
   const managed = item.harnesses.some((e) => e.placement === "managedElsewhere");
+  // The AI tools that can't see it and say why.
+  const unseenNotes = harnesses.filter((h) => !item.harnesses.some((e) => e.harness === h) && item.unseen?.some((u) => u.harness === h));
   return (
     <tr className="setup-row">
       <td className="setup-c-name">
@@ -159,15 +161,13 @@ function Row({ item, source, harnesses, onTurn, pending }: { item: InventoryItem
       <td className="setup-c-note">
         {managed && source.kind === "plugin" && <span className="pill-note">{copy.setup.comesWithPlugin(source.plugin)}</span>}
         {/* Each tool's dash already says why to screen readers; this is the same note, visible. */}
-        {harnesses.some((h) => !item.harnesses.some((e) => e.harness === h)) && (
+        {unseenNotes.length > 0 && (
           <span className="setup-unseen" aria-hidden="true">
-            {harnesses
-              .filter((h) => !item.harnesses.some((e) => e.harness === h))
-              .map((h) => (
-                <span key={h} className="pill-note">
-                  {unseenWords(item, h)}
-                </span>
-              ))}
+            {unseenNotes.map((h) => (
+              <span key={h} className="pill-note">
+                {unseenWords(item, h)}
+              </span>
+            ))}
           </span>
         )}
       </td>

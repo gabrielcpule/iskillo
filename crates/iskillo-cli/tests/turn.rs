@@ -170,6 +170,43 @@ fn a_refusal_is_explained_and_exits_with_1() {
 }
 
 #[test]
+fn off_and_on_with_tool_opencode_switch_opencodes_permission_rule() {
+    let home = FakeHome::machine();
+    let jsonc = || fs::read_to_string(home.join(".config/opencode/opencode.jsonc")).unwrap();
+    let original = jsonc();
+    let claude_before = settings(&home);
+
+    let stdout = ok(&home, &["off", "csv-wrangler", "--tool", "opencode"]);
+
+    assert!(
+        jsonc().contains("\"resource\": \"csv-wrangler\""),
+        "{}",
+        jsonc()
+    );
+    assert_eq!(settings(&home), claude_before);
+    assert!(
+        stdout.starts_with("Turned off csv-wrangler in OpenCode everywhere."),
+        "{stdout}"
+    );
+    assert!(stdout.contains("opencode.jsonc"), "{stdout}");
+    assert!(
+        stdout.contains("Takes effect once OpenCode reloads its settings: run opencode reload."),
+        "{stdout}"
+    );
+
+    let stdout = ok(&home, &["on", "csv-wrangler", "--tool", "opencode"]);
+    assert!(
+        stdout.starts_with("Turned on csv-wrangler in OpenCode everywhere."),
+        "{stdout}"
+    );
+    assert_eq!(jsonc(), original);
+
+    ok(&home, &["undo", "2"]);
+    ok(&home, &["undo", "1"]);
+    assert_eq!(jsonc(), original);
+}
+
+#[test]
 fn undo_refuses_when_the_setting_changed_since() {
     let home = FakeHome::machine();
     ok(&home, &["off", "csv-wrangler"]);

@@ -4,12 +4,18 @@
 use iskillo_core::{ActivityEntry, Change, Harness, Plan, Step};
 use std::io::{self, Write};
 
-/// When a change reaches each Harness: Claude Code reads its settings when a
-/// session starts; Codex's docs say "Restart Codex after changing the
-/// configuration" (https://learn.chatgpt.com/docs/build-skills).
+/// When a change reaches each Harness. Claude Code reads its settings when a
+/// session starts. Codex's docs say "Restart Codex after changing the
+/// configuration" (https://learn.chatgpt.com/docs/build-skills). OpenCode's
+/// background service holds its settings until they're reloaded (`opencode
+/// reload`, or Reload configuration in OpenCode); running sessions then pick
+/// the change up at their next step.
 pub(crate) fn takes_effect(harness: Harness) -> String {
     match harness {
         Harness::Codex => "Restart Codex to pick this up.".to_owned(),
+        Harness::OpenCode => {
+            "Takes effect once OpenCode reloads its settings: run opencode reload.".to_owned()
+        }
         _ => format!("Takes effect in new {harness} sessions."),
     }
 }

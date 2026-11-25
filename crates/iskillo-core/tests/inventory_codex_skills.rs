@@ -34,12 +34,13 @@ fn codex_gets_a_column_when_it_is_on_the_machine() {
     let with = FakeHome::machine();
     let without = FakeHome::builder().library().claude_code().build();
 
+    // In Harness order: Claude Code, Codex, OpenCode.
     assert_eq!(
-        inventory(&with).harnesses,
-        vec![Harness::ClaudeCode, Harness::Codex]
+        &inventory(&with).harnesses[..2],
+        &[Harness::ClaudeCode, Harness::Codex]
     );
     let inventory = inventory(&without);
-    assert_eq!(inventory.harnesses, vec![Harness::ClaudeCode]);
+    assert!(!inventory.harnesses.contains(&Harness::Codex));
     assert!(
         inventory
             .all_skills()

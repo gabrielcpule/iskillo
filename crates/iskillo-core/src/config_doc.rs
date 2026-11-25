@@ -2,17 +2,17 @@
 //!
 //! An edit changes one key and nothing else: comments, key order, indentation
 //! and every other byte stay as they were. Files are never parsed and
-//! reserialised. JSON (Claude Code) is edited through a concrete syntax tree;
-//! TOML (Codex) through `toml_edit`'s document model, in [`TomlDoc`], which
-//! [`ConfigDoc`] forwards to. JSONC (OpenCode) joins [`Format`] when its
-//! writes land.
+//! reserialised. JSON (Claude Code) and JSONC (OpenCode) are edited through
+//! the same concrete syntax tree, which keeps comments and trailing commas.
+//! TOML (Codex) is edited through `toml_edit`'s document model, in
+//! [`TomlDoc`], which [`ConfigDoc`] forwards to.
 //!
 //! Each edit is recorded as a [`KeyEdit`]: the key's path, its value before
 //! and after, and enough about where it sat to put it back exactly, so Undo
 //! can reverse one change even after later changes to the same file.
 
 use jsonc_parser::ParseOptions;
-use jsonc_parser::cst::{CstInputValue, CstObject, CstObjectProp, CstRootNode};
+use jsonc_parser::cst::{CstArray, CstInputValue, CstObject, CstObjectProp, CstRootNode};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -24,6 +24,9 @@ use crate::toml_doc::TomlDoc;
 pub enum Format {
     /// Strict JSON, such as Claude Code's `settings.json`.
     Json,
+    /// JSON with comments and trailing commas, such as OpenCode's
+    /// `opencode.jsonc`.
+    Jsonc,
     /// TOML, such as Codex's `config.toml`, edited by [`TomlDoc`].
     Toml,
 }
@@ -42,42 +45,26 @@ pub struct KeyEdit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) index: Option<usize>,
     /// How many of the key's parent objects this edit created, so reversing
-    /// it removes them again.
+    /// it removes them again. For an element edit, the array counts too.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub(crate) created_parents: usize,
-    /// True when this edit adds or removes one entry of an array of tables
-    /// (TOML's `[[...]]`): `path` names the array, `before` / `after` hold
-    /// the entry, and `index` says where it sat.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub(crate) element: bool,
-}
-
-impl KeyEdit {
-    pub(crate) fn new(path: Vec<String>, before: Option<Value>, after: Option<Value>) -> KeyEdit {
-        KeyEdit {
-            path,
-            before,
-            after,
-            index: None,
-            created_parents: 0,
-            element: false,
-        }
-    }
+    /// Set when the edit adds or removes one element of the array at `path`
+    /// rather than changing a key: where the element was put or taken from.
+    /// `before` and `after` are then that element (`None` when absent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) element: Option<usize>,
 }
 
 fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
-fn is_false(b: &bool) -> bool {
-    !*b
-}
-
 /// A parsed config file, ready for format-preserving edits.
 pub(crate) struct ConfigDoc {
     format: Format,
     root: CstRootNode,
-    /// The document when `format` is TOML; every method forwards to it.
+    /// The document when `format` is TOML. `get`, `set`, `reverse` and
+    /// `text` forward to it; TOML's entry edits are [`TomlDoc`]'s own.
     toml: Option<TomlDoc>,
 }
 
@@ -135,7 +122,14 @@ impl ConfigDoc {
             return Ok(None);
         }
         let (key, parents) = path.split_last().ok_or("an empty key path")?;
-        let mut edit = KeyEdit::new(path.to_vec(), before, value.clone());
+        let mut edit = KeyEdit {
+            path: path.to_vec(),
+            before,
+            after: value.clone(),
+            index: None,
+            created_parents: 0,
+            element: None,
+        };
         match value {
             Some(value) => {
                 let (object, created) = self.object_at_or_create(parents)?;
@@ -157,11 +151,129 @@ impl ConfigDoc {
         Ok(Some(edit))
     }
 
+    /// The elements of the array at `path`; empty when there's none.
+    pub(crate) fn elements(&self, path: &[String]) -> Vec<Value> {
+        self.array_at(path)
+            .map(|array| {
+                array
+                    .elements()
+                    .iter()
+                    .filter_map(|element| element.to_serde_value())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Appends `value` to the array at `path`, creating the array (and its
+    /// parent objects) when missing.
+    pub(crate) fn push_element(&self, path: &[String], value: Value) -> Result<KeyEdit, String> {
+        let (key, parents) = path.split_last().ok_or("an empty key path")?;
+        let (object, mut created) = self.object_at_or_create(parents)?;
+        if object.get(key).is_none() {
+            created += 1;
+        }
+        let array = object
+            .array_value_or_create(key)
+            .ok_or_else(|| format!("{key} isn't a list"))?;
+        let index = array.elements().len();
+        array.append(input(&value));
+        Ok(KeyEdit {
+            path: path.to_vec(),
+            before: None,
+            after: Some(value),
+            index: None,
+            created_parents: created,
+            element: Some(index),
+        })
+    }
+
+    /// Removes element `index` of the array at `path`.
+    pub(crate) fn remove_element(&self, path: &[String], index: usize) -> Result<KeyEdit, String> {
+        let array = self.array_at(path).ok_or("the list isn't there")?;
+        let element = array
+            .elements()
+            .into_iter()
+            .nth(index)
+            .ok_or("the element isn't there")?;
+        let before = element.to_serde_value();
+        element.remove();
+        Ok(KeyEdit {
+            path: path.to_vec(),
+            before,
+            after: None,
+            index: None,
+            created_parents: 0,
+            element: Some(index),
+        })
+    }
+
+    /// Reverses an element edit: takes out the element it added (which must
+    /// still be there) or puts back the one it removed, where it was.
+    fn reverse_element(&self, edit: &KeyEdit, at: usize) -> Result<(), String> {
+        let path = &edit.path;
+        match (&edit.before, &edit.after) {
+            (None, Some(added)) => {
+                let array = self.array_at(path).ok_or("the list isn't there")?;
+                let elements = array.elements();
+                let same = |n: &usize| elements[*n].to_serde_value().as_ref() == Some(added);
+                let found = Some(at)
+                    .filter(|n| *n < elements.len() && same(n))
+                    .or_else(|| (0..elements.len()).rev().find(same))
+                    .ok_or_else(|| format!("{} has changed since", path.join(".")))?;
+                elements[found].clone().remove();
+                if edit.created_parents > 0 && array.elements().is_empty() {
+                    let (key, parents) = path.split_last().ok_or("an empty key path")?;
+                    let object = self.object_at(parents).ok_or("a parent isn't an object")?;
+                    if let Some((_, prop)) = find(&object, key) {
+                        prop.remove();
+                    }
+                    self.remove_empty_parents(parents, edit.created_parents - 1)?;
+                }
+                Ok(())
+            }
+            (Some(removed), None) => {
+                let (key, parents) = path.split_last().ok_or("an empty key path")?;
+                let (object, _) = self.object_at_or_create(parents)?;
+                let array = object
+                    .array_value_or_create(key)
+                    .ok_or_else(|| format!("{key} isn't a list"))?;
+                let at = at.min(array.elements().len());
+                array.insert(at, input(removed));
+                Ok(())
+            }
+            _ => Err("an element edit adds or removes one element".to_owned()),
+        }
+    }
+
+    /// Removes up to `count` of the objects on `path`, innermost first, while
+    /// they're empty.
+    fn remove_empty_parents(&self, path: &[String], count: usize) -> Result<(), String> {
+        for depth in 0..count {
+            let level = path.len() - depth;
+            let Some(object) = self.object_at(&path[..level]) else {
+                break;
+            };
+            if !object.properties().is_empty() {
+                break;
+            }
+            let container = self
+                .object_at(&path[..level - 1])
+                .ok_or("a parent isn't an object")?;
+            if let Some((_, prop)) = find(&container, &path[level - 1]) {
+                prop.remove();
+            }
+        }
+        Ok(())
+    }
+
     /// Reverses `edit`, provided the key still holds the value the edit left
     /// it with. Otherwise fails without changing anything.
     pub(crate) fn reverse(&self, edit: &KeyEdit) -> Result<(), String> {
         if let Some(toml) = &self.toml {
             return toml.reverse(edit);
+        }
+        if let Some(at) = edit.element {
+            return self.reverse_element(edit, at);
         }
         if self.get(&edit.path) != edit.after {
             return Err(format!("{} has changed since", edit.path.join(".")));
@@ -174,21 +286,7 @@ impl ConfigDoc {
                     prop.remove();
                 }
                 // Remove the parents this edit created, innermost first, while empty.
-                for depth in 0..edit.created_parents {
-                    let level = parents.len() - depth;
-                    let Some(object) = self.object_at(&parents[..level]) else {
-                        break;
-                    };
-                    if !object.properties().is_empty() {
-                        break;
-                    }
-                    let container = self
-                        .object_at(&parents[..level - 1])
-                        .ok_or("a parent isn't an object")?;
-                    if let Some((_, prop)) = find(&container, &parents[level - 1]) {
-                        prop.remove();
-                    }
-                }
+                self.remove_empty_parents(parents, edit.created_parents)?;
             }
             (Some(before), Some(_)) => {
                 let object = self.object_at(parents).ok_or("a parent isn't an object")?;
@@ -215,8 +313,18 @@ impl ConfigDoc {
         self.root.to_string()
     }
 
+    /// The TOML document, for its entry edits, when `format` is TOML.
+    pub(crate) fn toml(&self) -> Option<&TomlDoc> {
+        self.toml.as_ref()
+    }
+
     pub(crate) fn format(&self) -> Format {
         self.format
+    }
+
+    fn array_at(&self, path: &[String]) -> Option<CstArray> {
+        let (key, parents) = path.split_last()?;
+        self.object_at(parents)?.array_value(key)
     }
 
     fn object_at(&self, path: &[String]) -> Option<CstObject> {
@@ -249,6 +357,14 @@ pub(crate) fn validate(format: Format, text: &str) -> Result<(), String> {
         Format::Json => serde_json::from_str::<Value>(text)
             .map(drop)
             .map_err(|e| e.to_string()),
+        Format::Jsonc => {
+            jsonc_parser::parse_to_serde_value::<Value>(text, &ParseOptions::default())
+                .map_err(|e| e.to_string())
+                .and_then(|value| match value {
+                    Value::Object(_) | Value::Null => Ok(()),
+                    _ => Err("its top level isn't an object".to_owned()),
+                })
+        }
         Format::Toml => crate::toml_doc::validate(text),
     }
 }

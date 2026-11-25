@@ -404,8 +404,12 @@ fn opencode(home: &FakeHome) {
     home.write(".config/opencode/opencode.jsonc", OPENCODE_CONFIG);
 }
 
-// The `permission.skill` shape follows the spec and is marked UNVERIFIED there:
-// check it against OpenCode's docs before relying on it.
+// Skills are turned off with OpenCode's current permission rules: an ordered
+// `permissions` list of `{ action, resource, effect }`, where the last
+// matching rule wins and a Skill's resource is its folder name. Verified
+// against https://opencode.ai/docs/permissions/, https://opencode.ai/docs/skills/
+// and the schema at https://opencode.ai/config.json (where the older
+// `permission` object is marked deprecated), for OpenCode 2.4.
 const OPENCODE_CONFIG: &str = r#"{
   // OpenCode settings.
   "$schema": "https://opencode.ai/config.json",
@@ -419,11 +423,9 @@ const OPENCODE_CONFIG: &str = r#"{
       "enabled": true,
     },
   },
-  "permission": {
-    "skill": {
-      "legacy-deploy": "deny", // off here too
-    },
-  },
+  "permissions": [
+    { "action": "skill", "resource": "legacy-deploy", "effect": "deny" }, // off here too
+  ],
 }
 "#;
 

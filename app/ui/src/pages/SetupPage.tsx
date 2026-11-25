@@ -17,7 +17,7 @@ const TABS: readonly Tab[] = ["skills", "mcp", "plugins", "bundles"];
 /**
  * My setup (Scope view A, the switchboard list): a Where column, tabs per
  * kind of item, and the items grouped by Source with one column per AI tool.
- * So far: Everywhere, Skills, Claude Code and Codex. Each item's switch turns it on or
+ * So far: Everywhere, Skills, Claude Code, Codex and OpenCode. Each item's switch turns it on or
  * off through the core; the toast offers Undo.
  */
 export function SetupPage() {

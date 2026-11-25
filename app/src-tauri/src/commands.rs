@@ -436,7 +436,54 @@ mod tests {
                     "link": { "path": home.join(".claude/skills/gone"), "shown": shown(".claude/skills/gone") },
                     "target": "<target>",
                 }],
+                "seenTwice": [
+                    { "harness": "claude", "skills": 0 },
+                    { "harness": "codex", "skills": 0 },
+                ],
             })
+        );
+    }
+
+    #[test]
+    fn opencodes_column_and_its_switch_reach_the_ui_in_the_shape_bridge_core_ts_expects() {
+        let home = FakeHome::empty();
+        home.write(
+            ".agents/skills/chart-maker/SKILL.md",
+            "---\nname: chart-maker\ndescription: Turn a table into a chart.\n---\n",
+        );
+        home.link_dir(
+            ".claude/skills/chart-maker",
+            iskillo_testkit::LinkTarget::InHome(".agents/skills/chart-maker"),
+        );
+        let original = "{\n  // mine\n  \"theme\": \"system\",\n}\n";
+        home.write(".config/opencode/opencode.jsonc", original);
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+
+        let sent = serde_json::to_value(inventory_of(&iskillo)).expect("serializes");
+        assert_eq!(sent["harnesses"], json!(["claude", "opencode"]));
+        let entry = &sent["skills"][0]["items"][0]["harnesses"][1];
+        assert_eq!(entry["harness"], "opencode");
+        assert_eq!(entry["state"], "on");
+        assert_eq!(entry["placement"], "native");
+        assert_eq!(entry["seenAt"].as_array().map(Vec::len), Some(2));
+        assert_eq!(
+            sent["seenTwice"],
+            json!([{ "harness": "claude", "skills": 0 }, { "harness": "opencode", "skills": 1 }])
+        );
+
+        let entry =
+            turn(&iskillo, "library/chart-maker", Harness::OpenCode, false).expect("turns off");
+        let sent = serde_json::to_value(&entry).expect("serializes");
+        assert_eq!(sent["steps"][0]["harness"], "opencode");
+        assert_eq!(sent["files"][0]["format"], "jsonc");
+        assert_eq!(
+            sent["files"][0]["edits"][0]["after"],
+            json!({ "action": "skill", "resource": "chart-maker", "effect": "deny" })
+        );
+        iskillo.undo(entry.id).expect("undoes");
+        assert_eq!(
+            std::fs::read_to_string(home.join(".config/opencode/opencode.jsonc")).unwrap(),
+            original
         );
     }
 

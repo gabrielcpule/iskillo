@@ -10,6 +10,15 @@ const NAME_WIDTH: usize = 44;
 
 pub(crate) fn render(out: &mut dyn Write, inventory: &Inventory) -> io::Result<()> {
     let tools: Vec<String> = inventory.harnesses.iter().map(|h| h.to_string()).collect();
+    // Each AI tool's cells are padded to its name, so the columns line up.
+    let columns = |cells: Vec<String>| -> String {
+        let padded: Vec<String> = cells
+            .iter()
+            .zip(&tools)
+            .map(|(cell, tool)| format!("{cell:<width$}", width = tool.chars().count()))
+            .collect();
+        padded.join("  ").trim_end().to_owned()
+    };
     row(out, "Skills, everywhere", &tools.join("  "))?;
     for group in &inventory.skills {
         writeln!(out)?;
@@ -17,10 +26,13 @@ pub(crate) fn render(out: &mut dyn Write, inventory: &Inventory) -> io::Result<(
             Some(place) => format!("{} ({})", label(group), place.shown),
             None => label(group),
         };
-        let counts: Vec<String> = group.counts.iter().map(count).collect();
-        row(out, &title, &counts.join("  "))?;
+        row(
+            out,
+            &title,
+            &columns(group.counts.iter().map(count).collect()),
+        )?;
         for item in &group.items {
-            let states: Vec<&str> = inventory
+            let states: Vec<String> = inventory
                 .harnesses
                 .iter()
                 .map(|&harness| match item.entry(harness) {
@@ -32,8 +44,9 @@ pub(crate) fn render(out: &mut dyn Write, inventory: &Inventory) -> io::Result<(
                     },
                     None => "-",
                 })
+                .map(str::to_owned)
                 .collect();
-            row(out, &format!("  {}", item.name), &states.join("  "))?;
+            row(out, &format!("  {}", item.name), &columns(states))?;
         }
     }
     writeln!(out)?;
@@ -56,6 +69,17 @@ pub(crate) fn render(out: &mut dyn Write, inventory: &Inventory) -> io::Result<(
         if total == 1 { "" } else { "s" },
         totals.join("; ")
     )?;
+    for count in &inventory.seen_twice {
+        if count.skills > 0 {
+            writeln!(
+                out,
+                "{} sees {} skill{} twice: through more than one folder.",
+                count.harness,
+                count.skills,
+                if count.skills == 1 { "" } else { "s" }
+            )?;
+        }
+    }
     if !inventory.problems.is_empty() {
         writeln!(out)?;
         writeln!(out, "Problems")?;

@@ -5,16 +5,18 @@
 //! cached and nothing is written. Each Harness adapter reports the Skills it
 //! sees; this module groups them by Source and counts how many are on.
 //!
-//! v0.1 so far: Claude Code and Codex Skills at Global scope. Each adapter
-//! adds its [`HarnessEntry`] to the [`Item`]s already found for the same
-//! folder (matched by real path, so a Skill reached by two Harnesses is one
-//! Item) and adds new Items only for folders nobody found yet. OpenCode does
-//! the same; MCP Servers and Plugins add their own lists next to
+//! v0.1 so far: Claude Code, Codex and OpenCode Skills at Global scope.
+//! Each adapter after Claude Code's adds its [`HarnessEntry`] to the same
+//! [`Item`]s, matched by the folder the files really are in (so a Skill
+//! reached by two Harnesses is one Item), and Items for Skills only it sees.
+//! MCP Servers and Plugins add their own lists next to
 //! [`Inventory::skills`]; Projects add [`Scope`]s.
 
 mod claude_code;
 pub(crate) mod codex;
 mod folder;
+mod opencode;
+mod sources;
 
 use crate::{Harness, ShownPath};
 use serde::Serialize;
@@ -43,9 +45,30 @@ pub struct Inventory {
     /// Things that couldn't be read, such as a link to a folder that's gone.
     /// Reported, never fatal.
     pub problems: Vec<Problem>,
+    /// How many Skills each Harness reaches through more than one path, one
+    /// per Harness in [`Inventory::harnesses`]. OpenCode reads both the
+    /// Library and Claude Code's folder, whose links point back into the
+    /// Library, so it sees those Skills twice.
+    pub seen_twice: Vec<SeenTwice>,
+}
+
+/// How many Skills one Harness sees through more than one path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeenTwice {
+    pub harness: Harness,
+    pub skills: usize,
 }
 
 impl Inventory {
+    /// How many Skills `harness` sees through more than one path.
+    pub fn seen_twice(&self, harness: Harness) -> usize {
+        self.seen_twice
+            .iter()
+            .find(|count| count.harness == harness)
+            .map_or(0, |count| count.skills)
+    }
+
     /// Every Skill, group by group.
     pub fn all_skills(&self) -> impl Iterator<Item = &Item> {
         self.skills.iter().flat_map(|group| &group.items)
@@ -246,13 +269,28 @@ pub(crate) fn build(paths: &Paths<'_>, scope: Scope) -> Inventory {
         codex::add_global_skills(paths, &mut found, &mut problems);
         harnesses.push(Harness::Codex);
     }
+    if opencode::global_skills(paths, &mut found, &mut problems) {
+        harnesses.push(Harness::OpenCode);
+    }
     let mut skills = group(&harnesses, found);
     explain_unseen(paths.home, &harnesses, &mut skills);
+    let seen_twice = harnesses
+        .iter()
+        .map(|&harness| SeenTwice {
+            harness,
+            skills: skills
+                .iter()
+                .flat_map(|group| &group.items)
+                .filter(|item| item.entry(harness).is_some_and(|e| e.seen_at.len() > 1))
+                .count(),
+        })
+        .collect();
     Inventory {
         scope,
         harnesses,
         skills,
         problems,
+        seen_twice,
     }
 }
 

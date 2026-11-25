@@ -11,7 +11,7 @@
 //! - one entry of an array of tables, such as a `[[skills.config]]` rule:
 //!   [`TomlDoc::push_entry`] and [`TomlDoc::remove_entry`]. The edit's path
 //!   names the array, its `before` / `after` hold the entry as a JSON object,
-//!   and its index says where it sat.
+//!   and its `element` says where it sat.
 
 use crate::config_doc::KeyEdit;
 use serde_json::{Map, Value};
@@ -60,7 +60,7 @@ impl TomlDoc {
             return Ok(None);
         }
         let (key, parents) = path.split_last().ok_or("an empty key path")?;
-        let mut edit = KeyEdit::new(path.to_vec(), before, value.clone());
+        let mut edit = key_edit(path.to_vec(), before, value.clone());
         let mut doc = self.doc.borrow_mut();
         match value {
             Some(value) => {
@@ -112,9 +112,8 @@ impl TomlDoc {
             .ok_or_else(|| format!("{key} isn't an array of tables"))?;
         let index = array.len();
         array.push(to_table(&entry)?);
-        let mut edit = KeyEdit::new(path.to_vec(), None, Some(Value::Object(entry)));
-        edit.element = true;
-        edit.index = Some(index);
+        let mut edit = key_edit(path.to_vec(), None, Some(Value::Object(entry)));
+        edit.element = Some(index);
         edit.created_parents = created;
         Ok(edit)
     }
@@ -130,16 +129,15 @@ impl TomlDoc {
         array_at(doc.as_table_mut(), path)
             .ok_or("the entry isn't there")?
             .remove(index);
-        let mut edit = KeyEdit::new(path.to_vec(), Some(Value::Object(entry)), None);
-        edit.element = true;
-        edit.index = Some(index);
+        let mut edit = key_edit(path.to_vec(), Some(Value::Object(entry)), None);
+        edit.element = Some(index);
         Ok(edit)
     }
 
     /// Reverses `edit`, provided the file still has what the edit left.
     /// Otherwise fails without changing anything.
     pub(crate) fn reverse(&self, edit: &KeyEdit) -> Result<(), String> {
-        if edit.element {
+        if edit.element.is_some() {
             return self.reverse_entry(edit);
         }
         if self.get(&edit.path) != edit.after {
@@ -169,7 +167,7 @@ impl TomlDoc {
             (None, Some(Value::Object(added))) => {
                 // Prefer the entry where it was added; else the last equal one.
                 let at = edit
-                    .index
+                    .element
                     .filter(|&i| entries.get(i) == Some(added))
                     .or_else(|| entries.iter().rposition(|e| e == added))
                     .ok_or_else(changed)?;
@@ -186,7 +184,7 @@ impl TomlDoc {
                 }
             }
             (Some(Value::Object(removed)), None) => {
-                let at = edit.index.unwrap_or(usize::MAX).min(entries.len());
+                let at = edit.element.unwrap_or(usize::MAX).min(entries.len());
                 let table = to_table(removed)?;
                 let mut doc = self.doc.borrow_mut();
                 let (key, parents) = edit.path.split_last().ok_or("an empty key path")?;
@@ -208,6 +206,17 @@ impl TomlDoc {
     /// The file's text after the edits.
     pub(crate) fn text(&self) -> String {
         self.doc.borrow().to_string()
+    }
+}
+
+fn key_edit(path: Vec<String>, before: Option<Value>, after: Option<Value>) -> KeyEdit {
+    KeyEdit {
+        path,
+        before,
+        after,
+        index: None,
+        created_parents: 0,
+        element: None,
     }
 }
 

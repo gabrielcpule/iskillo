@@ -18,10 +18,13 @@ export type FakeCoreOptions = {
   refuseUndo?: string;
   /** set_skill_state waits this long before answering. */
   delayMs?: number;
+  /** What detect_tools answers, for Home. */
+  detection?: unknown;
 };
 
 export const SETTINGS = shown(".claude/settings.json");
 export const CODEX_CONFIG = shown(".codex/config.toml");
+export const OPENCODE_SETTINGS = shown(".config/opencode/opencode.jsonc");
 
 /** An Activity entry as the core returns it. */
 export function entry(id: number, on: boolean, item: string, at: string, undoneAt: string | null = null) {
@@ -37,7 +40,7 @@ export function entry(id: number, on: boolean, item: string, at: string, undoneA
 
 export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
   await page.addInitScript(
-    ({ options, inventory, settings, codexConfig }) => {
+    ({ options, inventory, settings, codexConfig, opencodeSettings }) => {
       type Item = { id: string; name: string; harnesses: { harness: string; state: string; placement: string }[] };
       type Group = { items: Item[]; counts: { harness: string; on: number; of: number }[] };
       type Entry = { id: number; steps: { harness: string; change: { kind: string; item: string } }[]; undoneAt: string | null; [k: string]: unknown };
@@ -71,6 +74,7 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
         invoke: (cmd: string, args: Record<string, unknown> = {}) => {
           calls.push({ cmd, args });
           if (cmd === "list_inventory") return Promise.resolve(structuredClone(state.inventory));
+          if (cmd === "detect_tools" && options.detection) return Promise.resolve(structuredClone(options.detection));
           if (cmd === "list_activity") return Promise.resolve(structuredClone(state.entries));
           if (cmd === "set_skill_state") {
             if (options.refuseTurn) return Promise.reject(options.refuseTurn);
@@ -82,15 +86,14 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
               const id = Math.max(0, ...state.entries.map((e) => e.id)) + 1;
               const name = found.item.name;
               // Each AI tool's own switch file, as the core writes it.
-              const codex = args.harness === "codex";
-              const file = codex ? codexConfig : settings;
-              const base = codex ? "config.toml" : "settings.json";
+              const harness = String(args.harness);
+              const tool = ({ claude: { name: "Claude Code", file: settings, base: "settings.json", format: "json" }, codex: { name: "Codex", file: codexConfig, base: "config.toml", format: "toml" }, opencode: { name: "OpenCode", file: opencodeSettings, base: "opencode.jsonc", format: "jsonc" } } as const)[harness as "claude"];
               const made: Entry = {
                 id,
                 at: new Date().toISOString(),
-                summary: `Turn ${on ? "on" : "off"} ${name} in ${codex ? "Codex" : "Claude Code"} everywhere.`,
-                steps: [{ harness: String(args.harness), change: { kind: on ? "turnOn" : "turnOff", item: name }, file, sharing: null } as never],
-                files: [{ file, format: codex ? "toml" : "json", backup: `backups/${id}/0-${base}.before`, written: `backups/${id}/0-${base}.after` }],
+                summary: `Turn ${on ? "on" : "off"} ${name} in ${tool.name} everywhere.`,
+                steps: [{ harness, change: { kind: on ? "turnOn" : "turnOff", item: name }, file: tool.file, sharing: null } as never],
+                files: [{ file: tool.file, format: tool.format, backup: `backups/${id}/0-${tool.base}.before`, written: `backups/${id}/0-${tool.base}.after` }],
                 undoneAt: null,
               };
               state.entries.unshift(made);
@@ -113,7 +116,7 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
         },
       };
     },
-    { options, inventory: options.inventory ?? INVENTORY, settings: SETTINGS, codexConfig: CODEX_CONFIG },
+    { options, inventory: options.inventory ?? INVENTORY, settings: SETTINGS, codexConfig: CODEX_CONFIG, opencodeSettings: OPENCODE_SETTINGS },
   );
 }
 
