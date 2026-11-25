@@ -41,4 +41,8 @@ pub struct CommandOutput {
 pub enum RunError {
     #[error("{program} isn't installed")]
     NotFound { program: String },
+    #[error("{program} took too long and was stopped")]
+    TimedOut { program: String },
+    #[error("{program} couldn't run: {reason}")]
+    Failed { program: String, reason: String },
 }

@@ -5,6 +5,7 @@
 //! passed in, so tests can drive it over the core's stand-ins.
 
 mod render;
+mod tools;
 
 use clap::{Parser, Subcommand};
 use iskillo_core::{Environment, Error, Iskillo};
@@ -31,6 +32,9 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// List the AI tools on this computer: each one's version and where its
+    /// settings live, or how to install it. Reads only; changes nothing.
+    Tools,
 }
 
 /// Runs the command line `args` (program name first) and returns the exit
@@ -70,6 +74,13 @@ where
         }
     };
     match command {
+        Command::Tools => match tools::render(out, &iskillo.detect_harnesses()) {
+            Ok(()) => 0,
+            Err(e) => {
+                let _ = writeln!(err, "iskillo: {e}");
+                1
+            }
+        },
         Command::Check { url, json } => match iskillo.check_source(&url) {
             Ok(check) => {
                 let written = if json {

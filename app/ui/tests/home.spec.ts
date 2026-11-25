@@ -1,0 +1,116 @@
+// Home's per-AI-tool table, filled from the detect_tools command. There is no
+// Tauri in the browser, so a fake `invoke` answers with a detection shaped
+// like the core's (see detected_tools_reach_the_ui_in_the_shape_bridge_core_ts_expects
+// in app/src-tauri/src/commands.rs).
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+
+const DETECTION = {
+  harnesses: [
+    {
+      harness: "claude",
+      installed: true,
+      version: "2.0.14",
+      config: [
+        { path: "/home/sam/.claude", shown: "~/.claude" },
+        { path: "/home/sam/.claude.json", shown: "~/.claude.json" },
+      ],
+      installUrl: "https://code.claude.com/docs/en/setup",
+    },
+    {
+      harness: "codex",
+      installed: false,
+      version: null,
+      config: [],
+      installUrl: "https://developers.openai.com/codex/cli",
+    },
+    {
+      harness: "opencode",
+      installed: true,
+      version: null,
+      config: [{ path: "/home/sam/.config/opencode/opencode.jsonc", shown: "~/.config/opencode/opencode.jsonc" }],
+      installUrl: "https://opencode.ai/docs/",
+    },
+  ],
+  unsupported: [
+    { name: "Continue", folder: { path: "/home/sam/.continue", shown: "~/.continue" } },
+    { name: "Kiro", folder: { path: "/home/sam/.kiro", shown: "~/.kiro" } },
+  ],
+};
+
+async function fakeDesktopApp(page: Page, answer: unknown) {
+  await page.addInitScript((detection) => {
+    const w = window as unknown as Record<string, unknown>;
+    w.isTauri = true;
+    w.__TAURI_INTERNALS__ = {
+      invoke: (cmd: string) => {
+        if (cmd === "detect_tools") return detection === "fail" ? Promise.reject("couldn't tell where your home folder is") : Promise.resolve(detection);
+        return Promise.reject(new Error(`unknown command ${cmd}`));
+      },
+      transformCallback: () => 0,
+    };
+  }, answer);
+}
+
+const WCAG_A_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"];
+
+test("Home shows each AI tool with its version and config location", async ({ page }) => {
+  await fakeDesktopApp(page, DETECTION);
+  await page.goto("/#/home");
+
+  const table = page.getByRole("table", { name: "What each AI tool loads" });
+  await expect(table.getByRole("columnheader")).toHaveText(["AI tool", "Skills", "MCP servers", "Plugins"]);
+
+  const claude = table.getByRole("row", { name: /Claude Code/ });
+  await expect(claude).toContainText("Version 2.0.14");
+  await expect(claude).toContainText("~/.claude, ~/.claude.json");
+
+  const opencode = table.getByRole("row", { name: /OpenCode/ });
+  await expect(opencode).toContainText("Version unknown");
+  await expect(opencode).toContainText("~/.config/opencode/opencode.jsonc");
+
+  // Counts arrive with the inventory; until then each cell says so.
+  await expect(claude.getByRole("cell")).toHaveText(["—Not counted yet", "—Not counted yet", "—Not counted yet"]);
+
+  // Each AI tool has its shape, so colour is never the only cue.
+  await expect(claude.locator("svg.hshape-claude circle")).toHaveCount(1);
+  await expect(opencode.locator("svg.hshape-opencode path")).toHaveCount(1);
+});
+
+test("a missing AI tool shows 'not installed' with its official install link", async ({ page }) => {
+  await fakeDesktopApp(page, DETECTION);
+  await page.goto("/#/home");
+
+  const codex = page.getByRole("row", { name: /Codex/ });
+  await expect(codex).toContainText("Not installed");
+  await expect(codex.getByRole("link", { name: "How to install Codex" })).toHaveAttribute("href", "https://developers.openai.com/codex/cli");
+});
+
+test("AI tools iskillo doesn't support yet are named under the table", async ({ page }) => {
+  await fakeDesktopApp(page, DETECTION);
+  await page.goto("/#/home");
+
+  await expect(page.getByText("Continue and Kiro are installed but not supported yet.")).toBeVisible();
+});
+
+test("if detection fails, Home says so", async ({ page }) => {
+  await fakeDesktopApp(page, "fail");
+  await page.goto("/#/home");
+
+  await expect(page.getByRole("alert")).toContainText("Couldn't look at your AI tools: couldn't tell where your home folder is");
+});
+
+test("outside the desktop app, Home says where the AI tools show", async ({ page }) => {
+  await page.goto("/#/home");
+
+  await expect(page.getByText("Your AI tools show when iskillo runs as the desktop app.")).toBeVisible();
+});
+
+test("the filled table has no WCAG A/AA violations", async ({ page }) => {
+  await fakeDesktopApp(page, DETECTION);
+  await page.goto("/#/home");
+  await expect(page.getByRole("table", { name: "What each AI tool loads" })).toBeVisible();
+
+  const { violations } = await new AxeBuilder({ page }).withTags(WCAG_A_AA).analyze();
+  expect(violations.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(" ")).join(", ")})`)).toEqual([]);
+});

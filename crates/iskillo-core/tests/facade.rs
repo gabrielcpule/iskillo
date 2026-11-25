@@ -53,6 +53,16 @@ fn the_platform_comes_from_the_environment_not_the_machine_running_the_test() {
 }
 
 #[test]
+fn the_environment_for_this_machine_is_the_users_own_home_on_this_platform() {
+    // Opening reads nothing and runs nothing, so this is safe on any machine.
+    let environment = Environment::for_this_machine().expect("this machine has a home");
+
+    assert_eq!(Some(environment.home.clone()), std::env::home_dir());
+    assert_eq!(environment.platform, Platform::current());
+    assert!(Iskillo::new(environment).is_ok());
+}
+
+#[test]
 fn the_current_platform_is_the_one_the_code_was_built_for() {
     let expected = if cfg!(target_os = "windows") {
         Platform::Windows

@@ -13,6 +13,7 @@ pub fn run() {
             commands::core_version,
             commands::check_source,
             commands::read_checked_file,
+            commands::detect_tools,
         ])
         .run(tauri::generate_context!())
         .expect("iskillo couldn't start its window");
