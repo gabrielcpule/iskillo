@@ -63,7 +63,7 @@ impl Iskillo {
     pub fn check_source(&self, link: &str) -> Result<SafetyCheck, CheckError> {
         let link = GitHubLink::parse(link)?;
         let fetched = fetch::fetch(self.environment.sources.as_ref(), &link)?;
-        let tree = Tree::read(fetched.copy.path()).map_err(|e| CheckError::Io(e.to_string()))?;
+        let tree = Tree::read(&fetched.root).map_err(|e| CheckError::Io(e.to_string()))?;
         let inventory = inventory::inventory(&tree);
         let license_file = license_file(&tree);
         let has_license = fetched.meta.license.is_some() || license_file.is_some();
@@ -96,8 +96,8 @@ impl Iskillo {
             signals,
         };
         Ok(SafetyCheck {
+            copy: CheckedCopy::new(fetched, report.clone()),
             report,
-            copy: fetched.copy,
         })
     }
 }

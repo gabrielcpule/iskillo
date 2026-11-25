@@ -6,8 +6,8 @@
 //! plain files only: no links, nothing outside the folder, no set-id bits.
 //! Nothing fetched is ever run (ADR 0007).
 
-use super::CheckError;
 use super::link::GitHubLink;
+use super::{CheckError, SafetyReport};
 use crate::{SourceClient, SourceError};
 use flate2::read::GzDecoder;
 use serde::Deserialize;
@@ -29,6 +29,10 @@ pub struct CheckedCopy {
     _dir: TempDir,
     root: PathBuf,
     commit: String,
+    /// The Safety Report about exactly these files, so Install knows what it
+    /// installs (its Skills, its Source) and whether it has high-risk
+    /// Findings.
+    report: SafetyReport,
 }
 
 impl CheckedCopy {
@@ -41,6 +45,20 @@ impl CheckedCopy {
     /// The full commit SHA these files come from.
     pub fn commit(&self) -> &str {
         &self.commit
+    }
+
+    /// The Safety Report about these files.
+    pub fn report(&self) -> &SafetyReport {
+        &self.report
+    }
+
+    pub(crate) fn new(fetched: Fetched, report: SafetyReport) -> CheckedCopy {
+        CheckedCopy {
+            _dir: fetched.dir,
+            root: fetched.root,
+            commit: fetched.commit.sha,
+            report,
+        }
     }
 }
 
@@ -95,7 +113,10 @@ pub(crate) struct Fetched {
     pub meta: RepoMeta,
     pub reference: String,
     pub commit: CommitMeta,
-    pub copy: CheckedCopy,
+    /// The temporary folder holding the fetched files.
+    pub dir: TempDir,
+    /// The folder the link pointed to inside `dir`.
+    pub root: PathBuf,
 }
 
 pub(crate) fn fetch(sources: &dyn SourceClient, link: &GitHubLink) -> Result<Fetched, CheckError> {
@@ -161,16 +182,12 @@ pub(crate) fn fetch(sources: &dyn SourceClient, link: &GitHubLink) -> Result<Fet
             });
         }
     }
-    let copy = CheckedCopy {
-        _dir: dir,
-        root,
-        commit: commit.sha.clone(),
-    };
     Ok(Fetched {
         meta,
         reference,
         commit,
-        copy,
+        dir,
+        root,
     })
 }
 

@@ -14,7 +14,7 @@
 //! loses the history and the ability to undo.
 
 use crate::config_doc::{Format, KeyEdit};
-use crate::plan::Step;
+use crate::plan::{FolderWrite, Step};
 use crate::{ShownPath, WriteError};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -36,6 +36,9 @@ pub struct ActivityEntry {
     pub steps: Vec<Step>,
     /// Every file the change wrote ("Show files (N)").
     pub files: Vec<ActivityFile>,
+    /// The folders and links it added or removed (Install).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<FolderWrite>,
     /// When the change was undone, if it was.
     pub undone_at: Option<String>,
 }

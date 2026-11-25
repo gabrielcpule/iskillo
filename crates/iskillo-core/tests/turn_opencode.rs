@@ -227,7 +227,7 @@ fn the_plan_names_opencode_its_file_and_the_jsonc_format_and_writes_nothing() {
         "Turn off csv-wrangler in OpenCode everywhere."
     );
     assert_eq!(plan.steps.len(), 1);
-    assert_eq!(plan.steps[0].harness, Harness::OpenCode);
+    assert_eq!(plan.steps[0].harness, Some(Harness::OpenCode));
     assert_eq!(
         plan.steps[0].change,
         Change::TurnOff {

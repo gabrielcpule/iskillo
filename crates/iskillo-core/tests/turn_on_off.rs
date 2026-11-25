@@ -178,7 +178,7 @@ fn the_plan_lists_the_harness_change_file_and_sharing_and_writes_nothing() {
     );
     assert_eq!(plan.steps.len(), 1);
     let step = &plan.steps[0];
-    assert_eq!(step.harness, Harness::ClaudeCode);
+    assert_eq!(step.harness, Some(Harness::ClaudeCode));
     assert_eq!(
         step.change,
         Change::TurnOff {

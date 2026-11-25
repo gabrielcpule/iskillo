@@ -14,9 +14,11 @@ mod detect;
 mod environment;
 mod error;
 mod explain;
+mod folders;
 mod harness;
 mod harness_runner;
 mod http;
+mod install;
 pub mod inventory;
 mod library;
 mod opencode;
@@ -45,8 +47,12 @@ pub use explain::{
 pub use harness::Harness;
 pub use harness_runner::{CommandOutput, HarnessCommand, HarnessRunner, RunError};
 pub use http::HttpSources;
+pub use install::{
+    HarnessChoice, InstallChoices, InstallError, InstallOutcome, InstallPlan, InstallTarget,
+    TargetNote,
+};
 pub use inventory::{Inventory, Scope};
-pub use plan::{Change, FileWrite, Plan, Sharing, Step};
+pub use plan::{Change, FileWrite, FolderWrite, Plan, Sharing, Step};
 pub use process_runner::ProcessHarnessRunner;
 pub use projects::{FoundIn, PROJECTS_FILE, Project, ProjectError, Projects, Worktree};
 pub use safety::{CheckError, CheckedCopy, SafetyCheck, SafetyReport};

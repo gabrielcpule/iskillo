@@ -88,17 +88,17 @@ fn sharing_words(sharing: Sharing) -> &'static str {
 }
 
 /// The edits to one settings file, worked out but not written.
-struct Edited {
-    file: ShownPath,
-    before: Option<String>,
-    doc: ConfigDoc,
-    edits: Vec<KeyEdit>,
+pub(crate) struct Edited {
+    pub(crate) file: ShownPath,
+    pub(crate) before: Option<String>,
+    pub(crate) doc: ConfigDoc,
+    pub(crate) edits: Vec<KeyEdit>,
     /// Who it reaches, for a Project setting.
-    sharing: Option<Sharing>,
+    pub(crate) sharing: Option<Sharing>,
 }
 
 impl Edited {
-    fn open(
+    pub(crate) fn open(
         file: ShownPath,
         format: Format,
         sharing: Option<Sharing>,
@@ -315,19 +315,19 @@ impl Iskillo {
         ))
     }
 
-    fn shown(&self, path: PathBuf) -> ShownPath {
+    pub(crate) fn shown(&self, path: PathBuf) -> ShownPath {
         ShownPath {
             shown: shown_from_home(self.home(), &path),
             path,
         }
     }
 
-    fn project_folder_of(&self, folder: &Path) -> ShownPath {
+    pub(crate) fn project_folder_of(&self, folder: &Path) -> ShownPath {
         let folder = dunce::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
         self.shown(folder)
     }
 
-    fn claude_local_file(&self, project: &Path) -> ShownPath {
+    pub(crate) fn claude_local_file(&self, project: &Path) -> ShownPath {
         self.shown(project::claude_local_settings(
             self.home(),
             project,
@@ -335,7 +335,7 @@ impl Iskillo {
         ))
     }
 
-    fn claude_shared_file(&self, project: &Path) -> ShownPath {
+    pub(crate) fn claude_shared_file(&self, project: &Path) -> ShownPath {
         self.shown(project::claude_shared_settings(project))
     }
 
@@ -347,7 +347,7 @@ impl Iskillo {
     }
 
     /// `skillOverrides` in Claude Code's settings.
-    fn claude_code_switch(&self, item: &Item, on: bool) -> Result<Edited, TurnError> {
+    pub(crate) fn claude_code_switch(&self, item: &Item, on: bool) -> Result<Edited, TurnError> {
         let path = join(self.home(), description(Harness::ClaudeCode).skill_switches);
         let mut edited = Edited::open(self.shown(path), Format::Json, None)?;
         let unreadable = unreadable(&edited.file);
@@ -427,7 +427,11 @@ impl Iskillo {
 
     /// A permission rule in OpenCode's settings, for the Skill's id: the
     /// folder name OpenCode loads it from (its first path).
-    fn opencode_switch(&self, entry: &HarnessEntry, on: bool) -> Result<Edited, TurnError> {
+    pub(crate) fn opencode_switch(
+        &self,
+        entry: &HarnessEntry,
+        on: bool,
+    ) -> Result<Edited, TurnError> {
         let home = self.home();
         let file = opencode::settings_file(home);
         let others: Vec<PathBuf> = opencode::settings_files(home)
@@ -489,7 +493,7 @@ impl Iskillo {
     /// rules, and appends `enabled = true` only if a `name` rule would still
     /// turn it off (the last matching rule wins; a name rule may also cover
     /// other Skills, so it stays).
-    fn codex_switch(
+    pub(crate) fn codex_switch(
         &self,
         item: &Item,
         on: bool,
@@ -561,7 +565,7 @@ fn plan(
     let steps = edited
         .iter()
         .map(|edited| Step {
-            harness,
+            harness: Some(harness),
             change: change.clone(),
             file: edited.file.clone(),
             sharing: edited.sharing,
@@ -582,7 +586,7 @@ fn plan(
         summary,
         steps,
         files,
-        undoes: None,
+        ..Plan::default()
     }
 }
 
@@ -630,7 +634,7 @@ fn set_override(
 }
 
 /// Removes every key `edited`'s `skillOverrides` has for the Skill.
-fn remove_overrides(edited: &mut Edited, keys: &[String]) -> Result<(), TurnError> {
+pub(crate) fn remove_overrides(edited: &mut Edited, keys: &[String]) -> Result<(), TurnError> {
     let unreadable = unreadable(&edited.file);
     for key in keys {
         let path = vec![SKILL_OVERRIDES.to_owned(), key.clone()];
@@ -701,7 +705,7 @@ fn project_name(folder: &Path) -> String {
         .unwrap_or_else(|| folder.display().to_string())
 }
 
-fn unreadable(file: &ShownPath) -> impl Fn(String) -> TurnError + use<> {
+pub(crate) fn unreadable(file: &ShownPath) -> impl Fn(String) -> TurnError + use<> {
     let shown = file.shown.clone();
     move |reason| TurnError::SettingsUnreadable {
         file: shown.clone(),
