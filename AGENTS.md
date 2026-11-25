@@ -24,7 +24,21 @@ Crates (`crates/`):
 - `iskillo-cli`: the `iskillo` binary, a thin wrapper over the core. Not shipped in installers.
 - `iskillo-testkit` (dev only): `FakeHome`, a per-test temp home. `FakeHome::machine()` is the full machine-shaped fixture; `FakeHome::builder()` picks pieces of it; `iskillo_testkit::names` lists its names.
 
-Core tests drive the facade against a `FakeHome` with `Environment::stand_in(home.path())` and check files on disk and returned values, never internal calls. No test may reach the network or run a Harness. CI (`.github/workflows/ci.yml`) runs fmt, build, test and clippy on Linux, macOS and Windows for every push and pull request.
+The desktop app (`app/`) also needs Node and pnpm, and on Linux the Tauri system packages (WebKitGTK 4.1; see the CI workflow). From `app/ui`:
+
+```sh
+pnpm install                                  # once
+pnpm dev                                      # the UI alone in a browser, http://localhost:5173
+pnpm tauri dev                                # the desktop app, reloading on change
+pnpm tauri build                              # installers for this OS
+pnpm typecheck && pnpm build                  # what CI checks before the UI tests
+pnpm test                                     # Playwright smoke + axe-core, against the Vite dev server
+```
+
+- `app/src-tauri` (crate `iskillo-app`, in the Cargo workspace): the Tauri shell. Commands in `src/commands.rs` are thin wrappers over the core.
+- `app/ui`: React + TypeScript + Vite. Pages in `src/pages/`, one per rail entry; dialogs in `src/dialogs/`, all built on `components/Modal`; every UI string in `src/copy/en.ts`; Tauri calls only through `src/bridge/core.ts`. Tokens from the prototype in `src/styles/tokens.css`: light theme only, text ≥12px, no purple "AI" styling, no side-stripe accents.
+
+Core tests drive the facade against a `FakeHome` with `Environment::stand_in(home.path())` and check files on disk and returned values, never internal calls. No test may reach the network or run a Harness. CI (`.github/workflows/ci.yml`) runs fmt, build, test and clippy on Linux, macOS and Windows for every push and pull request, plus a UI job (typecheck, build, Playwright + axe-core) on Linux. UI tests run in a browser and stand in for Tauri's IPC where they need a command.
 
 ## Agent skills
 
