@@ -39,6 +39,8 @@ export const en = {
     howToInstall: (tool: string) => `How to install ${tool}`,
     notCountedYet: "Not counted yet",
     onCount: (on: number, of: number) => `${on} of ${of} on`,
+    seenTwice: (n: number) => `${n} seen twice`,
+    seenTwiceWhy: (tool: string) => `${tool} reaches these skills through more than one folder, so it may load the same instructions twice.`,
     notSupportedYet: (names: string[]) =>
       `${new Intl.ListFormat("en", { type: "conjunction" }).format(names)} ${names.length === 1 ? "is" : "are"} installed but not supported yet.`,
     loading: "Looking at your AI tools…",
@@ -98,7 +100,8 @@ export const en = {
   takesEffect: {
     claude: "Takes effect in new Claude Code sessions.",
     codex: "Restart Codex to pick this up.",
-    opencode: "Takes effect in new OpenCode sessions.",
+    // OpenCode's background service holds its settings until they're reloaded.
+    opencode: "Takes effect once OpenCode reloads its settings: run opencode reload.",
   },
 
   // What a change did, in the past tense, for the toast and Activity.

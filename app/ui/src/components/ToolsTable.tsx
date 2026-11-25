@@ -1,4 +1,4 @@
-import type { Detection, DetectedHarness, GroupCount } from "../bridge/core";
+import type { Detection, DetectedHarness, GroupCount, SeenTwice } from "../bridge/core";
 import { copy } from "../copy";
 import { HarnessShape } from "./HarnessShape";
 
@@ -7,10 +7,12 @@ const COUNT_COLUMNS = [copy.tools.columns.skills, copy.tools.columns.mcp, copy.t
 /**
  * The per-AI-tool table: one row per supported AI tool with its shape, name,
  * version and config location (or "not installed" with its install link),
- * and a column per kind of Item. `skillCounts` (from the inventory) fills the
+ * and a column per kind of Item. `seenTwice` adds "N seen twice" under an AI
+ * tool's Skills count when it reaches skills through more than one folder
+ * (OpenCode, today). `skillCounts` (from the inventory) fills the
  * Skills cells it covers; every other count cell says it isn't counted yet.
  */
-export function ToolsTable({ detection, labelledBy, skillCounts = [] }: { detection: Detection; labelledBy: string; skillCounts?: GroupCount[] }) {
+export function ToolsTable({ detection, labelledBy, skillCounts = [], seenTwice = [] }: { detection: Detection; labelledBy: string; skillCounts?: GroupCount[]; seenTwice?: SeenTwice[] }) {
   return (
     <table className="tools-table" aria-labelledby={labelledBy}>
       <thead>
@@ -25,14 +27,19 @@ export function ToolsTable({ detection, labelledBy, skillCounts = [] }: { detect
       </thead>
       <tbody>
         {detection.harnesses.map((detected) => (
-          <ToolRow key={detected.harness} detected={detected} skills={skillCounts.find((c) => c.harness === detected.harness)} />
+          <ToolRow
+            key={detected.harness}
+            detected={detected}
+            skills={skillCounts.find((c) => c.harness === detected.harness)}
+            twice={seenTwice.find((c) => c.harness === detected.harness)?.skills ?? 0}
+          />
         ))}
       </tbody>
     </table>
   );
 }
 
-function ToolRow({ detected, skills }: { detected: DetectedHarness; skills: GroupCount | undefined }) {
+function ToolRow({ detected, skills, twice }: { detected: DetectedHarness; skills: GroupCount | undefined; twice: number }) {
   const name = copy.harness[detected.harness];
   return (
     <tr className={detected.installed ? undefined : "is-missing"}>
@@ -60,6 +67,11 @@ function ToolRow({ detected, skills }: { detected: DetectedHarness; skills: Grou
         label === copy.tools.columns.skills && skills && detected.installed ? (
           <td key={label} className="tools-count">
             {copy.tools.onCount(skills.on, skills.of)}
+            {twice > 0 && (
+              <span className="tools-dupe" title={copy.tools.seenTwiceWhy(name)}>
+                {copy.tools.seenTwice(twice)}
+              </span>
+            )}
           </td>
         ) : (
           <td key={label}>

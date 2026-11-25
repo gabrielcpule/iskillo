@@ -79,4 +79,41 @@ export const INVENTORY = {
   problems: [
     { kind: "danglingLink", harness: "claude", link: shown(".claude/skills/vanished"), target: `${home}/.orchestra/skills/09-gone/vanished` },
   ],
+  seenTwice: [{ harness: "claude", skills: 0 }],
 };
+
+type Entry = { harness: string; state: string; placement: string; seenAt: { path: string; shown: string }[] };
+type Item = { id: string; name: string; harnesses: Entry[] };
+type Group = { id: string; items: Item[]; counts: { harness: string; on: number; of: number; managedElsewhere: number }[] };
+
+/**
+ * {@link INVENTORY} with OpenCode's column, as the core builds it for
+ * FakeHome::machine(): OpenCode sees every skill but the plugin's, through
+ * its own folder (Orchestra's links) or the library, and again through
+ * Claude Code's folder; legacy-deploy is denied in opencode.jsonc. So 6 of
+ * the 7 are seen twice.
+ */
+export function withOpenCode() {
+  const inventory = structuredClone(INVENTORY) as unknown as { harnesses: string[]; skills: Group[]; seenTwice: unknown };
+  inventory.harnesses = ["claude", "opencode"];
+  for (const group of inventory.skills) {
+    let on = 0;
+    let of = 0;
+    for (const item of group.items) {
+      if (group.id.startsWith("plugin:")) continue;
+      const folder = item.id.split("/").pop()!;
+      const first = group.id === "orchestra" ? `.config/opencode/skills/${folder}` : group.id.startsWith("npx-skills:") ? `.agents/skills/${folder}` : null;
+      const seenAt = [...(first ? [shown(first)] : []), shown(`.claude/skills/${folder}`)];
+      const state = item.name === "legacy-deploy" ? "off" : "on";
+      item.harnesses.push({ harness: "opencode", state, placement: group.id.startsWith("npx-skills:") ? "native" : "linked", seenAt });
+      of += 1;
+      if (state === "on") on += 1;
+    }
+    group.counts.push({ harness: "opencode", on, of, managedElsewhere: 0 });
+  }
+  inventory.seenTwice = [
+    { harness: "claude", skills: 0 },
+    { harness: "opencode", skills: 6 },
+  ];
+  return inventory;
+}

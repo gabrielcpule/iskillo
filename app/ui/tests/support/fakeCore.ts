@@ -18,9 +18,12 @@ export type FakeCoreOptions = {
   refuseUndo?: string;
   /** set_skill_state waits this long before answering. */
   delayMs?: number;
+  /** What detect_tools answers, for Home. */
+  detection?: unknown;
 };
 
 export const SETTINGS = shown(".claude/settings.json");
+export const OPENCODE_SETTINGS = shown(".config/opencode/opencode.jsonc");
 
 /** An Activity entry as the core returns it. */
 export function entry(id: number, on: boolean, item: string, at: string, undoneAt: string | null = null) {
@@ -36,7 +39,7 @@ export function entry(id: number, on: boolean, item: string, at: string, undoneA
 
 export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
   await page.addInitScript(
-    ({ options, inventory, settings }) => {
+    ({ options, inventory, settings, opencodeSettings }) => {
       type Item = { id: string; name: string; harnesses: { harness: string; state: string; placement: string }[] };
       type Group = { items: Item[]; counts: { harness: string; on: number; of: number }[] };
       type Entry = { id: number; steps: { harness: string; change: { kind: string; item: string } }[]; undoneAt: string | null; [k: string]: unknown };
@@ -70,6 +73,7 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
         invoke: (cmd: string, args: Record<string, unknown> = {}) => {
           calls.push({ cmd, args });
           if (cmd === "list_inventory") return Promise.resolve(structuredClone(state.inventory));
+          if (cmd === "detect_tools" && options.detection) return Promise.resolve(structuredClone(options.detection));
           if (cmd === "list_activity") return Promise.resolve(structuredClone(state.entries));
           if (cmd === "set_skill_state") {
             if (options.refuseTurn) return Promise.reject(options.refuseTurn);
@@ -80,12 +84,16 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
               setState(found.group, found.item, String(args.harness), on);
               const id = Math.max(0, ...state.entries.map((e) => e.id)) + 1;
               const name = found.item.name;
+              const harness = String(args.harness);
+              const opencode = harness === "opencode";
+              const file = opencode ? opencodeSettings : settings;
+              const base = opencode ? "opencode.jsonc" : "settings.json";
               const made: Entry = {
                 id,
                 at: new Date().toISOString(),
-                summary: `Turn ${on ? "on" : "off"} ${name} in Claude Code everywhere.`,
-                steps: [{ harness: String(args.harness), change: { kind: on ? "turnOn" : "turnOff", item: name }, file: settings, sharing: null } as never],
-                files: [{ file: settings, format: "json", backup: `backups/${id}/0-settings.json.before`, written: `backups/${id}/0-settings.json.after` }],
+                summary: `Turn ${on ? "on" : "off"} ${name} in ${opencode ? "OpenCode" : "Claude Code"} everywhere.`,
+                steps: [{ harness, change: { kind: on ? "turnOn" : "turnOff", item: name }, file, sharing: null } as never],
+                files: [{ file, format: opencode ? "jsonc" : "json", backup: `backups/${id}/0-${base}.before`, written: `backups/${id}/0-${base}.after` }],
                 undoneAt: null,
               };
               state.entries.unshift(made);
@@ -108,7 +116,7 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
         },
       };
     },
-    { options, inventory: options.inventory ?? INVENTORY, settings: SETTINGS },
+    { options, inventory: options.inventory ?? INVENTORY, settings: SETTINGS, opencodeSettings: OPENCODE_SETTINGS },
   );
 }
 
