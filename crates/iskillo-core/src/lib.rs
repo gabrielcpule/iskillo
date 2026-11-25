@@ -7,6 +7,7 @@
 //! are thin wrappers over the facade. Tests open it over a fake home with the
 //! [`stand_in`] implementations.
 
+mod detect;
 mod environment;
 mod error;
 mod explain;
@@ -15,6 +16,7 @@ mod harness_runner;
 mod source;
 pub mod stand_in;
 
+pub use detect::{DetectedHarness, Detection, Location, UnsupportedTool};
 pub use environment::{Environment, Platform};
 pub use error::Error;
 pub use explain::{ExplainError, ExplainRequest, ExplainRunner};
@@ -50,5 +52,14 @@ impl Iskillo {
     /// The platform whose Harness paths and link rules apply.
     pub fn platform(&self) -> Platform {
         self.environment.platform
+    }
+
+    /// Finds the Harnesses on this machine: whether each is installed, its
+    /// version and where its settings live. Reads only; changes nothing.
+    pub fn detect_harnesses(&self) -> Detection {
+        detect::detect(
+            &self.environment.home,
+            self.environment.harness_runner.as_ref(),
+        )
     }
 }
