@@ -21,12 +21,23 @@ export const CLEAN_LINK = "https://github.com/brightline-labs/agent-skills";
 /** How the fake answers check_source for one link. */
 export type FakeAnswer = { fixture: Fixture } | { failure: Record<string, unknown> } | { pending: true };
 
+/** How the fake answers one Explain this command. */
+export type ExplainAnswer = { value: unknown } | { failure: Record<string, unknown> } | { pending: true };
+
+/** How the fake answers explain_harness and explain_check. By default Claude Code is found and explaining never finishes. */
+export type ExplainFake = { harness?: ExplainAnswer; check?: ExplainAnswer };
+
 /** Every command the page sent, in order. */
 export type Call = { cmd: string; args: Record<string, unknown> };
 
-/** Installs a fake Tauri IPC that answers check_source per link and read_checked_file from the last check's fixture. */
-export async function fakeBridge(page: Page, answers: Record<string, FakeAnswer>) {
-  await page.addInitScript((answers: Record<string, FakeAnswer>) => {
+/**
+ * Installs a fake Tauri IPC that answers check_source per link,
+ * read_checked_file from the last check's fixture, and the Explain this
+ * commands as `explain` says.
+ */
+export async function fakeBridge(page: Page, answers: Record<string, FakeAnswer>, explain: ExplainFake = {}) {
+  const fake = { answers, explain: { harness: { value: "claude" }, check: { pending: true }, ...explain } as Required<ExplainFake> };
+  await page.addInitScript(({ answers, explain }: { answers: Record<string, FakeAnswer>; explain: Required<ExplainFake> }) => {
     const w = window as unknown as Record<string, unknown>;
     const calls: Call[] = [];
     let last: Fixture | null = null;
@@ -49,10 +60,16 @@ export async function fakeBridge(page: Page, answers: Record<string, FakeAnswer>
           const file = last.contents[String(args.path)];
           return file ? Promise.resolve(file) : Promise.reject({ kind: "not-found" });
         }
+        if (cmd === "explain_harness" || cmd === "explain_check") {
+          const answer = cmd === "explain_harness" ? explain.harness : explain.check;
+          if ("pending" in answer) return new Promise(() => {});
+          if ("failure" in answer) return Promise.reject(answer.failure);
+          return Promise.resolve(structuredClone(answer.value));
+        }
         return Promise.reject(new Error(`unknown command ${cmd}`));
       },
     };
-  }, answers);
+  }, fake);
 }
 
 export async function callsTo(page: Page, cmd: string): Promise<Call[]> {

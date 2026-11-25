@@ -63,6 +63,7 @@ impl SourceClient for CannedSources {
 #[derive(Debug, Clone, Default)]
 pub struct ScriptedHarnessRunner {
     script: Vec<(HarnessCommand, CommandOutput)>,
+    any: Vec<(String, CommandOutput)>,
     commands_run: Arc<Mutex<Vec<HarnessCommand>>>,
 }
 
@@ -75,6 +76,14 @@ impl ScriptedHarnessRunner {
     /// Answers `command` with `output`.
     pub fn on(mut self, command: HarnessCommand, output: CommandOutput) -> Self {
         self.script.push((command, output));
+        self
+    }
+
+    /// Answers every other command line of `program` with `output`, whatever
+    /// its arguments, folder or input. Exact commands from [`on`](Self::on)
+    /// are answered first.
+    pub fn on_any(mut self, program: impl Into<String>, output: CommandOutput) -> Self {
+        self.any.push((program.into(), output));
         self
     }
 
@@ -93,7 +102,14 @@ impl HarnessRunner for ScriptedHarnessRunner {
         self.script
             .iter()
             .find(|(scripted, _)| scripted == command)
-            .map(|(_, output)| output.clone())
+            .map(|(_, output)| output)
+            .or_else(|| {
+                self.any
+                    .iter()
+                    .find(|(program, _)| *program == command.program)
+                    .map(|(_, output)| output)
+            })
+            .cloned()
             .ok_or_else(|| RunError::NotFound {
                 program: command.program.clone(),
             })

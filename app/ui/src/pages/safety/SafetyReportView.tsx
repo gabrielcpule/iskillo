@@ -7,6 +7,7 @@ import { FilesDialog } from "../../dialogs/FilesDialog";
 import { InstallStubDialog } from "../../dialogs/InstallStubDialog";
 import { hrefFor } from "../../routes";
 import { PageFrame } from "../../shell/PageFrame";
+import { SecondOpinion } from "./SecondOpinion";
 
 /** What the check is about, as people would call it: the plugin, the one skill, or the repository. */
 export function itemName(report: SafetyReport): string {
@@ -33,8 +34,8 @@ function withCode(text: string): ReactNode {
   return text.split("`").map((part, i) => (i % 2 === 1 ? <code key={i}>{part}</code> : part));
 }
 
-/** The verdict-first Safety Report: verdict, what it can do, Findings, what's inside, and who made it. */
-export function SafetyReportView({ result, crumbs }: { result: CheckResult; crumbs: ReactNode }) {
+/** The verdict-first Safety Report: verdict, what it can do, Findings, what's inside, who made it, and a second opinion. */
+export function SafetyReportView({ result, crumbs, onCheckAgain }: { result: CheckResult; crumbs: ReactNode; onCheckAgain: () => void }) {
   const { report } = result;
   const [files, setFiles] = useState<{ startAt: string | null } | null>(null);
   const [installStub, setInstallStub] = useState(false);
@@ -66,6 +67,7 @@ export function SafetyReportView({ result, crumbs }: { result: CheckResult; crum
           </div>
           <aside className="report-side">
             <WhoMadeIt report={report} />
+            <SecondOpinion checkId={result.id} onCheckAgain={onCheckAgain} />
           </aside>
         </div>
       </div>

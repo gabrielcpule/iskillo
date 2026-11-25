@@ -3,8 +3,10 @@
 //! side of each command lives in `app/ui/src/bridge/core.ts`.
 
 use crate::checks::{CheckFailure, CheckResult, Checks, ReadFailure};
+use crate::explain::{self, ExplainFailure};
 use iskillo_core::safety::FileContents;
 use iskillo_core::{Detection, Environment, Inventory, Iskillo, Scope};
+use iskillo_core::{Explanation, Harness};
 use std::sync::Arc;
 use tauri::State;
 
@@ -72,6 +74,47 @@ pub async fn read_checked_file(
     tauri::async_runtime::spawn_blocking(move || checks.read_file(&id, &path))
         .await
         .map_err(|e| ReadFailure::Other {
+            message: e.to_string(),
+        })?
+}
+
+/// The AI tool Explain this would use: `harness` if given and usable, or the
+/// first found of Claude Code and Codex. Off the UI thread: it asks each tool
+/// for its version.
+#[tauri::command]
+pub async fn explain_harness(
+    harness: Option<Harness>,
+    state: State<'_, AppState>,
+) -> Result<Harness, ExplainFailure> {
+    let iskillo = state
+        .iskillo
+        .clone()
+        .map_err(|message| ExplainFailure::Other { message })?;
+    tauri::async_runtime::spawn_blocking(move || explain::explain_harness(&iskillo, harness))
+        .await
+        .map_err(|e| ExplainFailure::Other {
+            message: e.to_string(),
+        })?
+}
+
+/// Explain this for a kept check: asks the AI tool (`harness`, or the default)
+/// to explain the checked copy, read-only and with no tools. Off the UI
+/// thread: it can take up to the core's time limit. An id that's no longer
+/// kept fails as `unknown-check`, so the UI can offer to check again.
+#[tauri::command]
+pub async fn explain_check(
+    id: String,
+    harness: Option<Harness>,
+    state: State<'_, AppState>,
+) -> Result<Explanation, ExplainFailure> {
+    let iskillo = state
+        .iskillo
+        .clone()
+        .map_err(|message| ExplainFailure::Other { message })?;
+    let checks = state.checks.clone();
+    tauri::async_runtime::spawn_blocking(move || checks.explain(&iskillo, &id, harness))
+        .await
+        .map_err(|e| ExplainFailure::Other {
             message: e.to_string(),
         })?
 }

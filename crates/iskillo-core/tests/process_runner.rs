@@ -33,6 +33,24 @@ fn a_failing_program_still_returns_its_exit_code_and_errors() {
 }
 
 #[test]
+fn sends_the_commands_input_and_closes_it() {
+    let runner = ProcessHarnessRunner::new(Duration::from_secs(30));
+    // Both echo their input back and only finish once it's closed.
+    let echo = if cfg!(windows) {
+        HarnessCommand::new("sort", Vec::<String>::new())
+    } else {
+        HarnessCommand::new("cat", Vec::<String>::new())
+    };
+
+    let output = runner
+        .run(&echo.with_stdin("read me as data\n"))
+        .expect("runs");
+
+    assert_eq!(output.exit_code, Some(0));
+    assert_eq!(output.stdout.trim(), "read me as data");
+}
+
+#[test]
 fn a_program_that_is_not_installed_is_not_found() {
     let runner = ProcessHarnessRunner::new(Duration::from_secs(30));
 

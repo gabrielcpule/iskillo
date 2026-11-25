@@ -1,6 +1,7 @@
 // The Safety Report and the check commands' results, as the core serialises
 // them (crates/iskillo-core/src/safety/report.rs, app/src-tauri/src/checks.rs).
 // Field names stay snake_case, exactly as they cross the bridge.
+import type { HarnessId } from "../harness";
 
 /** One severity scale everywhere, least to most severe is info → high-risk. */
 export type Severity = "high-risk" | "check-this" | "minor" | "info";
@@ -59,7 +60,22 @@ export type FileContents = { kind: "text"; text: string } | { kind: "binary"; by
 
 export type ReadFailure = { kind: "unknown-check" | "outside-copy" | "not-found" } | { kind: "other"; message: string };
 
-const SEVERITY_ORDER: readonly Severity[] = ["high-risk", "check-this", "minor", "info"];
+/**
+ * What Explain this said (app/src-tauri/src/explain.rs). Display-only text
+ * from the user's own AI tool: it never changes the report.
+ */
+export type Explanation = { harness: HarnessId; text: string };
+
+/** Why Explain this couldn't answer. "desktop-only" comes from the bridge itself. */
+export type ExplainFailure =
+  | { kind: "unknown-check" }
+  | { kind: "no-harness" }
+  | { kind: "unavailable" | "not-offered" | "timed-out"; harness: HarnessId }
+  | { kind: "failed"; harness: HarnessId; message: string }
+  | { kind: "other"; message: string }
+  | { kind: "desktop-only" };
+
+const SEVERITY_ORDER: readonly Severity[] =["high-risk", "check-this", "minor", "info"];
 
 /** The most severe level among `levels`, or null if there are none. */
 export function worstSeverity(levels: Iterable<Severity>): Severity | null {
