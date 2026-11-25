@@ -10,6 +10,7 @@
 mod activity;
 mod clock;
 mod config_doc;
+mod detail;
 mod detect;
 mod environment;
 mod error;
@@ -37,6 +38,10 @@ mod writes;
 pub use activity::{ActivityEntry, ActivityFile};
 pub use clock::{Clock, SystemClock};
 pub use config_doc::{Format, KeyEdit};
+pub use detail::{
+    Cell, Compatibility, HarnessCompatibility, HarnessReach, Installer, ItemDetail,
+    ManagedElsewhere, PartialReason, Reach, RowPlace, ScopeRow, Update, Version,
+};
 pub use detect::{DetectedHarness, Detection, ShownPath, UnsupportedTool};
 pub use environment::{Environment, Platform, data_dir_in};
 pub use error::Error;

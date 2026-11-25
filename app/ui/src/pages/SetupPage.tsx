@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { listInventory, listProjects, pinProject, type Inventory, type Project, type Projects } from "../bridge/core";
 import { useChanges } from "../changes";
-import { InventoryTable, switchKey, type OnFollowEverywhere, type OnTurn } from "../components/InventoryTable";
+import { InventoryTable, ItemHrefContext, switchKey, type OnFollowEverywhere, type OnTurn } from "../components/InventoryTable";
+import { hrefForItem } from "../routes";
 import { copy } from "../copy";
 import { AddProjectDialog } from "../dialogs/AddProjectDialog";
 import type { PageProps } from "../App";
@@ -165,7 +166,9 @@ export function SetupPage({ params }: Partial<PageProps> = {}) {
                   </p>
                 )}
                 {loaded.state === "found" && (
-                  <InventoryTable key={project ?? EVERYWHERE} inventory={loaded.inventory} onTurn={onTurn} onFollowEverywhere={project ? onFollowEverywhere : undefined} pending={pending} highlight={highlight} />
+                  <ItemHrefContext.Provider value={(item) => hrefForItem(item.id, project)}>
+                    <InventoryTable key={project ?? EVERYWHERE} inventory={loaded.inventory} onTurn={onTurn} onFollowEverywhere={project ? onFollowEverywhere : undefined} pending={pending} highlight={highlight} />
+                  </ItemHrefContext.Provider>
                 )}
               </>
             )}
