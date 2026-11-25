@@ -205,6 +205,7 @@ fn reversed(edit: &KeyEdit) -> KeyEdit {
         after: edit.before.clone(),
         index: None,
         created_parents: 0,
+        element: edit.element,
     }
 }
 

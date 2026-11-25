@@ -24,6 +24,7 @@ mod process_runner;
 pub mod safety;
 mod source;
 pub mod stand_in;
+mod toml_doc;
 mod turn;
 mod writes;
 

@@ -3,7 +3,9 @@
 //! An edit changes one key and nothing else: comments, key order, indentation
 //! and every other byte stay as they were. Files are never parsed and
 //! reserialised. JSON (Claude Code) is edited through a concrete syntax tree;
-//! JSONC (OpenCode) and TOML (Codex) join [`Format`] when their writes land.
+//! TOML (Codex) through `toml_edit`'s document model, in [`TomlDoc`], which
+//! [`ConfigDoc`] forwards to. JSONC (OpenCode) joins [`Format`] when its
+//! writes land.
 //!
 //! Each edit is recorded as a [`KeyEdit`]: the key's path, its value before
 //! and after, and enough about where it sat to put it back exactly, so Undo
@@ -14,12 +16,16 @@ use jsonc_parser::cst::{CstInputValue, CstObject, CstObjectProp, CstRootNode};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::toml_doc::TomlDoc;
+
 /// A config file's syntax.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Format {
     /// Strict JSON, such as Claude Code's `settings.json`.
     Json,
+    /// TOML, such as Codex's `config.toml`, edited by [`TomlDoc`].
+    Toml,
 }
 
 /// One key's change in a config file. `None` means the key is absent.
@@ -39,16 +45,40 @@ pub struct KeyEdit {
     /// it removes them again.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub(crate) created_parents: usize,
+    /// True when this edit adds or removes one entry of an array of tables
+    /// (TOML's `[[...]]`): `path` names the array, `before` / `after` hold
+    /// the entry, and `index` says where it sat.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(crate) element: bool,
+}
+
+impl KeyEdit {
+    pub(crate) fn new(path: Vec<String>, before: Option<Value>, after: Option<Value>) -> KeyEdit {
+        KeyEdit {
+            path,
+            before,
+            after,
+            index: None,
+            created_parents: 0,
+            element: false,
+        }
+    }
 }
 
 fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
 /// A parsed config file, ready for format-preserving edits.
 pub(crate) struct ConfigDoc {
     format: Format,
     root: CstRootNode,
+    /// The document when `format` is TOML; every method forwards to it.
+    toml: Option<TomlDoc>,
 }
 
 impl ConfigDoc {
@@ -56,6 +86,14 @@ impl ConfigDoc {
     /// which reads as an empty object). Fails when it isn't valid in
     /// `format` or its top level isn't an object.
     pub(crate) fn parse(format: Format, text: Option<&str>) -> Result<ConfigDoc, String> {
+        if format == Format::Toml {
+            return Ok(ConfigDoc {
+                format,
+                root: CstRootNode::parse("", &ParseOptions::default())
+                    .map_err(|e| e.to_string())?,
+                toml: Some(TomlDoc::parse(text)?),
+            });
+        }
         let text = text.unwrap_or("");
         if !text.trim().is_empty() {
             validate(format, text)?;
@@ -64,11 +102,18 @@ impl ConfigDoc {
         if root.value().is_some() && root.object_value().is_none() {
             return Err("its top level isn't an object".to_owned());
         }
-        Ok(ConfigDoc { format, root })
+        Ok(ConfigDoc {
+            format,
+            root,
+            toml: None,
+        })
     }
 
     /// The value at `path`, if every key on the way exists.
     pub(crate) fn get(&self, path: &[String]) -> Option<Value> {
+        if let Some(toml) = &self.toml {
+            return toml.get(path);
+        }
         let (key, parents) = path.split_last()?;
         let object = self.object_at(parents)?;
         object.get(key)?.value()?.to_serde_value()
@@ -82,18 +127,15 @@ impl ConfigDoc {
         path: &[String],
         value: Option<Value>,
     ) -> Result<Option<KeyEdit>, String> {
+        if let Some(toml) = &self.toml {
+            return toml.set(path, value);
+        }
         let before = self.get(path);
         if before == value {
             return Ok(None);
         }
         let (key, parents) = path.split_last().ok_or("an empty key path")?;
-        let mut edit = KeyEdit {
-            path: path.to_vec(),
-            before,
-            after: value.clone(),
-            index: None,
-            created_parents: 0,
-        };
+        let mut edit = KeyEdit::new(path.to_vec(), before, value.clone());
         match value {
             Some(value) => {
                 let (object, created) = self.object_at_or_create(parents)?;
@@ -118,6 +160,9 @@ impl ConfigDoc {
     /// Reverses `edit`, provided the key still holds the value the edit left
     /// it with. Otherwise fails without changing anything.
     pub(crate) fn reverse(&self, edit: &KeyEdit) -> Result<(), String> {
+        if let Some(toml) = &self.toml {
+            return toml.reverse(edit);
+        }
         if self.get(&edit.path) != edit.after {
             return Err(format!("{} has changed since", edit.path.join(".")));
         }
@@ -164,6 +209,9 @@ impl ConfigDoc {
 
     /// The file's text after the edits.
     pub(crate) fn text(&self) -> String {
+        if let Some(toml) = &self.toml {
+            return toml.text();
+        }
         self.root.to_string()
     }
 
@@ -201,6 +249,7 @@ pub(crate) fn validate(format: Format, text: &str) -> Result<(), String> {
         Format::Json => serde_json::from_str::<Value>(text)
             .map(drop)
             .map_err(|e| e.to_string()),
+        Format::Toml => crate::toml_doc::validate(text),
     }
 }
 
