@@ -25,9 +25,67 @@
 //! unreadable counts as matching nothing: at worst iskillo adds an exclude
 //! line git didn't need, never skips one it did.
 
+use crate::config_doc::{ConfigDoc, Format, KeyEdit};
+use crate::detect::shown_from_home;
+use crate::writes::read_optional;
+use crate::{Iskillo, ShownPath};
 use gix_ignore::glob::pattern::Case;
 use gix_ignore::search::Ignore;
 use std::path::{Path, PathBuf};
+
+/// What a Just-me write to a file needs first (see
+/// [`Iskillo::just_me_in_git`]).
+// Made once per plan and taken apart at once, so its size doesn't matter.
+#[allow(clippy::large_enum_variant)]
+pub(crate) enum KeepOut {
+    /// Nothing: it's not in a git repo, or git ignores it already.
+    Nothing,
+    /// One line added to the repo's `info/exclude`: `file`, read as `before`,
+    /// with `doc` holding its text after `edit`. Written in the same plan as
+    /// the Just-me file, and kept out of the plan's steps.
+    Exclude {
+        file: ShownPath,
+        before: Option<String>,
+        doc: Box<ConfigDoc>,
+        edit: KeyEdit,
+    },
+    /// Git tracks it: it's shared with the team, so it can't be Just me.
+    SharedThroughGit,
+}
+
+impl Iskillo {
+    /// Before a Just-me write to `file` (Claude Code's
+    /// `settings.local.json`): what keeps it out of git (see the module
+    /// docs). Fails, with the exclude file and why, only when the exclude
+    /// file can't be read.
+    pub(crate) fn just_me_in_git(&self, file: &Path) -> Result<KeepOut, (ShownPath, String)> {
+        let found = status(
+            file,
+            self.home(),
+            self.environment.xdg_config_home.as_deref(),
+        );
+        match found {
+            GitStatus::NotInRepo | GitStatus::Ignored => Ok(KeepOut::Nothing),
+            GitStatus::Tracked => Ok(KeepOut::SharedThroughGit),
+            GitStatus::NotIgnored { exclude, line } => {
+                let file = ShownPath {
+                    shown: shown_from_home(self.home(), &exclude),
+                    path: exclude,
+                };
+                let unreadable = |reason: String| (file.clone(), reason);
+                let before = read_optional(&file.path).map_err(|e| unreadable(e.to_string()))?;
+                let doc = ConfigDoc::parse(Format::Lines, before.as_deref()).map_err(unreadable)?;
+                let edit = doc.add_line(&line).map_err(unreadable)?;
+                Ok(KeepOut::Exclude {
+                    file,
+                    before,
+                    doc: Box::new(doc),
+                    edit,
+                })
+            }
+        }
+    }
+}
 
 /// What git would do with a file (see the module docs).
 #[derive(Debug, Clone, PartialEq, Eq)]

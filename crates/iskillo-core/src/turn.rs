@@ -35,7 +35,7 @@
 
 use crate::config_doc::{ConfigDoc, Format, KeyEdit};
 use crate::detect::{description, join, shown_from_home};
-use crate::git_ignore::{self, GitStatus};
+use crate::git_ignore::KeepOut;
 use crate::inventory::project::{self, override_in, skill_overrides, state_of};
 use crate::inventory::{HarnessEntry, Item, Placement, ProjectSwitch, Scope, State, codex};
 use crate::opencode;
@@ -442,26 +442,27 @@ impl Iskillo {
     /// so the file is never offered). Refused when git already tracks it:
     /// then it's shared with the team. See [`crate::git_ignore`].
     fn keep_out_of_git(&self, file: &ShownPath) -> Result<Option<Edited>, TurnError> {
-        let status = git_ignore::status(
-            &file.path,
-            self.home(),
-            self.environment.xdg_config_home.as_deref(),
-        );
-        match status {
-            GitStatus::NotInRepo | GitStatus::Ignored => Ok(None),
-            GitStatus::Tracked => Err(TurnError::SharedThroughGit {
+        let keep_out = self
+            .just_me_in_git(&file.path)
+            .map_err(|(file, reason)| unreadable(&file)(reason))?;
+        match keep_out {
+            KeepOut::Nothing => Ok(None),
+            KeepOut::SharedThroughGit => Err(TurnError::SharedThroughGit {
                 file: file.shown.clone(),
             }),
-            GitStatus::NotIgnored { exclude, line } => {
-                let mut edited = Edited::open(self.shown(exclude), Format::Lines, None)?;
-                let edit = edited
-                    .doc
-                    .add_line(&line)
-                    .map_err(unreadable(&edited.file))?;
-                edited.edits.push(edit);
-                edited.quiet = true;
-                Ok(Some(edited))
-            }
+            KeepOut::Exclude {
+                file,
+                before,
+                doc,
+                edit,
+            } => Ok(Some(Edited {
+                file,
+                before,
+                doc: *doc,
+                edits: vec![edit],
+                sharing: None,
+                quiet: true,
+            })),
         }
     }
 

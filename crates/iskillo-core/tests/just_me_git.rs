@@ -9,6 +9,7 @@
 //! that home, so the user's own git config never leaks in.
 
 use iskillo_core::inventory::Scope;
+use iskillo_core::mcp::McpTurnError;
 use iskillo_core::{Environment, Harness, Iskillo, Plan, Sharing, TurnError};
 use iskillo_testkit::FakeHome;
 use std::fs;
@@ -387,4 +388,80 @@ fn undo_after_a_later_edit_to_info_exclude_takes_out_only_its_line() {
     iskillo.undo(entry.id).expect("undoes");
 
     assert_eq!(read(&exclude).as_deref(), Some("*.swp\nbuild/\n"));
+}
+
+// --- MCP servers: Claude Code's Just-me switch for a server from `.mcp.json`
+// is `disabledMcpjsonServers` in the same settings.local.json. -------------
+
+const MCP_JSON: &str = r#"{ "mcpServers": { "team-search": { "type": "http", "url": "https://search.example/mcp" } } }
+"#;
+
+fn mcp_repo(home: &FakeHome) -> PathBuf {
+    let dir = repo(home, PROJECT);
+    fs::write(dir.join(".mcp.json"), MCP_JSON).unwrap();
+    git(home, &dir, &["add", ".mcp.json"]);
+    git(home, &dir, &["commit", "-q", "-m", "servers"]);
+    dir
+}
+
+fn turn_mcp_off(iskillo: &Iskillo, dir: &Path) -> Result<Plan, McpTurnError> {
+    iskillo.plan_mcp_turn(
+        "team-search",
+        Harness::ClaudeCode,
+        Scope::Project(dir.to_path_buf()),
+        false,
+    )
+}
+
+#[test]
+fn a_just_me_mcp_switch_adds_the_local_file_to_info_exclude_and_undo_reverts_both() {
+    let home = FakeHome::machine();
+    let dir = mcp_repo(&home);
+    let exclude = exclude_of(&dir);
+    let exclude_before = read(&exclude);
+    let iskillo = open(&home);
+
+    let plan = turn_mcp_off(&iskillo, &dir).expect("plans");
+
+    assert_eq!(plan.steps.len(), 1, "the exclude edit is quiet");
+    assert!(plan.files.iter().any(|f| f.file.path == exclude));
+    let entry = iskillo.apply(&plan).expect("applies");
+    assert!(read(&dir.join(LOCAL)).unwrap().contains("team-search"));
+    assert!(!untracked(&home, &dir).contains("settings.local.json"));
+
+    iskillo.undo(entry.id).expect("undoes");
+    assert_eq!(read(&exclude), exclude_before);
+    assert!(!dir.join(LOCAL).exists());
+}
+
+#[test]
+fn a_just_me_mcp_switch_in_a_tracked_local_file_is_refused() {
+    let home = FakeHome::machine();
+    let dir = mcp_repo(&home);
+    fs::create_dir_all(dir.join(".claude")).unwrap();
+    fs::write(dir.join(LOCAL), "{}\n").unwrap();
+    git(&home, &dir, &["add", LOCAL]);
+    git(&home, &dir, &["commit", "-q", "-m", "share settings"]);
+    let iskillo = open(&home);
+
+    let refused = turn_mcp_off(&iskillo, &dir).expect_err("refused");
+
+    assert!(
+        matches!(&refused, McpTurnError::SharedThroughGit { .. }),
+        "{refused:?}"
+    );
+    assert_eq!(
+        refused.to_string(),
+        "This project's settings.local.json is shared through git, so it can't hold a Just-me setting"
+    );
+    let shared = iskillo
+        .plan_mcp_turn_as(
+            "team-search",
+            Harness::ClaudeCode,
+            Scope::Project(dir.clone()),
+            false,
+            Sharing::SharedViaGit,
+        )
+        .expect("Shared via git plans");
+    iskillo.apply(&shared).expect("applies");
 }
