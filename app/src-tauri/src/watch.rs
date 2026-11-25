@@ -140,11 +140,15 @@ impl Target {
 
     /// Whether a change at `changed` concerns this path: the path itself,
     /// anything inside it when it's a folder, or a folder on the way to it
-    /// appearing or going.
-    fn concerns(&self, changed: &Path) -> bool {
-        [&self.path, &self.real]
-            .into_iter()
-            .any(|path| path.starts_with(changed) || (self.folder && changed.starts_with(path)))
+    /// appearing, going or being renamed (`appeared_or_went`). A folder on
+    /// the way merely modified doesn't count: some OSes report that for
+    /// `~/.claude` whenever any file in it is written.
+    fn concerns(&self, changed: &Path, appeared_or_went: bool) -> bool {
+        [&self.path, &self.real].into_iter().any(|path| {
+            changed == path
+                || (self.folder && changed.starts_with(path))
+                || (appeared_or_went && path.starts_with(changed))
+        })
     }
 
     /// Where to watch it from now.
@@ -187,11 +191,19 @@ impl State {
         if event.paths.is_empty() {
             return true;
         }
+        let appeared_or_went = !matches!(
+            event.kind,
+            EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Any)
+        );
         event
             .paths
             .iter()
             .filter(|changed| !self.parents.contains(*changed))
-            .any(|changed| self.targets.iter().any(|t| t.concerns(changed)))
+            .any(|changed| {
+                self.targets
+                    .iter()
+                    .any(|t| t.concerns(changed, appeared_or_went))
+            })
     }
 
     /// Watches where each listed path can be watched from now, and stops
