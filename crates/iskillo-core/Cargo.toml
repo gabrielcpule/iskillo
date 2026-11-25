@@ -8,3 +8,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+thiserror = "2.0.21"
+
+[dev-dependencies]
+iskillo-testkit.workspace = true
