@@ -306,7 +306,8 @@ fn a_single_switch_lists_every_skill_it_reaches() {
     assert!(off.contains(&"library-dup".to_owned()) && off.contains(&"my-own-dup".to_owned()));
 }
 
-/// A folder name Windows doesn't allow.
+/// Folder names Windows doesn't allow. The refusal itself is also checked
+/// without a folder, on every OS (`turn.rs`).
 #[cfg(unix)]
 #[test]
 fn a_folder_name_opencode_would_read_as_a_pattern_is_refused_by_the_fix_and_the_switch() {
@@ -343,7 +344,7 @@ fn a_script_with_a_stray_byte_or_a_nul_is_scanned() {
     let home = FakeHome::machine();
     for (name, start) in [
         ("latin1", b"# caf\xe9\n".as_slice()),
-        ("nul", b"# \0\ncu\0".as_slice()),
+        ("zero-byte", b"# \0\ncu\0".as_slice()),
         ("utf16", b"".as_slice()),
     ] {
         home.write(
@@ -352,7 +353,7 @@ fn a_script_with_a_stray_byte_or_a_nul_is_scanned() {
         );
         let script = match name {
             // Shells drop NUL bytes, so `cu\0rl` runs curl.
-            "nul" => [start, &DOWNLOAD.as_bytes()[2..]].concat(),
+            "zero-byte" => [start, &DOWNLOAD.as_bytes()[2..]].concat(),
             "utf16" => [0xff, 0xfe]
                 .into_iter()
                 .chain(DOWNLOAD.encode_utf16().flat_map(u16::to_le_bytes))
@@ -373,8 +374,8 @@ fn a_script_with_a_stray_byte_or_a_nul_is_scanned() {
         found,
         [
             "~/.claude/skills/latin1/run.sh",
-            "~/.claude/skills/nul/run.sh",
-            "~/.claude/skills/utf16/run.sh"
+            "~/.claude/skills/utf16/run.sh",
+            "~/.claude/skills/zero-byte/run.sh"
         ]
     );
 }
@@ -405,6 +406,44 @@ fn only_the_start_of_a_large_file_is_scanned_and_thats_said() {
     assert_eq!(check["itemsPartlyChecked"], 1);
 }
 
+/// Links to folders, as every OS has them (junctions on Windows).
+#[test]
+fn a_folder_link_out_of_an_item_isnt_followed_and_one_inside_is() {
+    let home = FakeHome::machine();
+    let skill = ".claude/skills/meeting-notes";
+    home.write("elsewhere/run.sh", DOWNLOAD);
+    home.write(&format!("{skill}/real/run.sh"), DOWNLOAD);
+    home.link_dir(&format!("{skill}/outside"), LinkTarget::InHome("elsewhere"));
+    home.link_dir(
+        &format!("{skill}/inside"),
+        LinkTarget::InHome(".claude/skills/meeting-notes/real"),
+    );
+
+    let check = check(&home);
+
+    let mut found: Vec<String> = check["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["kind"]["behaviour"] == "download-and-run")
+        .map(at)
+        .collect();
+    found.sort();
+    assert!(
+        found
+            .iter()
+            .all(|shown| shown.starts_with(&format!("~/{skill}/")))
+            && !found.is_empty(),
+        "{found:?}"
+    );
+    assert!(!found.iter().any(|shown| shown.contains("/outside/")));
+    assert_eq!(
+        skipped(&check),
+        [(format!("~/{skill}/outside"), "linkLeavesItem".to_owned())]
+    );
+}
+
+/// Links to files (Windows needs a privilege to make one) and to a device.
 #[cfg(unix)]
 #[test]
 fn links_are_followed_only_inside_the_item() {
@@ -440,6 +479,8 @@ fn links_are_followed_only_inside_the_item() {
     assert_eq!(skipped.len(), 3, "{skipped:?}");
 }
 
+/// Made unreadable with a Unix mode. The other ways a file is skipped while
+/// the rest is scanned (too large, not understood) run on every OS.
 #[cfg(unix)]
 #[test]
 fn one_unreadable_file_doesnt_stop_the_rest_of_the_item() {

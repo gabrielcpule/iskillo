@@ -4,7 +4,7 @@
 
 use iskillo_core::inventory::Scope;
 use iskillo_core::{Environment, Harness, Iskillo, Sharing};
-use iskillo_testkit::{FakeHome, names};
+use iskillo_testkit::{FakeHome, LinkTarget, names};
 use serde_json::{Value, json};
 use std::fs;
 
@@ -491,6 +491,8 @@ fn a_huge_plugin_file_is_not_read() {
     assert_eq!(pdf["contents"]["mcpServers"], 0);
 }
 
+/// `/dev/zero` is Unix's own. That a file is read only up to a limit, the
+/// other half of this, runs on every OS (`a_huge_plugin_file_is_not_read`).
 #[cfg(unix)]
 #[test]
 fn links_to_devices_and_pipes_are_never_read() {
@@ -559,10 +561,8 @@ fn codex_ids_that_arent_ids_are_ignored() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn links_out_of_a_plugin_are_neither_counted_nor_listed() {
-    use std::os::unix::fs::symlink;
     let home = FakeHome::machine();
     home.write(
         "private/diary/SKILL.md",
@@ -578,11 +578,17 @@ fn links_out_of_a_plugin_are_neither_counted_nor_listed() {
     for (to, at) in [
         ("private/diary", format!("{claude}/skills/diary")),
         ("private/cmds", format!("{claude}/commands")),
-        ("private/mcp.json", format!("{claude}/.mcp.json")),
         ("private/diary", format!("{codex}/skills/diary")),
     ] {
-        symlink(home.join(to), home.join(&at)).unwrap();
+        home.link_dir(&at, LinkTarget::InHome(to));
     }
+    // A link to a file, which needs a privilege on Windows.
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(
+        home.join("private/mcp.json"),
+        home.join(&format!("{claude}/.mcp.json")),
+    )
+    .unwrap();
     let iskillo = open(&home);
 
     let kit = plugin(&iskillo, Scope::Global, "claude", "eng-kit@acme-tools");

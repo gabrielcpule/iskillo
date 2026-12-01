@@ -14,7 +14,6 @@ use iskillo_testkit::github::FakeRepo;
 use iskillo_testkit::{FakeHome, is_link};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 const PROJECT: &str = "code/team-app";
 const LOCAL: &str = ".claude/settings.local.json";
@@ -25,20 +24,10 @@ const PLUGIN: &str = "commit-helper@acme-tools";
 
 /// Runs `git` in `dir` with only the fake home's config.
 fn git(home: &FakeHome, dir: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
-        .args(["-c", "user.name=Sam", "-c", "user.email=sam@example.com"])
-        .args(["-c", "init.defaultBranch=main", "-c", "core.autocrlf=false"])
-        .args(args)
-        .current_dir(dir)
-        .env("HOME", home.path())
-        .env("USERPROFILE", home.path())
-        .env("XDG_CONFIG_HOME", home.join(".config"))
-        .env("GIT_CONFIG_NOSYSTEM", "1")
+    let output = home
+        .git(dir, args)
         // `git status` leaves the index alone, so a snapshot compares bytes.
         .env("GIT_OPTIONAL_LOCKS", "0")
-        .env_remove("GIT_CONFIG_GLOBAL")
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
         .output()
         .expect("git runs");
     assert!(

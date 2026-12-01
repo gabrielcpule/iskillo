@@ -222,6 +222,7 @@ fn an_excludes_file_replaced_in_the_system_config_leaks_nothing() {
     assert_exclude_edit(&home, &dir, &dir, LINE);
 }
 
+// A link to a file, which needs a privilege on Windows.
 #[cfg(unix)]
 #[test]
 fn a_gitignore_thats_a_link_doesnt_count_since_git_doesnt_follow_it() {
@@ -350,6 +351,8 @@ fn a_claude_folder_linked_to_where_another_repo_tracks_the_file_is_refused() {
     );
 }
 
+// A link to a file, which needs a privilege on Windows. The same through a
+// linked folder, above, runs on every OS.
 #[cfg(unix)]
 #[test]
 fn a_local_file_linked_into_another_repo_is_kept_out_of_that_repo() {

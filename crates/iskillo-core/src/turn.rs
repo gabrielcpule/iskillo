@@ -1012,3 +1012,39 @@ pub(crate) fn unreadable(file: &ShownPath) -> impl Fn(String) -> TurnError + use
         reason,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_name_opencode_reads_as_a_pattern_has_no_switch_of_its_own() {
+        for (folder, pattern) in [("*", true), ("to?l", true), ("tool", false)] {
+            let seen = ShownPath {
+                path: Path::new("skills").join(folder),
+                shown: folder.to_owned(),
+            };
+            let item = Item {
+                id: format!("folder/{folder}"),
+                kind: ItemKind::Skill,
+                name: "tool".to_owned(),
+                description: None,
+                category: None,
+                folder: seen.clone(),
+                harnesses: Vec::new(),
+                unseen: Vec::new(),
+            };
+            let entry = HarnessEntry {
+                harness: Harness::OpenCode,
+                state: State::On,
+                placement: Placement::Native,
+                seen_at: vec![seen],
+                project: None,
+            };
+
+            let id = opencode_switch_id(&item, &entry);
+
+            assert_eq!(id.is_err(), pattern, "{folder}: {id:?}");
+        }
+    }
+}
