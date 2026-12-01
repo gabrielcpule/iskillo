@@ -10,7 +10,7 @@
     },
     "plan": {
       "choices": {
-        "skill": "web-design-guidelines",
+        "skill": "skills/web-design-guidelines/SKILL.md",
         "project": null,
         "harnesses": [
           {
@@ -175,7 +175,7 @@
     },
     "plan": {
       "choices": {
-        "skill": "web-design-guidelines",
+        "skill": "skills/web-design-guidelines/SKILL.md",
         "project": null,
         "harnesses": [
           {
@@ -450,7 +450,7 @@
     },
     "plan": {
       "choices": {
-        "skill": "web-design-guidelines",
+        "skill": "skills/web-design-guidelines/SKILL.md",
         "project": null,
         "harnesses": [
           {
@@ -649,7 +649,7 @@
     },
     "plan": {
       "choices": {
-        "skill": "web-design-guidelines",
+        "skill": "skills/web-design-guidelines/SKILL.md",
         "project": "/home/you/code/acme-web",
         "harnesses": [
           {
@@ -954,7 +954,7 @@
     },
     "plan": {
       "choices": {
-        "skill": "web-design-guidelines",
+        "skill": "skills/web-design-guidelines/SKILL.md",
         "project": "/home/you/code/acme-web",
         "harnesses": [
           {
@@ -1233,7 +1233,7 @@
     },
     "plan": {
       "choices": {
-        "skill": "web-design-guidelines",
+        "skill": "skills/web-design-guidelines/SKILL.md",
         "project": "/home/you/code/acme-web",
         "harnesses": [
           {
@@ -1590,7 +1590,7 @@
     },
     "plan": {
       "choices": {
-        "skill": "web-design-guidelines",
+        "skill": "skills/web-design-guidelines/SKILL.md",
         "project": "/home/you/code/acme-web",
         "harnesses": [
           {
@@ -1869,7 +1869,7 @@
     },
     "plan": {
       "choices": {
-        "skill": "web-design-guidelines",
+        "skill": "skills/web-design-guidelines/SKILL.md",
         "project": "/home/you/code/acme-web",
         "harnesses": [
           {
@@ -2174,7 +2174,7 @@
     },
     "plan": {
       "choices": {
-        "skill": "habit-tracker",
+        "skill": "SKILL.md",
         "project": null,
         "harnesses": [
           {
@@ -2440,7 +2440,7 @@
     },
     "plan": {
       "choices": {
-        "skill": "habit-tracker",
+        "skill": "SKILL.md",
         "project": null,
         "harnesses": [
           {
@@ -2706,7 +2706,7 @@
     },
     "plan": {
       "choices": {
-        "skill": "habit-tracker",
+        "skill": "SKILL.md",
         "project": null,
         "harnesses": [
           {

@@ -63,6 +63,9 @@ impl Iskillo {
     pub fn check_source(&self, link: &str) -> Result<SafetyCheck, CheckError> {
         let link = GitHubLink::parse(link)?;
         let fetched = fetch::fetch(self.environment.sources.as_ref(), &link)?;
+        // Before anything is read for the scan: what's installed has these.
+        let hashes = crate::folders::tree_hashes(&fetched.root)
+            .map_err(|e| CheckError::Io(e.to_string()))?;
         let tree = Tree::read(&fetched.root).map_err(|e| CheckError::Io(e.to_string()))?;
         let inventory = inventory::inventory(&tree);
         let license_file = license_file(&tree);
@@ -96,7 +99,7 @@ impl Iskillo {
             signals,
         };
         Ok(SafetyCheck {
-            copy: CheckedCopy::new(fetched, report.clone()),
+            copy: CheckedCopy::new(fetched, hashes, report.clone()),
             report,
         })
     }

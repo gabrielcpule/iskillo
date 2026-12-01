@@ -12,7 +12,7 @@ export interface HarnessChoice {
 
 /** What the user picked in the Install dialog. */
 export interface InstallChoices {
-  /** Which skill in the checked copy; null when it has one. */
+  /** Which skill in the checked copy, by its SKILL.md's path; null when it has one. */
   skill: string | null;
   /** null for Everywhere, or the project's folder. */
   project: string | null;
@@ -93,6 +93,9 @@ export type InstallFailure =
   | { kind: "plugin-not-yet"; plugin: string }
   | { kind: "no-skill" }
   | { kind: "choose-a-skill"; skills: string[] }
+  | { kind: "nested-skills"; skill: string; nested: string[] }
+  | { kind: "copy-changed" }
+  | { kind: "same-file-everywhere"; harness: HarnessId; file: string }
   | { kind: "nothing-picked" }
   | { kind: "sharing-not-possible"; harness: HarnessId; sharing: Sharing }
   | { kind: "other"; message: string }

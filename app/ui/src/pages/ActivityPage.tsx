@@ -51,7 +51,7 @@ function Entry({ entry }: { entry: ActivityEntry }) {
   const [refused, setRefused] = useState<string | null>(null);
   const undoneRef = useRef<HTMLSpanElement>(null);
   const focusUndone = useRef(false);
-  const what = entryWords(entry.steps);
+  const what = entry.unfinished && !entry.undoneAt ? copy.change.installUnfinished(entry.steps[0]?.change.item ?? "") : entryWords(entry.steps);
   const now = new Date();
 
   // After Undo, the button is replaced by "Undone at …": focus moves there.

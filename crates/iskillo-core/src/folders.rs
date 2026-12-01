@@ -9,10 +9,11 @@
 //! Trees API) gives the folder: the same hash `npx skills` records as
 //! `skillFolderHash` in its lock (ADR 0001). The copy is checked against it
 //! before and after copying, and Undo removes a folder only while it still
-//! has it.
+//! has it and holds nothing else (a link or an empty folder isn't hashed).
 
 use crate::plan::FolderWrite;
 use crate::writes::WriteError;
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -22,9 +23,19 @@ use std::path::{Path, PathBuf};
 /// executable (mode 100755) when any execute bit is set; on Windows, which
 /// has none, every file is 100644.
 pub(crate) fn tree_hash(folder: &Path) -> io::Result<String> {
-    tree_object(folder)?
+    tree_object(folder, "", &mut |_, _| {})?
         .map(|sha| hex(&sha))
         .ok_or_else(|| io::Error::other("the folder has no files"))
+}
+
+/// The git tree hash of `folder` and of every folder inside it, by path from
+/// `folder` with `/` separators (`""` for `folder` itself).
+pub(crate) fn tree_hashes(folder: &Path) -> io::Result<BTreeMap<String, String>> {
+    let mut hashes = BTreeMap::new();
+    tree_object(folder, "", &mut |path, sha| {
+        hashes.insert(path.to_owned(), hex(sha));
+    })?;
+    Ok(hashes)
 }
 
 /// One entry of a git tree object.
@@ -37,7 +48,12 @@ struct TreeEntry {
 }
 
 /// The tree object's SHA-1 for `folder`, or `None` when it holds no files.
-fn tree_object(folder: &Path) -> io::Result<Option<[u8; 20]>> {
+/// `found` hears of it and of every folder inside it, by path.
+fn tree_object(
+    folder: &Path,
+    path: &str,
+    found: &mut dyn FnMut(&str, &[u8; 20]),
+) -> io::Result<Option<[u8; 20]>> {
     let mut entries: Vec<TreeEntry> = Vec::new();
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
@@ -48,7 +64,11 @@ fn tree_object(folder: &Path) -> io::Result<Option<[u8; 20]>> {
             .into_owned()
             .into_bytes();
         if kind.is_dir() {
-            if let Some(sha) = tree_object(&entry.path())? {
+            let inner = match path {
+                "" => String::from_utf8_lossy(&name).into_owned(),
+                _ => format!("{path}/{}", String::from_utf8_lossy(&name)),
+            };
+            if let Some(sha) = tree_object(&entry.path(), &inner, found)? {
                 let mut key = name.clone();
                 key.push(b'/');
                 entries.push(TreeEntry {
@@ -89,7 +109,68 @@ fn tree_object(folder: &Path) -> io::Result<Option<[u8; 20]>> {
         body.push(0);
         body.extend_from_slice(sha);
     }
-    Ok(Some(object_sha("tree", &body)))
+    let sha = object_sha("tree", &body);
+    found(path, &sha);
+    Ok(Some(sha))
+}
+
+/// Whether everything in `folder` is part of its tree hash: plain files, and
+/// folders that hold some. A link, or an empty folder, isn't: git doesn't
+/// record an empty folder, and a checked copy has no links. Removing a
+/// folder by its hash would take those with it unseen.
+fn is_all_hashed(folder: &Path) -> io::Result<bool> {
+    let mut empty = true;
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        empty = false;
+        let path = entry.path();
+        // Junctions aren't symlinks to the file type on Windows.
+        let plain = if is_link(&path) {
+            false
+        } else if entry.file_type()?.is_dir() {
+            is_all_hashed(&path)?
+        } else {
+            entry.file_type()?.is_file()
+        };
+        if !plain {
+            return Ok(false);
+        }
+    }
+    Ok(!empty)
+}
+
+/// Whether `folder` is still exactly what was added with git tree hash
+/// `hash`.
+fn is_unchanged(folder: &Path, hash: &str) -> bool {
+    !is_link(folder)
+        && folder.is_dir()
+        && tree_hash(folder).is_ok_and(|now| now == hash)
+        && is_all_hashed(folder).unwrap_or(false)
+}
+
+/// The `SKILL.md` files inside `folder` other than its own, by path from it.
+/// Any case, as some file systems ignore it.
+pub(crate) fn nested_skills(folder: &Path) -> io::Result<Vec<String>> {
+    fn walk(folder: &Path, path: &str, out: &mut Vec<String>) -> io::Result<()> {
+        for entry in fs::read_dir(folder)? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let inner = match path {
+                "" => name.clone(),
+                _ => format!("{path}/{name}"),
+            };
+            if entry.file_type()?.is_dir() {
+                walk(&entry.path(), &inner, out)?;
+            } else if name.eq_ignore_ascii_case("SKILL.md") && inner != "SKILL.md" {
+                out.push(inner);
+            }
+        }
+        Ok(())
+    }
+    let mut out = Vec::new();
+    walk(folder, "", &mut out)?;
+    out.sort();
+    Ok(out)
 }
 
 fn object_sha(kind: &str, body: &[u8]) -> [u8; 20] {
@@ -139,35 +220,74 @@ fn is_link(path: &Path) -> bool {
 }
 
 /// The path `path` will really have once it exists: the real path of its
-/// nearest existing folder, with the rest added. Codex keys its switches by
-/// real paths, so a switch for a folder about to be made is keyed by this.
+/// nearest existing folder, with the rest added. A link whose folder is gone
+/// counts as the folder it points to. Codex keys its switches by real paths,
+/// so a switch for a folder about to be made is keyed by this.
 pub(crate) fn real_path_to_be(path: &Path) -> PathBuf {
-    let mut rest = Vec::new();
-    let mut at = path;
-    loop {
-        if let Ok(real) = dunce::canonicalize(at) {
-            return rest.iter().rev().fold(real, |p, part| p.join(part));
-        }
-        match (at.parent(), at.file_name()) {
-            (Some(parent), Some(name)) => {
-                rest.push(name.to_owned());
-                at = parent;
+    /// Links followed before giving up on a loop of them.
+    const MAX_LINKS: usize = 40;
+    let mut path = path.to_path_buf();
+    for _ in 0..MAX_LINKS {
+        let mut rest = Vec::new();
+        let mut at = path.as_path();
+        let link = loop {
+            if let Ok(real) = dunce::canonicalize(at) {
+                return rest
+                    .iter()
+                    .rev()
+                    .fold(real, |p: PathBuf, part: &std::ffi::OsString| p.join(part));
             }
-            _ => return path.to_path_buf(),
+            if is_link(at) {
+                break at;
+            }
+            match (at.parent(), at.file_name()) {
+                (Some(parent), Some(name)) => {
+                    rest.push(name.to_owned());
+                    at = parent;
+                }
+                _ => return path,
+            }
+        };
+        let (Ok(target), Some(parent)) = (fs::read_link(link), link.parent()) else {
+            return path;
+        };
+        let real_parent = dunce::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+        let target = without_dots(&real_parent.join(dunce::simplified(&target)));
+        path = rest.iter().rev().fold(target, |p, part| p.join(part));
+    }
+    path
+}
+
+/// `path` with `.` and `..` taken out, without touching the disk.
+fn without_dots(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
         }
     }
+    out
+}
+
+/// Whether `a` and `b` are, or will be, the same place on disk.
+pub(crate) fn same_place(a: &Path, b: &Path) -> bool {
+    real_path_to_be(a) == real_path_to_be(b)
 }
 
 /// Whether `write` can be done now: what it adds isn't there yet, and what
 /// it removes is still exactly what was added.
 pub(crate) fn still_possible(write: &FolderWrite) -> bool {
     match write {
-        FolderWrite::AddFolder { at, .. } | FolderWrite::AddLink { at, .. } => !exists(&at.path),
-        FolderWrite::RemoveFolder { at, hash } => {
-            !is_link(&at.path)
-                && at.path.is_dir()
-                && tree_hash(&at.path).is_ok_and(|now| now == *hash)
-        }
+        FolderWrite::AddFolder { at, .. } => !exists(&at.path),
+        // Where the link's own folder is (now) the target's, the target
+        // itself would be in the way.
+        FolderWrite::AddLink { at, target } => !exists(&at.path) && !same_place(&at.path, target),
+        FolderWrite::RemoveFolder { at, hash } => is_unchanged(&at.path, hash),
         FolderWrite::RemoveLink { at, target } => is_link_to(&at.path, target),
     }
 }
@@ -205,9 +325,10 @@ pub(crate) fn perform(write: &FolderWrite) -> Result<Done, WriteError> {
             }
             let parent = at.path.parent().ok_or_else(|| io(no_parent()))?;
             fs::create_dir_all(parent).map_err(io)?;
+            // Put together beside the Skills folder, where no Harness looks.
             let temp = tempfile::Builder::new()
                 .prefix(".iskillo-")
-                .tempdir_in(parent)
+                .tempdir_in(beside(parent))
                 .map_err(io)?;
             copy_plain(from, temp.path()).map_err(io)?;
             if tree_hash(temp.path()).map_err(io)? != *hash {
@@ -226,15 +347,22 @@ pub(crate) fn perform(write: &FolderWrite) -> Result<Done, WriteError> {
             make_link(&at.path, target).map_err(io)?;
             Ok(Done::Linked(at.path.clone()))
         }
-        FolderWrite::RemoveFolder { at, .. } => {
+        FolderWrite::RemoveFolder { at, hash } => {
             let parent = at.path.parent().ok_or_else(|| io(no_parent()))?;
             let aside = tempfile::Builder::new()
                 .prefix(".iskillo-removing-")
-                .tempdir_in(parent)
+                .tempdir_in(beside(parent))
                 .map_err(io)?
                 .keep();
             fs::remove_dir(&aside).map_err(io)?;
             fs::rename(&at.path, &aside).map_err(io)?;
+            // Checked again now that nothing reaches it by its path.
+            if !is_unchanged(&aside, hash) {
+                let _ = fs::rename(&aside, &at.path);
+                return Err(WriteError::ChangedSince {
+                    file: at.shown.clone(),
+                });
+            }
             Ok(Done::MovedAside {
                 from: at.path.clone(),
                 aside,
@@ -276,6 +404,25 @@ pub(crate) fn finish(done: Done) {
     }
 }
 
+/// The folder that holds `folder` (really, following links), for putting
+/// things together where no Harness looks, or `folder` itself when renaming
+/// from there couldn't work because it's another file system.
+fn beside(folder: &Path) -> PathBuf {
+    let real = dunce::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
+    let Some(up) = real.parent() else {
+        return real;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let device = |path: &Path| fs::metadata(path).map(|m| m.dev()).ok();
+        if device(up) != device(&real) {
+            return real.clone();
+        }
+    }
+    up.to_path_buf()
+}
+
 fn no_parent() -> io::Error {
     io::Error::other("no parent folder")
 }
@@ -290,6 +437,8 @@ fn copy_plain(from: &Path, into: &Path) -> io::Result<()> {
         if kind.is_dir() {
             fs::create_dir(&target)?;
             copy_plain(&entry.path(), &target)?;
+            // Empty folders aren't part of what was checked (or of git).
+            let _ = fs::remove_dir(&target);
         } else if kind.is_file() {
             fs::copy(entry.path(), &target)?;
             #[cfg(unix)]

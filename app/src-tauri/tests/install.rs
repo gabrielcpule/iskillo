@@ -157,7 +157,11 @@ fn an_outside_edit_reaches_the_ui_as_changed_outside_naming_the_ai_tool() {
 #[test]
 fn refusals_reach_the_ui_as_kinds_it_can_word() {
     let (clean, plugin) = (FakeRepo::known_clean(), FakeRepo::known_risky());
-    let app = app_serving(&[clean.clone(), plugin.clone()]);
+    let nested = FakeRepo::new("acme", "bundle")
+        .file("SKILL.md", "---\nname: bundle\n---\n")
+        .file("skills/hidden/SKILL.md", "---\nname: hidden\n---\n");
+    let plain = FakeRepo::new("acme", "plain").file("SKILL.md", "---\nname: plain\n---\n");
+    let app = app_serving(&[clean.clone(), plugin.clone(), nested.clone(), plain.clone()]);
     let clean_id = app.checks.run(&app.iskillo, &clean.link()).unwrap().id;
     let plugin_id = app.checks.run(&app.iskillo, &plugin.link()).unwrap().id;
     app.home
@@ -183,4 +187,35 @@ fn refusals_reach_the_ui_as_kinds_it_can_word() {
         failure(&plugin_id),
         json!({ "kind": "plugin-not-yet", "plugin": "deploy-helper" })
     );
+
+    let nested_id = app.checks.run(&app.iskillo, &nested.link()).unwrap().id;
+    let refused = |id: &str, choices: &InstallChoices| {
+        let plan = install::plan_install(&app.iskillo, &app.checks, id, choices);
+        serde_json::to_value(plan.unwrap_err()).unwrap()
+    };
+    let top = InstallChoices {
+        skill: Some("SKILL.md".into()),
+        ..on()
+    };
+    assert_eq!(
+        refused(&nested_id, &top),
+        json!({ "kind": "nested-skills", "skill": "bundle", "nested": ["skills/hidden/SKILL.md"] })
+    );
+
+    let plain_id = app.checks.run(&app.iskillo, &plain.link()).unwrap().id;
+    let home_shared = InstallChoices {
+        project: Some(app.home.path().to_path_buf()),
+        harnesses: Some(vec![iskillo_core::HarnessChoice {
+            harness: iskillo_core::Harness::ClaudeCode,
+            sharing: Some(iskillo_core::Sharing::SharedViaGit),
+        }]),
+        ..on()
+    };
+    let same = refused(&plain_id, &home_shared);
+    assert_eq!(same["kind"], "same-file-everywhere");
+    assert_eq!(same["harness"], "claude");
+
+    let copy = app.checks.copy(&plain_id).unwrap();
+    std::fs::write(copy.path().join("SKILL.md"), "changed").unwrap();
+    assert_eq!(refused(&plain_id, &on()), json!({ "kind": "copy-changed" }));
 }

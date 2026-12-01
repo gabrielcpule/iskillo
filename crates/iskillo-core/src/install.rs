@@ -25,7 +25,7 @@ use crate::clock;
 use crate::config_doc::Format;
 use crate::detect::{description, join};
 use crate::folders;
-use crate::inventory::{HarnessEntry, Item, ItemKind, Placement, Scope, State};
+use crate::inventory::{HarnessEntry, Item, ItemKind, Placement, Scope, State, folder};
 use crate::library::{self, LockWrite};
 use crate::opencode;
 use crate::plan::{Change, FileWrite, FolderWrite, Plan, Sharing, Step};
@@ -41,8 +41,8 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct InstallChoices {
-    /// Which Skill in the checked copy, by its name. `None` when it has just
-    /// one.
+    /// Which Skill in the checked copy, by its `SKILL.md`'s path in it (or
+    /// its name, when no other has it). `None` when it has just one.
     pub skill: Option<String>,
     /// Where: `None` for Everywhere, or the Project's folder.
     pub project: Option<PathBuf>,
@@ -157,6 +157,19 @@ pub enum InstallError {
     UnknownSkill(String),
     #[error("{0:?} can't be used as a folder name")]
     UnsafeName(String),
+    #[error(
+        "{skill}'s folder also holds other skills ({}). Codex would load those even while {skill} is off, so iskillo can't install it yet",
+        .nested.join(", ")
+    )]
+    NestedSkills { skill: String, nested: Vec<String> },
+    #[error(
+        "the files changed since they were checked, so nothing was installed. Check the link again"
+    )]
+    CopyChanged,
+    #[error(
+        "this project's settings file is the one used everywhere ({file}), so {harness} can't keep the skill to this project with it"
+    )]
+    SameFileEverywhere { harness: Harness, file: String },
     #[error("{name} is already in your library ({}); replacing it isn't possible yet", .folder.shown)]
     AlreadyInLibrary { name: String, folder: ShownPath },
     #[error("{harness} already has something called {name} ({}), so nothing was installed", .at.shown)]
@@ -246,12 +259,40 @@ impl Iskillo {
             });
         }
         let skill = pick_skill(&report.inventory.skills, choices.skill.as_deref())?;
+        let inside = skill.path.rsplit_once('/').map_or("", |(folder, _)| folder);
         let from = skill_folder(copy.path(), &skill.path);
-        let name = folder_name(&skill.name, &from)?;
-        let hash = folders::tree_hash(&from).map_err(|e| InstallError::Unreadable {
+        let source = &report.source;
+        let unreadable_copy = |e: std::io::Error| InstallError::Unreadable {
             file: skill.path.clone(),
             reason: e.to_string(),
-        })?;
+        };
+        // What was checked, not what's there now (ADR 0005).
+        let hash = copy
+            .hash_of(inside)
+            .ok_or(InstallError::CopyChanged)?
+            .to_owned();
+        if folders::tree_hash(&from).map_err(unreadable_copy)? != hash {
+            return Err(InstallError::CopyChanged);
+        }
+        // Read as the inventory will read it once it's installed.
+        let written_name = folder::skill_md(&from).and_then(|skill| skill.name);
+        let came_in = [
+            inside,
+            source.subfolder.as_deref().unwrap_or(""),
+            &source.repository,
+        ]
+        .into_iter()
+        .find_map(|path| path.rsplit('/').next().filter(|last| !last.is_empty()))
+        .unwrap_or_default();
+        let name = folder_name(written_name.as_deref(), came_in)?;
+        let display = written_name.unwrap_or_else(|| name.clone());
+        let nested = folders::nested_skills(&from).map_err(unreadable_copy)?;
+        if !nested.is_empty() {
+            return Err(InstallError::NestedSkills {
+                skill: display,
+                nested,
+            });
+        }
 
         let home = self.home().to_path_buf();
         let library = self.shown(join(&join(&home, library::FOLDER), &name));
@@ -277,12 +318,11 @@ impl Iskillo {
         let kept_off_for_risk = choices.turn_on && high_risk && !choices.risk_acknowledged;
         let turn_on = choices.turn_on && !kept_off_for_risk;
 
-        let source = &report.source;
         let item_id = format!("npx-skills:{}/{name}", source.repository);
         let item = Item {
             id: item_id.clone(),
             kind: ItemKind::Skill,
-            name: skill.name.clone(),
+            name: display.clone(),
             description: skill.description.clone(),
             category: None,
             // Codex keys switches by the real path, which this will have.
@@ -301,7 +341,7 @@ impl Iskillo {
             project: None,
         };
 
-        let mut planned = Planned::new(skill.name.clone());
+        let mut planned = Planned::new(display.clone());
         planned.folders.push(FolderWrite::AddFolder {
             at: library.clone(),
             from: from.clone(),
@@ -310,7 +350,7 @@ impl Iskillo {
         planned.step(
             None,
             Change::AddToLibrary {
-                item: skill.name.clone(),
+                item: display.clone(),
             },
             library.clone(),
             None,
@@ -349,7 +389,7 @@ impl Iskillo {
         planned.write(
             None,
             Change::AddToLibrary {
-                item: skill.name.clone(),
+                item: display.clone(),
             },
             None,
             lock.into_file_write(),
@@ -367,7 +407,7 @@ impl Iskillo {
         };
         let mut targets = Vec::new();
         for &harness in &on_machine {
-            let native = reads_library(harness);
+            let native = self.reads_library(harness);
             let choice = ticked(harness);
             let mut notes = Vec::new();
             match (choice, &project) {
@@ -406,7 +446,7 @@ impl Iskillo {
             if !native && choice.is_none() {
                 continue; // Claude Code without a link never sees it.
             }
-            if harness == Harness::ClaudeCode {
+            if !native {
                 let link = self.shown(join(
                     &join(&home, description(harness).skill_folders[0]),
                     &name,
@@ -425,7 +465,7 @@ impl Iskillo {
                 planned.step(
                     Some(harness),
                     Change::Link {
-                        item: skill.name.clone(),
+                        item: display.clone(),
                     },
                     link,
                     None,
@@ -440,7 +480,7 @@ impl Iskillo {
                 (Some(_), Some(_)) => harness == Harness::Codex && turn_on,
             };
             let global = match harness {
-                Harness::ClaudeCode => self.claude_code_switch(&item, everywhere_on)?,
+                Harness::ClaudeCode => self.claude_everywhere(&item, &name, everywhere_on)?,
                 Harness::Codex => self.codex_switch(&item, everywhere_on, None)?,
                 Harness::OpenCode => self.opencode_switch(&entry, everywhere_on)?,
             };
@@ -455,7 +495,7 @@ impl Iskillo {
             match harness {
                 Harness::ClaudeCode => {
                     let sharing = choice.sharing.unwrap_or(Sharing::JustMe);
-                    for edited in self.claude_project_on(&item, &project.path, sharing)? {
+                    for edited in self.claude_project_on(&item, &name, &project.path, sharing)? {
                         planned.edited(harness, true, Some(project.clone()), edited);
                     }
                 }
@@ -478,17 +518,17 @@ impl Iskillo {
             .map(|step| step.file.path.clone())
             .collect::<std::collections::BTreeSet<_>>()
             .len();
-        let mut plan = planned.finish();
-        plan.summary = summary(&skill.name, &outcome);
+        let mut plan = planned.finish()?;
+        plan.summary = summary(&display, &outcome);
         Ok(InstallPlan {
             choices: InstallChoices {
-                skill: Some(skill.name.clone()),
+                skill: Some(skill.path.clone()),
                 project: project.as_ref().map(|p| p.path.clone()),
                 harnesses: Some(picked),
                 turn_on,
                 risk_acknowledged: choices.risk_acknowledged,
             },
-            skill: skill.name.clone(),
+            skill: display,
             item_id,
             targets,
             outcome,
@@ -498,12 +538,48 @@ impl Iskillo {
         })
     }
 
+    /// Whether `harness` reads the Library folder itself: Codex and OpenCode
+    /// always, Claude Code when its own Skills folder is (linked to) the
+    /// Library.
+    fn reads_library(&self, harness: Harness) -> bool {
+        let library = join(self.home(), library::FOLDER);
+        let own = description(harness).skill_folders;
+        own.contains(&library::FOLDER)
+            || own
+                .iter()
+                .any(|rel| folders::same_place(&join(self.home(), rel), &library))
+    }
+
+    /// Claude Code's Everywhere switch, off under every name it may know the
+    /// Skill by (see [`claude_names`]).
+    fn claude_everywhere(
+        &self,
+        item: &Item,
+        folder: &str,
+        on: bool,
+    ) -> Result<Edited, InstallError> {
+        let mut edited = self.claude_code_switch(item, on)?;
+        if !on {
+            let unreadable = unreadable(&edited.file);
+            for name in claude_names(item, folder) {
+                let path = vec!["skillOverrides".to_owned(), name.to_owned()];
+                let edits = edited
+                    .doc
+                    .set(&path, Some(Value::from("off")))
+                    .map_err(&unreadable)?;
+                edited.edits.extend(edits);
+            }
+        }
+        Ok(edited)
+    }
+
     /// `"on"` for the Skill in the Project's Just-me or shared Claude Code
     /// settings (it's off Everywhere). Shared, the Just-me file's own value
     /// for it is removed too, since it would win.
     fn claude_project_on(
         &self,
         item: &Item,
+        folder: &str,
         project: &Path,
         sharing: Sharing,
     ) -> Result<Vec<Edited>, InstallError> {
@@ -512,12 +588,16 @@ impl Iskillo {
             Sharing::SharedViaGit => self.claude_shared_file(project),
         };
         let mut edited = Edited::open(file, Format::Json, Some(sharing))?;
-        let path = vec!["skillOverrides".to_owned(), item.name.clone()];
-        let edits = edited
-            .doc
-            .set(&path, Some(Value::from("on")))
-            .map_err(unreadable(&edited.file))?;
-        edited.edits.extend(edits);
+        let unreadable = unreadable(&edited.file);
+        let names = claude_names(item, folder);
+        for name in &names {
+            let path = vec!["skillOverrides".to_owned(), (*name).to_owned()];
+            let edits = edited
+                .doc
+                .set(&path, Some(Value::from("on")))
+                .map_err(&unreadable)?;
+            edited.edits.extend(edits);
+        }
         let mut files = vec![edited];
         if sharing == Sharing::SharedViaGit {
             let mut local = Edited::open(
@@ -525,7 +605,8 @@ impl Iskillo {
                 Format::Json,
                 Some(Sharing::JustMe),
             )?;
-            remove_overrides(&mut local, std::slice::from_ref(&item.name))?;
+            let names: Vec<String> = names.into_iter().map(str::to_owned).collect();
+            remove_overrides(&mut local, &names)?;
             files.push(local);
         }
         Ok(files)
@@ -638,22 +719,61 @@ impl Planned {
         });
     }
 
-    fn finish(mut self) -> Plan {
+    /// The plan, unless two of its writes land in one file: a Project's
+    /// settings file can be the one used everywhere (a Project that is the
+    /// home folder, or whose `.claude` is linked there).
+    fn finish(mut self) -> Result<Plan, InstallError> {
+        let files = &self.plan.files;
+        for (n, write) in files.iter().enumerate() {
+            let same = |other: &FileWrite| folders::same_place(&other.file.path, &write.file.path);
+            if files[..n].iter().any(same) {
+                return Err(InstallError::SameFileEverywhere {
+                    harness: self
+                        .plan
+                        .harness_of(&write.file.shown)
+                        .unwrap_or(Harness::ClaudeCode),
+                    file: write.file.shown.clone(),
+                });
+            }
+        }
         self.plan.folders = self.folders;
-        self.plan
+        Ok(self.plan)
     }
 }
 
-/// The Skill to install: the one named `asked`, or the only one.
+/// The names Claude Code may look the Skill up by in `skillOverrides`, each
+/// once. Its docs say "skill name", and that SKILL.md's `name` replaces the
+/// folder's; Claude Code 2.1.332 itself looks up the folder's name (and only
+/// displays SKILL.md's). So a setting goes under both where they differ.
+fn claude_names<'a>(item: &'a Item, folder: &'a str) -> Vec<&'a str> {
+    let mut names = vec![item.name.as_str()];
+    if folder != item.name {
+        names.push(folder);
+    }
+    names
+}
+
+/// The Skill to install: the one at path `asked`, the only one named `asked`,
+/// or the only one.
 fn pick_skill<'a>(
     skills: &'a [SkillEntry],
     asked: Option<&str>,
 ) -> Result<&'a SkillEntry, InstallError> {
     match asked {
-        Some(name) => skills
-            .iter()
-            .find(|skill| skill.name == name)
-            .ok_or_else(|| InstallError::UnknownSkill(name.to_owned())),
+        Some(asked) => {
+            if let Some(skill) = skills.iter().find(|skill| skill.path == asked) {
+                return Ok(skill);
+            }
+            let named: Vec<&SkillEntry> =
+                skills.iter().filter(|skill| skill.name == asked).collect();
+            match named.as_slice() {
+                [] => Err(InstallError::UnknownSkill(asked.to_owned())),
+                [only] => Ok(only),
+                several => Err(InstallError::ChooseASkill {
+                    skills: several.iter().map(|s| s.path.clone()).collect(),
+                }),
+            }
+        }
         None => match skills {
             [] => Err(InstallError::NoSkill),
             [only] => Ok(only),
@@ -673,8 +793,18 @@ fn skill_folder(copy: &Path, skill_md: &str) -> PathBuf {
 }
 
 /// The Skill's folder name in the Library: its `SKILL.md` name, or the name
-/// of the folder it came in, whichever is a plain, safe folder name.
-fn folder_name(name: &str, from: &Path) -> Result<String, InstallError> {
+/// of the folder it came in (the linked folder's or the repository's, for a
+/// Skill at the top), whichever is a plain folder name on every platform.
+fn folder_name(name: Option<&str>, came_in: &str) -> Result<String, InstallError> {
+    const WINDOWS_DEVICES: [&str; 4] = ["con", "prn", "aux", "nul"];
+    let windows_device = |name: &str| {
+        let stem = name.split('.').next().unwrap_or(name).to_ascii_lowercase();
+        let numbered = |kind: &str| {
+            stem.strip_prefix(kind)
+                .is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit())
+        };
+        WINDOWS_DEVICES.contains(&stem.as_str()) || numbered("com") || numbered("lpt")
+    };
     let safe = |name: &str| {
         !name.is_empty()
             && name.len() <= 100
@@ -685,21 +815,15 @@ fn folder_name(name: &str, from: &Path) -> Result<String, InstallError> {
             && name
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+            && !name.ends_with('.')
+            && !windows_device(name)
     };
-    if safe(name) {
-        return Ok(name.to_owned());
-    }
-    match from.file_name().map(|f| f.to_string_lossy().into_owned()) {
-        Some(folder) if safe(&folder) => Ok(folder),
-        _ => Err(InstallError::UnsafeName(name.to_owned())),
-    }
-}
-
-/// Whether `harness` reads the Library folder itself.
-fn reads_library(harness: Harness) -> bool {
-    description(harness)
-        .skill_folders
-        .contains(&library::FOLDER)
+    [name, Some(came_in)]
+        .into_iter()
+        .flatten()
+        .find(|name| safe(name))
+        .map(str::to_owned)
+        .ok_or_else(|| InstallError::UnsafeName(name.unwrap_or(came_in).to_owned()))
 }
 
 fn default_sharing(harness: Harness) -> Option<Sharing> {

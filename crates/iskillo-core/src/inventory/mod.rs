@@ -16,7 +16,7 @@
 
 pub(crate) mod claude_code;
 pub(crate) mod codex;
-mod folder;
+pub(crate) mod folder;
 mod opencode;
 pub(crate) mod project;
 mod sources;

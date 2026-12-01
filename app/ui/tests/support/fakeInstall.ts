@@ -23,6 +23,10 @@ const PLANS = load("install-plans") as { repo: string; sent: unknown; plan: { ch
 export type InstallFake = {
   /** plan_install rejects with this failure (such as { kind: "unknown-check" }). */
   planFailure?: Record<string, unknown>;
+  /** The skills the clean check lists, instead of its own one. */
+  skills?: { name: string; description: string | null; path: string }[];
+  /** Activity entries already there. */
+  activity?: { id: number; undoneAt: string | null; itemId: string; [k: string]: unknown }[];
   /** install rejects with this failure. */
   installFailure?: Record<string, unknown>;
 };
@@ -55,7 +59,7 @@ export async function fakeInstall(page: Page, fake: InstallFake = {}) {
       const state = {
         repo: "",
         inventory: structuredClone(inventory) as { skills: { id: string; items: { id: string }[]; counts: unknown[] }[] },
-        entries: [] as { id: number; undoneAt: string | null; itemId: string; [k: string]: unknown }[],
+        entries: (fake.activity ?? []) as { id: number; undoneAt: string | null; itemId: string; [k: string]: unknown }[],
       };
       w.isTauri = true;
       w.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => undefined };
@@ -69,7 +73,9 @@ export async function fakeInstall(page: Page, fake: InstallFake = {}) {
             const answer = checks[String(args.link)];
             if (!answer) return Promise.reject({ kind: "network", message: "no fake answer" });
             state.repo = answer.repo;
-            return Promise.resolve(structuredClone(answer.fixture.result));
+            const result = structuredClone(answer.fixture.result) as unknown as { report: { inventory: { skills: unknown[] } } };
+            if (fake.skills) result.report.inventory.skills = fake.skills;
+            return Promise.resolve(result);
           }
           if (cmd === "explain_harness") return Promise.resolve("claude");
           if (cmd === "explain_check") return new Promise(() => {});
@@ -82,6 +88,9 @@ export async function fakeInstall(page: Page, fake: InstallFake = {}) {
           if (cmd === "plan_install") {
             if (state.repo === "plugin") return Promise.reject({ kind: "plugin-not-yet", plugin: "deploy-helper" });
             if (fake.planFailure) return Promise.reject(fake.planFailure);
+            if (fake.skills && fake.skills.length > 1 && !fake.skills.some((s) => s.path === (args.choices as { skill: string | null }).skill)) {
+              return Promise.reject({ kind: "choose-a-skill", skills: fake.skills.map((s) => s.name) });
+            }
             if ((args.choices as Choices).harnesses?.length === 0) return Promise.reject({ kind: "nothing-picked" });
             const plan = byKey.get(key(state.repo, args.choices as Choices));
             if (!plan) return Promise.reject({ kind: "other", message: `no fake plan for ${key(state.repo, args.choices as Choices)}` });
