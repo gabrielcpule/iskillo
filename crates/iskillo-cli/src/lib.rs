@@ -6,6 +6,7 @@
 
 mod activity;
 mod list;
+mod mcp;
 mod projects;
 mod render;
 mod tools;
@@ -47,6 +48,10 @@ enum Command {
         /// which settings are the project's own.
         #[arg(long, value_name = "PATH")]
         project: Option<PathBuf>,
+        /// List MCP servers instead of skills: how each runs (secret values
+        /// hidden) and whether it's on in each AI tool.
+        #[arg(long)]
+        mcp: bool,
     },
     /// List your projects: the folders Claude Code, Codex and OpenCode were
     /// used in, plus the ones you added, most recent first. Reads only.
@@ -80,7 +85,8 @@ enum Command {
 
 #[derive(clap::Args)]
 struct Turn {
-    /// The skill's name, as `iskillo list` shows it.
+    /// The skill's name, as `iskillo list` shows it (with --mcp, the MCP
+    /// server's, as `iskillo list --mcp` shows it).
     skill: String,
     /// The AI tool to change.
     #[arg(long, value_enum, default_value = "claude")]
@@ -94,6 +100,10 @@ struct Turn {
     /// it through git.
     #[arg(long, requires = "project")]
     shared: bool,
+    /// Turn an MCP server on or off instead of a skill, by its name in
+    /// `iskillo list --mcp`.
+    #[arg(long)]
+    mcp: bool,
     /// Show what would change, and change nothing.
     #[arg(long)]
     dry_run: bool,
@@ -183,9 +193,21 @@ where
             };
             finish(written, err)
         }
-        Command::List { json, project } => {
+        Command::List { json, project, mcp } => {
             let inventory = iskillo.inventory(scope_of(project.as_deref()));
-            let written = if json {
+            let written = if mcp && json {
+                let servers = serde_json::json!({
+                    "scope": inventory.scope,
+                    "harnesses": inventory.harnesses,
+                    "mcpServers": inventory.mcp_servers,
+                    "problems": inventory.problems,
+                });
+                serde_json::to_string_pretty(&servers)
+                    .map_err(std::io::Error::other)
+                    .and_then(|text| writeln!(out, "{text}"))
+            } else if mcp {
+                mcp::render(out, &inventory)
+            } else if json {
                 serde_json::to_string_pretty(&inventory)
                     .map_err(std::io::Error::other)
                     .and_then(|text| writeln!(out, "{text}"))
@@ -242,6 +264,23 @@ fn turn_skill(
     err: &mut dyn Write,
 ) -> i32 {
     let scope = scope_of(turn.project.as_deref());
+    if turn.mcp {
+        let planned = if turn.shared {
+            iskillo.plan_mcp_turn_as(
+                &turn.skill,
+                turn.tool.into(),
+                scope,
+                on,
+                Sharing::SharedViaGit,
+            )
+        } else {
+            iskillo.plan_mcp_turn(&turn.skill, turn.tool.into(), scope, on)
+        };
+        return match planned {
+            Ok(plan) => apply_turn(iskillo, &plan, turn.dry_run, out, err),
+            Err(e) => fail(err, e),
+        };
+    }
     let planned = if turn.shared {
         iskillo.plan_turn_as(
             &turn.skill,
@@ -257,10 +296,21 @@ fn turn_skill(
         Ok(plan) => plan,
         Err(e) => return fail(err, e),
     };
-    if turn.dry_run {
-        return finish(activity::plan(out, &plan), err);
+    apply_turn(iskillo, &plan, turn.dry_run, out, err)
+}
+
+/// Applies exactly `plan` (or only prints it, with `dry_run`).
+fn apply_turn(
+    iskillo: &Iskillo,
+    plan: &iskillo_core::Plan,
+    dry_run: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    if dry_run {
+        return finish(activity::plan(out, plan), err);
     }
-    match iskillo.apply(&plan) {
+    match iskillo.apply(plan) {
         Ok(entry) => finish(activity::applied(out, &entry), err),
         Err(e) => fail(err, e),
     }

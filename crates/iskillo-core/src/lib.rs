@@ -22,6 +22,7 @@ mod http;
 mod install;
 pub mod inventory;
 mod library;
+pub mod mcp;
 mod opencode;
 mod plan;
 mod process_runner;
@@ -119,13 +120,23 @@ impl Iskillo {
     /// Orchestra, plain folders and Plugins, with every path each Harness
     /// sees a Skill through. Reads only; changes nothing, not even the lock.
     pub fn inventory(&self, scope: Scope) -> Inventory {
-        inventory::build(
+        let mut inventory = inventory::build(
             &inventory::Paths {
                 home: &self.environment.home,
                 xdg_state_home: self.environment.xdg_state_home.as_deref(),
             },
             scope,
-        )
+        );
+        inventory.mcp_servers = mcp::build(
+            &mcp::Paths {
+                home: &self.environment.home,
+                claude_code_system: &self.environment.claude_code_system,
+            },
+            &inventory.harnesses,
+            &inventory.scope,
+            &mut inventory.problems,
+        );
+        inventory
     }
 
     /// Every file and Skills folder the inventory reads, for every Harness,

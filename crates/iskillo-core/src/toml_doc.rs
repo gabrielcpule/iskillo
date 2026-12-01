@@ -154,7 +154,12 @@ impl TomlDoc {
             }
             Some(before) => {
                 let (table, _) = table_at_or_create(root, parents)?;
-                table.insert(key, Item::Value(to_toml(before)?));
+                // A removed empty table comes back as a table, not `x = {}`.
+                let item = match before {
+                    Value::Object(map) if map.is_empty() => Item::Table(Table::new()),
+                    other => Item::Value(to_toml(other)?),
+                };
+                table.insert(key, item);
             }
         }
         Ok(())

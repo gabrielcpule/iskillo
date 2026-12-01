@@ -480,6 +480,11 @@ fn opencode_project_changes_are_shared_via_git_in_the_projects_settings() {
         r#"{
   // Team settings for notes-cli.
   "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "notes-db": { "type": "local", "command": ["notes-db-mcp", "--readonly"] },
+    },
+  },
   "permissions": [
     { "action": "skill", "resource": "csv-wrangler", "effect": "deny" }, // not here
     {
