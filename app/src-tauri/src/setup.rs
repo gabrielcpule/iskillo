@@ -3,7 +3,7 @@
 //! `app/ui/src/bridge/core.ts`.
 
 use crate::commands::{AppState, TurnFailure};
-use iskillo_core::{ActivityEntry, Iskillo, SetupCheck};
+use iskillo_core::{ActivityEntry, Iskillo, Plan, SetupCheck, WriteError};
 use tauri::State;
 
 /// Check my setup (see `Iskillo::check_my_setup`): every Finding over what's
@@ -42,7 +42,29 @@ pub fn fix_in(iskillo: &Iskillo, finding_id: &str) -> Result<ActivityEntry, Turn
     })?;
     iskillo
         .apply_replanning(&plan, plan_it)
-        .map_err(|error| TurnFailure::of(&plan, error))
+        .map_err(|error| failure_of_plan(&plan, error))
+}
+
+/// Why `plan` wasn't applied. A parser's message can quote a settings file,
+/// which can hold keys, so it's left out.
+fn failure_of_plan(plan: &Plan, error: WriteError) -> TurnFailure {
+    match error {
+        error @ WriteError::ChangedSincePlanned { .. } => TurnFailure::of(plan, error),
+        error => failure_of(error),
+    }
+}
+
+fn failure_of(error: WriteError) -> TurnFailure {
+    let message = match error {
+        WriteError::Invalid { file, .. } => {
+            format!("the new {file} wouldn't be valid, so nothing was written")
+        }
+        WriteError::ActivityUnreadable { file, .. } => {
+            format!("couldn't read the Activity log {file}, so nothing was written")
+        }
+        other => other.to_string(),
+    };
+    TurnFailure::Other { message }
 }
 
 /// Whether this is the first launch, so the walkthrough opens. False when
@@ -121,5 +143,33 @@ mod tests {
             serde_json::to_value(fix_in(&iskillo, id).expect_err("already fixed")).unwrap(),
             json!({ "kind": "other", "message": "your setup changed since this was found, so nothing was written; check again" })
         );
+    }
+
+    #[test]
+    fn a_fix_that_fails_never_quotes_a_settings_file() {
+        let home = FakeHome::machine();
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+        let check = serde_json::to_value(iskillo.check_my_setup()).expect("serializes");
+        let mismatch = check["findings"]
+            .as_array()
+            .expect("findings")
+            .iter()
+            .find(|f| f["kind"]["kind"] == "mismatch")
+            .expect("a mismatch");
+        home.write(
+            ".config/opencode/opencode.jsonc",
+            "{ \"mcp\": { \"key\": \"sk-secret-value }",
+        );
+
+        let failure = fix_in(&iskillo, mismatch["id"].as_str().unwrap()).expect_err("refused");
+        let invalid = failure_of(WriteError::Invalid {
+            file: "~/.codex/config.toml".to_owned(),
+            reason: "KEY = \"sk-secret-value".to_owned(),
+        });
+
+        for failure in [failure, invalid] {
+            let sent = serde_json::to_string(&failure).expect("serializes");
+            assert!(!sent.contains("sk-secret"), "{sent}");
+        }
     }
 }

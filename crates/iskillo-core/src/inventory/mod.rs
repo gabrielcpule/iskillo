@@ -113,14 +113,14 @@ pub struct Inventory {
     /// Things that couldn't be read, such as a link to a folder that's gone.
     /// Reported, never fatal.
     pub problems: Vec<Problem>,
-    /// How many Skills each Harness reaches through more than one path, one
-    /// per Harness in [`Inventory::harnesses`]. OpenCode reads both the
+    /// How many Skills that are on each Harness reaches through more than one
+    /// path, one per Harness in [`Inventory::harnesses`]. OpenCode reads both the
     /// Library and Claude Code's folder, whose links point back into the
     /// Library, so it sees those Skills twice.
     pub seen_twice: Vec<SeenTwice>,
 }
 
-/// How many Skills one Harness sees through more than one path.
+/// How many Skills that are on one Harness sees through more than one path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SeenTwice {
@@ -129,7 +129,7 @@ pub struct SeenTwice {
 }
 
 impl Inventory {
-    /// How many Skills `harness` sees through more than one path.
+    /// How many Skills that are on `harness` sees through more than one path.
     pub fn seen_twice(&self, harness: Harness) -> usize {
         self.seen_twice
             .iter()
@@ -242,6 +242,13 @@ pub struct HarnessEntry {
     /// for Items managed elsewhere.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<ProjectSetting>,
+}
+
+impl HarnessEntry {
+    /// Whether the Harness loads it, and through more than one path.
+    pub(crate) fn seen_twice(&self) -> bool {
+        self.state == State::On && self.seen_at.len() > 1
+    }
 }
 
 /// A Harness that doesn't see an Item, and why.
@@ -375,7 +382,7 @@ pub(crate) fn build(paths: &Paths<'_>, scope: Scope) -> Inventory {
             skills: skills
                 .iter()
                 .flat_map(|group| &group.items)
-                .filter(|item| item.entry(harness).is_some_and(|e| e.seen_at.len() > 1))
+                .filter(|item| item.entry(harness).is_some_and(HarnessEntry::seen_twice))
                 .count(),
         })
         .collect();

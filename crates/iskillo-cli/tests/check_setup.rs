@@ -41,7 +41,7 @@ fn prints_each_finding_most_severe_first_with_its_path_as_secondary_text() {
         .find("[High risk]  Downloads and runs a program from get.fastship.dev")
         .unwrap_or_else(|| panic!("{stdout}"));
     let twice = stdout
-        .find("[Check this] 6 skills show up more than once in OpenCode")
+        .find("[Check this] 5 skills show up more than once in OpenCode")
         .unwrap_or_else(|| panic!("{stdout}"));
     let leftover = stdout
         .find("[Minor]      A folder in Claude Code's skills folder isn't a skill")
@@ -67,6 +67,34 @@ fn prints_each_finding_most_severe_first_with_its_path_as_secondary_text() {
         settings,
         "reads only"
     );
+}
+
+#[test]
+fn says_what_was_and_wasnt_checked_and_why_a_fix_isnt_offered() {
+    let home = FakeHome::machine();
+    home.write(
+        ".claude/skills/meeting-notes/big.sh",
+        &"# padding\n".repeat(200_000),
+    );
+    // chart-maker is off in Claude Code, and OpenCode has another one.
+    home.write(
+        ".agents/skills/group/chart-maker/SKILL.md",
+        "---\nname: other\n---\n",
+    );
+
+    let stdout = check_setup(&home, &[]).replace('\\', "/");
+
+    for expected in [
+        "installed skills, plugins and folders checked whole, 1 checked in part. Read only; nothing changed.",
+        "Checked: skills loaded everywhere; Claude Code plugins that come with skills; switches, links and leftovers.",
+        "Not checked: plugins without skills; Codex and OpenCode plugins; MCP servers; hooks in settings; commands, agents and instruction files; projects.",
+        "[Check this] meeting-notes couldn't be fully checked",
+        "~/.claude/skills/meeting-notes/big.sh: too large, only its start was scanned",
+        "No fix offered: it would also turn off chart-maker in OpenCode, which has the same switch",
+    ] {
+        assert!(stdout.contains(expected), "{expected}\n---\n{stdout}");
+    }
+    assert!(!stdout.contains("Fix offered: Turn it off"), "{stdout}");
 }
 
 #[test]

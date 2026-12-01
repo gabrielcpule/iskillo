@@ -489,7 +489,7 @@ impl Iskillo {
             let global = match harness {
                 Harness::ClaudeCode => self.claude_everywhere(&item, &name, everywhere_on)?,
                 Harness::Codex => self.codex_switch(&item, everywhere_on, None)?,
-                Harness::OpenCode => self.opencode_switch(&entry, everywhere_on)?,
+                Harness::OpenCode => self.opencode_switch(&item, &entry, everywhere_on)?,
             };
             let global_text = global.doc.text();
             let global_path = global.file.path.clone();

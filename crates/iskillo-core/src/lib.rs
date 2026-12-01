@@ -22,6 +22,7 @@ mod harness;
 mod harness_runner;
 mod http;
 mod install;
+mod installed_scan;
 pub mod inventory;
 mod library;
 pub mod mcp;
@@ -62,6 +63,7 @@ pub use install::{
     HarnessChoice, InstallChoices, InstallError, InstallOutcome, InstallPlan, InstallTarget,
     TargetNote,
 };
+pub use installed_scan::SkipReason;
 pub use inventory::{Inventory, Scope};
 pub use plan::{Change, FileWrite, FolderWrite, Plan, Sharing, Step};
 pub use process_runner::ProcessHarnessRunner;
@@ -69,8 +71,8 @@ pub use projects::{FoundIn, PROJECTS_FILE, Project, ProjectError, Projects, Work
 pub use safety::{CheckError, CheckedCopy, SafetyCheck, SafetyReport};
 pub use settings::{LoadedSettings, SETTINGS_FILE, Settings, SettingsError, SettingsProblem};
 pub use setup_check::{
-    FixTarget, ItemRef, SetupCheck, SetupFinding, SetupFindingKind, SetupFix, SetupFixError,
-    SetupLocation, SkillsPlace,
+    Covered, FixBlocked, FixTarget, ItemRef, NotCheckedItem, NotCovered, SetupCheck, SetupFinding,
+    SetupFindingKind, SetupFix, SetupFixError, SetupLocation, SkillsPlace, Skipped,
 };
 pub use source::{ALLOWED_HOSTS, SourceClient, SourceError, is_allowed};
 pub use turn::TurnError;

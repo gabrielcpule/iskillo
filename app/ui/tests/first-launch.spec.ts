@@ -1,10 +1,10 @@
 // First launch: a modal walkthrough over Home that reads only, shows the
 // per-AI-tool table, then one Finding per screen. And Home afterwards: check
 // results first, then the table, with "Check again".
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { expectNoAxeViolations, textUnder12px } from "./support/a11y";
 import { callsTo, emitSetupChanged, fakeCore, releaseCheck, type FakeCoreOptions } from "./support/fakeCore";
-import { CHECK, DETECTION, INVENTORY_WITH_MCP, MISMATCH } from "./support/setupCheck";
+import { CHECK, DETECTION, INVENTORY_WITH_MCP, MISMATCH, NOT_TEXT, PARTLY } from "./support/setupCheck";
 
 const MISMATCH_TITLE = "43 skills are off in Claude Code but still on in Codex and OpenCode";
 const FIX = "Turn them off in Codex and OpenCode too";
@@ -15,6 +15,13 @@ const results = (page: Page) => page.getByRole("region", { name: /setup check/ }
 async function open(page: Page, options: FakeCoreOptions = {}) {
   await fakeCore(page, { firstLaunch: true, setupCheck: CHECK, detection: DETECTION, inventory: INVENTORY_WITH_MCP, ...options });
   await page.goto("/#/home");
+}
+
+/** Exactly what was and wasn't checked. */
+async function expectCoverage(where: Locator, count: string) {
+  await expect(where).toContainText(count);
+  await expect(where).toContainText("Checked: skills loaded everywhere; Claude Code plugins that come with skills; switches, links and leftovers.");
+  await expect(where).toContainText("Not checked: plugins without skills; Codex and OpenCode plugins; MCP servers; hooks in settings; commands, agents and instruction files; projects.");
 }
 
 async function toMismatch(page: Page) {
@@ -36,7 +43,7 @@ test("the first launch reads only, and says so before anything else", async ({ p
   await expect(dialog(page)).toHaveAccessibleName("Looking at your AI tools");
   await expect(dialog(page)).toContainText("Reading settings only. Nothing will change.");
   await expect(dialog(page).getByRole("listitem").filter({ hasText: "Found Claude Code 2.4.1" })).toBeVisible();
-  await expect(dialog(page).getByText("Checking everything for warning signs")).toBeVisible();
+  await expect(dialog(page).getByText("Checking skills and their plugins for warning signs")).toBeVisible();
   await expectAccessible(page);
 
   await releaseCheck(page);
@@ -178,10 +185,51 @@ test("Tab stays inside the walkthrough", async ({ page }) => {
 });
 
 test("a setup with nothing to look at says so", async ({ page }) => {
-  await open(page, { setupCheck: { findings: [], itemsChecked: 61 } });
-  await expect(dialog(page)).toContainText("Nothing needs a look. 61 installed items checked.");
+  await open(page, { setupCheck: { ...CHECK, findings: [] } });
+  await expect(dialog(page)).toContainText("Nothing needs a look in what was checked.");
+  await expectCoverage(dialog(page), "61 skills, plugins and folders checked whole.");
   await dialog(page).getByRole("button", { name: "Go to Home" }).click();
-  await expect(results(page)).toContainText("Nothing needs a look. 61 installed items checked.");
+  await expect(results(page)).toContainText("Nothing needs a look in what was checked.");
+  await expectCoverage(results(page), "61 skills, plugins and folders checked whole.");
+  await expectAccessible(page);
+});
+
+test("Home and the summary say what was and wasn't checked, findings or not", async ({ page }) => {
+  await open(page, { setupCheck: { ...CHECK, itemsChecked: 59, itemsPartlyChecked: 2, findings: [PARTLY, MISMATCH, NOT_TEXT] } });
+  const count = "59 skills, plugins and folders checked whole, 2 checked in part.";
+  await expectCoverage(dialog(page), count);
+  await expect(dialog(page)).not.toContainText("everything");
+  await expectAccessible(page);
+  await dialog(page).getByRole("button", { name: "Later" }).click();
+  await expectCoverage(results(page), count);
+  await expectAccessible(page);
+});
+
+test("what wasn't read is named, with why", async ({ page }) => {
+  await open(page, { setupCheck: { ...CHECK, itemsPartlyChecked: 3, findings: [PARTLY, NOT_TEXT] } });
+  await dialog(page).getByRole("button", { name: "Show me" }).click();
+
+  await expect(dialog(page)).toHaveAccessibleName("meeting-notes couldn't be fully checked");
+  await expect(dialog(page)).toContainText("~/.claude/skills/meeting-notes/big.sh: too large, only its start was scanned");
+  await expect(dialog(page)).toContainText("~/.claude/skills/meeting-notes/out.sh: a link to something outside the folder");
+  await expect(dialog(page)).toContainText("and 3 more files");
+  await expectAccessible(page);
+
+  await dialog(page).getByRole("button", { name: "Skip" }).click();
+  await expect(dialog(page)).toHaveAccessibleName("Pictures and other files that aren't text weren't read in 2 skills");
+  await expect(dialog(page)).toContainText("chart-maker, release-notes");
+  await expectAccessible(page);
+});
+
+test("a fix that would reach other skills isn't offered, and says which", async ({ page }) => {
+  const blocked = { ...MISMATCH, fix: null, fixBlocked: { kind: "wouldAlsoTurnOff", harness: "opencode", skills: ["my-own-dup"] } };
+  await open(page, { setupCheck: { ...CHECK, findings: [blocked] } });
+  await expect(dialog(page)).toContainText("None of them can be fixed here");
+  await dialog(page).getByRole("button", { name: "Show me" }).click();
+
+  await expect(dialog(page)).toHaveAccessibleName(MISMATCH_TITLE);
+  await expect(dialog(page)).toContainText("iskillo can't fix this in one go: it would also turn off my-own-dup in OpenCode, which has the same switch.");
+  await expect(dialog(page).getByRole("button", { name: FIX })).toHaveCount(0);
   await expectAccessible(page);
 });
 
