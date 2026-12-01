@@ -5,7 +5,7 @@ import { Severity } from "../components/Severity";
 import { ToolsTable } from "../components/ToolsTable";
 import { copy } from "../copy";
 import { WalkthroughDialog, type WalkthroughMode } from "../dialogs/WalkthroughDialog";
-import { findingWords } from "../findingWords";
+import { coverageWords, findingWords } from "../findingWords";
 import { hrefForItem } from "../routes";
 import { useSetupCheck, type CheckState } from "../setupCheck";
 import { PageFrame } from "../shell/PageFrame";
@@ -98,13 +98,18 @@ function CheckResults({ check, onGoThrough }: { check: CheckState & { checkAgain
   return (
     <>
       {check.failed !== null && <p className="tools-failed">{copy.check.failed(check.failed)}</p>}
-      {check.check && findings.length === 0 && <p>{copy.check.nothing(check.check.itemsChecked)}</p>}
+      {check.check && findings.length === 0 && <p>{copy.check.nothing}</p>}
       {findings.length > 0 && (
         <ul className="check-list">
           {findings.map((finding) => (
             <FindingRow key={finding.id} finding={finding} />
           ))}
         </ul>
+      )}
+      {check.check && (
+        <p className="muted check-coverage">
+          {coverageWords(check.check).count} {coverageWords(check.check).coverage}
+        </p>
       )}
       <div className="check-actions">
         {findings.length > 0 && (

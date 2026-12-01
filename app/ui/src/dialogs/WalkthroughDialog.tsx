@@ -8,7 +8,7 @@ import { Severity } from "../components/Severity";
 import { Body as ToastBody } from "../components/Toast";
 import { ToolsTable } from "../components/ToolsTable";
 import { copy } from "../copy";
-import { findingWords } from "../findingWords";
+import { coverageWords, findingWords } from "../findingWords";
 import type { CheckState } from "../setupCheck";
 import type { ToolCounts, Tools } from "../toolFacts";
 
@@ -124,7 +124,7 @@ export function WalkthroughDialog({ mode, tools, counts, check, onClose }: { mod
           {check.failed !== null ? (
             <p className="tools-failed">{copy.check.failed(check.failed)}</p>
           ) : findings.length === 0 ? (
-            <p>{copy.check.nothing(check.check?.itemsChecked ?? 0)}</p>
+            <p>{copy.check.nothing}</p>
           ) : (
             <>
               <p className="walk-severities">
@@ -141,6 +141,11 @@ export function WalkthroughDialog({ mode, tools, counts, check, onClose }: { mod
             </>
           )}
         </div>
+        {check.check && (
+          <p className="muted walk-note">
+            {coverageWords(check.check).count} {coverageWords(check.check).coverage}
+          </p>
+        )}
       </>
     );
     actions =

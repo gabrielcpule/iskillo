@@ -515,14 +515,32 @@ export type SetupFindingKind =
   | { kind: "leftoverFolder"; folder: ShownPath; place: SkillsPlace }
   | { kind: "danglingLink"; link: ShownPath; target: string; place: SkillsPlace }
   | { kind: "unreadableFile"; file: ShownPath }
-  | { kind: "notChecked"; folder: ShownPath }
+  | { kind: "notChecked"; items: NotCheckedItem[] }
   | { kind: "rule"; behaviour: string };
 
-/** A file on this computer and, for text, a line in it. */
+/** Why a file wasn't (fully) read (worded by copy.check.notChecked.skipped). */
+export type SkipReason = "unreadable" | "linkLeavesItem" | "onlyTheStart" | "notUnderstood" | "tooMuch" | "special" | "notText" | "gitFolder" | "brokenLink";
+
+/** Something installed that wasn't checked whole. */
+export interface NotCheckedItem {
+  name: string;
+  folder: ShownPath;
+  /** The first files that weren't (fully) read. */
+  skipped: { file: ShownPath; reason: SkipReason }[];
+  /** How many more there are. */
+  more: number;
+}
+
+/** Why iskillo won't make a fix (worded by copy.check.blocked). */
+export type FixBlocked =
+  | { kind: "wouldAlsoTurnOff"; harness: HarnessId; skills: string[] }
+  | { kind: "nameIsAPattern"; harness: HarnessId; skill: string }
+  | { kind: "settingsUnusable"; file: string };
+
+/** A file on this computer and, for text, a line in it. Never the line itself: it can hold a secret. */
 export interface SetupLocation {
   file: ShownPath;
   line: number | null;
-  snippet: string | null;
 }
 
 /** One thing Check my setup found. */
@@ -540,13 +558,24 @@ export interface SetupFinding {
   kind: SetupFindingKind;
   /** A fix iskillo can make, offered and never automatic. */
   fix: { label: string; outcome: string; turnOff: { harness: HarnessId; file: ShownPath; skills: number }[] } | null;
+  /** Why the fix this kind of finding usually has isn't offered. */
+  fixBlocked: FixBlocked | null;
 }
+
+/** Something Check my setup covers (worded by copy.check.covered). */
+export type Covered = "skillsEverywhere" | "pluginsWithSkills" | "setup";
+/** Something installed that it doesn't look into (worded by copy.check.notCovered). */
+export type NotCovered = "pluginsWithoutSkills" | "codexAndOpenCodePlugins" | "mcpServers" | "settingsHooks" | "commandsAndAgents" | "projects";
 
 export interface SetupCheck {
   /** Most severe first. */
   findings: SetupFinding[];
-  /** How many installed items' files were scanned. */
+  /** How many skills, plugins and folders were scanned whole. */
   itemsChecked: number;
+  /** How many were scanned except for the files a "notChecked" finding lists. */
+  itemsPartlyChecked: number;
+  checked: Covered[];
+  notChecked: NotCovered[];
 }
 
 /** Check my setup: reads only. Null outside the desktop app; rejects with the core's message. */
