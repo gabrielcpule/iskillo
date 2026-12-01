@@ -18,10 +18,11 @@
 //!   any settings file. The loading page: "For each plugin id, the value that
 //!   applies is the one from the highest-precedence source that mentions the
 //!   id": user `~/.claude/settings.json`, then project `.claude/settings.json`,
-//!   then local `.claude/settings.local.json`. "A plugin with no entry at any
-//!   scope falls back to its `defaultEnabled` value", which "Defaults to
-//!   `true`"; the marketplace entry's `defaultEnabled` wins over
-//!   `plugin.json`'s.
+//!   then local `.claude/settings.local.json`, then managed, where "`true`
+//!   force-enables and `false` blocks, and no other source overrides them".
+//!   "A marketplace plugin with no entry at any scope stays off, and when you
+//!   install one, Claude Code writes its entry from `defaultEnabled`": so
+//!   `defaultEnabled` only matters to an install, and no entry means off.
 //! - <https://code.claude.com/docs/en/plugins/manifest-reference>: the
 //!   manifest `.claude-plugin/plugin.json` is optional. Default parts:
 //!   `skills/` ("One `<name>/SKILL.md` per skill"), `commands/`, `agents/`,
@@ -33,14 +34,21 @@
 //!   (`skills/engineering/tdd`) are reached. "A plugin with `SKILL.md` at its
 //!   root, no `skills/`, and no `skills` key loads as a single skill".
 //!
-//! Managed settings (outside the home) can force a Plugin on or off; they
-//! aren't read yet.
+//! - <https://code.claude.com/docs/en/managed-settings>: the managed file is
+//!   `managed-settings.json` in Claude Code's system folder, with
+//!   `managed-settings.d/*.json` merged over it. Settings an organization
+//!   delivers another way (from claude.ai or MDM), which rank above the file,
+//!   can't be read here.
+//! - "Claude Code doesn't let it declare components outside its own
+//!   directory" (loading page): a path or link out of the Plugin is skipped.
 
-use super::{Contents, Found, Installed, Plugin, inside, short_commit, split_key};
+use super::{
+    Contents, Found, Installed, NoSwitch, Plugin, inside, masked, read, short_commit, split_key,
+};
 use crate::detect::join;
 use crate::inventory::folder;
 use crate::inventory::project::{claude_local_settings, claude_shared_settings};
-use crate::inventory::{Problem, ProjectSetting, ProjectSwitch, State};
+use crate::inventory::{NotPossible, Problem, ProjectSetting, ProjectSwitch, State};
 use crate::{Harness, Platform, Sharing};
 use serde_json::{Map, Value};
 use std::fs;
@@ -76,7 +84,7 @@ pub(crate) struct Record {
 /// unreadable one is reported.
 pub(crate) fn records(home: &Path, problems: &mut Vec<Problem>) -> Vec<Record> {
     let file = join(home, INSTALLED_PLUGINS);
-    let json = match folder::read_json(&file) {
+    let json = match read::json(&file) {
         Ok(Some(json)) => json,
         Ok(None) => return Vec::new(),
         Err(reason) => {
@@ -142,17 +150,24 @@ pub(crate) fn applying(records: Vec<Record>, project: Option<&Path>) -> Vec<Reco
     chosen
 }
 
-pub(crate) fn plugins(
-    home: &Path,
-    project: Option<&Path>,
-    platform: Platform,
-    problems: &mut Vec<Problem>,
-) -> Vec<Found> {
+/// Where Claude Code's settings are read: the user's home, the
+/// organization's folder, and the Project, if any.
+#[derive(Clone, Copy)]
+pub(crate) struct Where<'a> {
+    pub(crate) home: &'a Path,
+    pub(crate) system: &'a Path,
+    pub(crate) project: Option<&'a Path>,
+    pub(crate) platform: Platform,
+}
+
+pub(crate) fn plugins(at: &Where<'_>, problems: &mut Vec<Problem>) -> Vec<Found> {
+    let (home, project) = (at.home, at.project);
     let records = applying(records(home, problems), project);
     if records.is_empty() {
         return Vec::new();
     }
-    let switches = Switches::read(home, project, platform, problems);
+    let layers = Layers::read(at, problems);
+    let marketplaces = Marketplaces::read(home);
     records
         .into_iter()
         .map(|record| {
@@ -160,7 +175,7 @@ pub(crate) fn plugins(
             let root = &record.install_path;
             let manifest = manifest(root);
             let (contents, hook_events) = contents(root, &manifest);
-            let (state, setting) = switches.state(&record.key, &manifest);
+            let (state, setting) = layers.state(&record.key);
             let installed = match (record.scope.as_str(), &record.project_path) {
                 ("project", Some(path)) => Installed::Project {
                     project: folder::shown(home, path),
@@ -177,7 +192,7 @@ pub(crate) fn plugins(
                 .or_else(|| record.commit.as_deref().map(short_commit))
                 .or(record.version.clone().filter(|v| v != "unknown"));
             Found {
-                repository: switches.marketplaces.repository(marketplace),
+                repository: marketplaces.repository(marketplace),
                 plugin: Plugin {
                     id: format!("claude:{}", record.key),
                     key: record.key.clone(),
@@ -194,8 +209,13 @@ pub(crate) fn plugins(
                     contents,
                     hook_events,
                     state,
+                    state_unknown: false,
                     installed,
-                    no_switch: None,
+                    no_switch: layers
+                        .managed
+                        .get(&record.key)
+                        .is_some_and(Value::is_boolean)
+                        .then_some(NoSwitch::Organization),
                     project: project.map(|_| setting),
                 },
             }
@@ -203,54 +223,35 @@ pub(crate) fn plugins(
         .collect()
 }
 
-/// Everything that decides whether a Plugin is on here.
-pub(crate) struct Switches {
-    layers: Layers,
-    marketplaces: Marketplaces,
-}
-
-impl Switches {
-    pub(crate) fn read(
-        home: &Path,
-        project: Option<&Path>,
-        platform: Platform,
-        problems: &mut Vec<Problem>,
-    ) -> Switches {
-        Switches {
-            layers: Layers::read(home, project, platform, problems),
-            marketplaces: Marketplaces::read(home),
-        }
-    }
-
-    /// The state of the Plugin `key`, whose manifest is `manifest`, and its
-    /// Project setting (used only in a Project).
-    pub(crate) fn state(&self, key: &str, manifest: &Value) -> (State, ProjectSetting) {
-        let (name, marketplace) = split_key(key);
-        let default_on = self
-            .marketplaces
-            .default_enabled(marketplace, name)
-            .or_else(|| manifest.get("defaultEnabled").and_then(Value::as_bool))
-            .unwrap_or(true);
-        self.layers.state(key, default_on)
-    }
-}
-
-/// The `enabledPlugins` of each settings file that applies, lowest first.
+/// The `enabledPlugins` of each settings file that applies, lowest first:
+/// everything that decides whether a Plugin is on here.
 pub(crate) struct Layers {
     user: Map<String, Value>,
     shared: Map<String, Value>,
+    /// An older Just-me file beside `.claude/settings.json`, when the current
+    /// one is at the repository root.
+    beside: Map<String, Value>,
     local: Map<String, Value>,
+    managed: Map<String, Value>,
+}
+
+/// The older Just-me file beside a Project's `.claude/settings.json`, which
+/// Claude Code still reads, when it keeps the current one at the repository
+/// root.
+pub(crate) fn older_local_settings(
+    home: &Path,
+    project: &Path,
+    platform: Platform,
+) -> Option<PathBuf> {
+    let beside = join(project, ".claude/settings.local.json");
+    (claude_local_settings(home, project, platform) != beside).then_some(beside)
 }
 
 impl Layers {
-    pub(crate) fn read(
-        home: &Path,
-        project: Option<&Path>,
-        platform: Platform,
-        problems: &mut Vec<Problem>,
-    ) -> Layers {
+    pub(crate) fn read(at: &Where<'_>, problems: &mut Vec<Problem>) -> Layers {
+        let home = at.home;
         let mut read = |path: PathBuf| -> Map<String, Value> {
-            match folder::read_json(&path) {
+            match read::json(&path) {
                 Ok(json) => enabled_plugins(json.as_ref()),
                 Err(reason) => {
                     let file = folder::shown(home, &path);
@@ -264,70 +265,90 @@ impl Layers {
                 }
             }
         };
-        let user = read(join(home, USER_SETTINGS));
-        let Some(project) = project else {
-            return Layers {
-                user,
-                shared: Map::new(),
-                local: Map::new(),
-            };
-        };
-        let shared = read(claude_shared_settings(project));
-        // Like Skills: an older local file beside `.claude/settings.json`
-        // still counts, under the one at the repository root.
-        let beside = join(project, ".claude/settings.local.json");
-        let root = claude_local_settings(home, project, platform);
-        let mut local = if root != beside {
-            read(beside)
-        } else {
-            Map::new()
-        };
-        local.extend(read(root));
-        Layers {
-            user,
-            shared,
-            local,
+        let mut managed = Map::new();
+        for file in managed_files(at.system) {
+            managed.extend(read(file));
         }
+        let mut layers = Layers {
+            user: read(join(home, USER_SETTINGS)),
+            shared: Map::new(),
+            beside: Map::new(),
+            local: Map::new(),
+            managed,
+        };
+        if let Some(project) = at.project {
+            layers.shared = read(claude_shared_settings(project));
+            if let Some(older) = older_local_settings(home, project, at.platform) {
+                layers.beside = read(older);
+            }
+            layers.local = read(claude_local_settings(home, project, at.platform));
+        }
+        layers
     }
 
     /// The state of the Plugin `key`, and its Project setting (used only in
-    /// a Project): the highest file that mentions it wins, else its default.
-    pub(crate) fn state(&self, key: &str, default_on: bool) -> (State, ProjectSetting) {
+    /// a Project): the highest file that mentions it wins; off when none does.
+    pub(crate) fn state(&self, key: &str) -> (State, ProjectSetting) {
         let value = |layer: &Map<String, Value>| layer.get(key).and_then(Value::as_bool);
-        let state_of = |on: bool| if on { State::On } else { State::Off };
-        let (local, shared, user) = (value(&self.local), value(&self.shared), value(&self.user));
-        let everywhere = state_of(user.unwrap_or(default_on));
-        let state = state_of(local.or(shared).or(user).unwrap_or(default_on));
-        let set_here = if local.is_some() {
+        let state_of = |on: Option<bool>| {
+            if on == Some(true) {
+                State::On
+            } else {
+                State::Off
+            }
+        };
+        let managed = value(&self.managed);
+        let just_me = value(&self.local).or(value(&self.beside));
+        let (shared, user) = (value(&self.shared), value(&self.user));
+        let set_here = if just_me.is_some() {
             Some(Sharing::JustMe)
-        } else if shared.is_some() {
-            Some(Sharing::SharedViaGit)
         } else {
-            None
+            shared.map(|_| Sharing::SharedViaGit)
         };
         (
-            state,
+            state_of(managed.or(just_me).or(shared).or(user)),
             ProjectSetting {
-                everywhere,
-                set_here,
-                switch: ProjectSwitch::Saves {
-                    sharing: Sharing::JustMe,
-                    choices: vec![Sharing::JustMe, Sharing::SharedViaGit],
+                everywhere: state_of(managed.or(user)),
+                set_here: set_here.filter(|_| managed.is_none()),
+                switch: if managed.is_some() {
+                    ProjectSwitch::NotPossible {
+                        reason: NotPossible::Organization,
+                    }
+                } else {
+                    ProjectSwitch::Saves {
+                        sharing: Sharing::JustMe,
+                        choices: vec![Sharing::JustMe, Sharing::SharedViaGit],
+                    }
                 },
             },
         )
     }
 
-    /// The value the files below `sharing`'s give `key` in a Project: for
-    /// Just me, the shared file then the user's; for Shared via git, the
-    /// user's.
-    pub(crate) fn below(&self, key: &str, sharing: Sharing) -> Option<bool> {
-        let value = |layer: &Map<String, Value>| layer.get(key).and_then(Value::as_bool);
-        match sharing {
-            Sharing::JustMe => value(&self.shared).or(value(&self.user)),
-            Sharing::SharedViaGit => value(&self.user),
-        }
+    /// The value the files under the current Just-me file give `key`.
+    pub(crate) fn below_just_me(&self, key: &str) -> Option<bool> {
+        [&self.beside, &self.shared, &self.user]
+            .into_iter()
+            .find_map(|layer| layer.get(key).and_then(Value::as_bool))
     }
+}
+
+/// The organization's settings files that exist, in the order they merge.
+fn managed_files(system: &Path) -> Vec<PathBuf> {
+    let mut dropped_in: Vec<PathBuf> = fs::read_dir(system.join("managed-settings.d"))
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension().is_some_and(|e| e == "json")
+                && !path
+                    .file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+        })
+        .collect();
+    dropped_in.sort();
+    dropped_in.insert(0, system.join("managed-settings.json"));
+    dropped_in
 }
 
 /// The `enabledPlugins` object in a parsed settings file.
@@ -338,15 +359,14 @@ pub(crate) fn enabled_plugins(json: Option<&Value>) -> Map<String, Value> {
         .unwrap_or_default()
 }
 
-/// What `known_marketplaces.json` and each marketplace's own
-/// `marketplace.json` say.
+/// What `known_marketplaces.json` says.
 struct Marketplaces {
     known: Map<String, Value>,
 }
 
 impl Marketplaces {
     fn read(home: &Path) -> Marketplaces {
-        let known = folder::read_json(&join(home, KNOWN_MARKETPLACES))
+        let known = read::json(&join(home, KNOWN_MARKETPLACES))
             .ok()
             .flatten()
             .and_then(|json| json.as_object().cloned())
@@ -354,36 +374,14 @@ impl Marketplaces {
         Marketplaces { known }
     }
 
-    /// `owner/repo`, a URL or a folder, whichever the marketplace came from.
+    /// `owner/repo`, a URL (any password in it hidden) or a folder, whichever
+    /// the marketplace came from.
     fn repository(&self, marketplace: &str) -> Option<String> {
         let source = self.known.get(marketplace)?.get("source")?;
         ["repo", "url", "path"]
             .iter()
             .find_map(|key| source.get(*key).and_then(Value::as_str))
-            .map(str::to_owned)
-    }
-
-    /// The marketplace entry's `defaultEnabled` for `plugin`.
-    fn default_enabled(&self, marketplace: &str, plugin: &str) -> Option<bool> {
-        let location = self
-            .known
-            .get(marketplace)?
-            .get("installLocation")?
-            .as_str()?;
-        let catalog = folder::read_json(
-            &Path::new(location)
-                .join(".claude-plugin")
-                .join("marketplace.json"),
-        )
-        .ok()
-        .flatten()?;
-        catalog
-            .get("plugins")?
-            .as_array()?
-            .iter()
-            .find(|entry| entry.get("name").and_then(Value::as_str) == Some(plugin))?
-            .get("defaultEnabled")?
-            .as_bool()
+            .map(masked)
     }
 }
 
@@ -399,7 +397,7 @@ fn manifest_file(root: &Path) -> PathBuf {
 /// A Plugin's manifest, or an empty object when it has none (or it can't be
 /// read: Claude Code then loads the standard layout).
 pub(crate) fn manifest(root: &Path) -> Value {
-    folder::read_json(&root.join(MANIFEST))
+    read::json_in(root, &root.join(MANIFEST))
         .ok()
         .flatten()
         .filter(Value::is_object)
@@ -422,7 +420,7 @@ pub(crate) fn skill_folders(root: &Path, manifest: &Value) -> Vec<PathBuf> {
         }
     };
     let default = root.join("skills");
-    for folder in skills_in(&default) {
+    for folder in skills_in(root, &default) {
         add(folder);
     }
     let declared = paths(manifest.get("skills"));
@@ -431,28 +429,29 @@ pub(crate) fn skill_folders(root: &Path, manifest: &Value) -> Vec<PathBuf> {
         if !inside(root, &path) {
             continue;
         }
-        if path.join("SKILL.md").is_file() {
+        if read::is_skill(root, &path) {
             add(path);
         } else {
-            for folder in skills_in(&path) {
+            for folder in skills_in(root, &path) {
                 add(folder);
             }
         }
     }
-    if declared.is_empty() && !default.is_dir() && root.join("SKILL.md").is_file() {
+    if declared.is_empty() && !default.is_dir() && read::is_skill(root, root) {
         add(root.to_path_buf());
     }
     folders
 }
 
-/// The `<name>` folders in `folder` that hold a `SKILL.md`, sorted.
-fn skills_in(folder: &Path) -> Vec<PathBuf> {
+/// The `<name>` folders in `folder` that hold a `SKILL.md` of the Plugin's
+/// own, sorted.
+fn skills_in(root: &Path, folder: &Path) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = fs::read_dir(folder)
         .into_iter()
         .flatten()
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|path| path.join("SKILL.md").is_file())
+        .filter(|path| read::is_skill(root, path))
         .collect();
     found.sort();
     found
@@ -496,7 +495,7 @@ pub(crate) fn mcp_servers(
             }
         }
     };
-    let mut read = |file: &Path| match folder::read_json(file) {
+    let mut read = |file: &Path| match read::json_in(root, file) {
         Ok(json) => json,
         Err(reason) => {
             problems.push(Problem::UnreadableFile {
@@ -515,7 +514,6 @@ pub(crate) fn mcp_servers(
             Value::String(rel) if rel.ends_with(".json") => {
                 let file = join(root, rel.trim_start_matches("./"));
                 if file != default
-                    && inside(root, &file)
                     && let Some(json) = read(&file)
                 {
                     add(&json, &file);
@@ -535,10 +533,9 @@ pub(crate) fn contents(root: &Path, manifest: &Value) -> (Contents, Vec<String>)
             Some(value) => paths(Some(value))
                 .iter()
                 .map(|rel| root.join(rel))
-                .filter(|path| inside(root, path))
-                .map(|path| markdown_files(&path, 0))
+                .map(|path| markdown_files(root, &path, 0))
                 .sum(),
-            None => markdown_files(&root.join(key), 0),
+            None => markdown_files(root, &root.join(key), 0),
         }
     };
     let servers = mcp_servers(root, root, manifest, &mut Vec::new());
@@ -566,7 +563,7 @@ pub(crate) fn contents(root: &Path, manifest: &Value) -> (Contents, Vec<String>)
             }
         }
     };
-    if let Ok(Some(json)) = folder::read_json(&root.join("hooks").join("hooks.json")) {
+    if let Ok(Some(json)) = read::json_in(root, &root.join("hooks").join("hooks.json")) {
         add_hooks(&json);
     }
     for declared in each(manifest.get("hooks")) {
@@ -574,8 +571,7 @@ pub(crate) fn contents(root: &Path, manifest: &Value) -> (Contents, Vec<String>)
             Value::String(rel) => {
                 let path = root.join(rel);
                 if path != root.join("hooks").join("hooks.json")
-                    && inside(root, &path)
-                    && let Ok(Some(json)) = folder::read_json(&path)
+                    && let Ok(Some(json)) = read::json_in(root, &path)
                 {
                     add_hooks(&json);
                 }
@@ -608,8 +604,12 @@ fn each(value: Option<&Value>) -> Vec<&Value> {
 
 /// How many Markdown files `path` is (a file) or holds (a folder, at any
 /// depth: `commands/db/migrate.md` is `/plugin:db:migrate`). Stops a few
-/// folders down, so a link back up can't loop.
-fn markdown_files(path: &Path, depth: usize) -> usize {
+/// folders down, so a link back up can't loop, and never leaves the Plugin.
+fn markdown_files(root: &Path, path: &Path, depth: usize) -> usize {
+    let link = fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
+    if (depth == 0 || link) && !inside(root, path) {
+        return 0;
+    }
     if path.is_file() {
         return usize::from(path.extension().is_some_and(|e| e == "md"));
     }
@@ -620,6 +620,6 @@ fn markdown_files(path: &Path, depth: usize) -> usize {
         .into_iter()
         .flatten()
         .filter_map(Result::ok)
-        .map(|entry| markdown_files(&entry.path(), depth + 1))
+        .map(|entry| markdown_files(root, &entry.path(), depth + 1))
         .sum()
 }

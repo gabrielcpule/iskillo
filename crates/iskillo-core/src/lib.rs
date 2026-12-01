@@ -133,6 +133,7 @@ impl Iskillo {
             &inventory::Paths {
                 home: &self.environment.home,
                 xdg_state_home: self.environment.xdg_state_home.as_deref(),
+                claude_code_system: &self.environment.claude_code_system,
             },
             scope,
         );

@@ -196,7 +196,7 @@ pub(super) fn servers(
         }
     }
 
-    found.extend(plugin_servers(home, project, &disabled, problems));
+    found.extend(plugin_servers(paths, project, &disabled, problems));
 
     for name in strings(state.get("claudeAiMcpEverConnected")) {
         let off = connectors_off || is_disabled(&name);
@@ -286,21 +286,27 @@ pub(crate) fn transport(def: &Value) -> Transport {
 }
 
 /// MCP Servers that come with a Plugin installed for the user, or for the
-/// Project. On while the Plugin is on here (see [`plugins::Switches`], the
+/// Project. On while the Plugin is on here (see [`plugins::Layers`], the
 /// same answer the Plugins list gives) and the Project doesn't turn
 /// `plugin:<plugin>:<server>` off, where `<plugin>` is the name in its
 /// manifest, which can differ from its marketplace entry's
 /// (<https://code.claude.com/docs/en/plugins/components>).
 fn plugin_servers(
-    home: &Path,
+    paths: &Paths<'_>,
     project: Option<&Path>,
     disabled: &[String],
     problems: &mut Vec<Problem>,
 ) -> Vec<Found> {
+    let home = paths.home;
     // Problems with these files are reported by the Skills inventory.
     let records = plugins::applying(plugins::records(home, &mut Vec::new()), project);
-    let platform = crate::Platform::current();
-    let switches = plugins::Switches::read(home, project, platform, &mut Vec::new());
+    let at = plugins::Where {
+        home,
+        system: paths.claude_code_system,
+        project,
+        platform: crate::Platform::current(),
+    };
+    let layers = plugins::Layers::read(&at, &mut Vec::new());
     let mut found = Vec::new();
     for record in records {
         let (plugin, marketplace) = split_key(&record.key);
@@ -310,7 +316,7 @@ fn plugin_servers(
             .get("name")
             .and_then(Value::as_str)
             .unwrap_or(plugin);
-        let plugin_on = switches.state(&record.key, &manifest).0 == State::On;
+        let plugin_on = layers.state(&record.key).0 == State::On;
         for (name, def, file) in plugins::mcp_servers(home, root, &manifest, problems) {
             let off = !plugin_on || disabled.contains(&format!("plugin:{manifest_name}:{name}"));
             found.push(Found {

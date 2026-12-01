@@ -21,7 +21,14 @@
 //!   only when the Project is trusted, and `plugins` isn't on its deny list
 //!   (`configured_plugins_from_stack_merges_enabled_effective_layers` in
 //!   `loader_tests.rs`). The user's file has no per-Project Plugin key, so a
-//!   Project setting is always shared via git.
+//!   Project setting is always shared via git. A Plugin only the Project
+//!   lists isn't loaded anywhere else.
+//! - `[features] plugins = false` turns every Plugin off (the `plugins`
+//!   feature, on by default, in `codex-rs/features/src/lib.rs`).
+//! - Ids are checked: names of ASCII letters, digits, `_` and `-` (a Plugin's
+//!   also inner single dots), split at the last `@` (`PluginId::parse` in
+//!   `codex-rs/core-plugin-common/src/plugin_id.rs`). Others are ignored, and
+//!   never joined into a path.
 //! - The manifest is `.codex-plugin/plugin.json` (Codex also reads a
 //!   Claude Code one, `find_plugin_manifest_path`). `skills` (a path or
 //!   paths) replaces the default `skills/`; `mcpServers` (a path or an
@@ -34,7 +41,7 @@
 
 use super::claude_code::McpDefinition;
 use super::turn::{Edited, PluginTurnError};
-use super::{Contents, Found, Installed, NoSwitch, Plugin, split_key};
+use super::{Contents, Found, Installed, NoSwitch, Plugin, inside, masked, read, split_key};
 use crate::config_doc::Format;
 use crate::detect::{description, join};
 use crate::inventory::folder;
@@ -66,19 +73,33 @@ pub(crate) fn project_config(project: &Path) -> PathBuf {
     join(project, ".codex/config.toml")
 }
 
-/// A `config.toml` read as a table; empty when it's missing, reported when
-/// it isn't valid TOML.
+/// A `config.toml` read as a table; empty when it's missing, reported (never
+/// quoted: it may hold keys) when it can't be read or isn't valid TOML.
 fn read_toml(home: &Path, file: &Path, problems: &mut Vec<Problem>) -> toml::Table {
-    match fs::read_to_string(file) {
-        Ok(text) => text.parse().unwrap_or_else(|e: toml::de::Error| {
-            problems.push(Problem::UnreadableFile {
-                file: folder::shown(home, file),
-                reason: e.to_string(),
-            });
-            toml::Table::new()
-        }),
-        Err(_) => toml::Table::new(),
-    }
+    let parsed = read::text(file).and_then(|text| {
+        text.unwrap_or_default()
+            .parse::<toml::Table>()
+            .map_err(|_| "it isn't valid TOML".to_owned())
+    });
+    parsed.unwrap_or_else(|reason| {
+        problems.push(Problem::UnreadableFile {
+            file: folder::shown(home, file),
+            reason,
+        });
+        toml::Table::new()
+    })
+}
+
+/// Whether `key` is an id Codex accepts (see the module docs).
+fn valid_id(key: &str) -> bool {
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    let Some((name, marketplace)) = key.rsplit_once('@') else {
+        return false;
+    };
+    let dotted = name
+        .split('.')
+        .all(|part| !part.is_empty() && part.chars().all(plain));
+    dotted && !marketplace.is_empty() && marketplace.chars().all(plain)
 }
 
 /// `[plugins]` of one config layer: each Plugin's `enabled` (`None` when
@@ -98,11 +119,15 @@ impl Layer {
         Layer {
             plugins: table
                 .iter()
-                .filter(|(key, _)| *key != DEFAULT_KEY)
+                .filter(|(key, _)| *key != DEFAULT_KEY && valid_id(key))
                 .map(|(key, entry)| (key.clone(), enabled(entry)))
                 .collect(),
             default: table.get(DEFAULT_KEY).and_then(enabled),
         }
+    }
+
+    fn lists(&self, key: &str) -> bool {
+        self.plugins.iter().any(|(k, _)| k == key)
     }
 
     fn enabled(&self, key: &str) -> Option<bool> {
@@ -136,17 +161,20 @@ pub(crate) fn plugins(
     let config = read_toml(home, &user_config(home), problems);
     let user = Layer::of(&config);
     let trusted_project = project.filter(|p| trusted(&config, p));
-    let here = match trusted_project {
-        Some(project) => Layer::of(&read_toml(home, &project_config(project), problems)),
-        None => Layer::default(),
+    let here_config = match trusted_project {
+        Some(project) => read_toml(home, &project_config(project), problems),
+        None => toml::Table::new(),
     };
+    let here = Layer::of(&here_config);
+    let feature = |config: &toml::Table| config.get("features")?.get("plugins")?.as_bool();
+    let all_off = feature(&here_config).or(feature(&config)) == Some(false);
     let marketplaces = config.get("marketplaces").and_then(toml::Value::as_table);
     let repository = |marketplace: &str| {
         marketplaces
             .and_then(|m| m.get(marketplace))
             .and_then(|m| m.get("source"))
             .and_then(toml::Value::as_str)
-            .map(str::to_owned)
+            .map(masked)
     };
 
     let mut keys: Vec<String> = user.plugins.iter().map(|(k, _)| k.clone()).collect();
@@ -155,7 +183,6 @@ pub(crate) fn plugins(
             keys.push(key.clone());
         }
     }
-    let default_on = |layer: &Layer, below: bool| layer.default.unwrap_or(below);
     let mut found = Vec::new();
     for key in &keys {
         let (name, marketplace) = split_key(key);
@@ -164,16 +191,26 @@ pub(crate) fn plugins(
             // loads nothing.
             continue;
         };
-        let everywhere_on = user.enabled(key).unwrap_or(default_on(&user, true));
+        // Codex loads only what's listed, so without the user's own entry
+        // it's off everywhere else.
+        let everywhere_on = user.lists(key) && user.enabled(key).or(user.default).unwrap_or(true);
         // Layers merge key by key, then an explicit `enabled` beats `_default`.
-        let here_value = here
+        let on = here
             .enabled(key)
-            .or_else(|| here.default.filter(|_| user.enabled(key).is_none()));
-        let on = here_value.unwrap_or(everywhere_on);
+            .or(user.enabled(key))
+            .or(here.default)
+            .or(user.default)
+            .unwrap_or(true);
+        let set_here = here.enabled(key).is_some()
+            || !user.lists(key)
+            || (here.default.is_some() && user.enabled(key).is_none());
         let setting = project.map(|_| ProjectSetting {
-            everywhere: state_of(everywhere_on),
-            set_here: here_value.map(|_| Sharing::SharedViaGit),
+            everywhere: state_of(everywhere_on && !all_off),
+            set_here: set_here.then_some(Sharing::SharedViaGit),
             switch: match trusted_project {
+                _ if all_off => ProjectSwitch::NotPossible {
+                    reason: NotPossible::CodexPluginsOff,
+                },
                 Some(_) => ProjectSwitch::Saves {
                     sharing: Sharing::SharedViaGit,
                     choices: vec![Sharing::SharedViaGit],
@@ -183,40 +220,57 @@ pub(crate) fn plugins(
                 },
             },
         });
+        let installed = match project {
+            Some(project) if !user.lists(key) => Installed::Project {
+                project: folder::shown(home, project),
+            },
+            _ => Installed::User,
+        };
         found.push(found_plugin(
             home,
             key,
             &root,
-            state_of(on),
-            None,
+            state_of(on && !all_off),
+            all_off.then_some(NoSwitch::CodexPluginsOff),
             setting,
             repository(marketplace),
         ));
+        if let Some(found) = found.last_mut() {
+            found.plugin.installed = installed;
+        }
     }
 
     // Plugins installed from the user's ChatGPT account, with no entry.
     for (marketplace, plugin_dir) in plugin_dirs(&join(home, CACHE)) {
         let name = file_name(&plugin_dir);
         let key = format!("{name}@{marketplace}");
-        if keys.contains(&key) || !plugin_dir.join(REMOTE_MARKER).is_file() {
+        if keys.contains(&key) || !valid_id(&key) || !plugin_dir.join(REMOTE_MARKER).is_file() {
             continue;
         }
         let Some(root) = active_version(&plugin_dir) else {
             continue;
         };
         let setting = project.map(|_| ProjectSetting {
-            everywhere: State::On,
+            everywhere: state_of(!all_off),
             set_here: None,
             switch: ProjectSwitch::NotPossible {
-                reason: NotPossible::CodexRemotePlugin,
+                reason: if all_off {
+                    NotPossible::CodexPluginsOff
+                } else {
+                    NotPossible::CodexRemotePlugin
+                },
             },
         });
         found.push(found_plugin(
             home,
             &key,
             &root,
-            State::On,
-            Some(NoSwitch::CodexRemotePlugin),
+            state_of(!all_off),
+            Some(if all_off {
+                NoSwitch::CodexPluginsOff
+            } else {
+                NoSwitch::CodexRemotePlugin
+            }),
             setting,
             None,
         ));
@@ -254,6 +308,7 @@ fn found_plugin(
             contents,
             hook_events,
             state,
+            state_unknown: false,
             installed: Installed::User,
             no_switch,
             project,
@@ -319,7 +374,7 @@ fn active_version(plugin_dir: &Path) -> Option<PathBuf> {
 fn manifest(root: &Path) -> Value {
     [".codex-plugin/plugin.json", ".claude-plugin/plugin.json"]
         .iter()
-        .find_map(|rel| folder::read_json(&join(root, rel)).ok().flatten())
+        .find_map(|rel| read::json_in(root, &join(root, rel)).ok().flatten())
         .filter(Value::is_object)
         .unwrap_or_else(|| Value::Object(serde_json::Map::new()))
 }
@@ -371,8 +426,8 @@ fn skill_folders(root: &Path, manifest: &Value) -> Vec<PathBuf> {
     let mut skills = Vec::new();
     for rel in declared {
         let path = root.join(rel);
-        if super::inside(root, &path) {
-            skill_files(&path, 0, &mut skills);
+        if inside(root, &path) {
+            skill_files(root, &path, 0, &mut skills);
         }
     }
     skills.sort();
@@ -382,8 +437,8 @@ fn skill_folders(root: &Path, manifest: &Value) -> Vec<PathBuf> {
 
 /// Every Skill folder at or under `folder` (a folder with `SKILL.md`; its own
 /// subfolders aren't searched), a few levels down at most.
-fn skill_files(folder: &Path, depth: usize, out: &mut Vec<PathBuf>) {
-    if folder.join("SKILL.md").is_file() {
+fn skill_files(root: &Path, folder: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    if read::is_skill(root, folder) {
         out.push(folder.to_path_buf());
         return;
     }
@@ -391,13 +446,16 @@ fn skill_files(folder: &Path, depth: usize, out: &mut Vec<PathBuf>) {
         return;
     }
     for sub in subfolders(folder) {
-        skill_files(&sub, depth + 1, out);
+        let link = fs::symlink_metadata(&sub).is_ok_and(|m| m.file_type().is_symlink());
+        if !link || inside(root, &sub) {
+            skill_files(root, &sub, depth + 1, out);
+        }
     }
 }
 
 /// `[plugins."<id>"] enabled` in the user's `config.toml`, or (in a trusted
-/// Project) in the Project's own `.codex/config.toml`, where a value is
-/// written only when it differs from the user's.
+/// Project) in the Project's own `.codex/config.toml`. Always written, never
+/// removed: the table may be the team's, and no entry means not loaded.
 pub(crate) fn switch(
     iskillo: &Iskillo,
     plugin: &Plugin,
@@ -409,22 +467,12 @@ pub(crate) fn switch(
         plugin.key.clone(),
         "enabled".to_owned(),
     ];
-    let Some(project) = project else {
-        let file = iskillo.shown_path(user_config(iskillo.home()));
-        let mut edited = Edited::open(file, Format::Toml, None)?;
-        edited.set(&path, Some(Value::from(on)))?;
-        return Ok(edited);
+    let (file, sharing) = match project {
+        None => (user_config(iskillo.home()), None),
+        Some(project) => (project_config(project), Some(Sharing::SharedViaGit)),
     };
-    let file = iskillo.shown_path(project_config(project));
-    let mut edited = Edited::open(file, Format::Toml, Some(Sharing::SharedViaGit))?;
-    let everywhere = plugin
-        .project
-        .as_ref()
-        .map_or(State::On, |setting| setting.everywhere);
-    // With a default of its own, the Project doesn't just follow Everywhere.
-    let default = ["plugins", DEFAULT_KEY, "enabled"].map(str::to_owned);
-    let explicit = state_of(on) != everywhere || edited.doc.get(&default).is_some();
-    edited.set(&path, explicit.then(|| Value::from(on)))?;
+    let mut edited = Edited::open(iskillo.shown_path(file), Format::Toml, sharing)?;
+    edited.set(&path, Some(Value::from(on)))?;
     Ok(edited)
 }
 

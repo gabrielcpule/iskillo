@@ -96,6 +96,9 @@ export const en = {
     notPossible: {
       codexSwitchesAreEverywhere: (tool: string) => `${tool} can't turn this on or off for one project; it follows Everywhere`,
       codexProjectNotTrusted: (tool: string) => `${tool} only reads this project's settings once you trust the project in ${tool}`,
+      openCodeOffElsewhere: (tool: string) => `Another ${tool} setting turns this off; adding its name here could install a package of that name`,
+      codexPluginsOff: (tool: string) => `Plugins are turned off altogether in ${tool}'s settings`,
+      organization: () => "Your organization's settings decide this",
       openCodeIdUnknown: (tool: string) => `${tool} turns plugins off by an id set in their code, and iskillo can't read this one's`,
       codexRemotePlugin: (tool: string) => `Installed from your ChatGPT account, which turns it on and off in ${tool}`,
     },
@@ -244,8 +247,14 @@ export const en = {
     installedJustMe: (project: string) => `Installed just for you in ${project}`,
     noSwitch: {
       codexRemotePlugin: "Managed elsewhere: your ChatGPT account turns it on and off",
+      openCodeOffElsewhere: "No switch: another OpenCode setting turns it off, and adding its name could install a package of that name",
+      codexPluginsOff: "No switch: plugins are turned off altogether in Codex's settings",
+      organization: "Managed elsewhere: your organization's settings decide this",
       openCodeIdUnknown: "No switch: OpenCode turns plugins off by an id set in their code, and iskillo can't read this one's",
     },
+    unknown: "Unknown",
+    unknownLabel: (plugin: string, tool: string) => `Whether ${plugin} is on in ${tool} isn't known`,
+    unknownWhy: "An OpenCode setting may or may not turn this one off",
     otherTool: (tool: string, owner: string) => `A ${owner} plugin; ${tool} doesn't load it`,
   },
 

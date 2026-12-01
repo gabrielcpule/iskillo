@@ -159,7 +159,7 @@ function Group({ group, harnesses, onTurn, pending }: { group: PluginGroup; harn
 function GroupState({ group }: { group: PluginGroup }) {
   const count = group.counts.find((c) => c.harness === group.harness);
   const noSwitch = group.plugins[0]?.noSwitch;
-  if (count?.of === 0 && noSwitch && noSwitch !== "codexRemotePlugin") return <Dash why={copy.plugins.noSwitch[noSwitch]} />;
+  if (count?.of === 0 && noSwitch && noSwitch !== "codexRemotePlugin" && noSwitch !== "organization") return <Dash why={copy.plugins.noSwitch[noSwitch]} />;
   if (!count || (count.of === 0 && count.managedElsewhere > 0)) return <span className="muted setup-managed">{copy.setup.managedElsewhere}</span>;
   if (count.of === 0) return <Dash why={copy.setup.managedElsewhere} />;
   const state = count.on === count.of ? "on" : count.on === 0 ? "off" : "mixed";
@@ -202,6 +202,7 @@ function Row({ plugin, harnesses, onTurn, busy }: { plugin: Plugin; harnesses: H
   const notes: { text: string; warn?: boolean }[] = [];
   if (plugin.hookEvents.length > 0) notes.push({ text: copy.plugins.hooks(plugin.hookEvents.join(", ")), warn: true });
   if (plugin.noSwitch) notes.push({ text: copy.plugins.noSwitch[plugin.noSwitch] });
+  if (plugin.stateUnknown) notes.push({ text: copy.plugins.unknownWhy });
   if (plugin.installed.kind === "project") notes.push({ text: copy.plugins.installedFor(plugin.installed.project.shown) });
   if (plugin.installed.kind === "local") notes.push({ text: copy.plugins.installedJustMe(plugin.installed.project.shown) });
   return (
@@ -242,6 +243,14 @@ function Cell({ plugin, onTurn, busy }: { plugin: Plugin; onTurn?: OnTurn; busy:
   const inherited = setting !== undefined && setting.setHere === null;
   const label = inherited ? copy.setup.inheritedLabel(plugin.name, tool) : copy.setup.switchLabel(plugin.name, tool);
   const notPossible = setting?.switch.kind === "notPossible" ? copy.setup.notPossible[setting.switch.reason](tool) : plugin.noSwitch ? copy.plugins.noSwitch[plugin.noSwitch] : null;
+  if (plugin.stateUnknown) {
+    return (
+      <span className="muted setup-managed">
+        <span aria-hidden="true">{copy.plugins.unknown}</span>
+        <span className="sr-only">{copy.plugins.unknownLabel(plugin.name, tool)}</span>
+      </span>
+    );
+  }
   if (!onTurn || notPossible) {
     return (
       <>

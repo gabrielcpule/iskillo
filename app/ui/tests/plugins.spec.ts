@@ -68,6 +68,38 @@ test("an OpenCode plugin whose id can't be read is shown read only, with the rea
   await expect(page.getByRole("rowheader", { name: /npm packages/ }).locator("xpath=ancestor::tr")).not.toContainText("Managed elsewhere");
 });
 
+test("a plugin whose state can't be told says so instead of showing a switch", async ({ page }) => {
+  const plugins = structuredClone(PLUGINS);
+  const wakatime = plugins.groups.flatMap((g) => g.plugins).find((p) => p.name === "opencode-wakatime")!;
+  wakatime.stateUnknown = true;
+  await fakeCore(page, { plugins });
+  await openPlugins(page);
+
+  await expect(pluginSwitch(page, "opencode-wakatime", "OpenCode")).toHaveCount(0);
+  await expect(row(page, "opencode-wakatime")).toContainText("Whether opencode-wakatime is on in OpenCode isn't known");
+  await expect(row(page, "opencode-wakatime").locator("td.setup-c-note")).toContainText("An OpenCode setting may or may not turn this one off");
+  await expectNoAxeViolations(page);
+});
+
+test("plugins the organization decides, or turned off altogether, are read only with the reason", async ({ page }) => {
+  const plugins = structuredClone(PLUGINS);
+  const all = plugins.groups.flatMap((g) => g.plugins);
+  all.find((p) => p.name === "pdf-kit")!.noSwitch = "organization";
+  all.find((p) => p.name === "lint-pack")!.noSwitch = "codexPluginsOff";
+  all.find((p) => p.name === "acme.notify")!.noSwitch = "openCodeOffElsewhere";
+  await fakeCore(page, { plugins });
+  await openPlugins(page);
+
+  for (const [name, tool, why] of [
+    ["pdf-kit", "Claude Code", "your organization's settings decide this"],
+    ["lint-pack", "Codex", "plugins are turned off altogether in Codex's settings"],
+    ["acme.notify", "OpenCode", "another OpenCode setting turns it off"],
+  ] as const) {
+    await expect(pluginSwitch(page, name, tool)).toHaveAttribute("aria-disabled", "true");
+    await expect(row(page, name).locator("td.setup-c-note")).toContainText(why);
+  }
+});
+
 test("the tab's plugin count shows on the other tabs and follows the place picked", async ({ page }) => {
   const fewer = { ...ACME_PLUGINS, groups: ACME_PLUGINS.groups.slice(0, 1) };
   await fakeCore(page, { projects: PROJECTS, projectInventories: { [ACME]: ACME_INVENTORY }, plugins: PLUGINS, projectPlugins: { [ACME]: fewer } });
