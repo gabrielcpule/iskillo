@@ -92,13 +92,13 @@ pub(crate) struct Signature {
 
 /// A repository fetched at one commit.
 pub(crate) struct Fetched {
+    /// Files in the download that were left out of the copy, by path from
+    /// the checked folder.
+    pub left_out: Vec<String>,
     pub meta: RepoMeta,
     pub reference: String,
     pub commit: CommitMeta,
     pub copy: CheckedCopy,
-    /// Files in the download that were left out of the copy, by path from
-    /// the checked folder.
-    pub left_out: Vec<String>,
 }
 
 pub(crate) fn fetch(sources: &dyn SourceClient, link: &GitHubLink) -> Result<Fetched, CheckError> {
@@ -176,11 +176,11 @@ pub(crate) fn fetch(sources: &dyn SourceClient, link: &GitHubLink) -> Result<Fet
         commit: commit.sha.clone(),
     };
     Ok(Fetched {
+        left_out,
         meta,
         reference,
         commit,
         copy,
-        left_out,
     })
 }
 

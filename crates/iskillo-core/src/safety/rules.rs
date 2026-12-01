@@ -902,6 +902,30 @@ mod tests {
     }
 
     #[test]
+    fn every_reason_a_file_was_not_checked_raises_a_finding() {
+        let rules = RuleSet::builtin();
+        for reason in [
+            Reason::Program,
+            Reason::PythonCache,
+            Reason::Archive,
+            Reason::Document,
+            Reason::Unknown,
+            Reason::OverLimit,
+            Reason::MediaOverLimit,
+            Reason::Settings,
+            Reason::Link,
+            Reason::Special,
+        ] {
+            assert!(
+                rules
+                    .behaviours_in(Place::NotChecked)
+                    .any(|b| b.def.reasons.contains(&reason)),
+                "{reason:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_behaviour_defined_twice_is_refused() {
         let file = r#"
 [[behaviour]]
