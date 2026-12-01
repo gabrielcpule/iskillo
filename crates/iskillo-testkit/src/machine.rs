@@ -129,6 +129,11 @@ fn git_repo(home: &FakeHome, rel: &str) {
         &format!("{rel}/.git/config"),
         "[core]\n\trepositoryformatversion = 0\n\tbare = false\n",
     );
+    // Git only accepts a git folder that has these.
+    for folder in ["objects", "refs"] {
+        let path = home.join(&format!("{rel}/.git/{folder}"));
+        std::fs::create_dir_all(&path).unwrap_or_else(|e| panic!("create {path:?}: {e}"));
+    }
     // What `git init` puts there from its default template.
     home.write(
         &format!("{rel}/.git/info/exclude"),

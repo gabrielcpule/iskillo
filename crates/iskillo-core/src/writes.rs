@@ -57,6 +57,10 @@ pub enum WriteError {
         "{item} was turned on or off in {harness} after it was installed, so undoing the install would overwrite that. Undo that change first (in Activity), or switch it back in My setup, then undo the install. Nothing was changed."
     )]
     SwitchedSince { item: String, harness: Harness },
+    #[error(
+        "{file} is shared through git, so it can't hold a Just-me setting. Nothing was changed."
+    )]
+    SharedThroughGit { file: String },
     #[error("the new {file} wouldn't be valid ({reason}), so nothing was written")]
     Invalid { file: String, reason: String },
     #[error("couldn't write {file}: {reason}")]
@@ -114,6 +118,7 @@ fn apply_watched(
             })?;
         }
     }
+    git_ignore::check(plan)?;
 
     let (id, backup_dir) = match plan.undoes {
         Some(id) => (id, format!("backups/{id}/undo")),
@@ -346,6 +351,8 @@ pub(crate) fn plan_undo(data_dir: &Path, id: u64) -> Result<Plan, WriteError> {
         }
     }
     files.retain(|write| !kept.contains(&write.file.path));
+    // A line hiding a Just-me file goes only after the setting in it.
+    files.sort_by_key(|write| write.format == Format::Lines);
     Ok(Plan {
         summary: format!("Undo: {}", entry.summary),
         steps: entry
@@ -364,8 +371,9 @@ pub(crate) fn plan_undo(data_dir: &Path, id: u64) -> Result<Plan, WriteError> {
 
 /// Whether undoing `entry` (as `undo` writes it) must leave its line in the
 /// git exclude list `exclude`, because a Just-me setting in that repo would
-/// otherwise be offered for commit: later settings in the same file stay, or
-/// another change that wasn't undone wrote a file there (a worktree's own).
+/// otherwise be offered for commit: the undo puts one back, later settings in
+/// the same file stay, or another change that wasn't undone wrote a file
+/// there (a worktree's own).
 fn exclude_still_needed(
     log: &ActivityLog,
     entry: &ActivityEntry,
@@ -382,7 +390,13 @@ fn exclude_still_needed(
     };
     let after_undo = |path: &Path| undo.iter().find(|write| write.file.path == path);
     for path in just_me_files(entry) {
-        let Some(after) = after_undo(&path).and_then(|write| write.after.as_ref()) else {
+        let Some(write) = after_undo(&path) else {
+            continue;
+        };
+        if git_ignore::puts_value(write) {
+            return Ok(true);
+        }
+        let Some(after) = &write.after else {
             continue;
         };
         let before = entry

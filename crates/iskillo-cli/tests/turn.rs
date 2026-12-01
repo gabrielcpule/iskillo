@@ -222,17 +222,7 @@ fn undo_refuses_when_the_setting_changed_since() {
 
 /// Runs `git` in `dir` with only the fake home's config.
 fn git(home: &FakeHome, dir: &std::path::Path, args: &[&str]) {
-    let status = std::process::Command::new("git")
-        .args(["-c", "user.name=Sam", "-c", "user.email=sam@example.com"])
-        .args(args)
-        .current_dir(dir)
-        .env("HOME", home.path())
-        .env("USERPROFILE", home.path())
-        .env("XDG_CONFIG_HOME", home.join(".config"))
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env_remove("GIT_CONFIG_GLOBAL")
-        .status()
-        .expect("git runs");
+    let status = home.git(dir, args).status().expect("git runs");
     assert!(status.success(), "git {args:?}");
 }
 
