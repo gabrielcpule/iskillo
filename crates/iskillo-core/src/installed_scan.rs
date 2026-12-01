@@ -251,8 +251,10 @@ fn text_of(name: &str, bytes: &[u8]) -> Option<String> {
     ] {
         if let Some(rest) = bytes.strip_prefix(&mark) {
             let units: Vec<u16> = rest
-                .chunks_exact(2)
-                .map(|pair| unit([pair[0], pair[1]]))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| unit(*pair))
                 .collect();
             return Some(String::from_utf16_lossy(&units));
         }
