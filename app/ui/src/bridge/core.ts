@@ -6,6 +6,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { HarnessId } from "../harness";
 import type { CheckFailure, CheckResult, FileContents, ReadFailure } from "./safety";
 import type { ExplainFailure, Explanation } from "./safety";
+import type { FolderWrite, InstallChoices, InstallFailure, InstallPlan } from "./install";
 
 /** True inside the desktop app; false in a plain browser (the Vite dev server, UI tests). */
 export function inDesktopApp(): boolean {
@@ -408,19 +409,29 @@ export async function explainCheck(id: string, harness: HarnessId | null = null)
 
 // --- Turn on / off and Activity (set_skill_state, list_activity, undo_activity)
 
-/** What one step of a change does to an item. "useEverywhere" drops a project's own setting; "setForProject" puts it back. */
+/**
+ * What one step of a change does to an item. "useEverywhere" drops a
+ * project's own setting; "setForProject" puts it back. Install adds the
+ * skill to the library ("addToLibrary": its folder, or its lock record) and
+ * links it into an AI tool ("link"); its undo reverses them.
+ */
 export type Change =
   | { kind: "turnOn"; item: string }
   | { kind: "turnOff"; item: string }
   | { kind: "useEverywhere"; item: string }
-  | { kind: "setForProject"; item: string };
+  | { kind: "setForProject"; item: string }
+  | { kind: "addToLibrary"; item: string }
+  | { kind: "removeFromLibrary"; item: string }
+  | { kind: "link"; item: string }
+  | { kind: "unlink"; item: string };
 
 /** Who a project setting reaches; null for the user's own settings (Everywhere). */
 export type Sharing = "justMe" | "sharedViaGit";
 
 /** One step of a change: an item in one AI tool, written to one file. */
 export interface Step {
-  harness: HarnessId;
+  /** The AI tool it's for; null for the library itself (its folder and lock file). */
+  harness: HarnessId | null;
   change: Change;
   file: ShownPath;
   sharing: Sharing | null;
@@ -449,6 +460,8 @@ export interface ActivityEntry {
   steps: Step[];
   /** Every file it wrote ("Show files (N)"). */
   files: ActivityFile[];
+  /** The folders and links it added (Install); absent when none. */
+  folders?: FolderWrite[];
   /** When it was undone, if it was (RFC 3339, UTC). */
   undoneAt: string | null;
 }
@@ -500,6 +513,36 @@ export async function followEverywhere(itemId: string, harness: HarnessId, proje
     return await invoke<ActivityEntry>("use_everywhere", { itemId, harness, project });
   } catch (error) {
     throw asFailure<TurnFailure>(error);
+  }
+}
+
+// --- Install from a Safety Check (plan_install, install) --------------------
+
+/**
+ * Plans installing a skill from check `checkId`'s copy: what the Install
+ * dialog shows. Reads only. Rejects with an {@link InstallFailure}
+ * ("unknown-check" when the check is no longer kept).
+ */
+export async function planInstall(checkId: string, choices: InstallChoices): Promise<InstallPlan> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies InstallFailure;
+  try {
+    return await invoke<InstallPlan>("plan_install", { checkId, choices });
+  } catch (error) {
+    throw asFailure<InstallFailure>(error);
+  }
+}
+
+/**
+ * Installs exactly `plan`, as the dialog showed it, from the same check's
+ * copy. Resolves with the Activity entry (for Undo); rejects with an
+ * {@link InstallFailure}, and nothing is changed.
+ */
+export async function install(checkId: string, plan: InstallPlan): Promise<ActivityEntry> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies InstallFailure;
+  try {
+    return await invoke<ActivityEntry>("install", { checkId, plan });
+  } catch (error) {
+    throw asFailure<InstallFailure>(error);
   }
 }
 

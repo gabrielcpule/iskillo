@@ -28,8 +28,15 @@ pub(crate) fn done(step: &Step) -> String {
         Change::TurnOff { item } => ("Turned off", item),
         Change::UseEverywhere { item } => ("Set back to the Everywhere setting:", item),
         Change::SetForProject { item } => ("Put back the project's own setting for", item),
+        Change::AddToLibrary { item } => ("Added to your library:", item),
+        Change::RemoveFromLibrary { item } => ("Removed from your library:", item),
+        Change::Link { item } => ("Linked", item),
+        Change::Unlink { item } => ("Removed the link to", item),
     };
-    format!("{verb} {item} in {} {}.", step.harness, where_(step))
+    match step.harness {
+        Some(harness) => format!("{verb} {item} in {harness} {}.", where_(step)),
+        None => format!("{verb} {item} ({}).", step.file.shown),
+    }
 }
 
 fn where_(step: &Step) -> String {
@@ -55,7 +62,8 @@ pub(crate) fn plan(out: &mut dyn Write, plan: &Plan) -> io::Result<()> {
         .unwrap_or_else(|| format!("Would: {}", plan.summary));
     writeln!(out, "{summary}")?;
     for step in &plan.steps {
-        writeln!(out, "  {}: writes {}", step.harness, step.file.shown)?;
+        let who = step.harness.map_or("Library".to_owned(), |h| h.to_string());
+        writeln!(out, "  {who}: writes {}", step.file.shown)?;
     }
     writeln!(out, "Nothing was changed.")
 }
@@ -73,7 +81,7 @@ pub(crate) fn applied(out: &mut dyn Write, entry: &ActivityEntry) -> io::Result<
         .iter()
         .find(|s| s.sharing == Some(iskillo_core::Sharing::SharedViaGit))
     {
-        if step.harness == Harness::OpenCode {
+        if step.harness == Some(Harness::OpenCode) {
             writeln!(
                 out,
                 "OpenCode has no Just me setting for a project, so this is saved in the project's own files."
@@ -85,7 +93,7 @@ pub(crate) fn applied(out: &mut dyn Write, entry: &ActivityEntry) -> io::Result<
             step.file.shown
         )?;
     }
-    let mut harnesses: Vec<Harness> = entry.steps.iter().map(|s| s.harness).collect();
+    let mut harnesses: Vec<Harness> = entry.steps.iter().filter_map(|s| s.harness).collect();
     harnesses.dedup();
     for harness in harnesses {
         writeln!(out, "{}", takes_effect(harness))?;

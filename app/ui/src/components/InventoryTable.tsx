@@ -1,4 +1,4 @@
-import { createContext, useContext, useId, useState } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import type { GroupCount, HarnessEntry, Inventory, InventoryItem, InventoryProblem, Source, SourceGroup } from "../bridge/core";
 import { copy } from "../copy";
 import type { HarnessId } from "../harness";
@@ -30,9 +30,24 @@ export function switchKey(itemId: string, harness: HarnessId): string {
  * Each item's switch turns it on or off; items managed elsewhere show their
  * state but can't be switched here. Group switches are read only for now.
  */
-export function InventoryTable({ inventory, onTurn, onFollowEverywhere, pending }: { inventory: Inventory; onTurn?: OnTurn; onFollowEverywhere?: OnFollowEverywhere; pending?: ReadonlySet<string> }) {
+export function InventoryTable({
+  inventory,
+  onTurn,
+  onFollowEverywhere,
+  pending,
+  highlight,
+}: {
+  inventory: Inventory;
+  onTurn?: OnTurn;
+  onFollowEverywhere?: OnFollowEverywhere;
+  pending?: ReadonlySet<string>;
+  /** The item just installed: its group stays open and its row is marked. */
+  highlight?: string | null;
+}) {
   const groups = inventory.skills;
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(groups.filter((g) => g.items.length > COLLAPSE_OVER).map((g) => g.id)));
+  const [collapsed, setCollapsed] = useState<Set<string>>(
+    () => new Set(groups.filter((g) => g.items.length > COLLAPSE_OVER && !g.items.some((i) => i.id === highlight)).map((g) => g.id)),
+  );
   const toggle = (id: string) =>
     setCollapsed((now) => {
       const next = new Set(now);
@@ -76,7 +91,7 @@ export function InventoryTable({ inventory, onTurn, onFollowEverywhere, pending 
             </tr>
           </thead>
           {groups.map((group) => (
-            <Group key={group.id} group={group} harnesses={inventory.harnesses} open={!collapsed.has(group.id)} onToggle={() => toggle(group.id)} onTurn={onTurn} onFollowEverywhere={onFollowEverywhere} pending={pending} />
+            <Group key={group.id} group={group} harnesses={inventory.harnesses} open={!collapsed.has(group.id)} onToggle={() => toggle(group.id)} onTurn={onTurn} onFollowEverywhere={onFollowEverywhere} pending={pending} highlight={highlight} />
           ))}
         </table>
       </div>
@@ -85,7 +100,7 @@ export function InventoryTable({ inventory, onTurn, onFollowEverywhere, pending 
   );
 }
 
-function Group({ group, harnesses, open, onToggle, onTurn, onFollowEverywhere, pending }: { group: SourceGroup; harnesses: HarnessId[]; open: boolean; onToggle: () => void; onTurn?: OnTurn; onFollowEverywhere?: OnFollowEverywhere; pending?: ReadonlySet<string> }) {
+function Group({ group, harnesses, open, onToggle, onTurn, onFollowEverywhere, pending, highlight }: { group: SourceGroup; harnesses: HarnessId[]; open: boolean; onToggle: () => void; onTurn?: OnTurn; onFollowEverywhere?: OnFollowEverywhere; pending?: ReadonlySet<string>; highlight?: string | null }) {
   const { label, detail } = sourceWords(group.source, group.id);
   return (
     <tbody>
@@ -118,7 +133,7 @@ function Group({ group, harnesses, open, onToggle, onTurn, onFollowEverywhere, p
         ))}
         <td className="setup-c-note" />
       </tr>
-      {open && group.items.map((item) => <Row key={item.id} item={item} source={group.source} harnesses={harnesses} onTurn={onTurn} onFollowEverywhere={onFollowEverywhere} pending={pending} />)}
+      {open && group.items.map((item) => <Row key={item.id} item={item} source={group.source} harnesses={harnesses} onTurn={onTurn} onFollowEverywhere={onFollowEverywhere} pending={pending} isNew={item.id === highlight} />)}
     </tbody>
   );
 }
@@ -147,16 +162,23 @@ function GroupState({ count, unseen }: { count: GroupCount | undefined; unseen?:
   );
 }
 
-function Row({ item, source, harnesses, onTurn, onFollowEverywhere, pending }: { item: InventoryItem; source: Source; harnesses: HarnessId[]; onTurn?: OnTurn; onFollowEverywhere?: OnFollowEverywhere; pending?: ReadonlySet<string> }) {
+function Row({ item, source, harnesses, onTurn, onFollowEverywhere, pending, isNew }: { item: InventoryItem; source: Source; harnesses: HarnessId[]; onTurn?: OnTurn; onFollowEverywhere?: OnFollowEverywhere; pending?: ReadonlySet<string>; isNew?: boolean }) {
+  const rowRef = useRef<HTMLTableRowElement>(null);
+  useEffect(() => {
+    if (isNew) rowRef.current?.scrollIntoView({ block: "center" });
+  }, [isNew]);
   const description = [item.category && categoryWords(item.category), item.description].filter(Boolean).join(" · ");
   const itemHref = useContext(ItemHrefContext);
   const managed = item.harnesses.some((e) => e.placement === "managedElsewhere");
   // The AI tools that can't see it and say why.
   const unseenNotes = harnesses.filter((h) => !item.harnesses.some((e) => e.harness === h) && item.unseen?.some((u) => u.harness === h));
   return (
-    <tr className="setup-row">
+    <tr ref={rowRef} className={isNew ? "setup-row is-new" : "setup-row"}>
       <td className="setup-c-name">
-        <div className="setup-name">{itemHref ? <a className="setup-name-link" href={itemHref(item)}>{item.name}</a> : item.name}</div>
+        <div className="setup-name">
+          {itemHref ? <a className="setup-name-link" href={itemHref(item)}>{item.name}</a> : item.name}
+          {isNew && <span className="pill-new">{copy.install.justInstalled}</span>}
+        </div>
         {description && (
           <div className="setup-desc" title={description}>
             {description}

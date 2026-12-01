@@ -10,9 +10,10 @@
 use crate::config_doc::{Format, KeyEdit};
 use crate::{Harness, ShownPath};
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 
 /// A change worked out but not yet made.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
     /// The outcome in one plain sentence, such as "Turn off chart-maker in
@@ -24,6 +25,10 @@ pub struct Plan {
     /// Exactly what apply writes: each file's text as it was read when
     /// planning, and the text it will have afterwards.
     pub files: Vec<FileWrite>,
+    /// The folders and links it adds or removes (Install, and its Undo),
+    /// done before the file writes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<FolderWrite>,
     /// For a plan that undoes an Activity entry, that entry's id. Applying it
     /// marks the entry undone instead of adding a new one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -37,7 +42,7 @@ impl Plan {
         self.steps
             .iter()
             .find(|step| step.file.shown == file)
-            .map(|step| step.harness)
+            .and_then(|step| step.harness)
     }
 
     /// Whether `other` makes exactly the change this plan makes: the same
@@ -53,6 +58,7 @@ impl Plan {
         };
         self.steps == other.steps
             && self.undoes == other.undoes
+            && self.folders == other.folders
             && self.files.len() == other.files.len()
             && self.files.iter().zip(&other.files).all(|(a, b)| {
                 a.file == b.file
@@ -69,7 +75,9 @@ impl Plan {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Step {
-    pub harness: Harness,
+    /// The Harness it's for; `None` for the Library itself (its folder and
+    /// lock file), which every Harness that reads it shares.
+    pub harness: Option<Harness>,
     pub change: Change,
     /// The file the change is written to.
     pub file: ShownPath,
@@ -95,6 +103,16 @@ pub enum Change {
     /// Put a Project's own setting for the Item named `item` back (undoing
     /// [`Change::UseEverywhere`]).
     SetForProject { item: String },
+    /// Add the Skill named `item` to the Library: its folder, or its record
+    /// in the lock file.
+    AddToLibrary { item: String },
+    /// Remove the Skill named `item` from the Library (undoing
+    /// [`Change::AddToLibrary`]).
+    RemoveFromLibrary { item: String },
+    /// Link the Library Skill named `item` into the Harness's own folder.
+    Link { item: String },
+    /// Remove that link (undoing [`Change::Link`]).
+    Unlink { item: String },
 }
 
 impl Change {
@@ -105,6 +123,10 @@ impl Change {
             Change::TurnOff { item } => Change::TurnOn { item: item.clone() },
             Change::UseEverywhere { item } => Change::SetForProject { item: item.clone() },
             Change::SetForProject { item } => Change::UseEverywhere { item: item.clone() },
+            Change::AddToLibrary { item } => Change::RemoveFromLibrary { item: item.clone() },
+            Change::RemoveFromLibrary { item } => Change::AddToLibrary { item: item.clone() },
+            Change::Link { item } => Change::Unlink { item: item.clone() },
+            Change::Unlink { item } => Change::Link { item: item.clone() },
         }
     }
 
@@ -114,7 +136,11 @@ impl Change {
             Change::TurnOn { item }
             | Change::TurnOff { item }
             | Change::UseEverywhere { item }
-            | Change::SetForProject { item } => item,
+            | Change::SetForProject { item }
+            | Change::AddToLibrary { item }
+            | Change::RemoveFromLibrary { item }
+            | Change::Link { item }
+            | Change::Unlink { item } => item,
         }
     }
 }
@@ -142,4 +168,43 @@ pub struct FileWrite {
     /// The keys this write changes, kept in Activity so the change can be
     /// undone on its own later.
     pub edits: Vec<KeyEdit>,
+}
+
+/// A folder or link a plan adds or removes. Install adds them; its Undo
+/// removes them, refusing if they changed since.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum FolderWrite {
+    /// Copies the plain files in `from` (a checked copy) into the new folder
+    /// `at`. Both must have the git tree hash `hash`, so what lands is
+    /// exactly what was checked (ADR 0005).
+    #[serde(rename_all = "camelCase")]
+    AddFolder {
+        at: ShownPath,
+        from: PathBuf,
+        hash: String,
+    },
+    /// Removes the folder `at`, which must still have the git tree hash
+    /// `hash`.
+    #[serde(rename_all = "camelCase")]
+    RemoveFolder { at: ShownPath, hash: String },
+    /// Makes a link at `at` (a junction on Windows) to the folder `target`.
+    #[serde(rename_all = "camelCase")]
+    AddLink { at: ShownPath, target: PathBuf },
+    /// Removes the link at `at`, which must still point to `target`. The
+    /// folder it points to stays.
+    #[serde(rename_all = "camelCase")]
+    RemoveLink { at: ShownPath, target: PathBuf },
+}
+
+impl FolderWrite {
+    /// The folder or link it writes.
+    pub fn at(&self) -> &ShownPath {
+        match self {
+            FolderWrite::AddFolder { at, .. }
+            | FolderWrite::RemoveFolder { at, .. }
+            | FolderWrite::AddLink { at, .. }
+            | FolderWrite::RemoveLink { at, .. } => at,
+        }
+    }
 }

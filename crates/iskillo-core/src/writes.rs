@@ -13,6 +13,11 @@
 //! 6. records the change in Activity (or, for an Undo plan, marks the entry
 //!    undone).
 //!
+//! A plan's folders and links (see [`crate::folders`]) are checked in step 1
+//! (what it adds isn't there yet; what it removes is exactly what was added)
+//! and written before its files; a folder it removes is moved aside and only
+//! deleted once everything else succeeded, so a failure puts it all back.
+//!
 //! Undo of an entry restores the exact bytes from its backup when the file
 //! hasn't changed since. When later changes touched the same file, it
 //! reverses only that entry's keys and keeps the rest; if one of those keys
@@ -20,7 +25,8 @@
 
 use crate::activity::{ActivityEntry, ActivityFile, ActivityLog};
 use crate::config_doc::{self, ConfigDoc, KeyEdit};
-use crate::plan::{FileWrite, Plan, Step};
+use crate::folders;
+use crate::plan::{FileWrite, FolderWrite, Plan, Step};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -63,6 +69,13 @@ pub(crate) fn apply(
         }
     }
 
+    for folder in &plan.folders {
+        if !folders::still_possible(folder) {
+            return Err(WriteError::ChangedSincePlanned {
+                file: folder.at().shown.clone(),
+            });
+        }
+    }
     for write in &plan.files {
         if read_optional(&write.file.path)? != write.before {
             return Err(WriteError::ChangedSincePlanned {
@@ -108,6 +121,21 @@ pub(crate) fn apply(
         });
     }
 
+    let mut placed: Vec<folders::Done> = Vec::new();
+    let undo_folders = |placed: Vec<folders::Done>| {
+        for done in placed.into_iter().rev() {
+            folders::roll_back(done);
+        }
+    };
+    for folder in &plan.folders {
+        match folders::perform(folder) {
+            Ok(done) => placed.push(done),
+            Err(e) => {
+                undo_folders(placed);
+                return Err(e);
+            }
+        }
+    }
     let mut done: Vec<&FileWrite> = Vec::new();
     for write in &plan.files {
         let result =
@@ -115,6 +143,7 @@ pub(crate) fn apply(
         done.push(write);
         if let Err(e) = result {
             roll_back(&done);
+            undo_folders(placed);
             return Err(e);
         }
     }
@@ -130,6 +159,7 @@ pub(crate) fn apply(
                 summary: plan.summary.clone(),
                 steps: plan.steps.clone(),
                 files,
+                folders: plan.folders.clone(),
                 undone_at: None,
             };
             log.push(entry.clone());
@@ -138,7 +168,11 @@ pub(crate) fn apply(
     };
     if let Err(e) = log.save() {
         roll_back(&done);
+        undo_folders(placed);
         return Err(e);
+    }
+    for done in placed {
+        folders::finish(done);
     }
     Ok(entry)
 }
@@ -149,6 +183,24 @@ pub(crate) fn plan_undo(data_dir: &Path, id: u64) -> Result<Plan, WriteError> {
     let entry = log.entry(id).ok_or(WriteError::EntryNotFound(id))?;
     if entry.undone_at.is_some() {
         return Err(WriteError::AlreadyUndone(id));
+    }
+    let mut undo_folders = Vec::new();
+    for folder in entry.folders.iter().rev() {
+        let changed = || WriteError::ChangedSince {
+            file: folder.at().shown.clone(),
+        };
+        let reversed = match folder.clone() {
+            FolderWrite::AddFolder { at, hash, .. } => FolderWrite::RemoveFolder { at, hash },
+            FolderWrite::AddLink { at, target } => FolderWrite::RemoveLink { at, target },
+            // Only Install adds folders, and Undo isn't undone.
+            FolderWrite::RemoveFolder { .. } | FolderWrite::RemoveLink { .. } => {
+                return Err(changed());
+            }
+        };
+        if !folders::still_possible(&reversed) {
+            return Err(changed());
+        }
+        undo_folders.push(reversed);
     }
     let mut files = Vec::new();
     for file in &entry.files {
@@ -194,6 +246,7 @@ pub(crate) fn plan_undo(data_dir: &Path, id: u64) -> Result<Plan, WriteError> {
             })
             .collect(),
         files,
+        folders: undo_folders,
         undoes: Some(id),
     })
 }

@@ -1,7 +1,7 @@
 //! The iskillo desktop app. Tauri commands live in [`commands`]; each is a
 //! thin wrapper over `iskillo-core`'s facade, with no domain logic here.
 //! [`checks`] keeps the Safety Checks the app has run; [`explain`] runs
-//! Explain this on them; [`updates`] runs the launch-time update check;
+//! Explain this on them; [`install`] installs from them; [`updates`] runs the launch-time update check;
 //! [`watch`] notices outside edits and tells the UI.
 
 use std::sync::Mutex;
@@ -10,6 +10,7 @@ use tauri::{Emitter, Manager};
 pub mod checks;
 pub mod commands;
 pub mod explain;
+pub mod install;
 pub mod mcp;
 pub mod updates;
 pub mod watch;
@@ -72,6 +73,8 @@ pub fn run() {
             commands::get_settings,
             commands::save_settings,
             commands::update_status,
+            commands::plan_install,
+            commands::install,
         ])
         .build(tauri::generate_context!())
         .expect("iskillo couldn't start its window");

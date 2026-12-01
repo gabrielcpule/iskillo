@@ -1,0 +1,844 @@
+//! Install a Skill from the copy a Safety Check checked (#30).
+//!
+//! What an install does, in one plan and one Activity entry:
+//!
+//! - copies the Skill's folder from the checked copy into the Library
+//!   (`~/.agents/skills/<name>`), plain files only, checked against its git
+//!   tree hash before and after (ADRs 0001, 0005, 0007);
+//! - records it in the `npx skills` lock the way `npx skills` does, through
+//!   [`LockWrite`] so every other byte of the lock stays;
+//! - Links it into the Harnesses that don't read the Library (Claude Code),
+//!   only when they're picked; Codex and OpenCode read it natively, so they
+//!   get no link and no copy;
+//! - turns it off in every Native Harness that wasn't picked, with that
+//!   Harness's own switch (ADR 0002);
+//! - in a Project: turns it off Everywhere and on in that Project, Just me
+//!   where the Harness can (ADR 0006). Codex can't switch a Library Skill
+//!   for one Project (ADR 0008), so picking Codex there means Everywhere in
+//!   Codex. OpenCode has no Just me, so it's Shared via git and starts
+//!   unpicked.
+//!
+//! With high-risk Findings, it only starts on when the user acknowledged the
+//! risk; otherwise it's installed off. Nothing in the Skill runs.
+
+use crate::clock;
+use crate::config_doc::Format;
+use crate::detect::{description, join};
+use crate::folders;
+use crate::inventory::{HarnessEntry, Item, ItemKind, Placement, Scope, State};
+use crate::library::{self, LockWrite};
+use crate::opencode;
+use crate::plan::{Change, FileWrite, FolderWrite, Plan, Sharing, Step};
+use crate::safety::{CheckedCopy, Severity, SkillEntry};
+use crate::turn::{Edited, remove_overrides, unreadable};
+use crate::writes::{WriteError, read_optional};
+use crate::{ActivityEntry, Harness, Iskillo, ShownPath, TurnError};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+/// What the user picked in the Install dialog.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct InstallChoices {
+    /// Which Skill in the checked copy, by its name. `None` when it has just
+    /// one.
+    pub skill: Option<String>,
+    /// Where: `None` for Everywhere, or the Project's folder.
+    pub project: Option<PathBuf>,
+    /// Which Harnesses get it, each with its sharing choice (in a Project).
+    /// `None` asks for the defaults: every Harness Everywhere; in a Project,
+    /// Claude Code Just me, with Codex and OpenCode left out (they can't
+    /// keep it to this Project for just you).
+    pub harnesses: Option<Vec<HarnessChoice>>,
+    /// "Turn on right after installing".
+    pub turn_on: bool,
+    /// The single risk confirmation, needed to turn on a Skill with
+    /// high-risk Findings.
+    pub risk_acknowledged: bool,
+}
+
+/// One picked Harness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HarnessChoice {
+    pub harness: Harness,
+    /// In a Project: who its setting reaches. `None` for its default.
+    #[serde(default)]
+    pub sharing: Option<Sharing>,
+}
+
+/// An install worked out but not yet made: what the Install dialog shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallPlan {
+    /// The choices it was planned from, with every default filled in.
+    pub choices: InstallChoices,
+    /// The Skill's name.
+    pub skill: String,
+    /// Its id in the inventory once installed, so My setup can highlight it.
+    pub item_id: String,
+    /// Each Harness on this computer: whether it's picked, how it can save
+    /// in a Project, and what to say under it.
+    pub targets: Vec<InstallTarget>,
+    /// What will happen, for "What will happen" (the UI words it).
+    pub outcome: InstallOutcome,
+    /// The steps and the exact writes ("Show steps and files").
+    pub plan: Plan,
+    /// Whether the Safety Check found high-risk Findings, so turning it on
+    /// needs the risk confirmation.
+    pub high_risk: bool,
+    /// When it was planned, as written into the lock (`installedAt`).
+    pub at: String,
+}
+
+/// One Harness in the Install dialog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallTarget {
+    pub harness: Harness,
+    pub ticked: bool,
+    /// In a Project, how its setting saves when ticked; `None` Everywhere
+    /// and for Codex (which has one setting, used everywhere).
+    pub sharing: Option<Sharing>,
+    /// In a Project, the sharing choices it offers.
+    pub sharing_choices: Vec<Sharing>,
+    /// It reads the Library itself (Native), so it sees the Skill unless
+    /// it's turned off there.
+    pub reads_library: bool,
+    pub notes: Vec<TargetNote>,
+}
+
+/// What to say under a Harness in the Install dialog. The UI words each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TargetNote {
+    /// Not picked, but it reads the Library: iskillo turns it off there.
+    TurnedOffThere,
+    /// In a Project: Codex has one setting for a Library Skill, used
+    /// everywhere (ADR 0008). Ticked, it gets it everywhere.
+    EverywhereOnly,
+    /// In a Project: OpenCode has no Just me, so its setting is Shared via
+    /// git.
+    NoJustMe,
+}
+
+/// The outcome of an install, in parts the UI words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallOutcome {
+    /// The Project's name, when only one Project gets it.
+    pub project: Option<String>,
+    /// The Harnesses that get it there.
+    pub gets_it: Vec<Harness>,
+    /// In a Project, the picked Harnesses that get it everywhere anyway
+    /// (Codex).
+    pub everywhere_in: Vec<Harness>,
+    pub starts_on: bool,
+    /// It was asked to start on, but has high-risk Findings and the risk
+    /// wasn't acknowledged, so it starts off.
+    pub kept_off_for_risk: bool,
+    /// Native Harnesses that weren't picked, where iskillo turns it off.
+    pub turned_off_in: Vec<Harness>,
+    /// How many settings files are shared with the team via git.
+    pub shared_settings: usize,
+}
+
+/// Why an install couldn't be planned or made. Nothing was written.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum InstallError {
+    #[error("there's no skill in what was checked")]
+    NoSkill,
+    #[error("{plugin} is a plugin; installing plugins comes in a later version")]
+    PluginNotYet { plugin: String },
+    #[error("what was checked has several skills ({}); pick one", .skills.join(", "))]
+    ChooseASkill { skills: Vec<String> },
+    #[error("there's no skill {0} in what was checked")]
+    UnknownSkill(String),
+    #[error("{0:?} can't be used as a folder name")]
+    UnsafeName(String),
+    #[error("{name} is already in your library ({}); replacing it isn't possible yet", .folder.shown)]
+    AlreadyInLibrary { name: String, folder: ShownPath },
+    #[error("{harness} already has something called {name} ({}), so nothing was installed", .at.shown)]
+    AlreadyInHarness {
+        name: String,
+        harness: Harness,
+        at: ShownPath,
+    },
+    #[error("there's no project folder {0}")]
+    ProjectNotFound(String),
+    #[error("{0} isn't on this computer")]
+    NotOnThisComputer(Harness),
+    #[error("pick at least one AI tool")]
+    NothingPicked,
+    #[error("{harness} can't save a project setting that way ({sharing:?})")]
+    SharingNotPossible { harness: Harness, sharing: Sharing },
+    #[error("couldn't read {file}: {reason}")]
+    Unreadable { file: String, reason: String },
+    #[error(
+        "{file} changed after this install was planned, so nothing was installed. Look again and retry."
+    )]
+    ChangedSincePlanned { file: String },
+    #[error(transparent)]
+    Write(#[from] WriteError),
+}
+
+impl From<TurnError> for InstallError {
+    fn from(error: TurnError) -> Self {
+        match error {
+            TurnError::SettingsUnreadable { file, reason } => {
+                InstallError::Unreadable { file, reason }
+            }
+            other => InstallError::Unreadable {
+                file: String::new(),
+                reason: other.to_string(),
+            },
+        }
+    }
+}
+
+impl Iskillo {
+    /// Plans installing a Skill from `copy`, the files a Safety Check
+    /// checked, as `choices` says. Reads only; nothing is written until
+    /// [`Iskillo::install`].
+    pub fn plan_install(
+        &self,
+        copy: &CheckedCopy,
+        choices: &InstallChoices,
+    ) -> Result<InstallPlan, InstallError> {
+        let at = lock_time(&clock::timestamp(self.environment.clock.now()));
+        self.plan_install_at(copy, choices, at)
+    }
+
+    /// Installs exactly what `shown` (from [`Iskillo::plan_install`]) said:
+    /// plans it again from the same choices and refuses, writing nothing,
+    /// if that makes a different change (a file changed meanwhile). Returns
+    /// the one Activity entry, whose Undo removes everything it added.
+    pub fn install(
+        &self,
+        copy: &CheckedCopy,
+        shown: &InstallPlan,
+    ) -> Result<ActivityEntry, InstallError> {
+        let fresh = self.plan_install_at(copy, &shown.choices, shown.at.clone())?;
+        if !fresh.plan.same_change_as(&shown.plan) {
+            let file = shown
+                .plan
+                .files
+                .iter()
+                .find(|write| read_optional(&write.file.path).ok().as_ref() != Some(&write.before))
+                .map(|write| write.file.shown.clone())
+                .unwrap_or_else(|| shown.plan.summary.clone());
+            return Err(InstallError::ChangedSincePlanned { file });
+        }
+        Ok(self.apply(&fresh.plan)?)
+    }
+
+    fn plan_install_at(
+        &self,
+        copy: &CheckedCopy,
+        choices: &InstallChoices,
+        at: String,
+    ) -> Result<InstallPlan, InstallError> {
+        let report = copy.report();
+        if let Some(plugin) = report.inventory.plugins.first() {
+            return Err(InstallError::PluginNotYet {
+                plugin: plugin.name.clone(),
+            });
+        }
+        let skill = pick_skill(&report.inventory.skills, choices.skill.as_deref())?;
+        let from = skill_folder(copy.path(), &skill.path);
+        let name = folder_name(&skill.name, &from)?;
+        let hash = folders::tree_hash(&from).map_err(|e| InstallError::Unreadable {
+            file: skill.path.clone(),
+            reason: e.to_string(),
+        })?;
+
+        let home = self.home().to_path_buf();
+        let library = self.shown(join(&join(&home, library::FOLDER), &name));
+        if folders::exists(&library.path) {
+            return Err(InstallError::AlreadyInLibrary {
+                name,
+                folder: library,
+            });
+        }
+        let project = match &choices.project {
+            None => None,
+            Some(folder) if folder.is_dir() => Some(self.project_folder_of(folder)),
+            Some(folder) => {
+                return Err(InstallError::ProjectNotFound(folder.display().to_string()));
+            }
+        };
+        let on_machine = self.inventory(Scope::Global).harnesses;
+        let picked = resolve_harnesses(&on_machine, project.is_some(), &choices.harnesses)?;
+        let high_risk = report
+            .findings
+            .iter()
+            .any(|finding| finding.severity == Severity::HighRisk);
+        let kept_off_for_risk = choices.turn_on && high_risk && !choices.risk_acknowledged;
+        let turn_on = choices.turn_on && !kept_off_for_risk;
+
+        let source = &report.source;
+        let item_id = format!("npx-skills:{}/{name}", source.repository);
+        let item = Item {
+            id: item_id.clone(),
+            kind: ItemKind::Skill,
+            name: skill.name.clone(),
+            description: skill.description.clone(),
+            category: None,
+            // Codex keys switches by the real path, which this will have.
+            folder: ShownPath {
+                path: folders::real_path_to_be(&library.path),
+                shown: library.shown.clone(),
+            },
+            harnesses: Vec::new(),
+            unseen: Vec::new(),
+        };
+        let entry = HarnessEntry {
+            harness: Harness::OpenCode,
+            state: State::On,
+            placement: Placement::Native,
+            seen_at: vec![library.clone()],
+            project: None,
+        };
+
+        let mut planned = Planned::new(skill.name.clone());
+        planned.folders.push(FolderWrite::AddFolder {
+            at: library.clone(),
+            from: from.clone(),
+            hash: hash.clone(),
+        });
+        planned.step(
+            None,
+            Change::AddToLibrary {
+                item: skill.name.clone(),
+            },
+            library.clone(),
+            None,
+            None,
+        );
+        let lock_file = self.shown(library::lock_path(
+            &home,
+            self.environment.xdg_state_home.as_deref(),
+        ));
+        let mut lock =
+            LockWrite::read(lock_file.clone()).map_err(|reason| InstallError::Unreadable {
+                file: lock_file.shown.clone(),
+                reason,
+            })?;
+        let skill_path = match &source.subfolder {
+            Some(subfolder) => format!("{subfolder}/{}", skill.path),
+            None => skill.path.clone(),
+        };
+        lock.set_skill(
+            &name,
+            Some(json!({
+                "source": source.repository,
+                "sourceType": "github",
+                "sourceUrl": format!("{}.git", source.link),
+                "commit": source.commit,
+                "skillPath": skill_path,
+                "skillFolderHash": hash,
+                "installedAt": at,
+                "updatedAt": at,
+            })),
+        )
+        .map_err(|reason| InstallError::Unreadable {
+            file: lock_file.shown.clone(),
+            reason,
+        })?;
+        planned.write(
+            None,
+            Change::AddToLibrary {
+                item: skill.name.clone(),
+            },
+            None,
+            lock.into_file_write(),
+        );
+
+        let ticked = |harness: Harness| picked.iter().find(|c| c.harness == harness);
+        let mut outcome = InstallOutcome {
+            project: project.as_ref().map(|p| project_name(&p.path)),
+            gets_it: Vec::new(),
+            everywhere_in: Vec::new(),
+            starts_on: turn_on,
+            kept_off_for_risk,
+            turned_off_in: Vec::new(),
+            shared_settings: 0,
+        };
+        let mut targets = Vec::new();
+        for &harness in &on_machine {
+            let native = reads_library(harness);
+            let choice = ticked(harness);
+            let mut notes = Vec::new();
+            match (choice, &project) {
+                (Some(_), Some(_)) if harness == Harness::Codex => {
+                    outcome.everywhere_in.push(harness)
+                }
+                (Some(_), _) => outcome.gets_it.push(harness),
+                (None, _) if native => {
+                    outcome.turned_off_in.push(harness);
+                    notes.push(TargetNote::TurnedOffThere);
+                }
+                (None, _) => {}
+            }
+            if project.is_some() {
+                match harness {
+                    Harness::Codex => notes.push(TargetNote::EverywhereOnly),
+                    Harness::OpenCode => notes.push(TargetNote::NoJustMe),
+                    Harness::ClaudeCode => {}
+                }
+            }
+            targets.push(InstallTarget {
+                harness,
+                ticked: choice.is_some(),
+                sharing: choice
+                    .and_then(|c| c.sharing)
+                    .or_else(|| project.as_ref().and(default_sharing(harness))),
+                sharing_choices: if project.is_some() {
+                    sharing_choices(harness)
+                } else {
+                    Vec::new()
+                },
+                reads_library: native,
+                notes,
+            });
+
+            if !native && choice.is_none() {
+                continue; // Claude Code without a link never sees it.
+            }
+            if harness == Harness::ClaudeCode {
+                let link = self.shown(join(
+                    &join(&home, description(harness).skill_folders[0]),
+                    &name,
+                ));
+                if folders::exists(&link.path) {
+                    return Err(InstallError::AlreadyInHarness {
+                        name,
+                        harness,
+                        at: link,
+                    });
+                }
+                planned.folders.push(FolderWrite::AddLink {
+                    at: link.clone(),
+                    target: library.path.clone(),
+                });
+                planned.step(
+                    Some(harness),
+                    Change::Link {
+                        item: skill.name.clone(),
+                    },
+                    link,
+                    None,
+                    None,
+                );
+            }
+            // Everywhere, its own switch: on when picked (and turned on) and
+            // not kept to one Project; off otherwise.
+            let everywhere_on = match (&project, choice) {
+                (_, None) => false,
+                (None, Some(_)) => turn_on,
+                (Some(_), Some(_)) => harness == Harness::Codex && turn_on,
+            };
+            let global = match harness {
+                Harness::ClaudeCode => self.claude_code_switch(&item, everywhere_on)?,
+                Harness::Codex => self.codex_switch(&item, everywhere_on, None)?,
+                Harness::OpenCode => self.opencode_switch(&entry, everywhere_on)?,
+            };
+            let global_text = global.doc.text();
+            let global_path = global.file.path.clone();
+            planned.edited(harness, everywhere_on, None, global);
+
+            // In a Project, on there for the picked Harness.
+            let (Some(project), Some(choice), true) = (&project, choice, turn_on) else {
+                continue;
+            };
+            match harness {
+                Harness::ClaudeCode => {
+                    let sharing = choice.sharing.unwrap_or(Sharing::JustMe);
+                    for edited in self.claude_project_on(&item, &project.path, sharing)? {
+                        planned.edited(harness, true, Some(project.clone()), edited);
+                    }
+                }
+                Harness::OpenCode => {
+                    let edited = self.opencode_project_on(
+                        &name,
+                        &project.path,
+                        (&global_path, &global_text),
+                    )?;
+                    planned.edited(harness, true, Some(project.clone()), edited);
+                }
+                Harness::Codex => {}
+            }
+        }
+        outcome.shared_settings = planned
+            .plan
+            .steps
+            .iter()
+            .filter(|step| step.sharing == Some(Sharing::SharedViaGit))
+            .map(|step| step.file.path.clone())
+            .collect::<std::collections::BTreeSet<_>>()
+            .len();
+        let mut plan = planned.finish();
+        plan.summary = summary(&skill.name, &outcome);
+        Ok(InstallPlan {
+            choices: InstallChoices {
+                skill: Some(skill.name.clone()),
+                project: project.as_ref().map(|p| p.path.clone()),
+                harnesses: Some(picked),
+                turn_on,
+                risk_acknowledged: choices.risk_acknowledged,
+            },
+            skill: skill.name.clone(),
+            item_id,
+            targets,
+            outcome,
+            plan,
+            high_risk,
+            at,
+        })
+    }
+
+    /// `"on"` for the Skill in the Project's Just-me or shared Claude Code
+    /// settings (it's off Everywhere). Shared, the Just-me file's own value
+    /// for it is removed too, since it would win.
+    fn claude_project_on(
+        &self,
+        item: &Item,
+        project: &Path,
+        sharing: Sharing,
+    ) -> Result<Vec<Edited>, InstallError> {
+        let file = match sharing {
+            Sharing::JustMe => self.claude_local_file(project),
+            Sharing::SharedViaGit => self.claude_shared_file(project),
+        };
+        let mut edited = Edited::open(file, Format::Json, Some(sharing))?;
+        let path = vec!["skillOverrides".to_owned(), item.name.clone()];
+        let edits = edited
+            .doc
+            .set(&path, Some(Value::from("on")))
+            .map_err(unreadable(&edited.file))?;
+        edited.edits.extend(edits);
+        let mut files = vec![edited];
+        if sharing == Sharing::SharedViaGit {
+            let mut local = Edited::open(
+                self.claude_local_file(project),
+                Format::Json,
+                Some(Sharing::JustMe),
+            )?;
+            remove_overrides(&mut local, std::slice::from_ref(&item.name))?;
+            files.push(local);
+        }
+        Ok(files)
+    }
+
+    /// An `allow` rule for the Skill in the Project's OpenCode settings
+    /// (Shared via git), over the global settings as this plan leaves them.
+    fn opencode_project_on(
+        &self,
+        id: &str,
+        project: &Path,
+        (global_path, global_text): (&Path, &str),
+    ) -> Result<Edited, InstallError> {
+        let file = opencode::project_settings_file(self.home(), project);
+        let unreadable = unreadable(&file);
+        let mut rules = Vec::new();
+        let mut globals = opencode::settings_files(self.home());
+        if !globals.iter().any(|p| p == global_path) {
+            globals.push(global_path.to_path_buf());
+        }
+        let others = opencode::project_settings_files(project)
+            .into_iter()
+            .filter(|other| *other != file.path);
+        for path in globals.into_iter().chain(others) {
+            let text = if path == global_path {
+                global_text.to_owned()
+            } else {
+                read_optional(&path)
+                    .map_err(|e| unreadable(e.to_string()))?
+                    .unwrap_or_default()
+            };
+            rules.extend(opencode::rules_in(
+                &opencode::parse(&text).map_err(&unreadable)?,
+            ));
+        }
+        let mut edited = Edited::open(file, Format::Jsonc, Some(Sharing::SharedViaGit))?;
+        edited.edits = opencode::turn_skill(&edited.doc, &rules, id, true).map_err(&unreadable)?;
+        Ok(edited)
+    }
+}
+
+/// The plan being put together.
+struct Planned {
+    item: String,
+    plan: Plan,
+    folders: Vec<FolderWrite>,
+}
+
+impl Planned {
+    fn new(item: String) -> Planned {
+        Planned {
+            item,
+            plan: Plan::default(),
+            folders: Vec::new(),
+        }
+    }
+
+    fn step(
+        &mut self,
+        harness: Option<Harness>,
+        change: Change,
+        file: ShownPath,
+        sharing: Option<Sharing>,
+        project: Option<ShownPath>,
+    ) {
+        self.plan.steps.push(Step {
+            harness,
+            change,
+            file,
+            sharing,
+            project,
+        });
+    }
+
+    fn write(
+        &mut self,
+        harness: Option<Harness>,
+        change: Change,
+        project: Option<ShownPath>,
+        write: FileWrite,
+    ) {
+        self.step(harness, change, write.file.clone(), None, project);
+        self.plan.files.push(write);
+    }
+
+    /// Adds a switch file's edits, if it has any.
+    fn edited(&mut self, harness: Harness, on: bool, project: Option<ShownPath>, edited: Edited) {
+        if edited.edits.is_empty() {
+            return;
+        }
+        let item = self.item.clone();
+        let change = if on {
+            Change::TurnOn { item }
+        } else {
+            Change::TurnOff { item }
+        };
+        self.step(
+            Some(harness),
+            change,
+            edited.file.clone(),
+            edited.sharing,
+            project,
+        );
+        self.plan.files.push(FileWrite {
+            format: edited.doc.format(),
+            after: Some(edited.doc.text()),
+            before: edited.before,
+            edits: edited.edits,
+            file: edited.file,
+        });
+    }
+
+    fn finish(mut self) -> Plan {
+        self.plan.folders = self.folders;
+        self.plan
+    }
+}
+
+/// The Skill to install: the one named `asked`, or the only one.
+fn pick_skill<'a>(
+    skills: &'a [SkillEntry],
+    asked: Option<&str>,
+) -> Result<&'a SkillEntry, InstallError> {
+    match asked {
+        Some(name) => skills
+            .iter()
+            .find(|skill| skill.name == name)
+            .ok_or_else(|| InstallError::UnknownSkill(name.to_owned())),
+        None => match skills {
+            [] => Err(InstallError::NoSkill),
+            [only] => Ok(only),
+            several => Err(InstallError::ChooseASkill {
+                skills: several.iter().map(|s| s.name.clone()).collect(),
+            }),
+        },
+    }
+}
+
+/// The folder in the checked copy holding the `SKILL.md` at `skill_md`.
+fn skill_folder(copy: &Path, skill_md: &str) -> PathBuf {
+    let parts: Vec<&str> = skill_md.split('/').collect();
+    parts[..parts.len() - 1]
+        .iter()
+        .fold(copy.to_path_buf(), |path, part| path.join(part))
+}
+
+/// The Skill's folder name in the Library: its `SKILL.md` name, or the name
+/// of the folder it came in, whichever is a plain, safe folder name.
+fn folder_name(name: &str, from: &Path) -> Result<String, InstallError> {
+    let safe = |name: &str| {
+        !name.is_empty()
+            && name.len() <= 100
+            && name
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphanumeric())
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    };
+    if safe(name) {
+        return Ok(name.to_owned());
+    }
+    match from.file_name().map(|f| f.to_string_lossy().into_owned()) {
+        Some(folder) if safe(&folder) => Ok(folder),
+        _ => Err(InstallError::UnsafeName(name.to_owned())),
+    }
+}
+
+/// Whether `harness` reads the Library folder itself.
+fn reads_library(harness: Harness) -> bool {
+    description(harness)
+        .skill_folders
+        .contains(&library::FOLDER)
+}
+
+fn default_sharing(harness: Harness) -> Option<Sharing> {
+    match harness {
+        Harness::ClaudeCode => Some(Sharing::JustMe),
+        Harness::OpenCode => Some(Sharing::SharedViaGit),
+        Harness::Codex => None,
+    }
+}
+
+fn sharing_choices(harness: Harness) -> Vec<Sharing> {
+    match harness {
+        Harness::ClaudeCode => vec![Sharing::JustMe, Sharing::SharedViaGit],
+        Harness::OpenCode => vec![Sharing::SharedViaGit],
+        Harness::Codex => Vec::new(),
+    }
+}
+
+/// The picked Harnesses, with defaults filled in and every choice checked.
+fn resolve_harnesses(
+    on_machine: &[Harness],
+    in_project: bool,
+    asked: &Option<Vec<HarnessChoice>>,
+) -> Result<Vec<HarnessChoice>, InstallError> {
+    let Some(asked) = asked else {
+        return Ok(on_machine
+            .iter()
+            .filter(|&&h| !in_project || h == Harness::ClaudeCode)
+            .map(|&harness| HarnessChoice {
+                harness,
+                sharing: if in_project {
+                    default_sharing(harness)
+                } else {
+                    None
+                },
+            })
+            .collect());
+    };
+    let mut picked: Vec<HarnessChoice> = Vec::new();
+    for choice in asked {
+        if !on_machine.contains(&choice.harness) {
+            return Err(InstallError::NotOnThisComputer(choice.harness));
+        }
+        if picked.iter().any(|c| c.harness == choice.harness) {
+            continue;
+        }
+        let sharing = if in_project {
+            let sharing = choice.sharing.or(default_sharing(choice.harness));
+            if let Some(asked) = choice.sharing
+                && !sharing_choices(choice.harness).contains(&asked)
+            {
+                return Err(InstallError::SharingNotPossible {
+                    harness: choice.harness,
+                    sharing: asked,
+                });
+            }
+            sharing
+        } else {
+            None
+        };
+        picked.push(HarnessChoice {
+            harness: choice.harness,
+            sharing,
+        });
+    }
+    if picked.is_empty() {
+        return Err(InstallError::NothingPicked);
+    }
+    picked.sort_by_key(|c| c.harness);
+    Ok(picked)
+}
+
+/// `2026-11-25T14:03:09Z` as JavaScript's `toISOString` writes it, the way
+/// `npx skills` stamps its lock: `2026-11-25T14:03:09.000Z`.
+fn lock_time(timestamp: &str) -> String {
+    match timestamp.strip_suffix('Z') {
+        Some(rest) => format!("{rest}.000Z"),
+        None => timestamp.to_owned(),
+    }
+}
+
+fn project_name(folder: &Path) -> String {
+    folder
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| folder.display().to_string())
+}
+
+fn list(harnesses: &[Harness]) -> String {
+    let names: Vec<String> = harnesses.iter().map(|h| h.to_string()).collect();
+    match names.as_slice() {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// The outcome in plain English, for the command line and Activity.
+fn summary(skill: &str, outcome: &InstallOutcome) -> String {
+    let mut out = vec![format!("Install {skill}.")];
+    let tools = if outcome.gets_it.len() == 3 {
+        "all 3 AI tools".to_owned()
+    } else {
+        list(&outcome.gets_it)
+    };
+    match (&outcome.project, outcome.gets_it.is_empty()) {
+        (Some(project), false) => out.push(format!("Only {project} gets it, in {tools}.")),
+        (None, false) => out.push(format!("Every project gets it, in {tools}.")),
+        _ => {}
+    }
+    if !outcome.everywhere_in.is_empty() {
+        out.push(format!(
+            "{} gets it everywhere: it has one setting for this skill, used everywhere.",
+            list(&outcome.everywhere_in)
+        ));
+    }
+    out.push(if outcome.starts_on {
+        "It starts turned on.".to_owned()
+    } else if outcome.kept_off_for_risk {
+        "It stays off because of its high-risk findings.".to_owned()
+    } else {
+        "It stays off until you turn it on.".to_owned()
+    });
+    if !outcome.turned_off_in.is_empty() {
+        let reads = if outcome.turned_off_in.len() > 1 {
+            "they read"
+        } else {
+            "it reads"
+        };
+        out.push(format!(
+            "{} won't use it: iskillo turns it off there, because {reads} your library.",
+            list(&outcome.turned_off_in)
+        ));
+    }
+    match outcome.shared_settings {
+        0 if outcome.project.is_some() => out.push("Nothing is shared with your team.".to_owned()),
+        0 => {}
+        1 => out.push("1 setting is shared with your team via git.".to_owned()),
+        n => out.push(format!("{n} settings are shared with your team via git.")),
+    }
+    out.join(" ")
+}

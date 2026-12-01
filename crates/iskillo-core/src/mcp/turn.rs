@@ -554,7 +554,7 @@ fn plan(
     let steps = edited
         .iter()
         .map(|edited| Step {
-            harness,
+            harness: Some(harness),
             change: change.clone(),
             file: edited.file.clone(),
             sharing: edited.sharing,
@@ -575,7 +575,7 @@ fn plan(
         summary,
         steps,
         files,
-        undoes: None,
+        ..Plan::default()
     }
 }
 

@@ -92,11 +92,7 @@ impl SkillLock {
 /// [`Iskillo::apply`](crate::Iskillo::apply) refuses it if the lock changes
 /// again before it's written.
 ///
-/// Install and Uninstall (#30) must plan their lock changes through this.
-#[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "no change writes the lock until Install (#30)")
-)]
+/// Install (and later Uninstall) plan their lock changes through this.
 pub(crate) struct LockWrite {
     file: ShownPath,
     before: Option<String>,
@@ -104,10 +100,6 @@ pub(crate) struct LockWrite {
     edits: Vec<KeyEdit>,
 }
 
-#[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "no change writes the lock until Install (#30)")
-)]
 impl LockWrite {
     /// Reads the lock at `file` afresh. A lock that doesn't exist yet reads
     /// as empty. Fails when it isn't valid JSON or is older than version 3
@@ -398,7 +390,7 @@ mod tests {
             summary: "Add sql-formatter to the lock.".to_owned(),
             steps: Vec::new(),
             files: vec![write],
-            undoes: None,
+            ..crate::Plan::default()
         }
     }
 

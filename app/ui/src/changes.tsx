@@ -28,6 +28,8 @@ type Changes = {
   turnMcp: (itemId: string, harness: HarnessId, on: boolean, from?: HTMLElement | null, project?: string | null, sharing?: Sharing | null) => Promise<void>;
   /** Drops the project's own setting for `itemId` in `harness`. Resolves when done. */
   followEverywhere: (itemId: string, harness: HarnessId, project: string, from?: HTMLElement | null) => Promise<void>;
+  /** An install the Install dialog made: the setup is read again and the toast offers Undo. */
+  installed: (entry: ActivityEntry) => void;
   /** Undoes Activity entry `id`. Resolves with the entry, or rejects with the reason (also shown in the toast when `fromToast`). */
   undo: (id: number, fromToast?: boolean) => Promise<ActivityEntry>;
   dismissToast: () => void;
@@ -115,8 +117,19 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     [show],
   );
 
+  const installed = useCallback<Changes["installed"]>(
+    (entry) => {
+      setVersion((v) => v + 1);
+      show({ kind: "changed", entry });
+    },
+    [show],
+  );
+
   const dismissToast = useCallback(() => setToast(null), []);
-  const value = useMemo(() => ({ version, toast, turn, turnMcp, followEverywhere, undo, dismissToast }), [version, toast, turn, turnMcp, followEverywhere, undo, dismissToast]);
+  const value = useMemo(
+    () => ({ version, toast, turn, turnMcp, followEverywhere, installed, undo, dismissToast }),
+    [version, toast, turn, turnMcp, followEverywhere, installed, undo, dismissToast],
+  );
   return <ChangesContext.Provider value={value}>{children}</ChangesContext.Provider>;
 }
 
@@ -133,9 +146,21 @@ function projectOf(step: Step): string | null {
   return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 }
 
+/** Whether these are an install's steps: it adds the skill to the library (or, undone, removes it). */
+export function isInstall(steps: Step[]): boolean {
+  return steps.some((s) => s.change.kind === "addToLibrary" || s.change.kind === "removeFromLibrary");
+}
+
+/** An install in the past tense: the skill, and the project when only one gets it. */
+function installWords(steps: Step[]): string {
+  const item = steps[0]?.change.item ?? "";
+  const project = steps.map(projectOf).find((p) => p !== null) ?? null;
+  return copy.change.installed(item, project);
+}
+
 /** One step in the past tense; `everywhere` adds "everywhere" to changes that aren't for a project. */
 function stepWords(step: Step, everywhere: boolean): string {
-  const tool = copy.harness[step.harness];
+  const tool = step.harness ? copy.harness[step.harness] : copy.install.library;
   const item = step.change.item;
   const project = projectOf(step);
   switch (step.change.kind) {
@@ -164,6 +189,7 @@ function distinct(steps: Step[]): Step[] {
 
 /** An entry's steps in the past tense, for Activity. */
 export function entryWords(steps: Step[]): string {
+  if (isInstall(steps)) return installWords(steps);
   return distinct(steps)
     .map((step) => stepWords(step, true))
     .join(" ");
@@ -171,6 +197,7 @@ export function entryWords(steps: Step[]): string {
 
 /** A change's steps in the past tense, short, for the toast. */
 export function changeWords(steps: Step[]): string {
+  if (isInstall(steps)) return installWords(steps);
   return distinct(steps)
     .map((step) => stepWords(step, false))
     .join(" ");
@@ -187,9 +214,10 @@ export function sharingNotes(steps: Step[]): string[] {
 
 /** What an undo put back, for the toast. */
 function undoneWords(steps: Step[]): string {
+  if (isInstall(steps)) return copy.change.installUndone(steps[0]?.change.item ?? "");
   return distinct(steps)
     .map((step) => {
-      const tool = copy.harness[step.harness];
+      const tool = step.harness ? copy.harness[step.harness] : copy.install.library;
       const project = projectOf(step);
       if (project) return copy.change.undoneIn(step.change.item, tool, project);
       return copy.change.undone(step.change.kind !== "turnOn", step.change.item, tool);

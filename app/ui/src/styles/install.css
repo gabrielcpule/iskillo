@@ -1,0 +1,40 @@
+/* The Install dialog (dialogs/InstallDialog.tsx), from the prototype's variant A. */
+.install { display: grid; gap: 0; color: var(--ink); }
+.install-lede { color: var(--ink-2); margin-bottom: 10px; }
+.install-lede code { font-size: var(--text-s); }
+.install-sec { padding: 12px 0; border-top: 1px solid var(--line-2); }
+.install-h { display: block; font-size: var(--text-m); font-weight: 700; margin-bottom: 8px; color: var(--ink); }
+.install-where { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.install-where .install-h { margin: 0; }
+.install-targets { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.install-target { border: 1px solid var(--line-2); border-radius: var(--radius-m); padding: 9px 12px; }
+.install-target-row { display: flex; align-items: center; gap: 10px; }
+.install-target-name { font-weight: 700; flex: 1; cursor: pointer; }
+.install-why { font-size: var(--text-s); color: var(--ink-2); margin: 4px 0 0; max-width: 68ch; }
+.install-why-in { margin-left: 27px; }
+.install-warn { color: var(--amber); font-weight: 600; }
+.install-share { border: 0; margin: 8px 0 0 27px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.install-share .install-why { flex-basis: 100%; }
+.install-seg { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-s); font-weight: 600; padding: 4px 10px; border: 1px solid var(--line); border-radius: 99px; cursor: pointer; }
+.install-seg.is-on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.install-seg input { accent-color: var(--ink); margin: 0; }
+.install-turnon-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.install-turnon-row .install-h { margin-bottom: 0; }
+.install-turnon.is-risky { background: var(--alarm-soft); margin: 4px 0; padding: 12px; border-radius: var(--radius-m); border-top: 0; }
+.install-ack { display: flex; gap: 10px; align-items: flex-start; margin-top: 10px; font-size: var(--text-m); font-weight: 600; color: #5e130d; }
+.install-ack input { margin-top: 3px; }
+.install-outcome { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: var(--text-body); }
+.install-outcome li:first-child { font-weight: 700; }
+.install-guarantee { margin-top: 10px; font-size: var(--text-s); color: var(--on-ink); font-weight: 600; background: var(--on-soft); border-radius: 8px; padding: 8px 12px; }
+.install-problem { display: grid; gap: 8px; justify-items: start; background: var(--amber-soft); color: #4d2d00; border-radius: 8px; padding: 8px 12px; font-size: var(--text-m); font-weight: 600; }
+.install-files { margin-top: 10px; font-size: var(--text-s); }
+.install-files summary { cursor: pointer; color: var(--focus); font-weight: 600; }
+.install-review { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: var(--text-s); }
+.install-review th, .install-review td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--line-2); vertical-align: top; }
+.install-review thead th { background: var(--sunk); color: var(--ink-2); border-top: 0; }
+.install-review tbody th { white-space: nowrap; font-weight: 600; }
+.install-review code { font-size: var(--text-xs); word-break: break-all; }
+
+/* My setup: the Item just installed. */
+.setup-row.is-new > td { background: var(--on-soft); }
+.pill-new { display: inline-block; margin-left: 8px; font-size: var(--text-xs); font-weight: 700; color: var(--on-ink); border: 1px solid var(--on); border-radius: 99px; padding: 0 7px; vertical-align: 1px; }
