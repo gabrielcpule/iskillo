@@ -88,6 +88,14 @@ pub enum NotPossible {
     /// OpenCode's off switch for a Plugin names the id its code exports, and
     /// iskillo can't read this one's without running it.
     OpenCodeIdUnknown,
+    /// An OpenCode Plugin is turned off outside the Project's settings file,
+    /// and only adding its id there could turn it on (which can install an
+    /// npm package of that name on a teammate's machine).
+    OpenCodeOffElsewhere,
+    /// `[features] plugins = false` turns every Plugin off in Codex.
+    CodexPluginsOff,
+    /// The organization's settings decide, over every other file.
+    Organization,
 }
 
 /// What the Harnesses load in one Scope.
@@ -331,6 +339,8 @@ pub(crate) struct Found {
 pub(crate) struct Paths<'a> {
     pub(crate) home: &'a Path,
     pub(crate) xdg_state_home: Option<&'a Path>,
+    /// Claude Code's system folder, with the organization's settings.
+    pub(crate) claude_code_system: &'a Path,
 }
 
 pub(crate) fn build(paths: &Paths<'_>, scope: Scope) -> Inventory {

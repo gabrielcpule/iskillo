@@ -52,7 +52,7 @@
 
 mod claude_code;
 mod codex;
-mod mask;
+pub(crate) mod mask;
 mod opencode;
 mod turn;
 

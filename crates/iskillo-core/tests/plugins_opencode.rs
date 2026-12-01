@@ -101,7 +101,8 @@ fn a_minus_directive_turns_a_plugin_off_and_a_later_id_turns_it_back_on() {
 
     let plugins = open(&home).plugins(Scope::Global);
 
-    assert_eq!(opencode(&plugins, "opencode-wakatime").state, State::Off);
+    // Its id isn't known, so `acme.*` may or may not be about it.
+    assert!(opencode(&plugins, "opencode-wakatime").state_unknown);
     assert_eq!(opencode(&plugins, "acme.notify").state, State::On);
     // Selectors pick Plugins; they aren't Plugins themselves.
     assert!(!plugins.all().any(|p| p.key.contains('*')));
@@ -175,28 +176,4 @@ fn in_a_project_it_saves_in_the_projects_opencode_settings_shared_via_git() {
         )
         .unwrap();
     assert_eq!(read(&home, "code/notes-cli/opencode.jsonc"), original);
-}
-
-#[test]
-fn turning_one_on_in_a_project_writes_its_id_never_a_path_in_the_users_home() {
-    let home = FakeHome::machine();
-    let iskillo = open(&home);
-    let off = iskillo
-        .plan_turn_plugin("acme.notify", Harness::OpenCode, Scope::Global, false)
-        .unwrap();
-    iskillo.apply(&off).unwrap();
-
-    let on = iskillo
-        .plan_turn_plugin(
-            "acme.notify",
-            Harness::OpenCode,
-            Scope::Project(home.join(names::NOTES_CLI)),
-            true,
-        )
-        .unwrap();
-    iskillo.apply(&on).unwrap();
-
-    let shared = read(&home, "code/notes-cli/opencode.jsonc");
-    assert!(shared.contains("\"acme.notify\""), "{shared}");
-    assert!(!shared.contains("notify.ts"), "{shared}");
 }

@@ -22,22 +22,27 @@
 //! - The id `-<id>` names is the one the Plugin's code exports ("Plugin must
 //!   export a default definition with an id", `packages/core/src/plugin/module.ts`),
 //!   whatever its package or file is called; `-<anything else>` does nothing.
-//!   iskillo never runs the code, so it offers a switch only where the id can
-//!   be read: a found file whose default export starts with a literal `id`.
-//!   Every other Plugin is listed under its package, folder or file name, with
-//!   [`NoSwitch::OpenCodeIdUnknown`].
-//! - "A later ID re-enables a plugin" (the docs). An entry that matches known
-//!   ids, is a wildcard or starts with `opencode.` selects Plugins; only
-//!   others load a package (`resolve` in `supervisor.ts`). So turning on
-//!   writes the id, which can't install anything.
+//!   iskillo never runs the code, so it offers a switch only where the id is
+//!   certain from the text: a found file that ends in a plain default export
+//!   with a literal `id` (see [`declared_id`], which refuses anything it
+//!   isn't sure of). Every other Plugin is listed under its package, folder or
+//!   file name, apart from any that look alike, with
+//!   [`NoSwitch::OpenCodeIdUnknown`]; an entry that may or may not name it
+//!   makes its state unknown, never Off.
+//! - "A later ID re-enables a plugin" (the docs), but an entry that matches no
+//!   known id is loaded as a package, installing it when needed
+//!   (`modules.load(operation, { install })` in `supervisor.ts`). In a
+//!   Project that would be a teammate's machine. So iskillo never adds an id:
+//!   turning on only takes out a `-<id>` in the file it would write, and where
+//!   that isn't enough there's no switch ([`NoSwitch::OpenCodeOffElsewhere`]).
 //! - "configured plugin path must be a directory": a file listed in `plugins`
 //!   is dropped (`scan` in `config/plugin/source.ts`).
 //! - OpenCode 1.x has no per-Plugin switch; iskillo targets 2.x, like its
 //!   Skill switches (see [`crate::opencode`]).
 
-use super::turn::{Edited, PluginTurnError};
-use super::{Contents, Found, Installed, NoSwitch, Plugin};
-use crate::config_doc::Format;
+use super::turn::{Edited, PluginTurnError, cant_edit};
+use super::{Contents, Found, Installed, NoSwitch, Plugin, masked, read};
+use crate::config_doc::{ConfigDoc, Format, KeyEdit};
 use crate::detect::join;
 use crate::inventory::folder;
 use crate::inventory::{NotPossible, Problem, ProjectSetting, ProjectSwitch, State};
@@ -82,7 +87,8 @@ enum From {
 /// The directives in one settings file's text: its older `plugin` list,
 /// then `plugins`.
 fn directives_in(text: &str, file: &Path) -> Result<Vec<Directive>, String> {
-    let settings = opencode::parse(text)?;
+    // The parser's own words can quote the file, which may hold keys.
+    let settings = opencode::parse(text).map_err(|_| "it isn't a valid JSON object".to_owned())?;
     let base = file.parent().map(Path::to_path_buf);
     let mut directives = Vec::new();
     for key in ["plugin", PLUGINS] {
@@ -171,8 +177,8 @@ fn file_name(path: &Path) -> String {
 
 /// What a Plugin is listed as.
 struct Identity {
-    /// The id its code exports, or (when that can't be read) the name of its
-    /// package, folder or file.
+    /// The id its code exports, or (when that isn't certain) the name of its
+    /// package, folder or file, with anything secret in it hidden.
     id: String,
     /// Whether `id` is the one its code exports.
     declared: bool,
@@ -204,34 +210,111 @@ fn identify(spec: &str, folder: Option<&Path>) -> Identity {
         );
     }
     let spec = spec.strip_prefix("npm:").unwrap_or(spec);
+    if spec.contains(':') {
+        // An address, such as `git+https://…`: no version to split off.
+        return named(masked(spec));
+    }
     // `@scope/name@1.2.0` or `name@1.2.0`: the version follows the last `@`
     // that isn't the first character.
     match spec.rfind('@').filter(|&at| at > 0) {
         Some(at) => Identity {
-            version: Some(spec[at + 1..].to_owned()),
-            ..named(spec[..at].to_owned())
+            version: Some(masked(&spec[at + 1..])),
+            ..named(masked(&spec[..at]))
         },
-        None => named(spec.to_owned()),
+        None => named(masked(spec)),
     }
 }
 
-/// The id a Plugin file's default export starts with, when it's written out:
-/// `export default { id: "acme.notify", ... }`, with or without
-/// `Plugin.define(`. Read from the text; the code is never run. Anything less
-/// plain (a variable, a later `id`) is `None` rather than a guess.
+/// The id a Plugin file's code exports, when its text leaves no doubt. Read,
+/// never run. The file has to end in `export default { id: "…", … }`, or that
+/// object in `Plugin.define(…)` with `Plugin` imported from OpenCode's own
+/// package, and `id` can't appear anywhere else in it. Anything that could
+/// make the text mean something else is refused, whatever it's for: block
+/// comments, template strings, escapes, spreads, computed keys, regular
+/// expressions and divisions.
 fn declared_id(file: &Path) -> Option<String> {
-    static DEFAULT_EXPORT: LazyLock<regex::Regex> = LazyLock::new(|| {
+    static EXPORT: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(
-            r#"(?m)^export\s+default\s+(?:(?:Plugin\.)?define\(\s*)?\{\s*id\s*:\s*(?:"([^"\\\n]+)"|'([^'\\\n]+)')\s*[,}]"#,
+            r#"(?m)^export[ \t]+default[ \t]+(Plugin\.define\([ \t\r\n]*)?\{[ \t\r\n]*id[ \t]*:[ \t]*(?:"([A-Za-z0-9._@/-]+)"|'([A-Za-z0-9._@/-]+)')[ \t\r\n]*[,}]"#,
         )
         .expect("a valid pattern")
     });
-    let text = fs::read_to_string(file).ok()?;
-    let mut found = DEFAULT_EXPORT.captures_iter(&text);
-    let only = found.next().filter(|_| found.next().is_none())?;
-    only.get(1)
-        .or_else(|| only.get(2))
+    static IMPORT: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(
+            r#"(?m)^import[ \t]*\{[ \t]*Plugin[ \t]*\}[ \t]*from[ \t]*["']@opencode/plugin["'][ \t]*;?[ \t]*\r?$"#,
+        )
+        .expect("a valid pattern")
+    });
+    static COMPUTED: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"[{,]\s*(?:async\s*|get\s+|set\s+|\*\s*)*\[").expect("a valid pattern")
+    });
+    static ID: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"\bid\b").expect("a valid pattern"));
+
+    let text = read::text(file).ok()??;
+    if ["`", "\\", "/*", "...", "\u{2028}", "\u{2029}", "__proto__"]
+        .iter()
+        .any(|doubt| text.contains(doubt))
+        || COMPUTED.is_match(&text)
+        || ID.find_iter(&text).count() != 1
+    {
+        return None;
+    }
+    let mut exports = EXPORT.captures_iter(&text);
+    let export = exports.next().filter(|_| exports.next().is_none())?;
+    let defined = export.get(1).is_some();
+    if defined && IMPORT.find_iter(&text).count() != 1 {
+        return None;
+    }
+    let whole = export.get(0)?;
+    let open = whole.start() + whole.as_str().find('{')?;
+    let rest = after_object(&text[open..])?.trim_start();
+    let rest = if defined {
+        rest.strip_prefix(')')?.trim_start()
+    } else {
+        rest
+    };
+    if !rest.strip_prefix(';').unwrap_or(rest).trim().is_empty() {
+        return None;
+    }
+    export
+        .get(2)
+        .or_else(|| export.get(3))
         .map(|id| id.as_str().to_owned())
+}
+
+/// What follows the object `text` starts with. `None` when its end isn't
+/// certain: an unfinished string, or a `/` that isn't a line comment (it
+/// could start a regular expression).
+fn after_object(text: &str) -> Option<&str> {
+    let mut depth = 0_usize;
+    let mut chars = text.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        match c {
+            '"' | '\'' => loop {
+                match chars.next()? {
+                    (_, end) if end == c => break,
+                    (_, '\n' | '\r') => return None,
+                    _ => {}
+                }
+            },
+            '/' => {
+                if chars.next()?.1 != '/' {
+                    return None;
+                }
+                while chars.next_if(|(_, c)| *c != '\n' && *c != '\r').is_some() {}
+            }
+            '{' | '[' | '(' => depth += 1,
+            '}' | ']' | ')' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return (c == '}').then_some(&text[at + c.len_utf8()..]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// Whether `pattern` (`*`, `prefix.*` or an id) matches `id`.
@@ -291,7 +374,7 @@ fn directives(
     for (from, file) in files {
         let text = match replace {
             Some((replaced, text)) if replaced == file => Ok(text.to_owned()),
-            _ => fs::read_to_string(&file).map_err(|e| e.to_string()),
+            _ => read::text(&file).map(Option::unwrap_or_default),
         };
         match text.and_then(|text| directives_in(&text, &file)) {
             Ok(found) => all.extend(found.into_iter().map(|d| (from, d))),
@@ -313,76 +396,163 @@ fn directives(
     all
 }
 
+/// Whether a Plugin ends up on, as far as the settings tell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Seen {
+    On,
+    Off,
+    /// An entry may or may not be about it: its id isn't known.
+    Unknown,
+}
+
 /// One Plugin as the directives leave it.
 struct Listed {
-    id: String,
-    /// Whether `id` is the one its code exports, which the switch needs.
+    /// Unique: what it's known by here.
+    key: String,
+    name: String,
+    /// Whether `name` is the id its code exports, which the switch needs.
     declared: bool,
+    spec: String,
     version: Option<String>,
     folder: Option<PathBuf>,
-    on: bool,
-    on_everywhere: bool,
+    here: Seen,
+    everywhere: Seen,
     set_here: bool,
     only_here: bool,
+}
+
+impl Listed {
+    fn set(&mut self, from: From, seen: Seen) {
+        self.here = seen;
+        match from {
+            From::Global => self.everywhere = seen,
+            From::Project => self.set_here = true,
+        }
+    }
 }
 
 /// Applies the directives in order: each Plugin they add, and whether it
 /// ends up on (here, and with the global ones alone).
 fn resolve(all: &[(From, Directive)]) -> Vec<Listed> {
     let mut listed: Vec<Listed> = Vec::new();
+    // Whether a selector is about a Plugin whose id isn't known: it isn't when
+    // it's another Plugin's id, or one of OpenCode's own.
+    let may_be_about_others = |listed: &[Listed], selector: &str| {
+        !selector.starts_with("opencode.")
+            && !listed.iter().any(|l| l.declared && l.name == selector)
+    };
     for (from, directive) in all {
-        let global = *from == From::Global;
         match directive {
             Directive::Add { spec, folder } => {
-                let selects = |l: &Listed| matches(spec, &l.id);
+                let identity = identify(spec, folder.as_deref());
                 let selector = folder.is_none()
                     && (spec == "*"
                         || spec.ends_with(".*")
                         || spec.starts_with("opencode.")
-                        || listed.iter().any(selects));
-                let identity = identify(spec, folder.as_deref());
-                let mut any = false;
-                for l in listed.iter_mut().filter(|l| {
-                    if selector {
-                        matches(spec, &l.id)
+                        || listed.iter().any(|l| l.declared && l.name == *spec));
+                // A bare word could also be the id of a Plugin turned off.
+                let word = folder.is_none() && !spec.contains(['@', '/', ':']);
+                let about_others = word && may_be_about_others(&listed, spec);
+                let mut known = false;
+                for l in &mut listed {
+                    let same = if l.declared {
+                        if selector {
+                            matches(spec, &l.name)
+                        } else {
+                            identity.declared && l.name == identity.id
+                        }
                     } else {
-                        l.id == identity.id
-                    }
-                }) {
-                    any = true;
-                    l.on = true;
-                    if global {
-                        l.on_everywhere = true;
-                    } else {
-                        l.set_here = true;
+                        spec == "*" || (!selector && l.spec == *spec)
+                    };
+                    if same {
+                        known = true;
+                        l.set(*from, Seen::On);
+                    } else if !l.declared && l.here == Seen::Off && about_others {
+                        l.set(*from, Seen::Unknown);
                     }
                 }
-                if !selector && !any {
-                    listed.push(Listed {
-                        id: identity.id,
-                        declared: identity.declared,
-                        version: identity.version,
-                        folder: folder.clone(),
-                        on: true,
-                        on_everywhere: global,
-                        set_here: !global,
-                        only_here: !global,
-                    });
+                if selector || known {
+                    continue;
                 }
+                let taken = |key: &str| listed.iter().any(|l| l.key == key);
+                let key = (1..)
+                    .map(|n| match n {
+                        1 => identity.id.clone(),
+                        n => format!("{}-{n}", identity.id),
+                    })
+                    .find(|key| !taken(key))
+                    .unwrap_or_default();
+                listed.push(Listed {
+                    key,
+                    name: identity.id,
+                    declared: identity.declared,
+                    spec: spec.clone(),
+                    version: identity.version,
+                    folder: folder.clone(),
+                    here: Seen::On,
+                    everywhere: match from {
+                        From::Global => Seen::On,
+                        From::Project => Seen::Off,
+                    },
+                    set_here: *from == From::Project,
+                    only_here: *from == From::Project,
+                });
             }
             Directive::Remove { pattern } => {
-                for l in listed.iter_mut().filter(|l| matches(pattern, &l.id)) {
-                    l.on = false;
-                    if global {
-                        l.on_everywhere = false;
-                    } else {
-                        l.set_here = true;
+                let about_others = may_be_about_others(&listed, pattern);
+                for l in &mut listed {
+                    if pattern == "*" || (l.declared && matches(pattern, &l.name)) {
+                        l.set(*from, Seen::Off);
+                    } else if !l.declared && l.here == Seen::On && about_others {
+                        l.set(*from, Seen::Unknown);
                     }
                 }
             }
         }
     }
     listed
+}
+
+/// The settings file a switch writes: the user's, or the Project's.
+fn target(home: &Path, project: Option<&Path>) -> ShownPath {
+    match project {
+        Some(project) => opencode::project_settings_file(home, project),
+        None => opencode::settings_file(home),
+    }
+}
+
+/// Takes every `-<id>` out of `doc`'s `plugins`.
+fn drop_off(doc: &ConfigDoc, id: &str) -> Result<Vec<KeyEdit>, String> {
+    let list = [PLUGINS.to_owned()];
+    let off = Value::from(format!("-{id}"));
+    let mut edits = Vec::new();
+    while let Some(index) = doc.elements(&list).iter().rposition(|e| *e == off) {
+        edits.push(doc.remove_element(&list, index)?);
+    }
+    Ok(edits)
+}
+
+/// Whether taking `-<id>` out of the file a switch writes turns it on here.
+fn can_turn_on(home: &Path, project: Option<&Path>, id: &str) -> bool {
+    let file = target(home, project).path;
+    let Ok(Some(text)) = read::text(&file) else {
+        return false;
+    };
+    let Ok(doc) = ConfigDoc::parse(Format::Jsonc, Some(&text)) else {
+        return false;
+    };
+    if drop_off(&doc, id).is_err() {
+        return false;
+    }
+    let text = doc.text();
+    resolve(&directives(
+        home,
+        project,
+        Some((&file, &text)),
+        &mut Vec::new(),
+    ))
+    .iter()
+    .any(|l| l.declared && l.name == id && l.here == Seen::On)
 }
 
 pub(crate) fn plugins(
@@ -394,23 +564,35 @@ pub(crate) fn plugins(
     resolve(&all)
         .into_iter()
         .map(|l| {
-            let state = if l.on { State::On } else { State::Off };
+            let state = if l.here == Seen::Off {
+                State::Off
+            } else {
+                State::On
+            };
+            // The same reason, for the Project's switch and the Plugin's.
+            let why_not = if !l.declared {
+                Some((NoSwitch::OpenCodeIdUnknown, NotPossible::OpenCodeIdUnknown))
+            } else if l.here == Seen::Off && !can_turn_on(home, project, &l.name) {
+                Some((
+                    NoSwitch::OpenCodeOffElsewhere,
+                    NotPossible::OpenCodeOffElsewhere,
+                ))
+            } else {
+                None
+            };
             let setting = project.map(|_| ProjectSetting {
-                everywhere: if l.on_everywhere && !l.only_here {
-                    State::On
-                } else {
+                everywhere: if l.everywhere == Seen::Off {
                     State::Off
+                } else {
+                    State::On
                 },
                 set_here: l.set_here.then_some(Sharing::SharedViaGit),
-                switch: if l.declared {
-                    ProjectSwitch::Saves {
+                switch: match why_not {
+                    None => ProjectSwitch::Saves {
                         sharing: Sharing::SharedViaGit,
                         choices: vec![Sharing::SharedViaGit],
-                    }
-                } else {
-                    ProjectSwitch::NotPossible {
-                        reason: NotPossible::OpenCodeIdUnknown,
-                    }
+                    },
+                    Some((_, reason)) => ProjectSwitch::NotPossible { reason },
                 },
             });
             let installed = match (l.only_here, project) {
@@ -422,9 +604,9 @@ pub(crate) fn plugins(
             Found {
                 repository: None,
                 plugin: Plugin {
-                    id: format!("opencode:{}", l.id),
-                    key: l.id.clone(),
-                    name: l.id.clone(),
+                    id: format!("opencode:{}", l.key),
+                    key: l.key,
+                    name: l.name,
                     marketplace: if l.folder.is_some() { "files" } else { "npm" }.to_owned(),
                     harness: HARNESS,
                     description: None,
@@ -436,8 +618,9 @@ pub(crate) fn plugins(
                     hook_events: Vec::new(),
                     runs_code: true,
                     state,
+                    state_unknown: l.here == Seen::Unknown,
                     installed,
-                    no_switch: (!l.declared).then_some(NoSwitch::OpenCodeIdUnknown),
+                    no_switch: why_not.map(|(reason, _)| reason),
                     project: setting,
                 },
             }
@@ -446,58 +629,30 @@ pub(crate) fn plugins(
 }
 
 /// A `-<id>` directive in OpenCode's settings (the Project's, in a Project),
-/// or, turning on, that file's own `-<id>` taken out (and the id added only
-/// if something else still turns it off). Only for a Plugin whose id its code
-/// exports plainly (see [`declared_id`]).
+/// or, turning on, that file's own `-<id>` taken out. Nothing is ever added to
+/// turn one on. Only for a Plugin whose id is certain ([`declared_id`]) and,
+/// when it's off, off because of that file.
 pub(crate) fn switch(
     iskillo: &Iskillo,
     plugin: &Plugin,
     on: bool,
     project: Option<&Path>,
 ) -> Result<Edited, PluginTurnError> {
-    let home = folder::canonical(iskillo.home()).unwrap_or_else(|_| iskillo.home().to_path_buf());
-    let (file, sharing): (ShownPath, Option<Sharing>) = match project {
-        Some(project) => (
-            opencode::project_settings_file(iskillo.home(), project),
-            Some(Sharing::SharedViaGit),
-        ),
-        None => (opencode::settings_file(iskillo.home()), None),
-    };
-    let mut edited = Edited::open(file, Format::Jsonc, sharing)?;
-    let unreadable = super::turn::unreadable(&edited.file);
+    let sharing = project.map(|_| Sharing::SharedViaGit);
+    let mut edited = Edited::open(target(iskillo.home(), project), Format::Jsonc, sharing)?;
     let list = vec![PLUGINS.to_owned()];
-    let off = Value::from(format!("-{}", plugin.key));
     if on {
-        while let Some(index) = edited.doc.elements(&list).iter().rposition(|e| *e == off) {
-            let edit = edited
-                .doc
-                .remove_element(&list, index)
-                .map_err(&unreadable)?;
-            edited.edits.push(edit);
-        }
+        let edits = drop_off(&edited.doc, &plugin.name).map_err(|_| cant_edit(&edited.file))?;
+        edited.edits.extend(edits);
         if edited.doc.get(&list) == Some(Value::Array(Vec::new())) {
             edited.set(&list, None)?;
         }
-    }
-    let text = edited.doc.text();
-    let after = resolve(&directives(
-        &home,
-        project,
-        Some((&edited.file.path, &text)),
-        &mut Vec::new(),
-    ));
-    let listed = after.iter().find(|l| l.id == plugin.key);
-    let still = listed.is_some_and(|l| l.on) != on;
-    if still {
-        let directive = if on {
-            Value::from(plugin.key.clone())
-        } else {
-            off
-        };
+    } else {
+        let off = Value::from(format!("-{}", plugin.name));
         let edit = edited
             .doc
-            .push_element(&list, directive)
-            .map_err(&unreadable)?;
+            .push_element(&list, off)
+            .map_err(|_| cant_edit(&edited.file))?;
         edited.edits.push(edit);
     }
     Ok(edited)

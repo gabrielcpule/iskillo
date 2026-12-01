@@ -132,50 +132,6 @@ fn a_plugin_installed_for_one_project_brings_its_servers_there_only() {
 }
 
 #[test]
-fn a_plugin_off_by_default_in_its_marketplace_has_its_skills_and_servers_off() {
-    let home = FakeHome::machine();
-    let settings = fs::read_to_string(home.join(".claude/settings.json")).unwrap();
-    home.write(
-        ".claude/settings.json",
-        &settings
-            .replace("    \"pdf-kit@acme-tools\": false,\n", "")
-            .replace("    \"commit-helper@acme-tools\": true,\n", ""),
-    );
-    let catalog = ".claude/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json";
-    let text = fs::read_to_string(home.join(catalog)).unwrap();
-    home.write(
-        catalog,
-        &text
-            .replace(
-                "\"name\": \"pdf-kit\",",
-                "\"name\": \"pdf-kit\", \"defaultEnabled\": false,",
-            )
-            .replace(
-                "\"name\": \"commit-helper\",",
-                "\"name\": \"commit-helper\", \"defaultEnabled\": false,",
-            ),
-    );
-    let iskillo = open(&home);
-
-    assert_eq!(
-        server(
-            &iskillo,
-            Scope::Global,
-            Harness::ClaudeCode,
-            "pdf-kit",
-            "pdf"
-        ),
-        Some(State::Off)
-    );
-    let inventory = iskillo.inventory(Scope::Global);
-    let skill = inventory
-        .all_skills()
-        .find(|i| i.name == "write-commit")
-        .unwrap();
-    assert_eq!(skill.entry(Harness::ClaudeCode).unwrap().state, State::Off);
-}
-
-#[test]
 fn the_per_project_off_switch_uses_the_name_in_the_plugins_manifest() {
     // `plugin:<plugin>:<server>`: the manifest's name, which can differ from
     // the marketplace entry's (code.claude.com/docs/en/plugins/components).

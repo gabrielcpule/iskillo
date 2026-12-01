@@ -12,6 +12,7 @@
 pub(crate) mod claude_code;
 pub(crate) mod codex;
 pub(crate) mod opencode;
+pub(crate) mod read;
 mod turn;
 
 use crate::inventory::folder;
@@ -93,6 +94,10 @@ pub struct Plugin {
     /// an OpenCode Plugin (which is code OpenCode runs).
     pub runs_code: bool,
     pub state: State,
+    /// Whether `state` can't be told: an OpenCode setting may or may not be
+    /// about this Plugin, whose id iskillo can't read. `state` is then the
+    /// cautious answer, on.
+    pub state_unknown: bool,
     /// Who installed it for where.
     pub installed: Installed,
     /// Why it can't be turned on or off here; `None` when it can.
@@ -141,6 +146,14 @@ pub enum NoSwitch {
     /// OpenCode's off switch names the id a Plugin's code exports, and
     /// iskillo can't read this one's without running it.
     OpenCodeIdUnknown,
+    /// OpenCode turns it off with an entry outside the settings file a switch
+    /// here would write, or with a wildcard. Only adding its id could turn it
+    /// on, and OpenCode installs an added name it doesn't know from npm.
+    OpenCodeOffElsewhere,
+    /// `[features] plugins = false` turns every Plugin off in Codex.
+    CodexPluginsOff,
+    /// The organization's settings decide, over every other file.
+    Organization,
 }
 
 /// A Plugin one adapter found, before grouping.
@@ -164,8 +177,15 @@ impl Iskillo {
         };
         let mut problems = Vec::new();
         let mut harnesses = vec![Harness::ClaudeCode];
-        let mut found =
-            claude_code::plugins(&home, project.as_deref(), self.platform(), &mut problems);
+        let mut found = claude_code::plugins(
+            &claude_code::Where {
+                home: &home,
+                system: &self.environment.claude_code_system,
+                project: project.as_deref(),
+                platform: self.platform(),
+            },
+            &mut problems,
+        );
         if codex::on_machine(&home) {
             harnesses.push(Harness::Codex);
             found.extend(codex::plugins(&home, project.as_deref(), &mut problems));
@@ -240,7 +260,7 @@ fn counts<'a>(
             count.managed_elsewhere += 1;
         } else {
             count.of += 1;
-            if plugin.state == State::On {
+            if plugin.state == State::On && !plugin.state_unknown {
                 count.on += 1;
             }
         }
@@ -297,4 +317,14 @@ pub(crate) fn watched_in_project(project: &Path) -> Vec<(std::path::PathBuf, cra
             .map(|f| (f, crate::WatchedKind::Folder)),
     );
     paths
+}
+
+/// `address` with passwords and query values hidden, and nothing at all of
+/// one that holds a well-known kind of key.
+pub(crate) fn masked(address: &str) -> String {
+    let shown = crate::mcp::mask::url(address);
+    if crate::mcp::mask::holds_a_key(&shown) {
+        return crate::mcp::mask::HIDDEN.to_owned();
+    }
+    shown
 }

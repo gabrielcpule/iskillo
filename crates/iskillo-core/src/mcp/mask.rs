@@ -43,6 +43,14 @@ fn looks_like_a_key(value: &str) -> bool {
     KEY_PREFIXES.iter().any(|prefix| value.starts_with(prefix))
 }
 
+/// Whether a well-known kind of key is anywhere in `text`.
+pub(crate) fn holds_a_key(text: &str) -> bool {
+    KEY_PREFIXES.iter().any(|prefix| {
+        text.match_indices(prefix)
+            .any(|(at, _)| !text[..at].ends_with(|c: char| c.is_ascii_alphanumeric()))
+    })
+}
+
 /// `args` with the value of every secret-looking flag hidden: the argument
 /// after `--api-key`, the part after `=` in `--token=…` or `API_KEY=…`, and
 /// anything that starts like a well-known key.

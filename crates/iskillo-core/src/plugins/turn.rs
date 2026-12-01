@@ -6,23 +6,25 @@
 //!   Code's own `/plugin` menu writes it, so off and on again leaves the file
 //!   as it was. In a Project, Just me by default (ADR 0006):
 //!   `.claude/settings.local.json`; or the shared `.claude/settings.json`
-//!   when asked for (then the Just-me file's own value, which would win, is
-//!   dropped too). A Project value is written only where it differs from what
-//!   the files under it give; otherwise the key is removed.
+//!   when asked for (then the Just-me files' own values, which would win, are
+//!   dropped too). The shared file always gets `true` or `false`: no entry
+//!   means off for a teammate, whatever this user's own settings say. The
+//!   Just-me file's key is removed when the files under it say the same.
 //! - Codex: `[plugins."<id>"] enabled` (see [`super::codex`]).
+//!   Always written, never removed: the table may be the team's.
 //! - OpenCode: a `-<id>` directive in `plugins` (see [`super::opencode`]).
+//!   Turning on only takes it out again.
 //!
 //! Claude Code picks the change up with `/reload-plugins` or in a new
 //! session (<https://code.claude.com/docs/en/plugins/loading>).
 
-use super::claude_code::{ENABLED_PLUGINS, Layers, USER_SETTINGS};
-use super::{NoSwitch, Plugin, codex, opencode};
+use super::claude_code::{self, ENABLED_PLUGINS, Layers, USER_SETTINGS};
+use super::{NoSwitch, Plugin, codex, opencode, read};
 use crate::config_doc::{ConfigDoc, Format, KeyEdit};
 use crate::detect::{join, shown_from_home};
 use crate::inventory::project::{claude_local_settings, claude_shared_settings};
 use crate::inventory::{ItemKind, ProjectSwitch, Scope, State};
 use crate::plan::{Change, FileWrite, Plan, Sharing, Step};
-use crate::writes::read_optional;
 use crate::{Harness, Iskillo, ShownPath};
 use serde_json::Value;
 use std::path::Path;
@@ -50,6 +52,10 @@ pub enum PluginTurnError {
     SharingNotPossible { harness: Harness, sharing: Sharing },
     #[error("couldn't read {file}: {reason}")]
     SettingsUnreadable { file: String, reason: String },
+    /// The setting is written in a form the editor doesn't handle, such as an
+    /// inline table.
+    #[error("{file} has this setting in a form iskillo can't edit; change it there")]
+    CantEdit { file: String },
 }
 
 fn no_switch_words(reason: NoSwitch) -> &'static str {
@@ -60,6 +66,11 @@ fn no_switch_words(reason: NoSwitch) -> &'static str {
         NoSwitch::OpenCodeIdUnknown => {
             "its code sets the id the switch needs, and iskillo can't read it"
         }
+        NoSwitch::OpenCodeOffElsewhere => {
+            "another setting turns it off, and adding its name could install a package of that name"
+        }
+        NoSwitch::CodexPluginsOff => "`[features] plugins = false` turns every plugin off",
+        NoSwitch::Organization => "your organization's settings decide",
     }
 }
 
@@ -86,8 +97,14 @@ impl Edited {
         sharing: Option<Sharing>,
     ) -> Result<Edited, PluginTurnError> {
         let unreadable = unreadable(&file);
-        let before = read_optional(&file.path).map_err(|e| unreadable(e.to_string()))?;
-        let doc = ConfigDoc::parse(format, before.as_deref()).map_err(&unreadable)?;
+        let before = read::text(&file.path).map_err(&unreadable)?;
+        // The parser's own words can quote the file, which may hold keys.
+        let doc = ConfigDoc::parse(format, before.as_deref()).map_err(|_| {
+            unreadable(match format {
+                Format::Toml => "it isn't valid TOML".to_owned(),
+                Format::Json | Format::Jsonc => "it isn't a valid JSON object".to_owned(),
+            })
+        })?;
         Ok(Edited {
             file,
             before,
@@ -106,17 +123,29 @@ impl Edited {
         value: Option<Value>,
     ) -> Result<(), PluginTurnError> {
         let removing = value.is_none();
-        let edit = self.doc.set(path, value).map_err(unreadable(&self.file))?;
+        let edit = self
+            .doc
+            .set(path, value)
+            .map_err(|_| cant_edit(&self.file))?;
         self.edits.extend(edit);
         if removing
             && let Some((_, parent)) = path.split_last()
             && !parent.is_empty()
             && self.doc.get(parent) == Some(Value::Object(serde_json::Map::new()))
         {
-            let edit = self.doc.set(parent, None).map_err(unreadable(&self.file))?;
+            let edit = self
+                .doc
+                .set(parent, None)
+                .map_err(|_| cant_edit(&self.file))?;
             self.edits.extend(edit);
         }
         Ok(())
+    }
+}
+
+pub(crate) fn cant_edit(file: &ShownPath) -> PluginTurnError {
+    PluginTurnError::CantEdit {
+        file: file.shown.clone(),
     }
 }
 
@@ -284,7 +313,7 @@ impl Iskillo {
     }
 
     /// `enabledPlugins` in a Project's Claude Code settings: the Just-me file,
-    /// or the shared one (then the Just-me file's own value is dropped too).
+    /// or the shared one (then the Just-me files' own values are dropped too).
     fn claude_plugin_project_switch(
         &self,
         plugin: &Plugin,
@@ -294,37 +323,47 @@ impl Iskillo {
     ) -> Result<Vec<Edited>, PluginTurnError> {
         let home = crate::inventory::folder::canonical(self.home())
             .unwrap_or_else(|_| self.home().to_path_buf());
-        let layers = Layers::read(&home, Some(project), self.platform(), &mut Vec::new());
-        let everywhere = plugin
-            .project
-            .as_ref()
-            .map_or(State::On, |setting| setting.everywhere);
-        let below = layers
-            .below(&plugin.key, sharing)
-            .map_or(everywhere, |on| if on { State::On } else { State::Off });
-        let wanted = if on { State::On } else { State::Off };
         let path = key_path(&plugin.key);
-        let value = (wanted != below).then(|| Value::from(on));
-        let local_file =
-            self.shown_path(claude_local_settings(self.home(), project, self.platform()));
-        let mut local = Edited::open(local_file, Format::Json, Some(Sharing::JustMe))?;
+        let open_local =
+            |file| Edited::open(self.shown_path(file), Format::Json, Some(Sharing::JustMe));
+        let mut local = open_local(claude_local_settings(self.home(), project, self.platform()))?;
         match sharing {
             Sharing::JustMe => {
-                local.set(&path, value)?;
+                let layers = Layers::read(
+                    &claude_code::Where {
+                        home: &home,
+                        system: &self.environment.claude_code_system,
+                        project: Some(project),
+                        platform: self.platform(),
+                    },
+                    &mut Vec::new(),
+                );
+                let same_below = layers.below_just_me(&plugin.key) == Some(on);
+                local.set(&path, (!same_below).then(|| Value::from(on)))?;
                 Ok(vec![local])
             }
             Sharing::SharedViaGit => {
                 let shared_file = self.shown_path(claude_shared_settings(project));
-                let mut shared =
-                    Edited::open(shared_file, Format::Json, Some(Sharing::SharedViaGit))?;
-                shared.set(&path, value)?;
-                if local.doc.get(&path).is_some() {
-                    local.set(&path, None)?;
+                let mut edited = vec![Edited::open(
+                    shared_file,
+                    Format::Json,
+                    Some(Sharing::SharedViaGit),
+                )?];
+                edited[0].set(&path, Some(Value::from(on)))?;
+                let mut just_me = vec![local];
+                if let Some(older) =
+                    claude_code::older_local_settings(self.home(), project, self.platform())
+                {
+                    just_me.push(open_local(older)?);
                 }
-                Ok([shared, local]
-                    .into_iter()
-                    .filter(|e| !e.edits.is_empty())
-                    .collect())
+                for mut file in just_me {
+                    if file.doc.get(&path).is_some() {
+                        file.set(&path, None)?;
+                        edited.push(file);
+                    }
+                }
+                edited.retain(|e| !e.edits.is_empty());
+                Ok(edited)
             }
         }
     }

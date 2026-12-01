@@ -79,10 +79,10 @@ pub(crate) fn render(out: &mut dyn Write, plugins: &Plugins) -> io::Result<()> {
 }
 
 fn state(plugin: &Plugin) -> String {
-    let on = if plugin.state == State::On {
-        "on"
-    } else {
-        "off"
+    let on = match plugin.state {
+        _ if plugin.state_unknown => "unknown",
+        State::On => "on",
+        State::Off => "off",
     };
     let mut words = match plugin.no_switch {
         Some(NoSwitch::CodexRemotePlugin) => {
@@ -90,6 +90,15 @@ fn state(plugin: &Plugin) -> String {
         }
         Some(NoSwitch::OpenCodeIdUnknown) => {
             format!("{on} (no switch: its code sets the id OpenCode's switch needs)")
+        }
+        Some(NoSwitch::OpenCodeOffElsewhere) => {
+            format!("{on} (no switch: another OpenCode setting turns it off)")
+        }
+        Some(NoSwitch::CodexPluginsOff) => {
+            format!("{on} (no switch: [features] plugins = false turns every plugin off)")
+        }
+        Some(NoSwitch::Organization) => {
+            format!("{on} (managed elsewhere: your organization's settings)")
         }
         None => on.to_owned(),
     };

@@ -126,6 +126,7 @@ mod tests {
         assert_eq!(helper["hookEvents"], json!(["PreToolUse"]));
         assert_eq!(helper["runsCode"], true);
         assert_eq!(helper["state"], "on");
+        assert_eq!(helper["stateUnknown"], false);
         assert_eq!(helper["installed"], json!({ "kind": "user" }));
         assert_eq!(helper["noSwitch"], json!(null));
         assert!(helper.get("project").is_none());

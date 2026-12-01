@@ -122,27 +122,6 @@ fn groups_plugins_by_harness_and_marketplace_with_x_of_y_on() {
 }
 
 #[test]
-fn a_plugin_with_no_switch_anywhere_follows_its_default() {
-    let home = FakeHome::machine();
-    let settings = std::fs::read_to_string(home.join(".claude/settings.json")).unwrap();
-    home.write(
-        ".claude/settings.json",
-        &settings.replace("\"commit-helper@acme-tools\": true,\n", ""),
-    );
-    home.write(
-        ".claude/plugins/cache/acme-tools/commit-helper/1.2.0/.claude-plugin/plugin.json",
-        r#"{ "name": "commit-helper", "version": "1.2.0", "defaultEnabled": false }"#,
-    );
-
-    let plugins = plugins(&home, Scope::Global);
-
-    assert_eq!(
-        plugin(&plugins, Harness::ClaudeCode, "commit-helper@acme-tools").state,
-        State::Off
-    );
-}
-
-#[test]
 fn a_plugin_installed_for_one_project_shows_only_there() {
     let home = FakeHome::machine();
 

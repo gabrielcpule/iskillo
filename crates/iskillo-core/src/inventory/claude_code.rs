@@ -45,7 +45,13 @@ pub(crate) fn global_skills(
             }
         }
     }
-    found.extend(plugin_skills(home, project, &settings, problems));
+    found.extend(plugin_skills(
+        home,
+        paths.claude_code_system,
+        project,
+        &settings,
+        problems,
+    ));
     found
 }
 
@@ -106,6 +112,7 @@ fn from_folder(
 /// folders included (see [`plugins::skill_folders`]).
 fn plugin_skills(
     home: &Path,
+    system: &Path,
     project: Option<&Path>,
     settings: &Settings,
     problems: &mut Vec<Problem>,
@@ -115,14 +122,20 @@ fn plugin_skills(
         return Vec::new();
     }
     // Problems with these files are reported by the Skills settings read.
-    let switches = plugins::Switches::read(home, project, Platform::current(), &mut Vec::new());
+    let at = plugins::Where {
+        home,
+        system,
+        project,
+        platform: Platform::current(),
+    };
+    let layers = plugins::Layers::read(&at, &mut Vec::new());
     let mut found = Vec::new();
     for record in records {
         let key = record.key.as_str();
         let (plugin, marketplace) = key.split_once('@').unwrap_or((key, ""));
         let install_path = record.install_path.clone();
         let manifest = plugins::manifest(&install_path);
-        let plugin_on = switches.state(key, &manifest).0 == State::On;
+        let plugin_on = layers.state(key).0 == State::On;
         let group_id = format!("plugin:{key}");
         for skill_folder in plugins::skill_folders(&install_path, &manifest) {
             let Some(skill) = folder::skill_md(&skill_folder) else {
