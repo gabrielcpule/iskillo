@@ -73,6 +73,8 @@ export function InstallDialog({
   const [plan, setPlan] = useState<InstallPlan | null>(null);
   const [planning, setPlanning] = useState(true);
   const [failure, setFailure] = useState<InstallFailure | null>(null);
+  // Why the last try at installing was refused; stays next to the plan made again after it.
+  const [refused, setRefused] = useState<InstallFailure | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [busy, setBusy] = useState(false);
   const [again, setAgain] = useState(0);
@@ -116,8 +118,16 @@ export function InstallDialog({
     };
   }, [result.id, choices, again]);
 
-  const change = (next: Partial<InstallChoices>) => setChoices((now) => ({ ...now, ...next }));
-  const targets = plan?.targets ?? [];
+  const change = (next: Partial<InstallChoices>) => {
+    setRefused(null);
+    setChoices((now) => ({ ...now, ...next }));
+  };
+  // Ticks and sharing follow what was picked here, even before (or without) a plan for it.
+  const targets = (plan?.targets ?? []).map((t) => {
+    if (!choices.harnesses) return t;
+    const picked = choices.harnesses.find((h) => h.harness === t.harness);
+    return { ...t, ticked: picked !== undefined, sharing: picked?.sharing ?? t.sharing };
+  });
   const project = projects.find((p) => p.folder.path === choices.project) ?? null;
   const projectName = project?.name ?? null;
   const skills = report.inventory.skills;
@@ -132,11 +142,10 @@ export function InstallDialog({
       const entry = await install(result.id, plan);
       onInstalled(entry, plan);
     } catch (error) {
-      const why = error as InstallFailure;
-      setFailure(why);
+      // Say why, and show the plan as it is now.
+      setRefused(error as InstallFailure);
       setBusy(false);
-      // Show the plan as it is now.
-      if (why.kind === "changed-outside") setAgain((n) => n + 1);
+      setAgain((n) => n + 1);
     }
   };
 
@@ -262,6 +271,11 @@ export function InstallDialog({
           <h3 id={whatId} className="install-h">
             {copy.install.whatHappens}
           </h3>
+          {refused && !(failure && failure.kind === refused.kind) && (
+            <div className="install-problem" role="alert">
+              <p>{installFailureWords(refused)}</p>
+            </div>
+          )}
           <div aria-live="polite">
             {failure ? (
               <div className="install-problem" role="alert">

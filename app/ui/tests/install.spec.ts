@@ -171,6 +171,38 @@ test("installing goes to My setup with the new skill highlighted, and the toast'
   await expect(page.locator(".setup-row", { hasText: "web-design-guidelines" })).toHaveCount(0);
 });
 
+test("unticking the last AI tool unticks it and asks to pick one, and ticking it again recovers", async ({ page }) => {
+  await openClean(page);
+  await dialog(page).getByRole("combobox", { name: "Where" }).selectOption({ label: "acme-web" });
+  await expect(outcome(page).first()).toHaveText("Only acme-web gets it, in Claude Code.");
+
+  await tool(page, "Claude Code").click();
+
+  await expect(dialog(page).getByRole("alert")).toContainText("Pick at least one AI tool.");
+  await expect(tool(page, "Claude Code")).not.toBeChecked();
+  await expect(dialog(page).getByRole("button", { name: "Install and turn on" })).toBeDisabled();
+
+  await tool(page, "Claude Code").click();
+
+  await expect(outcome(page).first()).toHaveText("Only acme-web gets it, in Claude Code.");
+  await expect(dialog(page).getByRole("button", { name: "Install and turn on" })).toBeEnabled();
+});
+
+test("a file that changed outside iskillo refuses the install, and the reason stays while the plan is shown again", async ({ page }) => {
+  await fakeInstall(page, { installFailure: { kind: "changed-outside", harness: "codex", file: "~/.codex/config.toml" } });
+  await page.goto(checkPath(CLEAN_LINK));
+  await bar(page).getByRole("button", { name: "Install and turn on" }).click();
+  await expect(outcome(page).first()).toBeVisible();
+  const planned = (await callsTo(page, "plan_install")).length;
+
+  await dialog(page).getByRole("button", { name: "Install and turn on" }).click();
+
+  await expect.poll(async () => (await callsTo(page, "plan_install")).length).toBe(planned + 1);
+  await expect(dialog(page).getByRole("alert")).toContainText("Codex changed outside iskillo, so nothing was installed.");
+  await expect(outcome(page).first()).toHaveText("Every project gets it, in all 3 AI tools.");
+  await expect(dialog(page).getByRole("button", { name: "Install and turn on" })).toBeEnabled();
+});
+
 test("a check that is no longer kept asks to check again", async ({ page }) => {
   await fakeInstall(page, { planFailure: { kind: "unknown-check" } });
   await page.goto(checkPath(CLEAN_LINK));
