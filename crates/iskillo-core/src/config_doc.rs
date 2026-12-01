@@ -134,31 +134,23 @@ impl ConfigDoc {
         })
     }
 
-    /// Reverses a line edit: takes out the line it added (which must still
-    /// be there) or puts back the one it took out, where it was.
+    /// Reverses a line edit: takes out the line it added, if it's still
+    /// there, and leaves every other byte as it is.
     fn reverse_line(&self, text: &RefCell<String>, edit: &KeyEdit) -> Result<(), String> {
+        let (None, Some(Value::String(added))) = (&edit.before, &edit.after) else {
+            return Err("not an added line".to_owned());
+        };
         let mut text = text.borrow_mut();
-        let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
-        let at = edit.element.unwrap_or(usize::MAX);
-        match (&edit.before, &edit.after) {
-            (None, Some(Value::String(added))) => {
-                let same = |n: &usize| lines[*n] == *added;
-                let found = Some(at)
-                    .filter(|n| *n < lines.len() && same(n))
-                    .or_else(|| (0..lines.len()).rev().find(same))
-                    .ok_or("the line has changed since")?;
-                lines.remove(found);
-            }
-            (Some(Value::String(removed)), None) => {
-                lines.insert(at.min(lines.len()), removed.clone());
-            }
-            _ => return Err("not a line edit".to_owned()),
+        let mut lines: Vec<&str> = text.split_inclusive('\n').collect();
+        let same = |n: &usize| lines[*n].trim_end_matches(['\r', '\n']) == *added;
+        let found = edit
+            .element
+            .filter(|n| *n < lines.len() && same(n))
+            .or_else(|| (0..lines.len()).rev().find(same));
+        if let Some(found) = found {
+            lines.remove(found);
+            *text = lines.concat();
         }
-        let mut joined = lines.join("\n");
-        if !joined.is_empty() {
-            joined.push('\n');
-        }
-        *text = joined;
         Ok(())
     }
 

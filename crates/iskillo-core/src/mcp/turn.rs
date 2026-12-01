@@ -517,8 +517,10 @@ impl Iskillo {
             }
             shared.remove_name(&key, name)?;
         }
-        Ok([shared, local, state]
+        let exclude = self.mcp_keep_out_of_git(&local, sharing)?;
+        Ok(exclude
             .into_iter()
+            .chain([shared, local, state])
             .filter(|e| !e.edits.is_empty())
             .collect())
     }

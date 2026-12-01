@@ -20,10 +20,20 @@
 //! defaults to `$XDG_CONFIG_HOME/git/ignore` (`~/.config/git/ignore`). A file
 //! under an ignored folder is ignored. The index is read with `gix-index`.
 //!
-//! Only files under the home folder iskillo was given are read, never the
-//! process's own environment, so tests stay inside their fake home. Anything
-//! unreadable counts as matching nothing: at worst iskillo adds an exclude
-//! line git didn't need, never skips one it did.
+//! A `.gitignore` outranks `info/exclude`, so when one brings the file back
+//! (`!settings.local.json`), no line of ours can keep it out: the project
+//! means to share it, and it counts as shared like a tracked file.
+//!
+//! The user's git config is found from the home folder iskillo was given,
+//! never the process's environment, so tests stay inside their fake home.
+//! When in doubt iskillo errs towards keeping the file out: patterns that
+//! can't be read match nothing (at worst an exclude line git didn't need), an
+//! excludes file isn't relied on when the config includes other files (which
+//! may replace it), and an index that can't be read refuses the write. Not
+//! read: the system-wide config (`/etc/gitconfig`) and `config.worktree`.
+//!
+//! Undo takes the line out again, but not while another Just-me file or
+//! setting still depends on it (see [`crate::writes`]).
 
 use crate::config_doc::{ConfigDoc, Format, KeyEdit};
 use crate::detect::shown_from_home;
@@ -56,22 +66,24 @@ pub(crate) enum KeepOut {
 impl Iskillo {
     /// Before a Just-me write to `file` (Claude Code's
     /// `settings.local.json`): what keeps it out of git (see the module
-    /// docs). Fails, with the exclude file and why, only when the exclude
-    /// file can't be read.
+    /// docs). Fails, with the file and why, only when the exclude file or
+    /// git's index can't be read.
     pub(crate) fn just_me_in_git(&self, file: &Path) -> Result<KeepOut, (ShownPath, String)> {
+        let shown = |path: PathBuf| ShownPath {
+            shown: shown_from_home(self.home(), &path),
+            path,
+        };
         let found = status(
             file,
             self.home(),
             self.environment.xdg_config_home.as_deref(),
-        );
+        )
+        .map_err(|(index, reason)| (shown(index), reason))?;
         match found {
             GitStatus::NotInRepo | GitStatus::Ignored => Ok(KeepOut::Nothing),
-            GitStatus::Tracked => Ok(KeepOut::SharedThroughGit),
+            GitStatus::SharedThroughGit => Ok(KeepOut::SharedThroughGit),
             GitStatus::NotIgnored { exclude, line } => {
-                let file = ShownPath {
-                    shown: shown_from_home(self.home(), &exclude),
-                    path: exclude,
-                };
+                let file = shown(exclude);
                 let unreadable = |reason: String| (file.clone(), reason);
                 let before = read_optional(&file.path).map_err(|e| unreadable(e.to_string()))?;
                 let doc = ConfigDoc::parse(Format::Lines, before.as_deref()).map_err(unreadable)?;
@@ -89,9 +101,11 @@ impl Iskillo {
 
 /// What git would do with a file (see the module docs).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum GitStatus {
+enum GitStatus {
     NotInRepo,
-    Tracked,
+    /// Tracked, or brought back by a `.gitignore` no `info/exclude` line
+    /// can overrule.
+    SharedThroughGit,
     Ignored,
     /// Adding `line` to `exclude` (the repo's `info/exclude`) makes git
     /// ignore it.
@@ -102,25 +116,42 @@ pub(crate) enum GitStatus {
 }
 
 /// What git would do with `file` (which may not exist yet), with the user's
-/// global git config read from `home` and `xdg_config_home`.
-pub(crate) fn status(file: &Path, home: &Path, xdg_config_home: Option<&Path>) -> GitStatus {
+/// global git config read from `home` and `xdg_config_home`. Fails, with the
+/// index file and why, when git's index is there but can't be read.
+fn status(
+    file: &Path,
+    home: &Path,
+    xdg_config_home: Option<&Path>,
+) -> Result<GitStatus, (PathBuf, String)> {
     let Some(repo) = Repo::containing(file) else {
-        return GitStatus::NotInRepo;
+        return Ok(GitStatus::NotInRepo);
     };
     let Some(relative) = repo.relative(file) else {
-        return GitStatus::NotInRepo;
+        return Ok(GitStatus::NotInRepo);
     };
     let config = Config::read(&repo, home, xdg_config_home);
-    if repo.tracks(&relative, config.object_hash) {
-        return GitStatus::Tracked;
+    if repo
+        .tracks(&relative, config.object_hash)
+        .map_err(|reason| (repo.git_dir.join("index"), reason))?
+    {
+        return Ok(GitStatus::SharedThroughGit);
     }
-    if repo.ignores(&relative, &config) {
-        return GitStatus::Ignored;
+    if repo.ignores(&relative, &config, "") {
+        return Ok(GitStatus::Ignored);
     }
-    GitStatus::NotIgnored {
-        exclude: repo.common_dir.join("info").join("exclude"),
-        line: exclude_line(&relative),
+    let line = exclude_line(&relative);
+    if !repo.ignores(&relative, &config, &line) {
+        return Ok(GitStatus::SharedThroughGit);
     }
+    Ok(GitStatus::NotIgnored {
+        exclude: repo.exclude_file(),
+        line,
+    })
+}
+
+/// The `info/exclude` of the repo `file` is in.
+pub(crate) fn exclude_file_for(file: &Path) -> Option<PathBuf> {
+    Repo::containing(file).map(|repo| repo.exclude_file())
 }
 
 /// A git working tree.
@@ -189,30 +220,45 @@ impl Repo {
         Some(parts.join("/"))
     }
 
-    /// Whether the working tree's index has `relative`.
-    fn tracks(&self, relative: &str, object_hash: gix_hash::Kind) -> bool {
-        let index = self.git_dir.join("index");
-        if !index.is_file() {
-            return false;
-        }
-        gix_index::File::at(&index, object_hash, true, Default::default())
-            .ok()
-            .is_some_and(|index| index.entry_by_path(relative.into()).is_some())
+    /// The repo's own exclude list, shared by its worktrees.
+    fn exclude_file(&self) -> PathBuf {
+        self.common_dir.join("info").join("exclude")
     }
 
-    /// Whether git ignores `relative`, or a folder it's in.
-    fn ignores(&self, relative: &str, config: &Config) -> bool {
+    /// Whether the working tree's index has `relative`.
+    fn tracks(&self, relative: &str, object_hash: gix_hash::Kind) -> Result<bool, String> {
+        let index = self.git_dir.join("index");
+        if !index.is_file() {
+            return Ok(false);
+        }
+        gix_index::File::at(&index, object_hash, true, Default::default())
+            .map(|index| index.entry_by_path(relative.into()).is_some())
+            .map_err(|e| e.to_string())
+    }
+
+    /// Whether git ignores `relative`, or a folder it's in, were `extra`
+    /// another line of `info/exclude`.
+    fn ignores(&self, relative: &str, config: &Config, extra: &str) -> bool {
         let mut search = gix_ignore::Search::default();
         // Least important first: a match in a later list wins.
+        let mut add_bytes = |bytes: &[u8], file: &Path, root: Option<&Path>| {
+            let _ = search.add_patterns_buffer(bytes, file, root, Ignore::default());
+        };
+        if let Some(excludes) = &config.excludes_file
+            && let Ok(bytes) = std::fs::read(excludes)
+        {
+            add_bytes(&bytes, excludes, None);
+        }
+        let exclude = self.exclude_file();
+        if let Ok(bytes) = std::fs::read(&exclude) {
+            add_bytes(&bytes, &exclude, None);
+        }
+        add_bytes(extra.as_bytes(), &exclude, None);
         let mut add = |file: &Path, root: Option<&Path>| {
             if let Ok(bytes) = std::fs::read(file) {
-                let _ = search.add_patterns_buffer(&bytes, file, root, Ignore::default());
+                add_bytes(&bytes, file, root);
             }
         };
-        if let Some(excludes) = &config.excludes_file {
-            add(excludes, None);
-        }
-        add(&self.common_dir.join("info").join("exclude"), None);
         let parts: Vec<&str> = relative.split('/').collect();
         let mut folder = self.workdir.clone();
         for part in &parts[..parts.len() - 1] {
@@ -271,7 +317,22 @@ impl Config {
                 .find_map(|file| file.string(key))
                 .map(|value| value.to_string())
         };
+        // Included config isn't read, and may name another excludes file.
+        let includes = files.iter().any(|file| {
+            file.sections().any(|section| {
+                matches!(
+                    section
+                        .header()
+                        .name()
+                        .to_string()
+                        .to_ascii_lowercase()
+                        .as_str(),
+                    "include" | "includeif"
+                )
+            })
+        });
         let excludes_file = match last_string("core.excludesFile") {
+            _ if includes => None,
             Some(value) if value.is_empty() => None,
             Some(value) => Some(expand_home(&value, home)),
             None => Some(xdg.join("ignore")),

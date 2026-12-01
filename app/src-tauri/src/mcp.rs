@@ -4,6 +4,7 @@
 //! the UI side lives in `app/ui/src/bridge/core.ts`.
 
 use crate::commands::{AppState, TurnFailure};
+use iskillo_core::mcp::McpTurnError;
 use iskillo_core::{ActivityEntry, Harness, Iskillo, Scope, Sharing};
 use std::path::PathBuf;
 use tauri::State;
@@ -53,8 +54,11 @@ fn turn_in(
             None => iskillo.plan_mcp_turn(item_id, harness, scope, on),
         }
     };
-    let plan = plan_it(iskillo).map_err(|e| TurnFailure::Other {
-        message: e.to_string(),
+    let plan = plan_it(iskillo).map_err(|error| match error {
+        McpTurnError::SharedThroughGit { file } => TurnFailure::SharedThroughGit { file },
+        other => TurnFailure::Other {
+            message: other.to_string(),
+        },
     })?;
     iskillo
         .apply_replanning(&plan, plan_it)
@@ -174,6 +178,53 @@ mod tests {
             managed["items"][0]["harnesses"][0]["managedBy"],
             json!({ "kind": "plugin", "plugin": "pdf-kit" })
         );
+    }
+
+    #[test]
+    fn a_just_me_mcp_change_to_a_tracked_settings_file_reaches_the_ui_as_shared_through_git() {
+        let home = FakeHome::machine();
+        let dir = home.join("code/team-app");
+        home.write(
+            "code/team-app/.mcp.json",
+            r#"{ "mcpServers": { "team-search": { "type": "http", "url": "https://search.example/mcp" } } }"#,
+        );
+        home.write("code/team-app/.claude/settings.local.json", "{}\n");
+        for args in [&["init", "-q"][..], &["add", "-f", "."]] {
+            let status = std::process::Command::new("git")
+                .args(args)
+                .current_dir(&dir)
+                .env("HOME", home.path())
+                .env("USERPROFILE", home.path())
+                .env("XDG_CONFIG_HOME", home.join(".config"))
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env_remove("GIT_CONFIG_GLOBAL")
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_WORK_TREE")
+                .status()
+                .expect("git runs");
+            assert!(status.success(), "git {args:?}");
+        }
+        let iskillo = open(&home);
+        let project = dir.display().to_string();
+        let turn_off = |sharing| {
+            turn_in(
+                &iskillo,
+                "team-search",
+                Harness::ClaudeCode,
+                false,
+                Some(&project),
+                sharing,
+            )
+        };
+
+        let refused = serde_json::to_value(turn_off(None).expect_err("refused")).unwrap();
+
+        assert_eq!(refused["kind"], "shared-through-git");
+        let file = refused["file"].as_str().unwrap();
+        assert!(file.ends_with("settings.local.json"), "{file}");
+        // The UI's button asks again, Shared via git.
+        let entry = turn_off(Some(Sharing::SharedViaGit)).expect("saves shared via git");
+        assert_eq!(entry.steps[0].sharing, Some(Sharing::SharedViaGit));
     }
 
     #[test]

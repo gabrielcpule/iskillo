@@ -67,25 +67,28 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     [show],
   );
 
-  const turn = useCallback<Changes["turn"]>(
-    (itemId, harness, on, from, project, sharing) => {
-      const ask = (sharing: Sharing | null): Promise<void> => {
-        // Refused as Just me because git tracks the file: offer Shared via git, then hand focus back to the switch.
-        const asShared = () => {
-          const target = from?.isConnected ? from : document.getElementById("main");
-          target?.focus();
-          void ask("sharedViaGit");
-        };
-        return run(() => setSkillState(itemId, harness, on, project ?? null, sharing), from, project && sharing !== "sharedViaGit" ? asShared : undefined);
+  /** Runs a switch change; refused as Just me because the file is shared through git, it offers Shared via git. */
+  const runTurn = useCallback(
+    (change: (sharing: Sharing | null) => Promise<ActivityEntry>, sharing: Sharing | null, from?: HTMLElement | null): Promise<void> => {
+      const asShared = () => {
+        // The button goes away with the toast: hand focus back to the switch.
+        const target = from?.isConnected ? from : document.getElementById("main");
+        target?.focus();
+        void runTurn(change, "sharedViaGit", from);
       };
-      return ask(sharing ?? null);
+      return run(() => change(sharing), from, sharing === "sharedViaGit" ? undefined : asShared);
     },
     [run],
   );
 
+  const turn = useCallback<Changes["turn"]>(
+    (itemId, harness, on, from, project, sharing) => runTurn((as) => setSkillState(itemId, harness, on, project ?? null, as), sharing ?? null, from),
+    [runTurn],
+  );
+
   const turnMcp = useCallback<Changes["turnMcp"]>(
-    (itemId, harness, on, from, project, sharing) => run(() => setMcpState(itemId, harness, on, project ?? null, sharing ?? null), from),
-    [run],
+    (itemId, harness, on, from, project, sharing) => runTurn((as) => setMcpState(itemId, harness, on, project ?? null, as), sharing ?? null, from),
+    [runTurn],
   );
 
   const followEverywhere = useCallback<Changes["followEverywhere"]>(

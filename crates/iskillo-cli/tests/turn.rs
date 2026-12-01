@@ -263,3 +263,38 @@ fn a_just_me_change_to_a_settings_file_git_tracks_is_refused_and_points_to_share
     );
     assert!(stdout.contains("(shared via git)"), "{stdout}");
 }
+
+#[test]
+fn a_just_me_mcp_change_to_a_settings_file_git_tracks_points_to_shared_too() {
+    let home = FakeHome::machine();
+    let dir = home.join("code/team-app");
+    home.write(
+        "code/team-app/.mcp.json",
+        r#"{ "mcpServers": { "team-search": { "type": "http", "url": "https://search.example/mcp" } } }"#,
+    );
+    home.write("code/team-app/.claude/settings.local.json", "{}\n");
+    git(&home, &dir, &["init", "-q"]);
+    git(&home, &dir, &["add", "."]);
+    let project = dir.to_string_lossy().into_owned();
+    let off = [
+        "off",
+        "team-search",
+        "--mcp",
+        "--tool",
+        "claude",
+        "--project",
+        &project,
+    ];
+
+    let (code, _, stderr) = iskillo(&home, &off);
+
+    assert_eq!(code, 1);
+    assert!(
+        stderr.contains(
+            "can't hold a Just-me setting. To save it shared via git instead, add --shared."
+        ),
+        "{stderr}"
+    );
+    let stdout = ok(&home, &[&off[..], &["--shared"]].concat());
+    assert!(stdout.contains("(shared via git)"), "{stdout}");
+}

@@ -10,7 +10,7 @@
 
 use iskillo_core::inventory::Scope;
 use iskillo_core::mcp::McpTurnError;
-use iskillo_core::{Environment, Harness, Iskillo, Plan, Sharing, TurnError};
+use iskillo_core::{Environment, Harness, Iskillo, Plan, Platform, Sharing, TurnError};
 use iskillo_testkit::FakeHome;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -207,15 +207,54 @@ fn the_global_excludes_file_under_xdg_config_home_counts() {
 }
 
 #[test]
-fn a_negated_pattern_means_it_isnt_ignored() {
+fn a_gitignore_that_brings_the_file_back_refuses_since_info_exclude_cant_win() {
     let home = FakeHome::machine();
     let dir = repo(&home, PROJECT);
     fs::write(dir.join(".gitignore"), "*.json\n!settings.local.json\n").unwrap();
     let iskillo = open(&home);
 
-    let plan = turn_off(&iskillo, &dir).expect("plans");
+    let refused = turn_off(&iskillo, &dir).expect_err("refused");
 
-    assert!(plan.files.iter().any(|f| f.file.path == exclude_of(&dir)));
+    assert!(
+        matches!(refused, TurnError::SharedThroughGit { .. }),
+        "{refused:?}"
+    );
+    // Git agrees: even with the line in info/exclude, it offers the file.
+    fs::write(exclude_of(&dir), format!("{LINE}\n")).unwrap();
+    home.write(&format!("{PROJECT}/{LOCAL}"), "{}\n");
+    assert!(untracked(&home, &dir).contains("settings.local.json"));
+}
+
+#[test]
+fn an_excludes_file_git_config_might_replace_isnt_relied_on() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    // Git's default excludes file would ignore it, but an included config
+    // points git at another one.
+    home.write(".config/git/ignore", "settings.local.json\n");
+    home.write(".gitconfig", "[include]\n\tpath = ~/.gitconfig-work\n");
+    home.write(".gitconfig-work", "[core]\n\texcludesFile = ~/.none\n");
+    let iskillo = open(&home);
+
+    let plan = turn_off(&iskillo, &dir).expect("plans");
+    iskillo.apply(&plan).expect("applies");
+
+    assert!(!untracked(&home, &dir).contains("settings.local.json"));
+}
+
+#[test]
+fn an_index_that_cant_be_read_refuses_rather_than_guess() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    fs::write(dir.join(".git").join("index"), "not an index").unwrap();
+    let iskillo = open(&home);
+
+    let refused = turn_off(&iskillo, &dir).expect_err("refused");
+
+    assert!(
+        matches!(&refused, TurnError::SettingsUnreadable { file, .. } if file.ends_with("index")),
+        "{refused:?}"
+    );
 }
 
 #[test]
@@ -390,6 +429,110 @@ fn undo_after_a_later_edit_to_info_exclude_takes_out_only_its_line() {
     assert_eq!(read(&exclude).as_deref(), Some("*.swp\nbuild/\n"));
 }
 
+#[test]
+fn undoing_the_change_that_added_the_line_keeps_it_while_a_later_just_me_setting_stays() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    let iskillo = open(&home);
+    let first = iskillo
+        .apply(&turn_off(&iskillo, &dir).expect("plans"))
+        .expect("applies");
+    let second = iskillo
+        .plan_turn(
+            "release-notes",
+            Harness::ClaudeCode,
+            Scope::Project(dir.clone()),
+            false,
+        )
+        .expect("plans");
+    iskillo.apply(&second).expect("applies");
+
+    iskillo.undo(first.id).expect("undoes");
+
+    let local = read(&dir.join(LOCAL)).expect("the later setting stays");
+    assert!(local.contains("release-notes"), "{local}");
+    assert!(!local.contains(SKILL), "{local}");
+    assert!(
+        !untracked(&home, &dir).contains("settings.local.json"),
+        "git still ignores it"
+    );
+}
+
+#[test]
+fn undo_works_when_the_user_already_took_the_line_out() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    let exclude = exclude_of(&dir);
+    let iskillo = open(&home);
+    let entry = iskillo
+        .apply(&turn_off(&iskillo, &dir).expect("plans"))
+        .expect("applies");
+    fs::write(&exclude, "# cleaned up\n*.swp").unwrap();
+
+    iskillo.undo(entry.id).expect("undoes");
+
+    assert_eq!(read(&exclude).as_deref(), Some("# cleaned up\n*.swp"));
+    assert!(!dir.join(LOCAL).exists());
+}
+
+#[test]
+fn undo_after_a_later_edit_keeps_the_other_lines_bytes() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    let exclude = exclude_of(&dir);
+    fs::write(&exclude, "*.swp\r\n").unwrap();
+    let iskillo = open(&home);
+    let entry = iskillo
+        .apply(&turn_off(&iskillo, &dir).expect("plans"))
+        .expect("applies");
+    let now = read(&exclude).unwrap() + "build/";
+    fs::write(&exclude, &now).unwrap();
+
+    iskillo.undo(entry.id).expect("undoes");
+
+    assert_eq!(read(&exclude).as_deref(), Some("*.swp\r\nbuild/"));
+}
+
+// Windows keeps the Just-me file in the worktree itself. Asking for Windows'
+// path rules checks that on any OS (not Windows' own paths and git, though).
+#[test]
+fn where_worktrees_have_their_own_local_file_one_line_covers_them_until_the_last_undo() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    git(
+        &home,
+        &dir,
+        &["worktree", "add", "-q", "../team-app-fix", "-b", "fix"],
+    );
+    let worktree = home.join("code/team-app-fix");
+    let iskillo = Iskillo::new(Environment {
+        platform: Platform::Windows,
+        ..Environment::stand_in(home.path())
+    })
+    .expect("opens");
+
+    let in_worktree = turn_off(&iskillo, &worktree).expect("plans");
+    assert_eq!(in_worktree.steps[0].file.path, worktree.join(LOCAL));
+    assert!(
+        in_worktree
+            .files
+            .iter()
+            .any(|f| f.file.path == exclude_of(&dir))
+    );
+    let first = iskillo.apply(&in_worktree).expect("applies");
+    assert!(!untracked(&home, &worktree).contains("settings.local.json"));
+    let in_main = turn_off(&iskillo, &dir).expect("plans");
+    assert_eq!(in_main.files.len(), 1, "the one line covers both");
+    let second = iskillo.apply(&in_main).expect("applies");
+
+    iskillo.undo(first.id).expect("undoes");
+    assert!(!worktree.join(LOCAL).exists());
+    assert!(!untracked(&home, &dir).contains("settings.local.json"));
+
+    iskillo.undo(second.id).expect("undoes");
+    assert!(!dir.join(LOCAL).exists());
+}
+
 // --- MCP servers: Claude Code's Just-me switch for a server from `.mcp.json`
 // is `disabledMcpjsonServers` in the same settings.local.json. -------------
 
@@ -432,6 +575,33 @@ fn a_just_me_mcp_switch_adds_the_local_file_to_info_exclude_and_undo_reverts_bot
     iskillo.undo(entry.id).expect("undoes");
     assert_eq!(read(&exclude), exclude_before);
     assert!(!dir.join(LOCAL).exists());
+}
+
+#[test]
+fn turning_an_mcp_server_back_on_just_for_me_in_a_tracked_local_file_is_refused_too() {
+    let home = FakeHome::machine();
+    let dir = mcp_repo(&home);
+    home.write(
+        &format!("{PROJECT}/{LOCAL}"),
+        "{ \"disabledMcpjsonServers\": [\"team-search\"] }\n",
+    );
+    git(&home, &dir, &["add", LOCAL]);
+    git(&home, &dir, &["commit", "-q", "-m", "share settings"]);
+    let iskillo = open(&home);
+
+    let refused = iskillo
+        .plan_mcp_turn(
+            "team-search",
+            Harness::ClaudeCode,
+            Scope::Project(dir.clone()),
+            true,
+        )
+        .expect_err("refused");
+
+    assert!(
+        matches!(refused, McpTurnError::SharedThroughGit { .. }),
+        "{refused:?}"
+    );
 }
 
 #[test]
