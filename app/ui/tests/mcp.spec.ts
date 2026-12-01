@@ -31,10 +31,10 @@ async function openTab(page: Page) {
 test("the MCP servers tab lists servers grouped by where they're defined, with a count", async ({ page }) => {
   await openTab(page);
 
-  await expect(page.getByRole("tab", { name: /MCP servers/ }).locator(".count")).toHaveText("4");
+  await expect(page.getByRole("tab", { name: /MCP servers/ }).locator(".count")).toHaveText("5");
   await expect(page.getByRole("columnheader")).toHaveText(["Name", "Claude Code", "Codex", "OpenCode", "Notes"]);
   const groups = page.locator("tr.setup-group .setup-group-label");
-  await expect(groups).toHaveText(["Your settings", "pdf-kit plugin", "Your claude.ai account"]);
+  await expect(groups).toHaveText(["Your settings", "lint-pack plugin", "pdf-kit plugin", "Your claude.ai account"]);
   // How each runs, in plain words.
   await expect(row(page, "weather").locator(".setup-desc")).toHaveText("Runs npx -y weather-mcp@1.4.2 · given WEATHER_API_KEY (values hidden)");
   await expect(row(page, "docs-search").locator(".setup-desc")).toHaveText("Talks to https://mcp.docs-search.example/mcp · sends Authorization (values hidden)");

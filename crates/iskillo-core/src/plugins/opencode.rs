@@ -19,22 +19,33 @@
 //!   `packages/core/src/plugin/supervisor.ts`), so a later entry turns a
 //!   Plugin back on. That's OpenCode's own off switch: turning off appends
 //!   `-<id>`; nothing is removed.
-//! - A Plugin's id is its package's name, or a folder's name; for a single
-//!   file iskillo uses the file's name without its extension (a Plugin can
-//!   declare another id in its code, which iskillo doesn't run to find out).
+//! - The id `-<id>` names is the one the Plugin's code exports ("Plugin must
+//!   export a default definition with an id", `packages/core/src/plugin/module.ts`),
+//!   whatever its package or file is called; `-<anything else>` does nothing.
+//!   iskillo never runs the code, so it offers a switch only where the id can
+//!   be read: a found file whose default export starts with a literal `id`.
+//!   Every other Plugin is listed under its package, folder or file name, with
+//!   [`NoSwitch::OpenCodeIdUnknown`].
+//! - "A later ID re-enables a plugin" (the docs). An entry that matches known
+//!   ids, is a wildcard or starts with `opencode.` selects Plugins; only
+//!   others load a package (`resolve` in `supervisor.ts`). So turning on
+//!   writes the id, which can't install anything.
+//! - "configured plugin path must be a directory": a file listed in `plugins`
+//!   is dropped (`scan` in `config/plugin/source.ts`).
 //! - OpenCode 1.x has no per-Plugin switch; iskillo targets 2.x, like its
 //!   Skill switches (see [`crate::opencode`]).
 
 use super::turn::{Edited, PluginTurnError};
-use super::{Contents, Found, Installed, Plugin};
+use super::{Contents, Found, Installed, NoSwitch, Plugin};
 use crate::config_doc::Format;
 use crate::detect::join;
 use crate::inventory::folder;
-use crate::inventory::{Problem, ProjectSetting, ProjectSwitch, State};
+use crate::inventory::{NotPossible, Problem, ProjectSetting, ProjectSwitch, State};
 use crate::{Harness, Iskillo, Sharing, ShownPath, opencode};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 const HARNESS: Harness = Harness::OpenCode;
 const PLUGINS: &str = "plugins";
@@ -42,7 +53,7 @@ const PLUGINS: &str = "plugins";
 /// Project's `.opencode`.
 const FOLDERS: [&str; 2] = ["plugin", "plugins"];
 /// Extensions of the Plugin files OpenCode loads from those folders.
-const EXTENSIONS: [&str; 4] = ["ts", "js", "mts", "mjs"];
+const EXTENSIONS: [&str; 2] = ["ts", "js"];
 
 /// Whether OpenCode is on the machine: its settings folder exists.
 pub(crate) fn on_machine(home: &Path) -> bool {
@@ -97,10 +108,14 @@ fn directives_in(text: &str, file: &Path) -> Result<Vec<Directive>, String> {
                 Some(pattern) => Directive::Remove {
                     pattern: pattern.to_owned(),
                 },
-                None => Directive::Add {
-                    folder: local_path(&spec, base.as_deref()),
-                    spec,
-                },
+                None => {
+                    let folder = local_path(&spec, base.as_deref());
+                    if folder.as_deref().is_some_and(Path::is_file) {
+                        // OpenCode drops a listed path that isn't a folder.
+                        continue;
+                    }
+                    Directive::Add { spec, folder }
+                }
             });
         }
     }
@@ -154,26 +169,69 @@ fn file_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// A Plugin's id, its package name or file, and its version when the spec
-/// pins one.
-fn identify(spec: &str, folder: Option<&Path>) -> (String, Option<String>) {
+/// What a Plugin is listed as.
+struct Identity {
+    /// The id its code exports, or (when that can't be read) the name of its
+    /// package, folder or file.
+    id: String,
+    /// Whether `id` is the one its code exports.
+    declared: bool,
+    /// The version its spec pins.
+    version: Option<String>,
+}
+
+fn identify(spec: &str, folder: Option<&Path>) -> Identity {
+    let named = |id: String| Identity {
+        id,
+        declared: false,
+        version: None,
+    };
     if let Some(path) = folder {
-        let id = if path.is_dir() {
-            file_name(path)
-        } else {
+        if path.is_dir() {
+            return named(file_name(path));
+        }
+        if let Some(id) = declared_id(path) {
+            return Identity {
+                id,
+                declared: true,
+                version: None,
+            };
+        }
+        return named(
             path.file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        };
-        return (id, None);
+                .unwrap_or_default(),
+        );
     }
     let spec = spec.strip_prefix("npm:").unwrap_or(spec);
     // `@scope/name@1.2.0` or `name@1.2.0`: the version follows the last `@`
     // that isn't the first character.
     match spec.rfind('@').filter(|&at| at > 0) {
-        Some(at) => (spec[..at].to_owned(), Some(spec[at + 1..].to_owned())),
-        None => (spec.to_owned(), None),
+        Some(at) => Identity {
+            version: Some(spec[at + 1..].to_owned()),
+            ..named(spec[..at].to_owned())
+        },
+        None => named(spec.to_owned()),
     }
+}
+
+/// The id a Plugin file's default export starts with, when it's written out:
+/// `export default { id: "acme.notify", ... }`, with or without
+/// `Plugin.define(`. Read from the text; the code is never run. Anything less
+/// plain (a variable, a later `id`) is `None` rather than a guess.
+fn declared_id(file: &Path) -> Option<String> {
+    static DEFAULT_EXPORT: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(
+            r#"(?m)^export\s+default\s+(?:(?:Plugin\.)?define\(\s*)?\{\s*id\s*:\s*(?:"([^"\\\n]+)"|'([^'\\\n]+)')\s*[,}]"#,
+        )
+        .expect("a valid pattern")
+    });
+    let text = fs::read_to_string(file).ok()?;
+    let mut found = DEFAULT_EXPORT.captures_iter(&text);
+    let only = found.next().filter(|_| found.next().is_none())?;
+    only.get(1)
+        .or_else(|| only.get(2))
+        .map(|id| id.as_str().to_owned())
 }
 
 /// Whether `pattern` (`*`, `prefix.*` or an id) matches `id`.
@@ -258,7 +316,8 @@ fn directives(
 /// One Plugin as the directives leave it.
 struct Listed {
     id: String,
-    spec: String,
+    /// Whether `id` is the one its code exports, which the switch needs.
+    declared: bool,
     version: Option<String>,
     folder: Option<PathBuf>,
     on: bool,
@@ -275,26 +334,40 @@ fn resolve(all: &[(From, Directive)]) -> Vec<Listed> {
         let global = *from == From::Global;
         match directive {
             Directive::Add { spec, folder } => {
-                let (id, version) = identify(spec, folder.as_deref());
-                match listed.iter_mut().find(|l| l.id == id) {
-                    Some(l) => {
-                        l.on = true;
-                        if global {
-                            l.on_everywhere = true;
-                        } else {
-                            l.set_here = true;
-                        }
+                let selects = |l: &Listed| matches(spec, &l.id);
+                let selector = folder.is_none()
+                    && (spec == "*"
+                        || spec.ends_with(".*")
+                        || spec.starts_with("opencode.")
+                        || listed.iter().any(selects));
+                let identity = identify(spec, folder.as_deref());
+                let mut any = false;
+                for l in listed.iter_mut().filter(|l| {
+                    if selector {
+                        matches(spec, &l.id)
+                    } else {
+                        l.id == identity.id
                     }
-                    None => listed.push(Listed {
-                        id,
-                        spec: spec.clone(),
-                        version,
+                }) {
+                    any = true;
+                    l.on = true;
+                    if global {
+                        l.on_everywhere = true;
+                    } else {
+                        l.set_here = true;
+                    }
+                }
+                if !selector && !any {
+                    listed.push(Listed {
+                        id: identity.id,
+                        declared: identity.declared,
+                        version: identity.version,
                         folder: folder.clone(),
                         on: true,
                         on_everywhere: global,
                         set_here: !global,
                         only_here: !global,
-                    }),
+                    });
                 }
             }
             Directive::Remove { pattern } => {
@@ -329,9 +402,15 @@ pub(crate) fn plugins(
                     State::Off
                 },
                 set_here: l.set_here.then_some(Sharing::SharedViaGit),
-                switch: ProjectSwitch::Saves {
-                    sharing: Sharing::SharedViaGit,
-                    choices: vec![Sharing::SharedViaGit],
+                switch: if l.declared {
+                    ProjectSwitch::Saves {
+                        sharing: Sharing::SharedViaGit,
+                        choices: vec![Sharing::SharedViaGit],
+                    }
+                } else {
+                    ProjectSwitch::NotPossible {
+                        reason: NotPossible::OpenCodeIdUnknown,
+                    }
                 },
             });
             let installed = match (l.only_here, project) {
@@ -358,7 +437,7 @@ pub(crate) fn plugins(
                     runs_code: true,
                     state,
                     installed,
-                    no_switch: None,
+                    no_switch: (!l.declared).then_some(NoSwitch::OpenCodeIdUnknown),
                     project: setting,
                 },
             }
@@ -367,8 +446,9 @@ pub(crate) fn plugins(
 }
 
 /// A `-<id>` directive in OpenCode's settings (the Project's, in a Project),
-/// or, turning on, that file's own `-<id>` taken out (and the Plugin's spec
-/// added only if something else still turns it off).
+/// or, turning on, that file's own `-<id>` taken out (and the id added only
+/// if something else still turns it off). Only for a Plugin whose id its code
+/// exports plainly (see [`declared_id`]).
 pub(crate) fn switch(
     iskillo: &Iskillo,
     plugin: &Plugin,
@@ -410,7 +490,7 @@ pub(crate) fn switch(
     let still = listed.is_some_and(|l| l.on) != on;
     if still {
         let directive = if on {
-            Value::from(listed.map_or(plugin.key.clone(), |l| l.spec.clone()))
+            Value::from(plugin.key.clone())
         } else {
             off
         };

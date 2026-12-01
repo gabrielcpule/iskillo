@@ -88,6 +88,9 @@ fn state(plugin: &Plugin) -> String {
         Some(NoSwitch::CodexRemotePlugin) => {
             format!("{on} (managed elsewhere: your ChatGPT account)")
         }
+        Some(NoSwitch::OpenCodeIdUnknown) => {
+            format!("{on} (no switch: its code sets the id OpenCode's switch needs)")
+        }
         None => on.to_owned(),
     };
     match plugin.project.as_ref().and_then(|p| p.set_here) {

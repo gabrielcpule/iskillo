@@ -57,6 +57,9 @@ fn no_switch_words(reason: NoSwitch) -> &'static str {
         NoSwitch::CodexRemotePlugin => {
             "it was installed from your ChatGPT account, which turns it on and off"
         }
+        NoSwitch::OpenCodeIdUnknown => {
+            "its code sets the id the switch needs, and iskillo can't read it"
+        }
     }
 }
 

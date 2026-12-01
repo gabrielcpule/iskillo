@@ -4,8 +4,8 @@
 //! docs of [`crate::mcp`]).
 
 use super::{
-    Found, McpEntry, McpNotPossible, McpProjectSetting, McpProjectSwitch, McpSource, Paths,
-    Protocol, Transport, command_transport, read_text, same_folder, shown, unreadable,
+    Found, ManagedBy, McpEntry, McpNotPossible, McpProjectSetting, McpProjectSwitch, McpSource,
+    Paths, Protocol, Transport, command_transport, read_text, same_folder, shown, unreadable,
     url_transport,
 };
 use crate::detect::{description, join};
@@ -26,6 +26,47 @@ pub(crate) fn user_config(home: &Path) -> PathBuf {
 }
 
 pub(super) fn servers(
+    paths: &Paths<'_>,
+    project: Option<&Path>,
+    problems: &mut Vec<Problem>,
+) -> Vec<Found> {
+    let mut found = own_servers(paths, project, problems);
+    found.extend(plugin_servers(paths.home, project, problems));
+    found
+}
+
+/// MCP Servers that come with a Codex Plugin, which its own switch turns on
+/// and off. Their definitions have Claude Code's shape (`.mcp.json`).
+fn plugin_servers(home: &Path, project: Option<&Path>, problems: &mut Vec<Problem>) -> Vec<Found> {
+    let mut found = Vec::new();
+    for (plugin, servers) in crate::plugins::codex::plugin_mcp_servers(home, project, problems) {
+        for (name, def, file) in servers {
+            found.push(Found {
+                group_id: format!("plugin:codex:{}", plugin.key),
+                source: McpSource::Plugin {
+                    plugin: plugin.name.clone(),
+                    marketplace: plugin.marketplace.clone(),
+                },
+                place: plugin.folder.clone(),
+                name,
+                entry: McpEntry {
+                    harness: HARNESS,
+                    state: plugin.state,
+                    transport: super::claude_code::transport(&def),
+                    defined_in: Some(shown(home, &file)),
+                    managed_by: Some(ManagedBy::Plugin {
+                        plugin: plugin.name.clone(),
+                    }),
+                    not_possible: None,
+                    project: None,
+                },
+            });
+        }
+    }
+    found
+}
+
+fn own_servers(
     paths: &Paths<'_>,
     project: Option<&Path>,
     problems: &mut Vec<Problem>,

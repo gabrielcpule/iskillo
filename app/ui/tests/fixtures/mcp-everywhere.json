@@ -169,6 +169,69 @@
       ]
     },
     {
+      "id": "plugin:codex:lint-pack@acme-tools",
+      "source": {
+        "kind": "plugin",
+        "plugin": "lint-pack",
+        "marketplace": "acme-tools"
+      },
+      "place": {
+        "path": "/home/sam/.codex/plugins/cache/acme-tools/lint-pack/1.4.0",
+        "shown": "~/.codex/plugins/cache/acme-tools/lint-pack/1.4.0"
+      },
+      "items": [
+        {
+          "id": "plugin:codex:lint-pack@acme-tools/eslint",
+          "kind": "mcpServer",
+          "name": "eslint",
+          "harnesses": [
+            {
+              "harness": "codex",
+              "state": "on",
+              "transport": {
+                "kind": "command",
+                "command": "npx",
+                "args": [
+                  "-y",
+                  "eslint-mcp@2.0.1"
+                ],
+                "env": []
+              },
+              "definedIn": {
+                "path": "/home/sam/.codex/plugins/cache/acme-tools/lint-pack/1.4.0/.mcp.json",
+                "shown": "~/.codex/plugins/cache/acme-tools/lint-pack/1.4.0/.mcp.json"
+              },
+              "managedBy": {
+                "kind": "plugin",
+                "plugin": "lint-pack"
+              },
+              "notPossible": null
+            }
+          ]
+        }
+      ],
+      "counts": [
+        {
+          "harness": "claude",
+          "on": 0,
+          "of": 0,
+          "managedElsewhere": 0
+        },
+        {
+          "harness": "codex",
+          "on": 0,
+          "of": 0,
+          "managedElsewhere": 1
+        },
+        {
+          "harness": "opencode",
+          "on": 0,
+          "of": 0,
+          "managedElsewhere": 0
+        }
+      ]
+    },
+    {
       "id": "plugin:pdf-kit@acme-tools",
       "source": {
         "kind": "plugin",

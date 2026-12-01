@@ -82,6 +82,13 @@ mod tests {
             "path": home.join(".codex/config.toml"),
             "shown": format!("~{sep}.codex{sep}config.toml"),
         });
+        let lint_pack = |rest: &str| {
+            let rel = format!(".codex/plugins/cache/acme-tools/lint-pack/1.4.0{rest}");
+            json!({
+                "path": home.join(&rel),
+                "shown": format!("~/{rel}").replace('/', std::path::MAIN_SEPARATOR_STR),
+            })
+        };
         assert_eq!(
             sent["mcpServers"],
             json!([{
@@ -131,6 +138,32 @@ mod tests {
                     { "harness": "claude", "on": 0, "of": 0, "managedElsewhere": 0 },
                     { "harness": "codex", "on": 1, "of": 2, "managedElsewhere": 0 },
                 ],
+            }, {
+                "id": "plugin:codex:lint-pack@acme-tools",
+                "source": { "kind": "plugin", "plugin": "lint-pack", "marketplace": "acme-tools" },
+                "place": lint_pack(""),
+                "items": [{
+                    "id": "plugin:codex:lint-pack@acme-tools/eslint",
+                    "kind": "mcpServer",
+                    "name": "eslint",
+                    "harnesses": [{
+                        "harness": "codex",
+                        "state": "on",
+                        "transport": {
+                            "kind": "command",
+                            "command": "npx",
+                            "args": ["-y", "eslint-mcp@2.0.1"],
+                            "env": [],
+                        },
+                        "definedIn": lint_pack("/.mcp.json"),
+                        "managedBy": { "kind": "plugin", "plugin": "lint-pack" },
+                        "notPossible": null,
+                    }],
+                }],
+                "counts": [
+                    { "harness": "claude", "on": 0, "of": 0, "managedElsewhere": 0 },
+                    { "harness": "codex", "on": 0, "of": 0, "managedElsewhere": 1 },
+                ],
             }])
         );
     }
@@ -168,7 +201,7 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .find(|g| g["source"]["kind"] == "plugin")
+            .find(|g| g["source"]["plugin"] == "pdf-kit")
             .unwrap();
         assert_eq!(
             managed["items"][0]["harnesses"][0]["managedBy"],

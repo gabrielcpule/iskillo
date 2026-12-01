@@ -32,6 +32,7 @@
 //!   (`codex-rs/config/src/marketplace_edit.rs`).
 //! - Codex's docs: "Restart Codex after changing the configuration".
 
+use super::claude_code::McpDefinition;
 use super::turn::{Edited, PluginTurnError};
 use super::{Contents, Found, Installed, NoSwitch, Plugin, split_key};
 use crate::config_doc::Format;
@@ -164,13 +165,10 @@ pub(crate) fn plugins(
             continue;
         };
         let everywhere_on = user.enabled(key).unwrap_or(default_on(&user, true));
-        let here_value = here.enabled(key).or_else(|| {
-            // An entry in the Project without `enabled` follows its default.
-            here.plugins
-                .iter()
-                .any(|(k, _)| k == key)
-                .then(|| default_on(&here, everywhere_on))
-        });
+        // Layers merge key by key, then an explicit `enabled` beats `_default`.
+        let here_value = here
+            .enabled(key)
+            .or_else(|| here.default.filter(|_| user.enabled(key).is_none()));
         let on = here_value.unwrap_or(everywhere_on);
         let setting = project.map(|_| ProjectSetting {
             everywhere: state_of(everywhere_on),
@@ -423,7 +421,26 @@ pub(crate) fn switch(
         .project
         .as_ref()
         .map_or(State::On, |setting| setting.everywhere);
-    let value = (state_of(on) != everywhere).then(|| Value::from(on));
-    edited.set(&path, value)?;
+    // With a default of its own, the Project doesn't just follow Everywhere.
+    let default = ["plugins", DEFAULT_KEY, "enabled"].map(str::to_owned);
+    let explicit = state_of(on) != everywhere || edited.doc.get(&default).is_some();
+    edited.set(&path, explicit.then(|| Value::from(on)))?;
     Ok(edited)
+}
+
+/// Each Codex Plugin in `project` (or everywhere) with the MCP Servers it
+/// brings (name, definition, file), for the MCP inventory.
+pub(crate) fn plugin_mcp_servers(
+    home: &Path,
+    project: Option<&Path>,
+    problems: &mut Vec<Problem>,
+) -> Vec<(Plugin, Vec<McpDefinition>)> {
+    plugins(home, project, &mut Vec::new())
+        .into_iter()
+        .filter_map(|found| {
+            let root = found.plugin.folder.as_ref()?.path.clone();
+            let servers = super::claude_code::mcp_servers(home, &root, &manifest(&root), problems);
+            Some((found.plugin, servers))
+        })
+        .collect()
 }

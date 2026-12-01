@@ -639,7 +639,7 @@ fn opencode(home: &FakeHome) {
     // (`packages/core/src/plugin/source-directory.ts`).
     home.write(
         ".config/opencode/plugins/notify.ts",
-        "export default { id: \"notify\" }\n",
+        "export default { id: \"acme.notify\", setup() {} }\n",
     );
     opencode_projects(home);
 }

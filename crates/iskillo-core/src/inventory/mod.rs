@@ -85,6 +85,9 @@ pub enum NotPossible {
     /// The Plugin came from the user's ChatGPT account, which turns it on and
     /// off, not from a setting in Codex's files.
     CodexRemotePlugin,
+    /// OpenCode's off switch for a Plugin names the id its code exports, and
+    /// iskillo can't read this one's without running it.
+    OpenCodeIdUnknown,
 }
 
 /// What the Harnesses load in one Scope.

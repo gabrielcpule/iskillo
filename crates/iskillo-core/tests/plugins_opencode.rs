@@ -1,10 +1,12 @@
-//! OpenCode's Plugins (OpenCode 2.x): packages and files listed in
+//! OpenCode's Plugins (OpenCode 2.x): packages and folders listed in
 //! `plugins` (or the older `plugin`) and files in its `plugins` folders,
 //! turned off with a `-<id>` directive in `plugins` and on again by removing
-//! it. A Project's settings file is shared via git.
+//! it. The id is the one the Plugin's code exports, so a switch is offered
+//! only where iskillo can read it without running the code. A Project's
+//! settings file is shared via git.
 
 use iskillo_core::inventory::{Scope, State};
-use iskillo_core::plugins::{Plugin, Plugins};
+use iskillo_core::plugins::{NoSwitch, Plugin, PluginTurnError, Plugins};
 use iskillo_core::{Environment, Harness, Iskillo, Sharing};
 use iskillo_testkit::{FakeHome, names};
 use std::fs;
@@ -32,7 +34,7 @@ fn opencode<'a>(plugins: &'a Plugins, key: &str) -> &'a Plugin {
 }
 
 #[test]
-fn lists_npm_and_folder_plugins_as_code_that_runs_in_opencode() {
+fn lists_packages_and_files_as_code_that_runs_in_opencode() {
     let home = FakeHome::machine();
 
     let plugins = open(&home).plugins(Scope::Global);
@@ -42,27 +44,67 @@ fn lists_npm_and_folder_plugins_as_code_that_runs_in_opencode() {
     assert_eq!(wakatime.marketplace, "npm");
     assert_eq!(wakatime.state, State::On);
     assert!(wakatime.runs_code);
-    let notify = opencode(&plugins, "notify");
+    // Known by the id its code exports, not by its file's name.
+    let notify = opencode(&plugins, "acme.notify");
     assert_eq!(notify.marketplace, "files");
     assert_eq!(notify.state, State::On);
+    assert_eq!(notify.no_switch, None);
 }
 
 #[test]
-fn a_minus_directive_turns_a_plugin_off_and_a_later_add_turns_it_back_on() {
+fn a_plugin_whose_id_cant_be_read_has_no_switch_and_says_why() {
+    let home = FakeHome::machine();
+    home.write(
+        ".config/opencode/plugins/computed.ts",
+        "const id = \"a\" + \"b\"\nexport default { id, tool: { id: \"not-this\" } }\n",
+    );
+    let original = read(&home, OPENCODE);
+    let iskillo = open(&home);
+
+    let plugins = iskillo.plugins(Scope::Global);
+
+    // `-<id>` needs the id the code exports: a package's isn't in its name.
+    for key in ["opencode-wakatime", "computed"] {
+        assert_eq!(
+            opencode(&plugins, key).no_switch,
+            Some(NoSwitch::OpenCodeIdUnknown),
+            "{key}"
+        );
+        for scope in [Scope::Global, Scope::Project(home.join(names::NOTES_CLI))] {
+            let refused = iskillo.plan_turn_plugin(key, Harness::OpenCode, scope, false);
+            assert!(
+                matches!(
+                    refused,
+                    Err(PluginTurnError::NoSwitch {
+                        reason: NoSwitch::OpenCodeIdUnknown,
+                        ..
+                    })
+                ),
+                "{refused:?}"
+            );
+        }
+    }
+    assert_eq!(read(&home, OPENCODE), original);
+}
+
+#[test]
+fn a_minus_directive_turns_a_plugin_off_and_a_later_id_turns_it_back_on() {
     let home = FakeHome::machine();
     let config = read(&home, OPENCODE);
     home.write(
         OPENCODE,
         &config.replace(
             "\"plugins\": [\"opencode-wakatime@1.2.0\"],",
-            "\"plugins\": [\"opencode-wakatime@1.2.0\", \"-*\", \"notify\"],",
+            "\"plugins\": [\"opencode-wakatime@1.2.0\", \"-*\", \"acme.*\"],",
         ),
     );
 
     let plugins = open(&home).plugins(Scope::Global);
 
     assert_eq!(opencode(&plugins, "opencode-wakatime").state, State::Off);
-    assert_eq!(opencode(&plugins, "notify").state, State::On);
+    assert_eq!(opencode(&plugins, "acme.notify").state, State::On);
+    // Selectors pick Plugins; they aren't Plugins themselves.
+    assert!(!plugins.all().any(|p| p.key.contains('*')));
 }
 
 #[test]
@@ -70,19 +112,23 @@ fn turning_off_appends_a_minus_directive_and_on_again_is_byte_identical() {
     let home = FakeHome::machine();
     let original = read(&home, OPENCODE);
     let iskillo = open(&home);
+    let turn = |on| {
+        let plan = iskillo
+            .plan_turn_plugin("acme.notify", Harness::OpenCode, Scope::Global, on)
+            .expect("plans");
+        iskillo.apply(&plan).expect("applies").id
+    };
 
-    let plan = iskillo
-        .plan_turn_plugin("notify", Harness::OpenCode, Scope::Global, false)
-        .expect("plans");
-    assert_eq!(plan.summary, "Turn off notify in OpenCode everywhere.");
-    let id = iskillo.apply(&plan).expect("applies").id;
-    assert!(
-        read(&home, OPENCODE).contains("\"plugins\": [\"opencode-wakatime@1.2.0\", \"-notify\"]"),
-        "{}",
-        read(&home, OPENCODE)
+    let id = turn(false);
+    assert_eq!(
+        read(&home, OPENCODE),
+        original.replace(
+            "[\"opencode-wakatime@1.2.0\"]",
+            "[\"opencode-wakatime@1.2.0\", \"-acme.notify\"]"
+        )
     );
     assert_eq!(
-        opencode(&iskillo.plugins(Scope::Global), "notify").state,
+        opencode(&iskillo.plugins(Scope::Global), "acme.notify").state,
         State::Off
     );
     // The file is still there: Turn off never removes a Plugin.
@@ -91,20 +137,8 @@ fn turning_off_appends_a_minus_directive_and_on_again_is_byte_identical() {
     iskillo.undo(id).expect("undoes");
     assert_eq!(read(&home, OPENCODE), original);
 
-    iskillo
-        .apply(
-            &iskillo
-                .plan_turn_plugin("opencode-wakatime", Harness::OpenCode, Scope::Global, false)
-                .unwrap(),
-        )
-        .unwrap();
-    iskillo
-        .apply(
-            &iskillo
-                .plan_turn_plugin("opencode-wakatime", Harness::OpenCode, Scope::Global, true)
-                .unwrap(),
-        )
-        .unwrap();
+    turn(false);
+    turn(true);
     assert_eq!(read(&home, OPENCODE), original);
 }
 
@@ -116,29 +150,53 @@ fn in_a_project_it_saves_in_the_projects_opencode_settings_shared_via_git() {
     let scope = || Scope::Project(home.join(names::NOTES_CLI));
 
     let plan = iskillo
-        .plan_turn_plugin("opencode-wakatime", Harness::OpenCode, scope(), false)
+        .plan_turn_plugin("acme.notify", Harness::OpenCode, scope(), false)
         .expect("plans");
     assert_eq!(plan.steps[0].sharing, Some(Sharing::SharedViaGit));
     iskillo.apply(&plan).expect("applies");
 
-    assert!(read(&home, "code/notes-cli/opencode.jsonc").contains("\"-opencode-wakatime\""));
-    let here = opencode(&iskillo.plugins(scope()), "opencode-wakatime").clone();
+    assert!(read(&home, "code/notes-cli/opencode.jsonc").contains("\"-acme.notify\""));
+    let here = opencode(&iskillo.plugins(scope()), "acme.notify").clone();
     assert_eq!(here.state, State::Off);
     assert_eq!(
         here.project.and_then(|p| p.set_here),
         Some(Sharing::SharedViaGit)
     );
     assert_eq!(
-        opencode(&iskillo.plugins(Scope::Global), "opencode-wakatime").state,
+        opencode(&iskillo.plugins(Scope::Global), "acme.notify").state,
         State::On
     );
 
     iskillo
         .apply(
             &iskillo
-                .plan_turn_plugin("opencode-wakatime", Harness::OpenCode, scope(), true)
+                .plan_turn_plugin("acme.notify", Harness::OpenCode, scope(), true)
                 .unwrap(),
         )
         .unwrap();
     assert_eq!(read(&home, "code/notes-cli/opencode.jsonc"), original);
+}
+
+#[test]
+fn turning_one_on_in_a_project_writes_its_id_never_a_path_in_the_users_home() {
+    let home = FakeHome::machine();
+    let iskillo = open(&home);
+    let off = iskillo
+        .plan_turn_plugin("acme.notify", Harness::OpenCode, Scope::Global, false)
+        .unwrap();
+    iskillo.apply(&off).unwrap();
+
+    let on = iskillo
+        .plan_turn_plugin(
+            "acme.notify",
+            Harness::OpenCode,
+            Scope::Project(home.join(names::NOTES_CLI)),
+            true,
+        )
+        .unwrap();
+    iskillo.apply(&on).unwrap();
+
+    let shared = read(&home, "code/notes-cli/opencode.jsonc");
+    assert!(shared.contains("\"acme.notify\""), "{shared}");
+    assert!(!shared.contains("notify.ts"), "{shared}");
 }

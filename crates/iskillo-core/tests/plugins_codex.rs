@@ -254,3 +254,30 @@ fn in_a_project_codex_doesnt_trust_there_is_no_project_switch() {
         }
     );
 }
+
+#[test]
+fn a_projects_default_applies_only_where_no_setting_is_explicit() {
+    let home = FakeHome::machine();
+    home.write(ACME_CODEX, "[plugins._default]\nenabled = false\n");
+    let config = read(&home, CODEX);
+    home.write(
+        CODEX,
+        &config.replace("enabled = false # too chatty", "# on by default"),
+    );
+    let iskillo = open(&home);
+    let scope = || Scope::Project(home.join(names::ACME_WEB));
+
+    let plugins = iskillo.plugins(scope());
+    assert_eq!(codex(&plugins, "lint-pack@acme-tools").state, State::On);
+    assert_eq!(codex(&plugins, "notes-sync@acme-tools").state, State::Off);
+
+    // Turning it on there has to outweigh the Project's default.
+    let on = iskillo
+        .plan_turn_plugin("notes-sync@acme-tools", Harness::Codex, scope(), true)
+        .unwrap();
+    iskillo.apply(&on).unwrap();
+    assert_eq!(
+        codex(&iskillo.plugins(scope()), "notes-sync@acme-tools").state,
+        State::On
+    );
+}

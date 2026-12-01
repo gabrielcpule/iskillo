@@ -138,6 +138,9 @@ pub enum NoSwitch {
     /// account (`.codex-remote-plugin-install.json` beside its versions), not
     /// from a `[plugins."<id>"]` entry iskillo could switch.
     CodexRemotePlugin,
+    /// OpenCode's off switch names the id a Plugin's code exports, and
+    /// iskillo can't read this one's without running it.
+    OpenCodeIdUnknown,
 }
 
 /// A Plugin one adapter found, before grouping.

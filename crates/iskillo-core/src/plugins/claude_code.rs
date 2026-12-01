@@ -59,6 +59,9 @@ pub(crate) const ENABLED_PLUGINS: &str = "enabledPlugins";
 /// A Plugin's manifest, relative to its folder.
 const MANIFEST: &str = ".claude-plugin/plugin.json";
 
+/// An MCP Server a Plugin brings: its name, definition and the file it is in.
+pub(crate) type McpDefinition = (String, Value, PathBuf);
+
 /// One install of a Plugin, as `installed_plugins.json` records it.
 pub(crate) struct Record {
     pub(crate) key: String,
@@ -149,8 +152,7 @@ pub(crate) fn plugins(
     if records.is_empty() {
         return Vec::new();
     }
-    let layers = Layers::read(home, project, platform, problems);
-    let marketplaces = Marketplaces::read(home);
+    let switches = Switches::read(home, project, platform, problems);
     records
         .into_iter()
         .map(|record| {
@@ -158,11 +160,7 @@ pub(crate) fn plugins(
             let root = &record.install_path;
             let manifest = manifest(root);
             let (contents, hook_events) = contents(root, &manifest);
-            let default_on = marketplaces
-                .default_enabled(marketplace, name)
-                .or_else(|| manifest.get("defaultEnabled").and_then(Value::as_bool))
-                .unwrap_or(true);
-            let (state, setting) = layers.state(&record.key, default_on);
+            let (state, setting) = switches.state(&record.key, &manifest);
             let installed = match (record.scope.as_str(), &record.project_path) {
                 ("project", Some(path)) => Installed::Project {
                     project: folder::shown(home, path),
@@ -179,7 +177,7 @@ pub(crate) fn plugins(
                 .or_else(|| record.commit.as_deref().map(short_commit))
                 .or(record.version.clone().filter(|v| v != "unknown"));
             Found {
-                repository: marketplaces.repository(marketplace),
+                repository: switches.marketplaces.repository(marketplace),
                 plugin: Plugin {
                     id: format!("claude:{}", record.key),
                     key: record.key.clone(),
@@ -203,6 +201,38 @@ pub(crate) fn plugins(
             }
         })
         .collect()
+}
+
+/// Everything that decides whether a Plugin is on here.
+pub(crate) struct Switches {
+    layers: Layers,
+    marketplaces: Marketplaces,
+}
+
+impl Switches {
+    pub(crate) fn read(
+        home: &Path,
+        project: Option<&Path>,
+        platform: Platform,
+        problems: &mut Vec<Problem>,
+    ) -> Switches {
+        Switches {
+            layers: Layers::read(home, project, platform, problems),
+            marketplaces: Marketplaces::read(home),
+        }
+    }
+
+    /// The state of the Plugin `key`, whose manifest is `manifest`, and its
+    /// Project setting (used only in a Project).
+    pub(crate) fn state(&self, key: &str, manifest: &Value) -> (State, ProjectSetting) {
+        let (name, marketplace) = split_key(key);
+        let default_on = self
+            .marketplaces
+            .default_enabled(marketplace, name)
+            .or_else(|| manifest.get("defaultEnabled").and_then(Value::as_bool))
+            .unwrap_or(true);
+        self.layers.state(key, default_on)
+    }
 }
 
 /// The `enabledPlugins` of each settings file that applies, lowest first.
@@ -357,6 +387,15 @@ impl Marketplaces {
     }
 }
 
+/// The manifest the Plugin in `root` has: Claude Code's, or Codex's.
+fn manifest_file(root: &Path) -> PathBuf {
+    [MANIFEST, ".codex-plugin/plugin.json"]
+        .iter()
+        .map(|rel| join(root, rel))
+        .find(|file| file.is_file())
+        .unwrap_or_else(|| join(root, MANIFEST))
+}
+
 /// A Plugin's manifest, or an empty object when it has none (or it can't be
 /// read: Claude Code then loads the standard layout).
 pub(crate) fn manifest(root: &Path) -> Value {
@@ -432,6 +471,63 @@ fn paths(value: Option<&Value>) -> Vec<String> {
     }
 }
 
+/// The MCP Servers the Plugin in `root` brings, each with its definition and
+/// the file it's in: `.mcp.json` first (with or without its `mcpServers`
+/// wrapper), then each shape the manifest's `mcpServers` declares; "A server
+/// name declared later replaces an earlier one". A bundle (`.mcpb`) isn't
+/// opened.
+pub(crate) fn mcp_servers(
+    home: &Path,
+    root: &Path,
+    manifest: &Value,
+    problems: &mut Vec<Problem>,
+) -> Vec<McpDefinition> {
+    let mut servers: Vec<McpDefinition> = Vec::new();
+    let mut add = |json: &Value, file: &Path| {
+        let map = json
+            .get("mcpServers")
+            .and_then(Value::as_object)
+            .or_else(|| json.as_object());
+        for (name, def) in map.into_iter().flatten().filter(|(_, d)| d.is_object()) {
+            let server = (name.clone(), def.clone(), file.to_path_buf());
+            match servers.iter_mut().find(|(n, _, _)| n == name) {
+                Some(earlier) => *earlier = server,
+                None => servers.push(server),
+            }
+        }
+    };
+    let mut read = |file: &Path| match folder::read_json(file) {
+        Ok(json) => json,
+        Err(reason) => {
+            problems.push(Problem::UnreadableFile {
+                file: folder::shown(home, file),
+                reason,
+            });
+            None
+        }
+    };
+    let default = root.join(".mcp.json");
+    if let Some(json) = read(&default) {
+        add(&json, &default);
+    }
+    for declared in each(manifest.get("mcpServers")) {
+        match declared {
+            Value::String(rel) if rel.ends_with(".json") => {
+                let file = join(root, rel.trim_start_matches("./"));
+                if file != default
+                    && inside(root, &file)
+                    && let Some(json) = read(&file)
+                {
+                    add(&json, &file);
+                }
+            }
+            Value::Object(_) => add(declared, &manifest_file(root)),
+            _ => {}
+        }
+    }
+    servers
+}
+
 /// What the Plugin in `root` brings, and the events its hooks run on.
 pub(crate) fn contents(root: &Path, manifest: &Value) -> (Contents, Vec<String>) {
     let markdown = |key: &str| -> usize {
@@ -445,35 +541,7 @@ pub(crate) fn contents(root: &Path, manifest: &Value) -> (Contents, Vec<String>)
             None => markdown_files(&root.join(key), 0),
         }
     };
-    let mut servers: Vec<String> = Vec::new();
-    let mut add_servers = |json: &Value| {
-        let map = json
-            .get("mcpServers")
-            .and_then(Value::as_object)
-            .or_else(|| json.as_object());
-        for name in map.into_iter().flat_map(|m| m.keys()) {
-            if !servers.contains(name) {
-                servers.push(name.clone());
-            }
-        }
-    };
-    if let Ok(Some(json)) = folder::read_json(&root.join(".mcp.json")) {
-        add_servers(&json);
-    }
-    for declared in each(manifest.get("mcpServers")) {
-        match declared {
-            Value::String(rel) if rel.ends_with(".json") => {
-                let path = root.join(rel);
-                if inside(root, &path)
-                    && let Ok(Some(json)) = folder::read_json(&path)
-                {
-                    add_servers(&json);
-                }
-            }
-            Value::Object(_) => add_servers(declared),
-            _ => {}
-        }
-    }
+    let servers = mcp_servers(root, root, manifest, &mut Vec::new());
 
     let mut hooks = 0;
     let mut events: Vec<String> = Vec::new();

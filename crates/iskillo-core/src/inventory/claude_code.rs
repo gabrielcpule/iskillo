@@ -115,18 +115,14 @@ fn plugin_skills(
         return Vec::new();
     }
     // Problems with these files are reported by the Skills settings read.
-    let layers = plugins::Layers::read(home, project, Platform::current(), &mut Vec::new());
+    let switches = plugins::Switches::read(home, project, Platform::current(), &mut Vec::new());
     let mut found = Vec::new();
     for record in records {
         let key = record.key.as_str();
         let (plugin, marketplace) = key.split_once('@').unwrap_or((key, ""));
         let install_path = record.install_path.clone();
         let manifest = plugins::manifest(&install_path);
-        let default_on = manifest
-            .get("defaultEnabled")
-            .and_then(Value::as_bool)
-            .unwrap_or(true);
-        let plugin_on = layers.state(key, default_on).0 == State::On;
+        let plugin_on = switches.state(key, &manifest).0 == State::On;
         let group_id = format!("plugin:{key}");
         for skill_folder in plugins::skill_folders(&install_path, &manifest) {
             let Some(skill) = folder::skill_md(&skill_folder) else {
