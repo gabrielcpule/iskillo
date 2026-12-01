@@ -208,6 +208,107 @@ fn a_fix_is_refused_when_more_skills_would_be_turned_off_than_the_finding_listed
     assert_eq!(iskillo.plan_setup_fix(&id), Err(SetupFixError::Gone));
 }
 
+/// Two copies of a skill, in two folders, under one name: two Items, each with
+/// its own row in My setup and its own Codex and OpenCode switch.
+fn home_with_twins() -> FakeHome {
+    let home = FakeHome::builder().claude_code().codex().opencode().build();
+    for folder in ["twin-a", "twin-b"] {
+        home.write(
+            &format!(".agents/skills/{folder}/SKILL.md"),
+            "---\nname: twin\n---\n",
+        );
+        home.link_dir(
+            &format!(".claude/skills/{folder}"),
+            LinkTarget::Relative(&format!("../../.agents/skills/{folder}")),
+        );
+    }
+    home
+}
+
+/// Applies the fix of the Finding titled `title`, checks every twin ends off
+/// everywhere, and that Undo puts every settings file back byte for byte.
+fn fix_twins(home: &FakeHome, title: &str) {
+    let files = [
+        ".claude/settings.json",
+        ".codex/config.toml",
+        ".config/opencode/opencode.jsonc",
+    ];
+    let before = files.map(|f| fs::read_to_string(home.join(f)).unwrap());
+    let iskillo = open(home);
+    let check = iskillo.check_my_setup();
+    assert!(
+        check
+            .findings
+            .iter()
+            .any(|f| f.title == "2 skills show up more than once in OpenCode"),
+        "as many as the per-AI-tool table's \"2 seen twice\": {check:#?}"
+    );
+    assert_eq!(
+        iskillo
+            .inventory(Scope::Global)
+            .seen_twice(Harness::OpenCode),
+        2
+    );
+    let finding = check
+        .findings
+        .iter()
+        .find(|f| f.title == title)
+        .unwrap_or_else(|| panic!("no {title:?} in {:#?}", check.findings));
+    let plan = iskillo.plan_setup_fix(&finding.id).expect("plans");
+    let entry = iskillo.apply(&plan).expect("applies");
+
+    let on: Vec<String> = iskillo
+        .inventory(Scope::Global)
+        .all_skills()
+        .filter(|item| item.name == "twin")
+        .flat_map(|item| item.harnesses.iter().map(move |e| (item.id.clone(), e)))
+        .filter(|(_, e)| e.state == State::On)
+        .map(|(id, e)| format!("{id} in {}", e.harness))
+        .collect();
+    assert_eq!(on, Vec::<String>::new());
+    assert_eq!(entry.steps.len(), 4, "two copies in two AI tools");
+
+    iskillo.undo(entry.id).expect("undoes");
+    assert_eq!(
+        files.map(|f| fs::read_to_string(home.join(f)).unwrap()),
+        before
+    );
+}
+
+#[test]
+fn two_copies_of_a_skill_count_as_in_my_setup_and_the_fix_switches_both() {
+    let home = home_with_twins();
+    home.write(
+        ".claude/settings.json",
+        "{\n  \"skillOverrides\": {\n    \"twin\": \"off\"\n  }\n}\n",
+    );
+
+    fix_twins(
+        &home,
+        "2 skills are off in Claude Code but still on in Codex and OpenCode",
+    );
+}
+
+#[test]
+fn two_copies_undo_cleanly_where_one_setting_covers_both() {
+    let home = home_with_twins();
+    home.write(".claude/settings.json", "{\n  \"model\": \"opus\"\n}\n");
+    let rule = |folder: &str| {
+        format!(
+            "[[skills.config]]\npath = \"{{{{path:.agents/skills/{folder}/SKILL.md}}}}\"\nenabled = false\n"
+        )
+    };
+    home.write_template(
+        ".codex/config.toml",
+        &format!("{}\n{}", rule("twin-a"), rule("twin-b")),
+    );
+
+    fix_twins(
+        &home,
+        "2 skills are off in Codex but still on in Claude Code and OpenCode",
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn an_item_whose_files_cant_be_read_is_reported_and_not_counted_as_checked() {

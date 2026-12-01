@@ -194,8 +194,9 @@ function manyOf(steps: Step[]): { on: boolean; count: number; tools: string } | 
   if (steps.length <= SPELLED_OUT || (kind !== "turnOn" && kind !== "turnOff")) return null;
   if (steps.some((s) => s.change.kind !== kind || s.project)) return null;
   const tools = [...new Set(steps.map((s) => s.harness))];
-  const items = new Set(steps.map((s) => s.change.item));
-  return { on: kind === "turnOn", count: items.size, tools: copy.check.list(tools.map((t) => copy.harness[t])) };
+  // Two copies of a skill under one name are two, as in My setup.
+  const count = Math.max(...tools.map((t) => steps.filter((s) => s.harness === t).length));
+  return { on: kind === "turnOn", count, tools: copy.check.list(tools.map((t) => copy.harness[t])) };
 }
 
 /** An entry's steps in the past tense, for Activity. */

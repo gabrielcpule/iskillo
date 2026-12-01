@@ -335,7 +335,6 @@ fn seen_twice(inventory: &Inventory) -> Vec<SetupFinding> {
                 .map(|item| item.name.clone())
                 .collect();
             skills.sort();
-            skills.dedup();
             let count = skills.len();
             (count > 0).then(|| SetupFinding {
                 id: format!("seen-twice:{}", ids(&[harness])),

@@ -169,8 +169,8 @@ export function WalkthroughDialog({ mode, tools, counts, check, onClose }: { mod
           <Severity level={finding.severity} />
         </p>
         <p>{words.detail}</p>
-        {words.secondary.map((line) => (
-          <p key={line} className="walk-path muted">
+        {words.secondary.map((line, i) => (
+          <p key={i} className="walk-path muted">
             {line}
           </p>
         ))}
