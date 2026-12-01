@@ -114,7 +114,7 @@ function usePluginCounts(version: number): GroupCount[] {
         setCounts(
           plugins.harnesses.map((harness) => {
             const own = plugins.groups.flatMap((g) => g.plugins).filter((p) => p.harness === harness);
-            return { harness, on: own.filter((p) => p.state === "on").length, of: own.length, managedElsewhere: 0 };
+            return { harness, on: own.filter((p) => p.state === "on" && !p.stateUnknown).length, of: own.length, managedElsewhere: 0 };
           }),
         );
       },

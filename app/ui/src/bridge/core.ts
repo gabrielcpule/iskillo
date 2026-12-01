@@ -77,7 +77,7 @@ export type ItemState = "on" | "off";
 export type Placement = "native" | "linked" | "ownFolder" | "managedElsewhere";
 
 /** Why an AI tool can't turn an item on or off for one project (worded by copy.setup.notPossible). */
-export type NotPossible = "codexSwitchesAreEverywhere" | "codexProjectNotTrusted" | "codexRemotePlugin" | "openCodeIdUnknown";
+export type NotPossible = "codexSwitchesAreEverywhere" | "codexProjectNotTrusted" | "codexRemotePlugin" | "openCodeIdUnknown" | "openCodeOffElsewhere" | "codexPluginsOff" | "organization";
 
 /** How a switch in a project saves for one AI tool, or why there's none. */
 export type ProjectSwitch = { kind: "saves"; sharing: Sharing; choices: Sharing[] } | { kind: "notPossible"; reason: NotPossible };
@@ -521,7 +521,7 @@ export interface PluginContents {
 export type PluginInstalled = { kind: "user" } | { kind: "project"; project: ShownPath } | { kind: "local"; project: ShownPath };
 
 /** Why a plugin can't be turned on or off here (worded by copy.plugins.noSwitch). */
-export type PluginNoSwitch = "codexRemotePlugin" | "openCodeIdUnknown";
+export type PluginNoSwitch = "codexRemotePlugin" | "openCodeIdUnknown" | "openCodeOffElsewhere" | "codexPluginsOff" | "organization";
 
 /** One installed plugin of one AI tool. */
 export interface Plugin {
@@ -541,6 +541,8 @@ export interface Plugin {
   /** Whether it runs commands or code of its own when it's on. */
   runsCode: boolean;
   state: ItemState;
+  /** Whether `state` can't be told: an OpenCode setting may or may not be about it. */
+  stateUnknown: boolean;
   installed: PluginInstalled;
   /** Why it has no switch here; null when it has one. */
   noSwitch: PluginNoSwitch | null;

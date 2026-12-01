@@ -11,6 +11,7 @@ type Opts = {
   hookEvents?: string[];
   runsCode?: boolean;
   noSwitch?: string | null;
+  stateUnknown?: boolean;
   installed?: unknown;
   folder?: string | null;
   project?: unknown;
@@ -32,6 +33,7 @@ export function plugin(harness: "claude" | "codex" | "opencode", key: string, st
     hookEvents: opts.hookEvents ?? [],
     runsCode: opts.runsCode ?? contents.hooks > 0,
     state,
+    stateUnknown: opts.stateUnknown ?? false,
     installed: opts.installed ?? { kind: "user" },
     noSwitch: opts.noSwitch ?? null,
     ...(opts.project ? { project: opts.project } : {}),
