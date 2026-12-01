@@ -599,12 +599,15 @@ fn file_vars(file: &str, line: &str) -> BTreeMap<&'static str, String> {
     vars
 }
 
-/// The host of the first web address in `text`.
+/// The host of the first web address in `text`, without the user name or
+/// token some addresses carry before an `@`.
 fn host(text: &str) -> Option<String> {
     static URL: OnceLock<Regex> = OnceLock::new();
-    URL.get_or_init(|| Regex::new(r"(?i)\bhttps?://([a-z0-9.-]+)").expect("valid"))
-        .captures(text)
-        .map(|c| c[1].trim_end_matches('.').to_lowercase())
+    URL.get_or_init(|| {
+        Regex::new(r"(?i)\bhttps?://(?:[^\s/?#<>`'\x22]*@)?([a-z0-9.-]+)").expect("valid")
+    })
+    .captures(text)
+    .map(|c| c[1].trim_end_matches('.').to_lowercase())
 }
 
 /// Plain words for when a hook runs and what it sees.

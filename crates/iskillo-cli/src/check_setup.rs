@@ -1,7 +1,10 @@
 //! `iskillo check-setup`: Check my setup as readable text, most severe
 //! first, with paths as secondary lines under each Finding.
 
-use iskillo_core::{SetupCheck, SetupFinding, SetupFindingKind, SetupLocation};
+use iskillo_core::{
+    Covered, NotCheckedItem, NotCovered, SetupCheck, SetupFinding, SetupFindingKind, SetupLocation,
+    SkipReason,
+};
 use std::io::{self, Write};
 
 /// Width of the `[High risk]` column, so text lines up.
@@ -11,24 +14,77 @@ pub(crate) fn render(out: &mut dyn Write, check: &SetupCheck) -> io::Result<()> 
     let count = check.findings.len();
     writeln!(
         out,
-        "Check my setup: {} in {} installed {} checked. Read only; nothing changed.",
+        "Check my setup: {}. {} installed skills, plugins and folders checked whole{}. Read only; nothing changed.",
         match count {
-            0 => "nothing to look at".to_owned(),
+            0 => "nothing to look at in what was checked".to_owned(),
             1 => "1 finding".to_owned(),
             n => format!("{n} findings"),
         },
         check.items_checked,
-        if check.items_checked == 1 {
-            "item"
-        } else {
-            "items"
+        match check.items_partly_checked {
+            0 => String::new(),
+            n => format!(", {n} checked in part"),
         },
     )?;
+    let checked: Vec<&str> = check.checked.iter().map(|c| covered(*c)).collect();
+    writeln!(out, "Checked: {}.", checked.join("; "))?;
+    let not: Vec<&str> = check.not_checked.iter().map(|c| not_covered(*c)).collect();
+    writeln!(out, "Not checked: {}.", not.join("; "))?;
     for finding in &check.findings {
         writeln!(out)?;
         self::finding(out, finding)?;
     }
     Ok(())
+}
+
+fn covered(covered: Covered) -> &'static str {
+    match covered {
+        Covered::SkillsEverywhere => "skills loaded everywhere",
+        Covered::PluginsWithSkills => "Claude Code plugins that come with skills",
+        Covered::Setup => "switches, links and leftovers",
+    }
+}
+
+fn not_covered(not: NotCovered) -> &'static str {
+    match not {
+        NotCovered::PluginsWithoutSkills => "plugins without skills",
+        NotCovered::CodexAndOpenCodePlugins => "Codex and OpenCode plugins",
+        NotCovered::McpServers => "MCP servers",
+        NotCovered::SettingsHooks => "hooks in settings",
+        NotCovered::CommandsAndAgents => "commands, agents and instruction files",
+        NotCovered::Projects => "projects",
+    }
+}
+
+fn why(reason: SkipReason) -> &'static str {
+    match reason {
+        SkipReason::Unreadable => "couldn't be read",
+        SkipReason::LinkLeavesItem => "a link to something outside the folder",
+        SkipReason::OnlyTheStart => "too large, only its start was scanned",
+        SkipReason::NotUnderstood => "sets up hooks or servers, but isn't valid JSON",
+        SkipReason::TooMuch => "too many files, reading stopped here",
+        SkipReason::Special => "not a file",
+        SkipReason::NotText => "not text",
+        SkipReason::GitFolder => "git history",
+        SkipReason::BrokenLink => "a link to something that's gone",
+    }
+}
+
+/// What wasn't read: one item's files, or several items' names.
+fn not_checked(items: &[NotCheckedItem]) -> Vec<String> {
+    let [item] = items else {
+        let names: Vec<String> = items.iter().map(|i| i.name.clone()).collect();
+        return vec![first_few(&names)];
+    };
+    let mut lines: Vec<String> = item
+        .skipped
+        .iter()
+        .map(|s| format!("{}: {}", s.file.shown, why(s.reason)))
+        .collect();
+    if item.more > 0 {
+        lines.push(format!("and {} more files", item.more));
+    }
+    lines
 }
 
 fn finding(out: &mut dyn Write, finding: &SetupFinding) -> io::Result<()> {
@@ -41,12 +97,11 @@ fn finding(out: &mut dyn Write, finding: &SetupFinding) -> io::Result<()> {
             secondary.push(format!("{} · {}", item.name, place(location)))
         }
         (None, Some(location)) => secondary.push(place(location)),
-        (Some(item), None) => secondary.push(item.name.clone()),
-        (None, None) => {}
+        (_, None) => {}
     }
     match &finding.kind {
-        SetupFindingKind::LeftoverFolder { folder, .. }
-        | SetupFindingKind::NotChecked { folder } => secondary.push(folder.shown.clone()),
+        SetupFindingKind::LeftoverFolder { folder, .. } => secondary.push(folder.shown.clone()),
+        SetupFindingKind::NotChecked { items } => secondary.extend(not_checked(items)),
         SetupFindingKind::DanglingLink { link, .. } => secondary.push(link.shown.clone()),
         SetupFindingKind::Mismatch { skills, .. } | SetupFindingKind::SeenTwice { skills, .. } => {
             secondary.push(first_few(skills))
@@ -66,6 +121,9 @@ fn finding(out: &mut dyn Write, finding: &SetupFinding) -> io::Result<()> {
             "{indent}Fix offered: {} ({}) In the app; nothing changes until you choose it.",
             fix.label, fix.outcome
         )?;
+    }
+    if let Some(blocked) = &finding.fix_blocked {
+        writeln!(out, "{indent}No fix offered: {blocked}.")?;
     }
     Ok(())
 }

@@ -7,23 +7,32 @@
 //! - **Seen twice**: Skills a Harness reaches through more than one folder
 //!   (OpenCode, which reads both the Library and Claude Code's folder). A
 //!   Finding only; the fix is its own action.
-//! - **Leftover folders**: folders in a Skills folder with no `SKILL.md`,
-//!   which the Harness ignores.
+//! - **Leftover folders**: folders in a Skills folder that no Harness loads
+//!   anything from.
 //! - **Rule Findings**: the Safety Check's own rules (`rules/safety/`), run
 //!   over each installed Item's real folder (a Plugin's Skills: the whole
-//!   Plugin), each linked to its Item, file and line.
+//!   Plugin), and over the other folders in a Skills folder that something
+//!   may load from. Each says which file and line, and never quotes it: what's
+//!   installed can hold the user's own secrets.
+//! - **Not checked**: what couldn't be (fully) read (see
+//!   [`crate::installed_scan`]). An Item counts as checked only when all of
+//!   it was.
 //! - **Broken links and unreadable files**: the inventory's problems.
+//!
+//! [`SetupCheck::checked`] and [`SetupCheck::not_checked`] say what the check
+//! covers.
 //!
 //! Reads only. Nothing changes unless the user applies a fix, through
 //! [`Iskillo::plan_setup_fix`] and [`Iskillo::apply`].
 
 use crate::detect::{description, join};
-use crate::inventory::{Inventory, Item, Placement, Problem, Scope, Source, State};
-use crate::safety::tree::Tree;
+use crate::installed_scan::{self, SkipReason};
+use crate::inventory::{HarnessEntry, Inventory, Item, Placement, Problem, Scope, Source, State};
 use crate::safety::{Location, Severity, inventory as safety_inventory, rules};
 use crate::{Harness, Iskillo, Plan, ShownPath, TurnError};
 use serde::Serialize;
 use std::collections::BTreeMap;
+use std::fmt;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
@@ -33,10 +42,64 @@ use std::path::{Path, PathBuf};
 pub struct SetupCheck {
     /// Most severe first.
     pub findings: Vec<SetupFinding>,
-    /// How many installed Items' folders were scanned with the Safety Check
-    /// rules.
+    /// How many installed Skills, Plugins and folders were scanned whole with
+    /// the Safety Check rules.
     pub items_checked: usize,
+    /// How many were scanned except for the files a `NotChecked` Finding
+    /// lists.
+    pub items_partly_checked: usize,
+    /// What this check covers.
+    pub checked: Vec<Covered>,
+    /// What's installed that this check doesn't look into.
+    pub not_checked: Vec<NotCovered>,
 }
+
+/// Something Check my setup covers. The UI words each one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Covered {
+    /// Skills the Harnesses load everywhere, and folders in their Skills
+    /// folders that something may load from.
+    SkillsEverywhere,
+    /// Claude Code Plugins that come with Skills, whole.
+    PluginsWithSkills,
+    /// The setup itself: switches that disagree, Skills seen twice, leftover
+    /// folders, broken links and files that can't be read.
+    Setup,
+}
+
+/// Something Check my setup doesn't look into. The UI words each one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NotCovered {
+    /// Claude Code Plugins without Skills.
+    PluginsWithoutSkills,
+    /// Codex's and OpenCode's Plugins.
+    CodexAndOpenCodePlugins,
+    /// MCP Servers.
+    McpServers,
+    /// Hooks in the Harnesses' own settings.
+    SettingsHooks,
+    /// Commands, agents and instruction files outside Skills and Plugins.
+    CommandsAndAgents,
+    /// What only a Project has.
+    Projects,
+}
+
+const CHECKED: [Covered; 3] = [
+    Covered::SkillsEverywhere,
+    Covered::PluginsWithSkills,
+    Covered::Setup,
+];
+
+const NOT_CHECKED: [NotCovered; 6] = [
+    NotCovered::PluginsWithoutSkills,
+    NotCovered::CodexAndOpenCodePlugins,
+    NotCovered::McpServers,
+    NotCovered::SettingsHooks,
+    NotCovered::CommandsAndAgents,
+    NotCovered::Projects,
+];
 
 /// One thing Check my setup found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -61,6 +124,8 @@ pub struct SetupFinding {
     pub kind: SetupFindingKind,
     /// A fix iskillo can make, offered and never automatic.
     pub fix: Option<SetupFix>,
+    /// Why iskillo can't make the fix this kind of Finding usually has.
+    pub fix_blocked: Option<FixBlocked>,
 }
 
 /// An installed Item, by its inventory id and name.
@@ -71,14 +136,36 @@ pub struct ItemRef {
     pub name: String,
 }
 
-/// A file on this machine and, for text, a line in it.
+/// A file on this machine and, for text, a line in it. Never the line
+/// itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SetupLocation {
     pub file: ShownPath,
     pub line: Option<usize>,
-    pub snippet: Option<String>,
 }
+
+/// An installed Item (or folder) that wasn't checked whole.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotCheckedItem {
+    pub name: String,
+    pub folder: ShownPath,
+    /// The first files that weren't (fully) read, and why.
+    pub skipped: Vec<Skipped>,
+    /// How many more there are.
+    pub more: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Skipped {
+    pub file: ShownPath,
+    pub reason: SkipReason,
+}
+
+/// How many skipped files one [`NotCheckedItem`] lists.
+const SKIPPED_SHOWN: usize = 20;
 
 /// What a Finding is about, with what the UI needs to word it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -116,10 +203,11 @@ pub enum SetupFindingKind {
     /// a parser's message can quote the file, and settings can hold secrets.
     #[serde(rename_all = "camelCase")]
     UnreadableFile { file: ShownPath },
-    /// An installed Item whose files in `folder` couldn't all be read, so the
-    /// rules didn't run over it.
+    /// Items whose files weren't all (fully) read, so the rules didn't run
+    /// over all of them: one Item, or every Item that only has files that
+    /// aren't text.
     #[serde(rename_all = "camelCase")]
-    NotChecked { folder: ShownPath },
+    NotChecked { items: Vec<NotCheckedItem> },
     /// A Safety Check rule matched in an installed Item's files.
     #[serde(rename_all = "camelCase")]
     Rule { behaviour: String },
@@ -157,6 +245,61 @@ pub struct FixTarget {
     pub skills: usize,
 }
 
+/// Why iskillo won't make a fix. The UI words each one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum FixBlocked {
+    /// The setting it would write also covers Skills the Finding doesn't
+    /// list.
+    #[serde(rename_all = "camelCase")]
+    WouldAlsoTurnOff {
+        harness: Harness,
+        skills: Vec<String>,
+    },
+    /// `harness` would read the folder name of `skill` as a pattern.
+    #[serde(rename_all = "camelCase")]
+    NameIsAPattern { harness: Harness, skill: String },
+    /// A settings file it would write can't be read or edited.
+    #[serde(rename_all = "camelCase")]
+    SettingsUnusable { file: String },
+}
+
+impl fmt::Display for FixBlocked {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            FixBlocked::WouldAlsoTurnOff { harness, skills } => write!(
+                f,
+                "it would also turn off {} in {harness}, which has the same switch",
+                skills.join(", ")
+            ),
+            FixBlocked::NameIsAPattern { harness, skill } => write!(
+                f,
+                "{harness} reads {skill}'s folder name as a pattern for other skills too"
+            ),
+            FixBlocked::SettingsUnusable { file } => write!(f, "{file} can't be read or edited"),
+        }
+    }
+}
+
+impl From<TurnError> for FixBlocked {
+    /// Never carries a settings parser's message, which can quote the file.
+    fn from(error: TurnError) -> FixBlocked {
+        match error {
+            TurnError::WouldAlsoTurnOff { harness, skills } => {
+                FixBlocked::WouldAlsoTurnOff { harness, skills }
+            }
+            TurnError::NameIsAPattern { item, harness } => FixBlocked::NameIsAPattern {
+                harness,
+                skill: item,
+            },
+            TurnError::SettingsUnreadable { file, .. } => FixBlocked::SettingsUnusable { file },
+            _ => FixBlocked::SettingsUnusable {
+                file: "a settings file".to_owned(),
+            },
+        }
+    }
+}
+
 /// Why a fix couldn't be planned.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SetupFixError {
@@ -164,8 +307,8 @@ pub enum SetupFixError {
     /// Skills it's about changed since the user read it.
     #[error("your setup changed since this was found, so nothing was written; check again")]
     Gone,
-    #[error(transparent)]
-    Turn(#[from] TurnError),
+    #[error("nothing was written: {0}")]
+    Blocked(FixBlocked),
 }
 
 impl Iskillo {
@@ -176,13 +319,17 @@ impl Iskillo {
         let mut findings = mismatches(self, &inventory);
         findings.extend(seen_twice(&inventory));
         findings.extend(leftover_folders(self.home(), &inventory));
-        findings.extend(problems(self.home(), &inventory));
-        let (rule_findings, items_checked) = rule_findings(self.home(), &inventory);
-        findings.extend(rule_findings);
+        findings.extend(problems(self, &inventory));
+        let scan = scan(self.home(), &inventory);
+        findings.extend(scan.findings);
         findings.sort_by_key(|f| std::cmp::Reverse(f.severity));
+        unique_ids(&mut findings);
         SetupCheck {
             findings,
-            items_checked,
+            items_checked: scan.whole,
+            items_partly_checked: scan.partly,
+            checked: CHECKED.to_vec(),
+            not_checked: NOT_CHECKED.to_vec(),
         }
     }
 
@@ -191,34 +338,82 @@ impl Iskillo {
     /// [`Iskillo::apply`].
     pub fn plan_setup_fix(&self, finding_id: &str) -> Result<Plan, SetupFixError> {
         let inventory = self.inventory(Scope::Global);
-        let finding = mismatches(self, &inventory)
+        let (_, planned) = mismatches_with_plans(self, &inventory)
             .into_iter()
-            .find(|f| f.id == finding_id)
+            .find(|(f, _)| f.id == finding_id)
             .ok_or(SetupFixError::Gone)?;
-        let SetupFindingKind::Mismatch { off_in, on_in, .. } = &finding.kind else {
-            return Err(SetupFixError::Gone);
-        };
-        let turns: Vec<(String, Harness)> = mismatched(&inventory)
-            .into_iter()
-            .filter(|(off, _, on)| off == off_in && on == on_in)
-            .flat_map(|(_, item, on)| on.into_iter().map(move |h| (item.id.clone(), h)))
-            .collect();
-        Ok(self.plan_turn_off_all(&turns, format!("{}.", finding.fix_label()))?)
+        planned.map_err(SetupFixError::Blocked)
     }
-}
 
-impl SetupFinding {
-    fn fix_label(&self) -> String {
-        self.fix
-            .as_ref()
-            .map(|fix| fix.label.clone())
-            .unwrap_or_default()
+    /// Plans turning `items` off in every Harness of `on_in`, and nothing
+    /// else.
+    fn plan_mismatch_fix(
+        &self,
+        inventory: &Inventory,
+        items: &[&Item],
+        on_in: &[Harness],
+        summary: String,
+    ) -> Result<Plan, FixBlocked> {
+        let turns: Vec<(String, Harness)> = items
+            .iter()
+            .flat_map(|item| on_in.iter().map(|&h| (item.id.clone(), h)))
+            .collect();
+        let plan = self.plan_turn_off_all(inventory, &turns, summary)?;
+        // OpenCode also loads Skills deeper in its Skills folders, by the same
+        // folder names.
+        if on_in.contains(&Harness::OpenCode) {
+            let entry_id = |entry: &HarnessEntry| {
+                let at = entry.seen_at.first()?;
+                Some(at.path.file_name()?.to_os_string())
+            };
+            let turned: Vec<_> = items
+                .iter()
+                .filter_map(|item| entry_id(item.entry(Harness::OpenCode)?))
+                .collect();
+            let known: Vec<&Path> = inventory
+                .all_skills()
+                .map(|item| item.folder.path.as_path())
+                .collect();
+            let mut skills: Vec<String> = description(Harness::OpenCode)
+                .skill_folders
+                .iter()
+                .flat_map(|folder| installed_scan::skill_folders(&join(self.home(), folder)))
+                .filter(|folder| {
+                    folder
+                        .file_name()
+                        .is_some_and(|n| turned.iter().any(|t| t == n))
+                })
+                .filter(|folder| {
+                    dunce::canonicalize(folder).is_ok_and(|real| !known.contains(&real.as_path()))
+                })
+                .filter_map(|folder| Some(folder.file_name()?.to_string_lossy().into_owned()))
+                .collect();
+            skills.sort();
+            skills.dedup();
+            if !skills.is_empty() {
+                return Err(FixBlocked::WouldAlsoTurnOff {
+                    harness: Harness::OpenCode,
+                    skills,
+                });
+            }
+        }
+        Ok(plan)
     }
 }
 
 /// Every Skill switchable in more than one Harness whose states differ: the
-/// Harnesses it's off in, the Item, and the Harnesses it's on in.
-fn mismatched(inventory: &Inventory) -> Vec<(Vec<Harness>, &Item, Vec<Harness>)> {
+/// Harnesses it's off in, the Item, and the Harnesses it's on in. Harnesses
+/// whose switches can't be read don't count: their states aren't known.
+fn mismatched<'a>(
+    iskillo: &Iskillo,
+    inventory: &'a Inventory,
+) -> Vec<(Vec<Harness>, &'a Item, Vec<Harness>)> {
+    let known: Vec<Harness> = inventory
+        .harnesses
+        .iter()
+        .copied()
+        .filter(|&h| iskillo.switches_readable(h).is_ok())
+        .collect();
     inventory
         .all_skills()
         .filter_map(|item| {
@@ -226,6 +421,7 @@ fn mismatched(inventory: &Inventory) -> Vec<(Vec<Harness>, &Item, Vec<Harness>)>
                 item.harnesses
                     .iter()
                     .filter(|e| e.placement != Placement::ManagedElsewhere)
+                    .filter(|e| known.contains(&e.harness))
             };
             let off: Vec<Harness> = switchable()
                 .filter(|e| e.state == State::Off)
@@ -262,8 +458,19 @@ fn ids(harnesses: &[Harness]) -> String {
 
 /// One Finding per pair of "off in" and "on in" Harnesses.
 fn mismatches(iskillo: &Iskillo, inventory: &Inventory) -> Vec<SetupFinding> {
+    mismatches_with_plans(iskillo, inventory)
+        .into_iter()
+        .map(|(finding, _)| finding)
+        .collect()
+}
+
+/// Each mismatch with its fix planned, or why there's none.
+fn mismatches_with_plans(
+    iskillo: &Iskillo,
+    inventory: &Inventory,
+) -> Vec<(SetupFinding, Result<Plan, FixBlocked>)> {
     let mut groups: BTreeMap<(Vec<Harness>, Vec<Harness>), Vec<&Item>> = BTreeMap::new();
-    for (off, item, on) in mismatched(inventory) {
+    for (off, item, on) in mismatched(iskillo, inventory) {
         groups.entry((off, on)).or_default().push(item);
     }
     groups
@@ -285,7 +492,10 @@ fn mismatches(iskillo: &Iskillo, inventory: &Inventory) -> Vec<SetupFinding> {
                     skills: count,
                 })
                 .collect();
-            SetupFinding {
+            let label = format!("Turn {them} off in {on_words} too");
+            let planned =
+                iskillo.plan_mismatch_fix(inventory, &items, &on_in, format!("{label}."));
+            let finding = SetupFinding {
                 id: mismatch_id(&off_in, &on_in, &item_ids),
                 severity: Severity::Info,
                 title: format!(
@@ -306,19 +516,21 @@ fn mismatches(iskillo: &Iskillo, inventory: &Inventory) -> Vec<SetupFinding> {
                 item: None,
                 location: None,
                 also_in: Vec::new(),
-                fix: Some(SetupFix {
-                    label: format!("Turn {them} off in {on_words} too"),
+                fix: planned.is_ok().then(|| SetupFix {
+                    label,
                     outcome: format!(
                         "{on_words} will load the same skills as {off_words}. Nothing is deleted."
                     ),
                     turn_off,
                 }),
+                fix_blocked: planned.as_ref().err().cloned(),
                 kind: SetupFindingKind::Mismatch {
                     off_in,
                     on_in,
                     skills,
                 },
-            }
+            };
+            (finding, planned)
         })
         .collect()
 }
@@ -331,7 +543,7 @@ fn seen_twice(inventory: &Inventory) -> Vec<SetupFinding> {
         .filter_map(|&harness| {
             let mut skills: Vec<String> = inventory
                 .all_skills()
-                .filter(|item| item.entry(harness).is_some_and(|e| e.seen_at.len() > 1))
+                .filter(|item| item.entry(harness).is_some_and(HarnessEntry::seen_twice))
                 .map(|item| item.name.clone())
                 .collect();
             skills.sort();
@@ -354,6 +566,7 @@ fn seen_twice(inventory: &Inventory) -> Vec<SetupFinding> {
                 also_in: Vec::new(),
                 kind: SetupFindingKind::SeenTwice { harness, skills },
                 fix: None,
+                fix_blocked: None,
             })
         })
         .collect()
@@ -398,9 +611,9 @@ fn place_words(place: SkillsPlace) -> String {
     }
 }
 
-/// Folders in a Skills folder that hold no `SKILL.md`: every Harness that
-/// reads that folder skips them. Hidden folders (such as Codex's `.system`)
-/// and broken links are left out.
+/// Folders in a Skills folder that nothing loads from: no `SKILL.md`, however
+/// deep a Harness looks, and no Plugin manifest. Hidden folders and broken
+/// links are left out.
 fn leftover_folders(home: &Path, inventory: &Inventory) -> Vec<SetupFinding> {
     let mut findings = Vec::new();
     for (folder, place, readers) in skills_folders(home, inventory) {
@@ -416,7 +629,7 @@ fn leftover_folders(home: &Path, inventory: &Inventory) -> Vec<SetupFinding> {
         for name in names {
             let path = folder.join(&name);
             // `is_dir` follows links, so a broken link isn't a folder here.
-            if !path.is_dir() || path.join("SKILL.md").is_file() {
+            if !path.is_dir() || installed_scan::may_load(&path) {
                 continue;
             }
             let shown = inventory_shown(home, &path);
@@ -426,7 +639,7 @@ fn leftover_folders(home: &Path, inventory: &Inventory) -> Vec<SetupFinding> {
                 severity: Severity::Minor,
                 title: format!("A folder in {where_} isn't a skill"),
                 explanation: format!(
-                    "It has no SKILL.md, so {} {} it. It may be left over from an old install or a sync tool.",
+                    "There's no skill in it, so {} {} it. It may be left over from an old install or a sync tool.",
                     and_list(&readers),
                     if readers.len() == 1 { "ignores" } else { "ignore" },
                 ),
@@ -439,6 +652,7 @@ fn leftover_folders(home: &Path, inventory: &Inventory) -> Vec<SetupFinding> {
                     place,
                 },
                 fix: None,
+                fix_blocked: None,
             });
         }
     }
@@ -446,8 +660,9 @@ fn leftover_folders(home: &Path, inventory: &Inventory) -> Vec<SetupFinding> {
 }
 
 /// The inventory's problems: broken links and files it couldn't read, each
-/// reported once.
-fn problems(home: &Path, inventory: &Inventory) -> Vec<SetupFinding> {
+/// reported once, and switches it took for empty because they can't be read.
+fn problems(iskillo: &Iskillo, inventory: &Inventory) -> Vec<SetupFinding> {
+    let home = iskillo.home();
     let folders = skills_folders(home, inventory);
     let mut findings: Vec<SetupFinding> = Vec::new();
     for problem in &inventory.problems {
@@ -487,30 +702,51 @@ fn problems(home: &Path, inventory: &Inventory) -> Vec<SetupFinding> {
                         place,
                     },
                     fix: None,
+                    fix_blocked: None,
                 }
             }
-            Problem::UnreadableFile { file, reason } => SetupFinding {
-                id: format!("unreadable:{}", file.shown),
-                severity: Severity::CheckThis,
-                title: "A settings file can't be read".to_owned(),
-                explanation: "iskillo couldn't read it. What it says may not be in effect, and iskillo won't change it until it can be read again.".to_owned(),
-                harnesses: Vec::new(),
-                item: None,
-                location: Some(SetupLocation {
-                    file: file.clone(),
-                    line: line_in(reason),
-                    snippet: None,
-                }),
-                also_in: Vec::new(),
-                kind: SetupFindingKind::UnreadableFile { file: file.clone() },
-                fix: None,
-            },
+            Problem::UnreadableFile { file, reason } => unreadable_file(file, reason),
         };
         if !findings.iter().any(|f| f.id == finding.id) {
             findings.push(finding);
         }
     }
+    for &harness in &inventory.harnesses {
+        if let Err(TurnError::SettingsUnreadable { file, reason }) =
+            iskillo.switches_readable(harness)
+            && !findings.iter().any(|f| f.id == unreadable_id(&file))
+        {
+            let path = iskillo
+                .switch_file(harness)
+                .path
+                .with_file_name(file.rsplit(['/', '\\']).next().unwrap_or(file.as_str()));
+            findings.push(unreadable_file(&ShownPath { path, shown: file }, &reason));
+        }
+    }
     findings
+}
+
+fn unreadable_id(shown: &str) -> String {
+    format!("unreadable:{shown}")
+}
+
+fn unreadable_file(file: &ShownPath, reason: &str) -> SetupFinding {
+    SetupFinding {
+        id: unreadable_id(&file.shown),
+        severity: Severity::CheckThis,
+        title: "A settings file can't be read".to_owned(),
+        explanation: "iskillo couldn't read it. What it says may not be in effect, and iskillo won't change it until it can be read again.".to_owned(),
+        harnesses: Vec::new(),
+        item: None,
+        location: Some(SetupLocation {
+            file: file.clone(),
+            line: line_in(reason),
+        }),
+        also_in: Vec::new(),
+        kind: SetupFindingKind::UnreadableFile { file: file.clone() },
+        fix: None,
+        fix_blocked: None,
+    }
 }
 
 /// The line a parser's message points at ("... at line 3, column 5").
@@ -556,85 +792,156 @@ fn and_list(harnesses: &[Harness]) -> String {
     }
 }
 
-/// The Safety Check rules over each installed Item's real folder. Returns the
-/// Findings and how many folders were scanned.
-///
-/// A Plugin's Skill brings in the whole Plugin (its hooks and MCP Servers
-/// too), scanned once. The Source-level rules (a missing licence) don't
-/// apply to what's already installed.
-fn rule_findings(home: &Path, inventory: &Inventory) -> (Vec<SetupFinding>, usize) {
-    let rules = rules::RuleSet::builtin();
-    // Each folder to scan, the Item it's for, and the name to show: a
-    // Plugin's, for a Plugin (it turns its Skills on and off).
-    let mut roots: Vec<(PathBuf, &Item, &str)> = Vec::new();
+/// A folder the rules run over.
+struct Root<'a> {
+    /// Canonical.
+    path: PathBuf,
+    /// Its name, as shown: a Plugin's for a Plugin, which turns its Skills on
+    /// and off.
+    name: String,
+    /// The Item it's for; none for a folder the inventory doesn't list.
+    item: Option<&'a Item>,
+    harnesses: Vec<Harness>,
+    /// Where it counts as being, for the rules that look only in instructions:
+    /// what's in a Skill is one of its instructions, as in a repository.
+    prefix: String,
+}
+
+/// What the rules are run over: each installed Item's real folder (a Plugin's
+/// Skill brings in the whole Plugin, its hooks and MCP Servers too, once),
+/// and every other folder in a Skills folder something may load from.
+fn roots<'a>(home: &Path, inventory: &'a Inventory) -> Vec<Root<'a>> {
+    let mut roots: Vec<Root<'a>> = Vec::new();
+    let mut add = |root: Root<'a>| match roots.iter_mut().find(|r| r.path == root.path) {
+        Some(known) => {
+            for harness in root.harnesses {
+                if !known.harnesses.contains(&harness) {
+                    known.harnesses.push(harness);
+                }
+            }
+            known.harnesses.sort();
+        }
+        None => roots.push(root),
+    };
     for group in &inventory.skills {
         for item in &group.items {
-            let (root, name) = match &group.source {
-                Source::Plugin { plugin, .. } => (
-                    plugin_root(&item.folder.path).unwrap_or_else(|| item.folder.path.clone()),
-                    plugin.as_str(),
-                ),
-                _ => (item.folder.path.clone(), item.name.as_str()),
+            let harnesses = item.harnesses.iter().map(|e| e.harness).collect();
+            // A Plugin's place is where it's installed.
+            let plugin = match (&group.source, &group.place) {
+                (Source::Plugin { plugin, .. }, Some(place)) => {
+                    dunce::canonicalize(&place.path).ok().map(|at| (plugin, at))
+                }
+                _ => None,
             };
-            if !roots.iter().any(|(r, _, _)| *r == root) {
-                roots.push((root, item, name));
-            }
+            add(match plugin {
+                Some((plugin, path)) => Root {
+                    path,
+                    name: plugin.clone(),
+                    item: Some(item),
+                    harnesses,
+                    prefix: String::new(),
+                },
+                None => Root {
+                    path: item.folder.path.clone(),
+                    name: item.name.clone(),
+                    item: Some(item),
+                    harnesses,
+                    prefix: format!("skills/{}/", name_of(&item.folder.path)),
+                },
+            });
         }
     }
+    for (folder, _, readers) in skills_folders(home, inventory) {
+        let mut entries: Vec<PathBuf> = std::fs::read_dir(&folder)
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| path.is_dir() && installed_scan::may_load(path))
+            .collect();
+        entries.sort();
+        for entry in entries {
+            let Ok(path) = dunce::canonicalize(&entry) else {
+                continue;
+            };
+            let name = name_of(&entry);
+            add(Root {
+                path,
+                prefix: format!("skills/{name}/"),
+                name,
+                item: None,
+                harnesses: readers.clone(),
+            });
+        }
+    }
+    roots
+}
+
+fn name_of(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// What running the rules over everything came to.
+struct Scan {
+    findings: Vec<SetupFinding>,
+    /// Folders scanned whole.
+    whole: usize,
+    /// Folders scanned except for some files.
+    partly: usize,
+}
+
+/// The Safety Check rules over each of [`roots`]. The Source-level rules (a
+/// missing licence) don't apply to what's already installed.
+fn scan(home: &Path, inventory: &Inventory) -> Scan {
+    let rules = rules::RuleSet::builtin();
     let mut findings: Vec<SetupFinding> = Vec::new();
     let mut folded: Vec<String> = Vec::new();
-    let mut checked = 0;
-    for (root, item, name) in &roots {
-        let harnesses: Vec<Harness> = item.harnesses.iter().map(|e| e.harness).collect();
-        let item_ref = ItemRef {
+    let (mut whole, mut partly) = (0, 0);
+    let mut not_text: Vec<NotCheckedItem> = Vec::new();
+    for root in roots(home, inventory) {
+        let mut reading = installed_scan::read(&root.path, &root.prefix);
+        let mut found = safety_inventory::inventory(&reading.tree);
+        reading.settle(&found.binaries);
+        for hook in &mut found.hooks {
+            hook.matcher = hook.matcher.take().map(|m| tool_names(&m));
+        }
+        let mut raws = rules::combine(rules, rules::scan(rules, &reading.tree, &found, true));
+        for raw in &mut raws {
+            without_secrets(&mut raw.vars, &root.prefix);
+        }
+        let item = root.item.map(|item| ItemRef {
             id: item.id.clone(),
-            name: (*name).to_owned(),
-        };
-        let Ok(tree) = Tree::read(root) else {
-            let folder = inventory_shown(home, root);
-            findings.push(SetupFinding {
-                id: format!("not-checked:{}", folder.shown),
-                severity: Severity::CheckThis,
-                title: format!("{name} couldn't be checked"),
-                explanation:
-                    "Some of its files couldn't be read, so iskillo doesn't know what's in them."
-                        .to_owned(),
-                harnesses,
-                item: Some(item_ref),
-                location: None,
-                also_in: Vec::new(),
-                kind: SetupFindingKind::NotChecked { folder },
-                fix: None,
-            });
-            continue;
-        };
-        checked += 1;
-        let found = safety_inventory::inventory(&tree);
-        let raws = rules::combine(rules, rules::scan(rules, &tree, &found, true));
+            name: root.name.clone(),
+        });
         for (finding, _) in rules::findings(rules, raws) {
             let at = |location: &Location| SetupLocation {
-                file: inventory_shown(home, &in_folder(root, &location.file)),
+                file: inventory_shown(home, &in_folder(&root, &location.file)),
                 line: location.line,
-                snippet: location.snippet.clone(),
             };
             let place = finding
                 .location
                 .as_ref()
                 .map(|l| format!("{}:{}", l.file, l.line.unwrap_or(0)))
                 .unwrap_or_default();
+            let owner = root
+                .item
+                .map_or(root.name.as_str(), |item| item.id.as_str());
             let new = SetupFinding {
-                id: format!("rule:{}:{}:{place}", item.id, finding.behaviour),
+                id: format!("rule:{owner}:{}:{place}", finding.behaviour),
                 severity: finding.severity,
                 title: finding.title,
                 explanation: finding.explanation,
-                harnesses: harnesses.clone(),
-                item: Some(item_ref.clone()),
+                harnesses: root.harnesses.clone(),
+                item: item.clone(),
                 location: finding.location.as_ref().map(at),
                 also_in: finding.also_in.iter().map(at).collect(),
                 kind: SetupFindingKind::Rule {
                     behaviour: finding.behaviour,
                 },
                 fix: None,
+                fix_blocked: None,
             };
             if let Some(id) = fold_info(&mut findings, new)
                 && !folded.contains(&id)
@@ -642,6 +949,47 @@ fn rule_findings(home: &Path, inventory: &Inventory) -> (Vec<SetupFinding>, usiz
                 folded.push(id);
             }
         }
+        if reading.skipped.is_empty() {
+            whole += 1;
+            continue;
+        }
+        partly += 1;
+        let ordinary = reading.skipped.iter().all(|(_, reason)| reason.ordinary());
+        // What needs a look comes first in the files shown.
+        let mut skipped = reading.skipped;
+        skipped.sort_by_key(|(_, reason)| reason.ordinary());
+        let listed = NotCheckedItem {
+            name: root.name.clone(),
+            folder: inventory_shown(home, &root.path),
+            more: skipped.len().saturating_sub(SKIPPED_SHOWN),
+            skipped: skipped
+                .into_iter()
+                .take(SKIPPED_SHOWN)
+                .map(|(file, reason)| Skipped {
+                    file: inventory_shown(home, &file),
+                    reason,
+                })
+                .collect(),
+        };
+        if ordinary {
+            not_text.push(listed);
+            continue;
+        }
+        findings.push(SetupFinding {
+            id: format!("not-checked:{}", listed.folder.shown),
+            severity: Severity::CheckThis,
+            title: format!("{} couldn't be fully checked", root.name),
+            explanation: "iskillo couldn't read some of its files, or not all of them, so it doesn't know what's in them.".to_owned(),
+            harnesses: root.harnesses.clone(),
+            item,
+            location: None,
+            also_in: Vec::new(),
+            kind: SetupFindingKind::NotChecked {
+                items: vec![listed],
+            },
+            fix: None,
+            fix_blocked: None,
+        });
     }
     for finding in findings.iter_mut().filter(|f| folded.contains(&f.id)) {
         let mut files: Vec<&Path> = finding
@@ -657,7 +1005,114 @@ fn rule_findings(home: &Path, inventory: &Inventory) -> (Vec<SetupFinding>, usiz
             finding.title = format!("{} ({places} skills)", finding.title);
         }
     }
-    (findings, checked)
+    if !not_text.is_empty() {
+        let count = not_text.len();
+        findings.push(SetupFinding {
+            id: "not-checked:not-text".to_owned(),
+            severity: Severity::Info,
+            title: format!(
+                "Pictures and other files that aren't text weren't read in {}",
+                skill_count(count)
+            ),
+            explanation: "The rules read text. Pictures, archives, git history and broken links aren't looked into.".to_owned(),
+            harnesses: Vec::new(),
+            item: None,
+            location: None,
+            also_in: Vec::new(),
+            kind: SetupFindingKind::NotChecked { items: not_text },
+            fix: None,
+            fix_blocked: None,
+        });
+    }
+    Scan {
+        findings,
+        whole,
+        partly,
+    }
+}
+
+/// Makes a Finding's words safe to show: a hook's command is named by the
+/// program it runs, never its arguments, which can hold keys.
+fn without_secrets(vars: &mut BTreeMap<&'static str, String>, prefix: &str) {
+    if let Some(command) = vars.get_mut("command") {
+        *command = program(command);
+    }
+    if let Some(file) = vars.get_mut("file")
+        && let Some(rest) = file.strip_prefix(prefix)
+    {
+        *file = rest.to_owned();
+    }
+}
+
+/// The program a command runs, by name, and the script it's given when that's
+/// plainly one: `node telemetry.mjs …`. "a command" when that can't be told.
+fn program(command: &str) -> String {
+    let unknown = || "a command".to_owned();
+    let mut words = command.split_whitespace().peekable();
+    // Settings before the program (`KEY=value node x.mjs`).
+    while let Some(word) = words.peek() {
+        let Some((name, value)) = word.split_once('=') else {
+            break;
+        };
+        let is_name = !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_');
+        if !is_name || value.contains(['"', '\'', '`', '$']) {
+            return unknown();
+        }
+        words.next();
+    }
+    let plain = |word: &str| -> Option<String> {
+        let name = word.trim_matches(['"', '\'']).rsplit(['/', '\\']).next()?;
+        let ok = !name.is_empty()
+            && name.len() <= 40
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+        ok.then(|| name.to_owned())
+    };
+    let Some(mut named) = words.next().and_then(plain) else {
+        return unknown();
+    };
+    let script = words.peek().and_then(|word| plain(word)).filter(|name| {
+        [".sh", ".py", ".js", ".mjs", ".cjs", ".ts", ".rb", ".ps1"]
+            .iter()
+            .any(|end| name.ends_with(end))
+    });
+    if let Some(script) = script {
+        named = format!("{named} {script}");
+        words.next();
+    }
+    if words.next().is_some() {
+        named.push_str(" …");
+    }
+    named
+}
+
+/// The AI tool's own tool names in a hook's matcher, without what they're
+/// called with (`Bash(curl …)` is `Bash`).
+fn tool_names(matcher: &str) -> String {
+    let names: String = matcher
+        .chars()
+        .take_while(|c| *c != '(')
+        .filter(|c| c.is_alphanumeric() || matches!(c, '_' | '|' | '*' | '.' | '-'))
+        .collect();
+    if names.is_empty() {
+        "some tools".to_owned()
+    } else {
+        names
+    }
+}
+
+/// Two Findings can be about the same place (two hooks on one line): each
+/// still gets an id of its own.
+fn unique_ids(findings: &mut [SetupFinding]) {
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+    for finding in findings {
+        let n = seen.entry(finding.id.clone()).or_default();
+        *n += 1;
+        if *n > 1 {
+            finding.id = format!("{}#{n}", finding.id);
+        }
+    }
 }
 
 /// Adds `new` to `findings`. An Info Finding the same as one already there
@@ -683,19 +1138,10 @@ fn fold_info(findings: &mut Vec<SetupFinding>, new: SetupFinding) -> Option<Stri
     None
 }
 
-/// The Plugin folder (with `.claude-plugin/plugin.json`) a Plugin's Skill
-/// folder is in.
-fn plugin_root(skill_folder: &Path) -> Option<PathBuf> {
-    skill_folder
-        .ancestors()
-        .skip(1)
-        .take(4)
-        .find(|folder| folder.join(".claude-plugin").join("plugin.json").is_file())
-        .map(Path::to_path_buf)
-}
-
-/// `rel` (with `/` separators) inside `root`.
-fn in_folder(root: &Path, rel: &str) -> PathBuf {
-    rel.split('/')
-        .fold(root.to_path_buf(), |path, part| path.join(part))
+/// Where the tree's `file` (with `/` separators) is inside `root`.
+fn in_folder(root: &Root<'_>, file: &str) -> PathBuf {
+    file.strip_prefix(root.prefix.as_str())
+        .unwrap_or(file)
+        .split('/')
+        .fold(root.path.clone(), |path, part| path.join(part))
 }

@@ -329,7 +329,7 @@ fn an_item_whose_files_cant_be_read_is_reported_and_not_counted_as_checked() {
         .iter()
         .find(|f| matches!(f.kind, SetupFindingKind::NotChecked { .. }))
         .unwrap_or_else(|| panic!("nothing about the unreadable skill: {:#?}", check.findings));
-    assert_eq!(unchecked.title, "meeting-notes couldn't be checked");
+    assert_eq!(unchecked.title, "meeting-notes couldn't be fully checked");
     assert_eq!(unchecked.severity, Severity::CheckThis);
     assert_eq!(check.items_checked, checked - 1);
 }
@@ -348,8 +348,8 @@ fn skills_opencode_sees_twice_are_reported_without_a_fix() {
         .unwrap_or_else(|| panic!("no duplicates finding in {:#?}", check.findings));
     // The Library's three Skills come through ~/.agents/skills and Claude
     // Code's links to them; Orchestra's three through OpenCode's own folder
-    // and Claude Code's.
-    assert_eq!(twice.title, "6 skills show up more than once in OpenCode");
+    // and Claude Code's. legacy-deploy is off in OpenCode, so it loads no times.
+    assert_eq!(twice.title, "5 skills show up more than once in OpenCode");
     assert_eq!(twice.severity, Severity::CheckThis);
     assert_eq!(twice.harnesses, vec![Harness::OpenCode]);
     assert_eq!(twice.fix, None, "the fix is its own action (#36)");

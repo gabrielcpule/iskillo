@@ -96,7 +96,7 @@ fn prints_each_source_group_with_x_of_y_on_and_each_skills_state() {
     assert!(totals.contains("3 of 4 on in Codex"), "{stdout}");
     assert!(totals.contains("6 of 7 on in OpenCode"), "{stdout}");
     assert!(
-        stdout.contains("OpenCode sees 6 skills twice: through more than one folder."),
+        stdout.contains("OpenCode sees 5 skills twice: through more than one folder."),
         "{stdout}"
     );
 }
@@ -146,7 +146,7 @@ fn json_prints_the_core_inventory() {
         serde_json::json!([
             { "harness": "claude", "skills": 0 },
             { "harness": "codex", "skills": 0 },
-            { "harness": "opencode", "skills": 6 },
+            { "harness": "opencode", "skills": 5 },
         ])
     );
     assert_eq!(

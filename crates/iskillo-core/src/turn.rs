@@ -78,6 +78,15 @@ pub enum TurnError {
     NotSetHere { item: String, harness: Harness },
     #[error("only a project has its own settings to drop; everywhere is the Everywhere setting")]
     NotInAProject,
+    #[error(
+        "{harness} reads {item}'s folder name as a pattern for other skills too, so it can't be turned on or off on its own; rename the folder first"
+    )]
+    NameIsAPattern { item: String, harness: Harness },
+    #[error("that would also turn off {} in {harness}", .skills.join(", "))]
+    WouldAlsoTurnOff {
+        harness: Harness,
+        skills: Vec<String>,
+    },
 }
 
 fn sharing_words(sharing: Sharing) -> &'static str {
@@ -176,16 +185,38 @@ impl Iskillo {
         let Scope::Project(folder) = &scope else {
             let edited = match harness {
                 Harness::ClaudeCode => self.claude_code_switch(item, on)?,
-                Harness::OpenCode => self.opencode_switch(entry, on)?,
+                Harness::OpenCode => self.opencode_switch(item, entry, on)?,
                 Harness::Codex => self.codex_switch(item, on, None)?,
             };
-            return Ok(plan(
+            // The same setting can cover other Skills (two under one name or
+            // folder name): they're part of the change, so the plan says so.
+            let also: Vec<Step> = self
+                .reached(&inventory, harness, &edited)?
+                .into_iter()
+                .filter(|reached| reached.id != item.id)
+                .map(|reached| {
+                    let item = reached.name.clone();
+                    Step {
+                        harness,
+                        change: match change {
+                            Change::TurnOn { .. } => Change::TurnOn { item },
+                            _ => Change::TurnOff { item },
+                        },
+                        file: edited.file.clone(),
+                        sharing: None,
+                        project: None,
+                    }
+                })
+                .collect();
+            let mut plan = plan(
                 format!("Turn {turn} {} in {harness} everywhere.", item.name),
                 harness,
                 change,
                 None,
                 vec![edited],
-            ));
+            );
+            plan.steps.extend(also);
+            return Ok(plan);
         };
 
         let project = self.project_folder_of(folder);
@@ -216,7 +247,7 @@ impl Iskillo {
                 self.claude_code_project_switch(item, entry, &project, on, sharing)?
             }
             Harness::Codex => vec![self.codex_switch(item, on, Some(Sharing::JustMe))?],
-            Harness::OpenCode => vec![self.opencode_project_switch(entry, &project, on)?],
+            Harness::OpenCode => vec![self.opencode_project_switch(item, entry, &project, on)?],
         };
         let how = match sharing {
             Sharing::JustMe => "just for you",
@@ -282,7 +313,7 @@ impl Iskillo {
                 vec![edited]
             }
             Harness::OpenCode => {
-                let id = opencode_id(entry);
+                let id = opencode_switch_id(item, entry)?;
                 let mut files = Vec::new();
                 for path in opencode::project_settings_files(&project.path) {
                     let file = self.shown(path);
@@ -412,9 +443,14 @@ impl Iskillo {
 
     /// A permission rule in OpenCode's settings, for the Skill's id: the
     /// folder name OpenCode loads it from (its first path).
-    fn opencode_switch(&self, entry: &HarnessEntry, on: bool) -> Result<Edited, TurnError> {
+    fn opencode_switch(
+        &self,
+        item: &Item,
+        entry: &HarnessEntry,
+        on: bool,
+    ) -> Result<Edited, TurnError> {
         let (mut edited, others) = self.opencode_file()?;
-        opencode_rule_into(&mut edited, &others, entry, on)?;
+        opencode_rule_into(&mut edited, &others, item, entry, on)?;
         Ok(edited)
     }
 
@@ -435,6 +471,7 @@ impl Iskillo {
     /// files, read after the global ones and the Project's others.
     fn opencode_project_switch(
         &self,
+        item: &Item,
         entry: &HarnessEntry,
         project: &ShownPath,
         on: bool,
@@ -446,21 +483,21 @@ impl Iskillo {
                 .into_iter()
                 .filter(|other| *other != file.path),
         );
-        self.opencode_rule(file, &others, entry, on, Some(Sharing::SharedViaGit))
+        self.opencode_rule(file, &others, item, entry, on)
     }
 
     fn opencode_rule(
         &self,
         file: ShownPath,
         others: &[PathBuf],
+        item: &Item,
         entry: &HarnessEntry,
         on: bool,
-        sharing: Option<Sharing>,
     ) -> Result<Edited, TurnError> {
         // Rules in the other settings files count too: OpenCode reads them all.
         let rules = rules_in_files(&file, others)?;
-        let mut edited = Edited::open(file, Format::Jsonc, sharing)?;
-        opencode_rule_into(&mut edited, &rules, entry, on)?;
+        let mut edited = Edited::open(file, Format::Jsonc, Some(Sharing::SharedViaGit))?;
+        opencode_rule_into(&mut edited, &rules, item, entry, on)?;
         Ok(edited)
     }
 
@@ -487,18 +524,19 @@ impl Iskillo {
     /// Plans turning every Skill in `turns` (an Item and a Harness that sees
     /// it, by inventory id) off everywhere, as one change: each Harness's
     /// settings file is opened once and gets every one of its Skills, so the
-    /// whole change has one Activity entry and one Undo. Reads only.
+    /// whole change has one Activity entry and one Undo. Refused when it
+    /// would turn off any other Skill in `inventory` too. Reads only.
     pub(crate) fn plan_turn_off_all(
         &self,
+        inventory: &Inventory,
         turns: &[(String, Harness)],
         summary: String,
     ) -> Result<Plan, TurnError> {
-        let inventory = self.inventory(Scope::Global);
         let mut steps = Vec::new();
         let mut files: Vec<(Harness, Edited)> = Vec::new();
         let mut opencode_rules = Vec::new();
         for (skill, harness) in turns {
-            let (item, entry) = find(&inventory, skill, *harness)?;
+            let (item, entry) = find(inventory, skill, *harness)?;
             if entry.state == State::Off {
                 continue;
             }
@@ -522,7 +560,9 @@ impl Iskillo {
             match harness {
                 Harness::ClaudeCode => claude_code_switch_into(edited, item, false)?,
                 Harness::Codex => codex_switch_into(edited, item, false)?,
-                Harness::OpenCode => opencode_rule_into(edited, &opencode_rules, entry, false)?,
+                Harness::OpenCode => {
+                    opencode_rule_into(edited, &opencode_rules, item, entry, false)?
+                }
             }
             steps.push(Step {
                 harness: *harness,
@@ -533,6 +573,21 @@ impl Iskillo {
                 sharing: None,
                 project: None,
             });
+        }
+        for (harness, edited) in &files {
+            let listed = |item: &Item| turns.iter().any(|(id, h)| *id == item.id && h == harness);
+            let skills: Vec<String> = self
+                .reached(inventory, *harness, edited)?
+                .into_iter()
+                .filter(|item| !listed(item))
+                .map(|item| item.name.clone())
+                .collect();
+            if !skills.is_empty() {
+                return Err(TurnError::WouldAlsoTurnOff {
+                    harness: *harness,
+                    skills,
+                });
+            }
         }
         let files = files
             .into_iter()
@@ -550,6 +605,73 @@ impl Iskillo {
             files,
             undoes: None,
         })
+    }
+
+    /// Every Item in `inventory` (Everywhere) that `harness` would load
+    /// differently with `edited`, worked out as the inventory reads states.
+    fn reached<'a>(
+        &self,
+        inventory: &'a Inventory,
+        harness: Harness,
+        edited: &Edited,
+    ) -> Result<Vec<&'a Item>, TurnError> {
+        let unreadable = unreadable(&edited.file);
+        let claude = match harness {
+            Harness::ClaudeCode => skill_overrides(Some(&doc_value(edited)?)),
+            _ => Map::new(),
+        };
+        let codex = match harness {
+            Harness::Codex => codex::SkillRules::parse(&edited.doc.text()).map_err(&unreadable)?,
+            _ => codex::SkillRules::default(),
+        };
+        let opencode = match harness {
+            Harness::OpenCode => {
+                let (_, mut rules) = self.opencode_file()?;
+                let settings = opencode::parse(&edited.doc.text()).map_err(&unreadable)?;
+                rules.extend(opencode::rules_in(&settings));
+                rules
+            }
+            _ => Vec::new(),
+        };
+        Ok(inventory
+            .all_skills()
+            .filter(|item| {
+                let Some(entry) = item.entry(harness) else {
+                    return false;
+                };
+                let state = match harness {
+                    _ if entry.placement == Placement::ManagedElsewhere => entry.state,
+                    Harness::ClaudeCode => {
+                        let keys = claude_keys(item, entry);
+                        let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+                        state_of(override_in(&claude, &keys))
+                    }
+                    Harness::Codex => codex.state(&item.name, &item.folder.path),
+                    Harness::OpenCode => opencode::skill_state(&opencode, &opencode_id(entry)),
+                };
+                state != entry.state
+            })
+            .collect())
+    }
+
+    /// Whether `harness`'s Global switches can be read, and so whether the
+    /// states the inventory gives can be trusted.
+    pub(crate) fn switches_readable(&self, harness: Harness) -> Result<(), TurnError> {
+        match harness {
+            Harness::ClaudeCode => doc_value(&self.claude_code_file()?).map(drop),
+            Harness::Codex => {
+                let edited = Edited::open(self.codex_file(), Format::Toml, None)?;
+                codex::SkillRules::parse(&edited.doc.text())
+                    .map(drop)
+                    .map_err(unreadable(&edited.file))
+            }
+            Harness::OpenCode => {
+                let (edited, _) = self.opencode_file()?;
+                opencode::parse(&edited.doc.text())
+                    .map(drop)
+                    .map_err(unreadable(&edited.file))
+            }
+        }
     }
 }
 
@@ -599,11 +721,12 @@ fn rules_in_files(file: &ShownPath, others: &[PathBuf]) -> Result<Vec<opencode::
 fn opencode_rule_into(
     edited: &mut Edited,
     others: &[opencode::Rule],
+    item: &Item,
     entry: &HarnessEntry,
     on: bool,
 ) -> Result<(), TurnError> {
     let unreadable = unreadable(&edited.file);
-    let id = opencode_id(entry);
+    let id = opencode_switch_id(item, entry)?;
     let edits = opencode::turn_skill(&edited.doc, others, &id, on).map_err(&unreadable)?;
     edited.edits.extend(edits);
     Ok(())
@@ -798,6 +921,20 @@ fn opencode_id(entry: &HarnessEntry) -> String {
         .and_then(|seen| seen.path.file_name())
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+/// Like [`opencode_id`], for a rule about only this Skill. OpenCode reads `*`
+/// and `?` in a rule as wildcards and has no way to write them plainly, so a
+/// rule for a folder named that way would reach other Skills too.
+fn opencode_switch_id(item: &Item, entry: &HarnessEntry) -> Result<String, TurnError> {
+    let id = opencode_id(entry);
+    if id.contains(['*', '?']) {
+        return Err(TurnError::NameIsAPattern {
+            item: item.name.clone(),
+            harness: Harness::OpenCode,
+        });
+    }
+    Ok(id)
 }
 
 /// The parsed contents of a JSON settings file being edited.
