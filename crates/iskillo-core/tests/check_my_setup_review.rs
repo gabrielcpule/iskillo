@@ -584,7 +584,8 @@ fn it_says_what_was_and_wasnt_checked() {
         check["notChecked"],
         json!([
             "pluginsWithoutSkills",
-            "codexAndOpenCodePlugins",
+            "pluginHooksElsewhere",
+            "openCodePlugins",
             "mcpServers",
             "settingsHooks",
             "commandsAndAgents",

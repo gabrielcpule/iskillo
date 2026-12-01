@@ -89,7 +89,10 @@ impl InstallFailure {
             InstallError::SharingNotPossible { harness, sharing } => {
                 InstallFailure::SharingNotPossible { harness, sharing }
             }
-            InstallError::SharedThroughGit { file } => InstallFailure::SharedThroughGit { file },
+            InstallError::SharedThroughGit { file }
+            | InstallError::Write(WriteError::SharedThroughGit { file }) => {
+                InstallFailure::SharedThroughGit { file }
+            }
             other => InstallFailure::Other {
                 message: other.to_string(),
             },
@@ -128,4 +131,19 @@ pub fn install(
     iskillo
         .install(&copy, plan)
         .map_err(|e| InstallFailure::of(e, Some(plan)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_shared_through_git_since_planning_reaches_the_ui_as_shared_through_git() {
+        let file = "~/code/team-app/.claude/settings.local.json".to_owned();
+        let error = WriteError::SharedThroughGit { file: file.clone() };
+
+        let failure = InstallFailure::of(InstallError::Write(error), None);
+
+        assert_eq!(failure, InstallFailure::SharedThroughGit { file });
+    }
 }

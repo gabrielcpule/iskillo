@@ -224,7 +224,11 @@ impl Iskillo {
         if own_project.is_none() {
             rows.push(ScopeRow {
                 place: RowPlace::Everywhere,
-                cells: cells(&opened, item_id),
+                // Opened from a Project, `opened` has that Project's own states.
+                cells: match &scope {
+                    Scope::Global => cells(&opened, item_id),
+                    Scope::Project(_) => cells(&self.inventory(Scope::Global), item_id),
+                },
             });
         }
         for project in &projects {

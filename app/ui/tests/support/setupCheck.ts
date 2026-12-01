@@ -61,7 +61,7 @@ export const MISMATCH = {
 /** What Check my setup covers, as the core says it. */
 export const COVERAGE = {
   checked: ["skillsEverywhere", "pluginsWithSkills", "setup"],
-  notChecked: ["pluginsWithoutSkills", "codexAndOpenCodePlugins", "mcpServers", "settingsHooks", "commandsAndAgents", "projects"],
+  notChecked: ["pluginsWithoutSkills", "pluginHooksElsewhere", "openCodePlugins", "mcpServers", "settingsHooks", "commandsAndAgents", "projects"],
 };
 
 export const PARTLY = {

@@ -296,12 +296,13 @@ export const en = {
     coverage: (checked: string, notChecked: string) => `Checked: ${checked}. Not checked: ${notChecked}.`,
     covered: {
       skillsEverywhere: "skills loaded everywhere",
-      pluginsWithSkills: "Claude Code plugins that come with skills",
+      pluginsWithSkills: "Claude Code and Codex plugins that come with skills",
       setup: "switches, links and leftovers",
     },
     notCovered: {
       pluginsWithoutSkills: "plugins without skills",
-      codexAndOpenCodePlugins: "Codex and OpenCode plugins",
+      pluginHooksElsewhere: "hooks plugins set up outside hooks.json",
+      openCodePlugins: "OpenCode plugins",
       mcpServers: "MCP servers",
       settingsHooks: "hooks in settings",
       commandsAndAgents: "commands, agents and instruction files",

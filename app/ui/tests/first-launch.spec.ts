@@ -20,8 +20,8 @@ async function open(page: Page, options: FakeCoreOptions = {}) {
 /** Exactly what was and wasn't checked. */
 async function expectCoverage(where: Locator, count: string) {
   await expect(where).toContainText(count);
-  await expect(where).toContainText("Checked: skills loaded everywhere; Claude Code plugins that come with skills; switches, links and leftovers.");
-  await expect(where).toContainText("Not checked: plugins without skills; Codex and OpenCode plugins; MCP servers; hooks in settings; commands, agents and instruction files; projects.");
+  await expect(where).toContainText("Checked: skills loaded everywhere; Claude Code and Codex plugins that come with skills; switches, links and leftovers.");
+  await expect(where).toContainText("Not checked: plugins without skills; hooks plugins set up outside hooks.json; OpenCode plugins; MCP servers; hooks in settings; commands, agents and instruction files; projects.");
 }
 
 async function toMismatch(page: Page) {

@@ -17,7 +17,9 @@
 //! (what it adds isn't there yet; what it removes is exactly what was added);
 //! a folder it removes is moved aside and only deleted once everything else
 //! succeeded, so a failure puts it all back. The order keeps a Skill off
-//! wherever it's meant to be off, even if iskillo stops halfway: a change
+//! wherever it's meant to be off, even if iskillo stops halfway, and a Just-me
+//! value out of git: lines in git's exclude list are written first (and
+//! taken out last); then a change
 //! that adds folders writes the switches that turn off first, then the
 //! folders and links, then the rest (other switches and the lock); Undo
 //! removes the folders first, then puts the files back. A change that adds
@@ -246,9 +248,13 @@ fn in_order(plan: &Plan) -> Vec<Pending<'_>> {
                 step.file.path == write.file.path && matches!(step.change, Change::TurnOff { .. })
             })
     };
-    let (first, rest): (Vec<_>, Vec<_>) = plan.files.iter().partition(|write| turns_off(write));
-    first
+    // Before any value they hide; Undo has its own order for these.
+    let hides = |write: &FileWrite| plan.undoes.is_none() && write.format == Format::Lines;
+    let (lines, files): (Vec<_>, Vec<_>) = plan.files.iter().partition(|write| hides(write));
+    let (first, rest): (Vec<_>, Vec<_>) = files.into_iter().partition(|write| turns_off(write));
+    lines
         .into_iter()
+        .chain(first)
         .map(Pending::File)
         .chain(plan.folders.iter().map(Pending::Folder))
         .chain(rest.into_iter().map(Pending::File))
@@ -538,6 +544,9 @@ fn read_backup(path: &Path) -> Result<String, WriteError> {
         reason: "the backup is missing".to_owned(),
     })
 }
+
+#[cfg(test)]
+mod just_me_order;
 
 #[cfg(test)]
 mod tests {

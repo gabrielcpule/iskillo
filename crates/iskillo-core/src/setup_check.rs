@@ -61,7 +61,7 @@ pub enum Covered {
     /// Skills the Harnesses load everywhere, and folders in their Skills
     /// folders that something may load from.
     SkillsEverywhere,
-    /// Claude Code Plugins that come with Skills, whole.
+    /// Claude Code and Codex Plugins that come with Skills.
     PluginsWithSkills,
     /// The setup itself: switches that disagree, Skills seen twice, leftover
     /// folders, broken links and files that can't be read.
@@ -72,10 +72,13 @@ pub enum Covered {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NotCovered {
-    /// Claude Code Plugins without Skills.
+    /// Plugins without Skills.
     PluginsWithoutSkills,
-    /// Codex's and OpenCode's Plugins.
-    CodexAndOpenCodePlugins,
+    /// Hooks a Plugin sets up outside `hooks.json` and Claude Code's manifest:
+    /// in Codex's manifest, or in a file a manifest names.
+    PluginHooksElsewhere,
+    /// OpenCode's Plugins.
+    OpenCodePlugins,
     /// MCP Servers.
     McpServers,
     /// Hooks in the Harnesses' own settings.
@@ -92,9 +95,10 @@ const CHECKED: [Covered; 3] = [
     Covered::Setup,
 ];
 
-const NOT_CHECKED: [NotCovered; 6] = [
+const NOT_CHECKED: [NotCovered; 7] = [
     NotCovered::PluginsWithoutSkills,
-    NotCovered::CodexAndOpenCodePlugins,
+    NotCovered::PluginHooksElsewhere,
+    NotCovered::OpenCodePlugins,
     NotCovered::McpServers,
     NotCovered::SettingsHooks,
     NotCovered::CommandsAndAgents,

@@ -40,7 +40,7 @@ pub(crate) fn render(out: &mut dyn Write, check: &SetupCheck) -> io::Result<()> 
 fn covered(covered: Covered) -> &'static str {
     match covered {
         Covered::SkillsEverywhere => "skills loaded everywhere",
-        Covered::PluginsWithSkills => "Claude Code plugins that come with skills",
+        Covered::PluginsWithSkills => "Claude Code and Codex plugins that come with skills",
         Covered::Setup => "switches, links and leftovers",
     }
 }
@@ -48,7 +48,8 @@ fn covered(covered: Covered) -> &'static str {
 fn not_covered(not: NotCovered) -> &'static str {
     match not {
         NotCovered::PluginsWithoutSkills => "plugins without skills",
-        NotCovered::CodexAndOpenCodePlugins => "Codex and OpenCode plugins",
+        NotCovered::PluginHooksElsewhere => "hooks plugins set up outside hooks.json",
+        NotCovered::OpenCodePlugins => "OpenCode plugins",
         NotCovered::McpServers => "MCP servers",
         NotCovered::SettingsHooks => "hooks in settings",
         NotCovered::CommandsAndAgents => "commands, agents and instruction files",

@@ -703,7 +703,7 @@ export interface SetupFinding {
 /** Something Check my setup covers (worded by copy.check.covered). */
 export type Covered = "skillsEverywhere" | "pluginsWithSkills" | "setup";
 /** Something installed that it doesn't look into (worded by copy.check.notCovered). */
-export type NotCovered = "pluginsWithoutSkills" | "codexAndOpenCodePlugins" | "mcpServers" | "settingsHooks" | "commandsAndAgents" | "projects";
+export type NotCovered = "pluginsWithoutSkills" | "pluginHooksElsewhere" | "openCodePlugins" | "mcpServers" | "settingsHooks" | "commandsAndAgents" | "projects";
 
 export interface SetupCheck {
   /** Most severe first. */

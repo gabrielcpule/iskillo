@@ -8,7 +8,7 @@ use iskillo_core::plugins::PluginTurnError;
 use iskillo_core::stand_in::CannedSources;
 use iskillo_core::{
     ActivityEntry, Environment, Harness, HarnessChoice, InstallChoices, InstallError, Iskillo,
-    Plan, SafetyCheck, Sharing,
+    Plan, SafetyCheck, Sharing, WriteError,
 };
 use iskillo_testkit::github::FakeRepo;
 use iskillo_testkit::{FakeHome, is_link};
@@ -268,6 +268,27 @@ fn a_file_committed_after_the_install_was_planned_refuses_it_and_writes_nothing(
 }
 
 #[test]
+fn a_file_tracked_right_before_the_install_is_applied_refuses_it_and_leaves_no_trace() {
+    let (home, iskillo, check) = ready_to_install();
+    let dir = repo(&home);
+    home.write(&format!("{PROJECT}/{LOCAL}"), "{}\n");
+    let plan = iskillo
+        .plan_install(&check.copy, &choices(&dir, None))
+        .expect("plans");
+    git(&home, &dir, &["add", "-f", LOCAL]);
+    let before = snapshot(&home, iskillo.data_dir());
+
+    let refused = iskillo.apply(&plan.plan);
+
+    assert!(
+        matches!(refused, Err(WriteError::SharedThroughGit { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(snapshot(&home, iskillo.data_dir()), before);
+    assert!(iskillo.activity().unwrap().is_empty(), "nothing unfinished");
+}
+
+#[test]
 fn undoing_a_just_me_install_takes_out_the_exclude_line_and_everything_else_byte_for_byte() {
     let (home, iskillo, check) = ready_to_install();
     let dir = repo(&home);
@@ -367,6 +388,80 @@ fn a_just_me_plugin_switch_in_a_tracked_file_is_refused_and_shared_via_git_works
     let shared = plugin_off(&iskillo, &dir, Some(Sharing::SharedViaGit)).expect("plans");
     iskillo.apply(&shared).expect("applies");
     assert_eq!(status(&home, &dir), "?? .claude/settings.json\n");
+}
+
+#[test]
+fn a_file_tracked_right_before_a_plugin_switch_is_applied_refuses_it() {
+    let home = FakeHome::machine();
+    let dir = repo(&home);
+    home.write(&format!("{PROJECT}/{LOCAL}"), "{}\n");
+    let iskillo = open(&home);
+    let plan = plugin_off(&iskillo, &dir, None).expect("plans");
+    git(&home, &dir, &["add", "-f", LOCAL]);
+    let before = snapshot(&home, iskillo.data_dir());
+
+    let refused =
+        iskillo.apply_replanning(&plan, |iskillo: &Iskillo| plugin_off(iskillo, &dir, None));
+
+    assert!(
+        matches!(refused, Err(WriteError::SharedThroughGit { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(snapshot(&home, iskillo.data_dir()), before);
+}
+
+#[test]
+fn undo_never_puts_a_just_me_plugin_setting_back_into_a_file_tracked_since() {
+    let home = FakeHome::machine();
+    let dir = repo(&home);
+    let iskillo = open(&home);
+    iskillo
+        .apply(&plugin_off(&iskillo, &dir, None).expect("plans"))
+        .expect("applies");
+    let on = iskillo
+        .plan_turn_plugin(
+            PLUGIN,
+            Harness::ClaudeCode,
+            Scope::Project(dir.clone()),
+            true,
+        )
+        .expect("plans");
+    let on = iskillo.apply(&on).expect("applies");
+    git(&home, &dir, &["add", "-f", LOCAL]);
+
+    let refused = iskillo.undo(on.id);
+
+    assert!(
+        matches!(refused, Err(WriteError::SharedThroughGit { .. })),
+        "{refused:?}"
+    );
+    assert!(!read(&dir.join(LOCAL)).unwrap().contains(PLUGIN));
+}
+
+#[test]
+fn a_setup_fix_is_never_about_a_projects_just_me_file() {
+    let home = FakeHome::machine();
+    // The home is itself a repo that shares its settings, as dotfiles can be.
+    home.write(".claude/settings.local.json", "{}\n");
+    git(&home, home.path(), &["init", "-q"]);
+    git(
+        &home,
+        home.path(),
+        &["add", "-f", ".claude/settings.local.json"],
+    );
+    let iskillo = open(&home);
+    let check = iskillo.check_my_setup();
+    let fixable = check
+        .findings
+        .iter()
+        .find(|f| f.fix.is_some())
+        .expect("the machine has something to fix");
+
+    let plan = iskillo.plan_setup_fix(&fixable.id).expect("plans");
+
+    assert!(plan.steps.iter().all(|step| step.sharing.is_none()));
+    let entry = iskillo.apply(&plan).expect("applies");
+    iskillo.undo(entry.id).expect("undoes");
 }
 
 #[test]

@@ -86,8 +86,8 @@ fn says_what_was_and_wasnt_checked_and_why_a_fix_isnt_offered() {
 
     for expected in [
         "installed skills, plugins and folders checked whole, 1 checked in part. Read only; nothing changed.",
-        "Checked: skills loaded everywhere; Claude Code plugins that come with skills; switches, links and leftovers.",
-        "Not checked: plugins without skills; Codex and OpenCode plugins; MCP servers; hooks in settings; commands, agents and instruction files; projects.",
+        "Checked: skills loaded everywhere; Claude Code and Codex plugins that come with skills; switches, links and leftovers.",
+        "Not checked: plugins without skills; hooks plugins set up outside hooks.json; OpenCode plugins; MCP servers; hooks in settings; commands, agents and instruction files; projects.",
         "[Check this] meeting-notes couldn't be fully checked",
         "~/.claude/skills/meeting-notes/big.sh: too large, only its start was scanned",
         "No fix offered: it would also turn off chart-maker in OpenCode, which has the same switch",
