@@ -11,6 +11,7 @@ use super::{CheckError, SafetyReport};
 use crate::{SourceClient, SourceError};
 use flate2::read::GzDecoder;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
@@ -33,6 +34,10 @@ pub struct CheckedCopy {
     /// installs (its Skills, its Source) and whether it has high-risk
     /// Findings.
     report: SafetyReport,
+    /// The git tree hash of every folder in it, by path from its folder, from
+    /// before it was scanned. Install copies a folder only while it still has
+    /// this hash (ADR 0005).
+    hashes: BTreeMap<String, String>,
 }
 
 impl CheckedCopy {
@@ -52,12 +57,23 @@ impl CheckedCopy {
         &self.report
     }
 
-    pub(crate) fn new(fetched: Fetched, report: SafetyReport) -> CheckedCopy {
+    /// The git tree hash the folder at `path` (from the copy's folder, `""`
+    /// for itself) had when it was checked.
+    pub(crate) fn hash_of(&self, path: &str) -> Option<&str> {
+        self.hashes.get(path).map(String::as_str)
+    }
+
+    pub(crate) fn new(
+        fetched: Fetched,
+        hashes: BTreeMap<String, String>,
+        report: SafetyReport,
+    ) -> CheckedCopy {
         CheckedCopy {
             _dir: fetched.dir,
             root: fetched.root,
             commit: fetched.commit.sha,
             report,
+            hashes,
         }
     }
 }

@@ -465,6 +465,8 @@ export interface ActivityEntry {
   files: ActivityFile[];
   /** The folders and links it added (Install); absent when none. */
   folders?: FolderWrite[];
+  /** Set when iskillo stopped before finishing the change; absent otherwise. */
+  unfinished?: boolean;
   /** When it was undone, if it was (RFC 3339, UTC). */
   undoneAt: string | null;
 }

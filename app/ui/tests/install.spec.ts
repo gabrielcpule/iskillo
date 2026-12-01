@@ -203,6 +203,49 @@ test("a file that changed outside iskillo refuses the install, and the reason st
   await expect(dialog(page).getByRole("button", { name: "Install and turn on" })).toBeEnabled();
 });
 
+test("two skills with one name are told apart by their path, and each can be picked", async ({ page }) => {
+  const skills = ["a/twin/SKILL.md", "b/twin/SKILL.md"].map((path) => ({ name: "twin", description: null, path }));
+  await fakeInstall(page, { skills });
+  await page.goto(checkPath(CLEAN_LINK));
+  await bar(page).getByRole("button", { name: "Install and turn on" }).click();
+  await expect(dialog(page).getByRole("alert")).toContainText("Pick which skill to install.");
+  const which = dialog(page).getByRole("combobox", { name: "Which skill" });
+
+  await which.selectOption({ label: "twin (b/twin/SKILL.md)" });
+
+  await expect(outcome(page).first()).toBeVisible();
+  await expect(which).toHaveValue("b/twin/SKILL.md");
+  expect((await callsTo(page, "plan_install")).at(-1)!.args.choices).toMatchObject({ skill: "b/twin/SKILL.md" });
+});
+
+for (const { failure, words, checkAgain } of [
+  { failure: { kind: "nested-skills", skill: "bundle", nested: ["skills/hidden/SKILL.md"] }, words: "bundle's folder also holds other skills (skills/hidden/SKILL.md). Codex would load those even while bundle is off, so iskillo can't install it yet.", checkAgain: false },
+  { failure: { kind: "copy-changed" }, words: "The files changed since they were checked, so iskillo can't install them. Check the link again.", checkAgain: true },
+  { failure: { kind: "same-file-everywhere", harness: "claude", file: "~/.claude/settings.json" }, words: "This project's settings file is also the one used everywhere (~/.claude/settings.json), so Claude Code can't keep the skill to this project that way.", checkAgain: false },
+]) {
+  test(`${failure.kind} says why it can't be installed`, async ({ page }) => {
+    await fakeInstall(page, { planFailure: failure });
+    await page.goto(checkPath(CLEAN_LINK));
+    await bar(page).getByRole("button", { name: "Install and turn on" }).click();
+
+    await expect(dialog(page).getByRole("alert")).toContainText(words);
+    await expect(dialog(page).getByRole("button", { name: "Check again" })).toHaveCount(checkAgain ? 1 : 0);
+    await expect(dialog(page).getByRole("button", { name: "Install and turn on" })).toBeDisabled();
+  });
+}
+
+test("an install that didn't finish says so in Activity and can be undone", async ({ page }) => {
+  const step = { harness: null, change: { kind: "addToLibrary", item: "habit-tracker" }, file: { path: "/home/you/.agents/skills/habit-tracker", shown: "~/.agents/skills/habit-tracker" }, sharing: null };
+  await fakeInstall(page, { activity: [{ id: 1, at: "2026-11-25T12:00:00Z", summary: "", steps: [step], files: [], folders: [], unfinished: true, undoneAt: null, itemId: "x" }] });
+  await page.goto("/#/activity");
+
+  const row = page.locator(".activity-entry");
+  await expect(row).toContainText("Started installing habit-tracker, but iskillo stopped before it finished. Undo puts everything back.");
+  await row.getByRole("button", { name: /Undo/ }).click();
+
+  await expect(row).toContainText("Undone at");
+});
+
 test("a check that is no longer kept asks to check again", async ({ page }) => {
   await fakeInstall(page, { planFailure: { kind: "unknown-check" } });
   await page.goto(checkPath(CLEAN_LINK));

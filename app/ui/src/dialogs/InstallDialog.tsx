@@ -27,6 +27,12 @@ export function installFailureWords(failure: InstallFailure): string {
       return f.noSkill;
     case "choose-a-skill":
       return f.chooseSkill;
+    case "nested-skills":
+      return f.nestedSkills(failure.skill, failure.nested);
+    case "copy-changed":
+      return f.copyChanged;
+    case "same-file-everywhere":
+      return f.sameFileEverywhere(copy.harness[failure.harness], failure.file);
     case "nothing-picked":
       return f.nothingPicked;
     case "sharing-not-possible":
@@ -143,7 +149,7 @@ export function InstallDialog({
   const project = projects.find((p) => p.folder.path === choices.project) ?? null;
   const projectName = project?.name ?? null;
   const skills = report.inventory.skills;
-  const name = plan?.skill ?? choices.skill ?? skills[0]?.name ?? report.source.repository;
+  const name = plan?.skill ?? skills.find((s) => s.path === choices.skill)?.name ?? (skills[0]?.name || report.source.repository);
   const ready = plan !== null && failure === null && !planning;
   const turnedOn = plan?.choices.turnOn ?? choices.turnOn;
 
@@ -214,8 +220,8 @@ export function InstallDialog({
                   {copy.install.failure.chooseSkill}
                 </option>
                 {skills.map((s) => (
-                  <option key={s.path} value={s.name}>
-                    {s.name}
+                  <option key={s.path} value={s.path}>
+                    {skills.some((other) => other !== s && other.name === s.name) ? copy.install.skillAt(s.name, s.path) : s.name}
                   </option>
                 ))}
               </select>
@@ -292,7 +298,7 @@ export function InstallDialog({
             {failure ? (
               <div className="install-problem" role="alert">
                 <p>{installFailureWords(failure)}</p>
-                {failure.kind === "unknown-check" && (
+                {(failure.kind === "unknown-check" || failure.kind === "copy-changed") && (
                   <button type="button" className="btn btn-sm" onClick={onCheckAgain}>
                     {copy.install.failure.checkAgain}
                   </button>

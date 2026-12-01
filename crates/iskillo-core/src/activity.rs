@@ -39,6 +39,10 @@ pub struct ActivityEntry {
     /// The folders and links it added or removed (Install).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub folders: Vec<FolderWrite>,
+    /// Set while the change is being made, so one that iskillo didn't live to
+    /// finish shows in Activity and can be undone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unfinished: bool,
     /// When the change was undone, if it was.
     pub undone_at: Option<String>,
 }
@@ -113,6 +117,11 @@ impl ActivityLog {
 
     pub(crate) fn push(&mut self, entry: ActivityEntry) {
         self.entries.push(entry);
+    }
+
+    /// Takes entry `id` out again (a change that failed and was put back).
+    pub(crate) fn remove(&mut self, id: u64) {
+        self.entries.retain(|entry| entry.id != id);
     }
 
     /// Marks entry `id` undone at `at`, returning it.

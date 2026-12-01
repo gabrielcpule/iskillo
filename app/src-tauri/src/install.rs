@@ -35,6 +35,12 @@ pub enum InstallFailure {
     NoSkill,
     /// What was checked has several Skills; pick one.
     ChooseASkill { skills: Vec<String> },
+    /// Its folder holds other Skills, which Codex would load by themselves.
+    NestedSkills { skill: String, nested: Vec<String> },
+    /// The checked files changed since the check: check the link again.
+    CopyChanged,
+    /// The Project's settings file is the one used everywhere.
+    SameFileEverywhere { harness: Harness, file: String },
     /// At least one AI tool has to be picked.
     NothingPicked,
     /// That AI tool can't save a project setting that way.
@@ -73,6 +79,13 @@ impl InstallFailure {
             InstallError::NoSkill => InstallFailure::NoSkill,
             InstallError::ChooseASkill { skills } => InstallFailure::ChooseASkill { skills },
             InstallError::NothingPicked => InstallFailure::NothingPicked,
+            InstallError::NestedSkills { skill, nested } => {
+                InstallFailure::NestedSkills { skill, nested }
+            }
+            InstallError::CopyChanged => InstallFailure::CopyChanged,
+            InstallError::SameFileEverywhere { harness, file } => {
+                InstallFailure::SameFileEverywhere { harness, file }
+            }
             InstallError::SharingNotPossible { harness, sharing } => {
                 InstallFailure::SharingNotPossible { harness, sharing }
             }

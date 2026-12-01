@@ -26,8 +26,7 @@ pub struct Plan {
     /// Exactly what apply writes: each file's text as it was read when
     /// planning, and the text it will have afterwards.
     pub files: Vec<FileWrite>,
-    /// The folders and links it adds or removes (Install, and its Undo),
-    /// done before the file writes.
+    /// The folders and links it adds or removes (Install, and its Undo).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub folders: Vec<FolderWrite>,
     /// For a plan that undoes an Activity entry, that entry's id. Applying it

@@ -270,6 +270,7 @@ export const en = {
       `${tool ? `${tool}'s settings` : file} changed outside iskillo, so nothing was written. Here's the current state. Try again if you still want the change.`,
     undoFailed: (reason: string) => `Couldn't undo that. ${reason}`,
     installed: (item: string, project: string | null) => `Installed ${item}${project ? ` for ${project}` : ""}.`,
+    installUnfinished: (item: string) => `Started installing ${item}, but iskillo stopped before it finished. Undo puts everything back.`,
     installUndone: (item: string) => `Undone: ${item} is uninstalled, and every file is as it was.`,
     // A Just-me change, but the project's settings.local.json is committed to git, so it would reach the team.
     sharedThroughGit: "This project's settings.local.json is shared through git, so it can't hold a Just-me setting.",
@@ -549,6 +550,7 @@ export const en = {
     everywhere: "Everywhere",
     onlyInOneProject: "Only in one project",
     whichSkill: "Which skill",
+    skillAt: (name: string, path: string) => `${name} (${path})`,
     whichTools: "Which AI tools get it",
     justMe: "Just me",
     sharedViaGit: "Shared via git",
@@ -607,6 +609,11 @@ export const en = {
       pluginNotYet: (plugin: string) => `${plugin} is a plugin. Installing plugins comes in a later version; for now you can only install skills.`,
       noSkill: "There's no skill in what was checked, so there's nothing to install here yet.",
       chooseSkill: "Pick which skill to install.",
+      nestedSkills: (skill: string, nested: string[]) =>
+        `${skill}'s folder also holds other skills (${nested.join(", ")}). Codex would load those even while ${skill} is off, so iskillo can't install it yet.`,
+      copyChanged: "The files changed since they were checked, so iskillo can't install them. Check the link again.",
+      sameFileEverywhere: (tool: string, file: string) =>
+        `This project's settings file is also the one used everywhere (${file}), so ${tool} can't keep the skill to this project that way.`,
       nothingPicked: "Pick at least one AI tool.",
       sharingNotPossible: (tool: string) => `${tool} can't save a project setting that way.`,
       sharedThroughGit: "This project's settings.local.json is shared through git, so it can't hold a Just-me setting. Nothing was installed.",
