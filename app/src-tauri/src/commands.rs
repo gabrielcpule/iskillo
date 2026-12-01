@@ -264,6 +264,7 @@ impl TurnFailure {
                 harness: plan.harness_of(&file),
                 file,
             },
+            WriteError::SharedThroughGit { file } => TurnFailure::SharedThroughGit { file },
             other => TurnFailure::Other {
                 message: other.to_string(),
             },
@@ -798,17 +799,7 @@ mod tests {
             &["add", "."],
             &["commit", "-q", "-m", "first"],
         ] {
-            let status = std::process::Command::new("git")
-                .args(["-c", "user.name=Sam", "-c", "user.email=sam@example.com"])
-                .args(args)
-                .current_dir(&dir)
-                .env("HOME", home.path())
-                .env("USERPROFILE", home.path())
-                .env("XDG_CONFIG_HOME", home.join(".config"))
-                .env("GIT_CONFIG_NOSYSTEM", "1")
-                .env_remove("GIT_CONFIG_GLOBAL")
-                .status()
-                .expect("git runs");
+            let status = home.git(&dir, args).status().expect("git runs");
             assert!(status.success(), "git {args:?}");
         }
         let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
@@ -845,6 +836,23 @@ mod tests {
         )
         .expect("saves shared via git");
         assert_eq!(entry.steps[0].sharing, Some(Sharing::SharedViaGit));
+    }
+
+    #[test]
+    fn a_file_shared_through_git_since_planning_reaches_the_ui_as_shared_through_git() {
+        let home = FakeHome::machine();
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+        let plan = iskillo
+            .plan_turn("csv-wrangler", Harness::ClaudeCode, Scope::Global, false)
+            .expect("plans");
+        let file = "~/code/team-app/.claude/settings.local.json".to_owned();
+
+        let failure = TurnFailure::of(&plan, WriteError::SharedThroughGit { file: file.clone() });
+
+        assert_eq!(
+            serde_json::to_value(failure).unwrap(),
+            json!({ "kind": "shared-through-git", "file": file })
+        );
     }
 
     #[test]

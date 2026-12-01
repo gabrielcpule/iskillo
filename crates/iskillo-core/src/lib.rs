@@ -205,9 +205,13 @@ impl Iskillo {
     /// Plans undoing Activity entry `id` and only that change: its files go
     /// back to their exact bytes from before it, or, when later changes
     /// touched the same file, only its own keys are put back and the later
-    /// changes stay. Refuses when one of its keys changed since. Reads only.
+    /// changes stay. Refuses when one of its keys changed since, or when it
+    /// would put a Just-me setting in a file shared through git by now. Reads
+    /// only.
     pub fn plan_undo(&self, id: u64) -> Result<Plan, WriteError> {
-        writes::plan_undo(&self.environment.data_dir, id)
+        let mut plan = writes::plan_undo(&self.environment.data_dir, id)?;
+        self.keep_undo_out_of_git(&mut plan)?;
+        Ok(plan)
     }
 
     /// Plans and applies undoing Activity entry `id`. Returns the entry,

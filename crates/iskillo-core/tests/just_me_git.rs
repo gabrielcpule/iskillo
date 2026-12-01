@@ -10,11 +10,10 @@
 
 use iskillo_core::inventory::Scope;
 use iskillo_core::mcp::McpTurnError;
-use iskillo_core::{Environment, Harness, Iskillo, Plan, Platform, Sharing, TurnError};
-use iskillo_testkit::FakeHome;
+use iskillo_core::{Environment, Harness, Iskillo, Plan, Platform, Sharing, TurnError, WriteError};
+use iskillo_testkit::{FakeHome, GIT_SYSTEM_CONFIG, LinkTarget};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 const PROJECT: &str = "code/team-app";
 const LOCAL: &str = ".claude/settings.local.json";
@@ -25,22 +24,8 @@ fn open(home: &FakeHome) -> Iskillo {
     Iskillo::new(Environment::stand_in(home.path())).expect("opens")
 }
 
-/// Runs `git` in `dir` with only the fake home's config.
 fn git(home: &FakeHome, dir: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
-        .args(["-c", "user.name=Sam", "-c", "user.email=sam@example.com"])
-        .args(["-c", "init.defaultBranch=main", "-c", "core.autocrlf=false"])
-        .args(args)
-        .current_dir(dir)
-        .env("HOME", home.path())
-        .env("USERPROFILE", home.path())
-        .env("XDG_CONFIG_HOME", home.join(".config"))
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env_remove("GIT_CONFIG_GLOBAL")
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .output()
-        .expect("git runs");
+    let output = home.git(dir, args).output().expect("git runs");
     assert!(
         output.status.success(),
         "git {args:?} failed: {}",
@@ -170,16 +155,35 @@ fn a_file_info_exclude_already_ignores_gets_no_second_line() {
     assert_eq!(read(&exclude).as_deref(), Some("settings.local.json\n"));
 }
 
+/// Plans a Just-me change and checks it adds `line` to `exclude`, and that
+/// git then doesn't offer the file in `dir`.
+fn assert_exclude_edit(home: &FakeHome, folder: &Path, dir: &Path, line: &str) {
+    let iskillo = open(home);
+    let plan = turn_off(&iskillo, folder).expect("plans");
+    let write = plan
+        .files
+        .iter()
+        .find(|f| f.file.path == exclude_of(dir))
+        .unwrap_or_else(|| panic!("no exclude edit in {:?}", plan.files));
+    assert!(write.after.as_ref().unwrap().lines().any(|l| l == line));
+    iskillo.apply(&plan).expect("applies");
+    let status = untracked(home, dir);
+    assert!(!status.contains("settings.local.json"), "{status}");
+}
+
+// Global and system excludes files don't count as ignoring it: which one git
+// uses depends on config iskillo doesn't all read, a spare line in the repo's
+// own exclude list is harmless, and a leak isn't.
 #[test]
-fn the_users_default_global_excludes_file_counts() {
+fn a_file_only_the_users_default_excludes_file_ignores_still_gets_the_line() {
     let home = FakeHome::machine();
     let dir = repo(&home, PROJECT);
     home.write(".config/git/ignore", "**/.claude/settings.local.json\n");
-    assert_no_exclude_edit(&home, &open(&home), &dir);
+    assert_exclude_edit(&home, &dir, &dir, LINE);
 }
 
 #[test]
-fn core_excludes_file_in_the_users_gitconfig_counts() {
+fn a_file_only_core_excludes_file_ignores_still_gets_the_line() {
     let home = FakeHome::machine();
     let dir = repo(&home, PROJECT);
     home.write(
@@ -187,23 +191,391 @@ fn core_excludes_file_in_the_users_gitconfig_counts() {
         "[core]\n\texcludesFile = ~/.gitignore_global\n",
     );
     home.write(".gitignore_global", "settings.local.json\n");
-    assert_no_exclude_edit(&home, &open(&home), &dir);
+    assert_exclude_edit(&home, &dir, &dir, LINE);
 }
 
 #[test]
-fn the_global_excludes_file_under_xdg_config_home_counts() {
+fn an_excludes_file_replaced_in_the_worktrees_own_config_leaks_nothing() {
     let home = FakeHome::machine();
     let dir = repo(&home, PROJECT);
-    home.write("xdg/git/ignore", "settings.local.json\n");
-    let iskillo = Iskillo::new(Environment {
-        xdg_config_home: Some(home.join("xdg")),
-        ..Environment::stand_in(home.path())
-    })
-    .expect("opens");
+    home.write(".config/git/ignore", "settings.local.json\n");
+    git(
+        &home,
+        &dir,
+        &["config", "extensions.worktreeConfig", "true"],
+    );
+    git(
+        &home,
+        &dir,
+        &["config", "--worktree", "core.excludesFile", "~/.none"],
+    );
+    assert_exclude_edit(&home, &dir, &dir, LINE);
+}
+
+#[test]
+fn an_excludes_file_replaced_in_the_system_config_leaks_nothing() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    home.write(".config/git/ignore", "settings.local.json\n");
+    // Stands in for /etc/gitconfig: `git` below is pointed at this file.
+    home.write(GIT_SYSTEM_CONFIG, "[core]\n\texcludesFile = ~/.none\n");
+    assert_exclude_edit(&home, &dir, &dir, LINE);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_gitignore_thats_a_link_doesnt_count_since_git_doesnt_follow_it() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    home.write("shared.gitignore", "settings.local.json\n");
+    std::os::unix::fs::symlink(home.join("shared.gitignore"), dir.join(".gitignore")).unwrap();
+    assert_exclude_edit(&home, &dir, &dir, LINE);
+}
+
+#[test]
+fn an_empty_git_folder_inside_a_repo_isnt_a_repo_of_its_own() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    let inner = dir.join("inner");
+    fs::create_dir_all(inner.join(".git")).unwrap();
+    home.write(&format!("{PROJECT}/inner/README.md"), "# inner\n");
+    assert_exclude_edit(&home, &inner, &dir, "/inner/.claude/settings.local.json");
+}
+
+#[test]
+fn a_git_folder_with_a_broken_head_isnt_a_repo_of_its_own() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    let inner = dir.join("inner");
+    for folder in ["objects", "refs"] {
+        fs::create_dir_all(inner.join(".git").join(folder)).unwrap();
+    }
+    home.write(&format!("{PROJECT}/inner/.git/HEAD"), "nonsense\n");
+    assert_exclude_edit(&home, &inner, &dir, "/inner/.claude/settings.local.json");
+}
+
+#[test]
+fn a_file_tracked_in_a_folder_the_sparse_index_collapses_is_refused() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    home.write(&format!("{PROJECT}/{LOCAL}"), "{}\n");
+    home.write(&format!("{PROJECT}/src/main.txt"), "x\n");
+    git(&home, &dir, &["add", "."]);
+    git(&home, &dir, &["commit", "-q", "-m", "share settings"]);
+    git(
+        &home,
+        &dir,
+        &["sparse-checkout", "set", "--cone", "--sparse-index", "src"],
+    );
+    assert!(!dir.join(LOCAL).exists(), "outside the checkout");
+    let iskillo = open(&home);
+
+    let refused = turn_off(&iskillo, &dir).expect_err("refused");
+
+    assert!(
+        matches!(refused, TurnError::SharedThroughGit { .. }),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn a_file_in_a_merge_conflict_is_tracked() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    for (branch, text) in [("theirs", "{ \"a\": 1 }\n"), ("ours", "{ \"a\": 2 }\n")] {
+        git(&home, &dir, &["checkout", "-q", "-b", branch, "main"]);
+        home.write(&format!("{PROJECT}/{LOCAL}"), text);
+        git(&home, &dir, &["add", LOCAL]);
+        git(&home, &dir, &["commit", "-q", "-m", branch]);
+    }
+    let merged = home.git(&dir, &["merge", "-q", "theirs"]).output().unwrap();
+    assert!(!merged.status.success(), "the merge conflicts");
+    home.write(&format!("{PROJECT}/{LOCAL}"), "{}\n");
+    let iskillo = open(&home);
+
+    let refused = turn_off(&iskillo, &dir).expect_err("refused");
+
+    assert!(
+        matches!(refused, TurnError::SharedThroughGit { .. }),
+        "{refused:?}"
+    );
+}
+
+// --- Where the bytes land: links lead into another repo. --------------------
+
+const OTHER: &str = "code/dotfiles";
+
+#[test]
+fn a_claude_folder_linked_into_another_repo_is_kept_out_of_that_repo() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    let other = repo(&home, OTHER);
+    fs::create_dir_all(other.join("claude")).unwrap();
+    home.link_dir(
+        &format!("{PROJECT}/.claude"),
+        LinkTarget::InHome("code/dotfiles/claude"),
+    );
+    let iskillo = open(&home);
+    let before = read(&exclude_of(&other));
 
     let plan = turn_off(&iskillo, &dir).expect("plans");
+    let entry = iskillo.apply(&plan).expect("applies");
 
-    assert_eq!(plan.files.len(), 1, "only the Just-me file");
+    assert!(other.join("claude/settings.local.json").is_file());
+    let status = untracked(&home, &other);
+    assert!(!status.contains("settings.local.json"), "{status}");
+    iskillo.undo(entry.id).expect("undoes");
+    assert_eq!(read(&exclude_of(&other)), before);
+    assert!(!other.join("claude/settings.local.json").exists());
+}
+
+#[test]
+fn a_claude_folder_linked_to_where_another_repo_tracks_the_file_is_refused() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    let other = repo(&home, OTHER);
+    home.write("code/dotfiles/claude/settings.local.json", "{}\n");
+    git(&home, &other, &["add", "."]);
+    home.link_dir(
+        &format!("{PROJECT}/.claude"),
+        LinkTarget::InHome("code/dotfiles/claude"),
+    );
+    let iskillo = open(&home);
+
+    let refused = turn_off(&iskillo, &dir).expect_err("refused");
+
+    assert!(
+        matches!(refused, TurnError::SharedThroughGit { .. }),
+        "{refused:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_local_file_linked_into_another_repo_is_kept_out_of_that_repo() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    let other = repo(&home, OTHER);
+    let target = home.write("code/dotfiles/local.json", "{}\n");
+    fs::create_dir_all(dir.join(".claude")).unwrap();
+    std::os::unix::fs::symlink(&target, dir.join(LOCAL)).unwrap();
+    let iskillo = open(&home);
+
+    let plan = turn_off(&iskillo, &dir).expect("plans");
+    iskillo.apply(&plan).expect("applies");
+
+    assert!(read(&target).unwrap().contains(SKILL));
+    let status = untracked(&home, &other);
+    assert!(!status.contains("local.json"), "{status}");
+}
+
+// --- Between planning and writing, and at Undo. -----------------------------
+
+/// Makes git track the Just-me file, whatever ignores it.
+fn track(home: &FakeHome, dir: &Path) {
+    home.write(&format!("{PROJECT}/{LOCAL}"), "{}\n");
+    git(home, dir, &["add", "-f", LOCAL]);
+}
+
+#[test]
+fn a_file_tracked_between_planning_and_applying_is_refused() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    home.write(&format!("{PROJECT}/{LOCAL}"), "{}\n");
+    let exclude_before = read(&exclude_of(&dir));
+    let iskillo = open(&home);
+    let plan = turn_off(&iskillo, &dir).expect("plans");
+    track(&home, &dir);
+
+    let refused = iskillo.apply(&plan).expect_err("refused");
+
+    assert!(
+        matches!(&refused, WriteError::SharedThroughGit { file } if file.ends_with("settings.local.json")),
+        "{refused:?}"
+    );
+    assert_eq!(read(&dir.join(LOCAL)).as_deref(), Some("{}\n"));
+    assert_eq!(read(&exclude_of(&dir)), exclude_before);
+    assert!(iskillo.activity().unwrap().is_empty());
+}
+
+#[test]
+fn a_file_no_longer_ignored_when_applying_is_refused() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    fs::write(dir.join(".gitignore"), ".claude/\n").unwrap();
+    let iskillo = open(&home);
+    let plan = turn_off(&iskillo, &dir).expect("plans");
+    fs::write(dir.join(".gitignore"), "").unwrap();
+
+    let refused = iskillo.apply(&plan).expect_err("refused");
+
+    assert!(
+        matches!(refused, WriteError::ChangedSincePlanned { .. }),
+        "{refused:?}"
+    );
+    assert!(!dir.join(LOCAL).exists());
+}
+
+#[test]
+fn undo_removes_the_just_me_setting_before_the_line_that_hides_it() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    let iskillo = open(&home);
+    let plan = turn_off(&iskillo, &dir).expect("plans");
+    let order =
+        |plan: &Plan| -> Vec<PathBuf> { plan.files.iter().map(|f| f.file.path.clone()).collect() };
+    assert_eq!(order(&plan), [exclude_of(&dir), dir.join(LOCAL)]);
+    let entry = iskillo.apply(&plan).expect("applies");
+
+    let undo = iskillo.plan_undo(entry.id).expect("plans");
+
+    assert_eq!(order(&undo), [dir.join(LOCAL), exclude_of(&dir)]);
+}
+
+fn turn_on(iskillo: &Iskillo, dir: &Path) -> Plan {
+    iskillo
+        .plan_turn(
+            SKILL,
+            Harness::ClaudeCode,
+            Scope::Project(dir.to_path_buf()),
+            true,
+        )
+        .expect("plans")
+}
+
+#[test]
+fn undo_never_puts_a_just_me_setting_back_into_a_file_tracked_since() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    let iskillo = open(&home);
+    let off = turn_off(&iskillo, &dir).expect("plans");
+    iskillo.apply(&off).expect("applies");
+    let on = iskillo.apply(&turn_on(&iskillo, &dir)).expect("applies");
+    let local = read(&dir.join(LOCAL));
+    git(&home, &dir, &["add", "-f", LOCAL]);
+
+    let refused = iskillo.undo(on.id).expect_err("refused");
+
+    assert!(
+        matches!(refused, WriteError::SharedThroughGit { .. }),
+        "{refused:?}"
+    );
+    assert_eq!(read(&dir.join(LOCAL)), local);
+    assert_eq!(iskillo.activity().unwrap()[0].undone_at, None);
+}
+
+#[test]
+fn undo_still_takes_a_just_me_setting_out_of_a_file_tracked_since() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    let iskillo = open(&home);
+    let off = iskillo
+        .apply(&turn_off(&iskillo, &dir).expect("plans"))
+        .expect("applies");
+    git(&home, &dir, &["add", "-f", LOCAL]);
+
+    iskillo.undo(off.id).expect("undoes");
+
+    assert!(!read(&dir.join(LOCAL)).unwrap_or_default().contains(SKILL));
+}
+
+#[test]
+fn undoing_use_everywhere_is_refused_once_the_file_is_tracked() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    let iskillo = open(&home);
+    let off = turn_off(&iskillo, &dir).expect("plans");
+    iskillo.apply(&off).expect("applies");
+    let everywhere = iskillo
+        .plan_use_everywhere(SKILL, Harness::ClaudeCode, Scope::Project(dir.clone()))
+        .expect("plans");
+    let entry = iskillo.apply(&everywhere).expect("applies");
+    git(&home, &dir, &["add", "-f", LOCAL]);
+
+    let refused = iskillo.undo(entry.id).expect_err("refused");
+
+    assert!(
+        matches!(refused, WriteError::SharedThroughGit { .. }),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn undo_that_puts_a_just_me_setting_back_adds_the_line_if_git_would_offer_it_by_now() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    fs::write(dir.join(".gitignore"), ".claude/\n").unwrap();
+    let iskillo = open(&home);
+    let off = turn_off(&iskillo, &dir).expect("plans");
+    iskillo.apply(&off).expect("applies");
+    let on = iskillo.apply(&turn_on(&iskillo, &dir)).expect("applies");
+    fs::write(dir.join(".gitignore"), "").unwrap();
+
+    iskillo.undo(on.id).expect("undoes");
+
+    assert!(read(&dir.join(LOCAL)).unwrap().contains(SKILL));
+    let status = untracked(&home, &dir);
+    assert!(!status.contains("settings.local.json"), "{status}");
+}
+
+#[test]
+fn undo_that_puts_a_just_me_setting_back_keeps_the_line_its_change_added() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    let before = "{ \"skillOverrides\": { \"csv-wrangler\": \"off\" } }\n";
+    home.write(&format!("{PROJECT}/{LOCAL}"), before);
+    let iskillo = open(&home);
+    let on = iskillo.apply(&turn_on(&iskillo, &dir)).expect("applies");
+
+    iskillo.undo(on.id).expect("undoes");
+
+    assert_eq!(read(&dir.join(LOCAL)).as_deref(), Some(before));
+    let status = untracked(&home, &dir);
+    assert!(!status.contains("settings.local.json"), "{status}");
+}
+
+#[test]
+fn use_everywhere_still_works_in_a_tracked_file() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    home.write(
+        &format!("{PROJECT}/{LOCAL}"),
+        "{ \"skillOverrides\": { \"csv-wrangler\": \"off\" } }\n",
+    );
+    git(&home, &dir, &["add", LOCAL]);
+    let iskillo = open(&home);
+
+    let plan = iskillo
+        .plan_use_everywhere(SKILL, Harness::ClaudeCode, Scope::Project(dir.clone()))
+        .expect("plans");
+
+    iskillo.apply(&plan).expect("applies");
+    assert!(!read(&dir.join(LOCAL)).unwrap().contains(SKILL));
+}
+
+#[test]
+fn shared_via_git_still_clears_the_local_value_in_a_tracked_file() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    home.write(
+        &format!("{PROJECT}/{LOCAL}"),
+        "{ \"skillOverrides\": { \"csv-wrangler\": \"off\" } }\n",
+    );
+    git(&home, &dir, &["add", LOCAL]);
+    let iskillo = open(&home);
+
+    let plan = iskillo
+        .plan_turn_as(
+            SKILL,
+            Harness::ClaudeCode,
+            Scope::Project(dir.clone()),
+            true,
+            Sharing::SharedViaGit,
+        )
+        .expect("plans");
+
+    iskillo.apply(&plan).expect("applies");
+    assert!(!read(&dir.join(LOCAL)).unwrap().contains(SKILL));
 }
 
 #[test]

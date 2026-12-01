@@ -190,18 +190,7 @@ mod tests {
         );
         home.write("code/team-app/.claude/settings.local.json", "{}\n");
         for args in [&["init", "-q"][..], &["add", "-f", "."]] {
-            let status = std::process::Command::new("git")
-                .args(args)
-                .current_dir(&dir)
-                .env("HOME", home.path())
-                .env("USERPROFILE", home.path())
-                .env("XDG_CONFIG_HOME", home.join(".config"))
-                .env("GIT_CONFIG_NOSYSTEM", "1")
-                .env_remove("GIT_CONFIG_GLOBAL")
-                .env_remove("GIT_DIR")
-                .env_remove("GIT_WORK_TREE")
-                .status()
-                .expect("git runs");
+            let status = home.git(&dir, args).status().expect("git runs");
             assert!(status.success(), "git {args:?}");
         }
         let iskillo = open(&home);
