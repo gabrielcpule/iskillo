@@ -13,6 +13,7 @@ pub mod explain;
 pub mod install;
 pub mod mcp;
 pub mod plugins;
+pub mod setup;
 pub mod updates;
 pub mod watch;
 
@@ -78,6 +79,10 @@ pub fn run() {
             commands::install,
             plugins::list_plugins,
             plugins::set_plugin_state,
+            setup::check_setup,
+            setup::fix_setup_finding,
+            setup::first_launch,
+            setup::close_walkthrough,
         ])
         .build(tauri::generate_context!())
         .expect("iskillo couldn't start its window");

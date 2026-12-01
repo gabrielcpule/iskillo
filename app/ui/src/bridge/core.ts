@@ -4,7 +4,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { HarnessId } from "../harness";
-import type { CheckFailure, CheckResult, FileContents, ReadFailure } from "./safety";
+import type { CheckFailure, CheckResult, FileContents, ReadFailure, Severity } from "./safety";
 import type { ExplainFailure, Explanation } from "./safety";
 import type { FolderWrite, InstallChoices, InstallFailure, InstallPlan } from "./install";
 
@@ -635,6 +635,88 @@ export async function setPluginState(pluginId: string, harness: HarnessId, on: b
   } catch (error) {
     throw asFailure<TurnFailure>(error);
   }
+}
+
+// --- Check my setup and first launch (app/src-tauri/src/setup.rs) ------------
+
+/** Whose skills folder something is in: the shared library, or an AI tool's own. */
+export type SkillsPlace = "library" | { harness: HarnessId };
+
+/** What a finding is about, with what the UI needs to word it (see findingWords.ts). */
+export type SetupFindingKind =
+  | { kind: "mismatch"; offIn: HarnessId[]; onIn: HarnessId[]; skills: string[] }
+  | { kind: "seenTwice"; harness: HarnessId; skills: string[] }
+  | { kind: "leftoverFolder"; folder: ShownPath; place: SkillsPlace }
+  | { kind: "danglingLink"; link: ShownPath; target: string; place: SkillsPlace }
+  | { kind: "unreadableFile"; file: ShownPath }
+  | { kind: "notChecked"; folder: ShownPath }
+  | { kind: "rule"; behaviour: string };
+
+/** A file on this computer and, for text, a line in it. */
+export interface SetupLocation {
+  file: ShownPath;
+  line: number | null;
+  snippet: string | null;
+}
+
+/** One thing Check my setup found. */
+export interface SetupFinding {
+  /** Names the finding for {@link fixSetupFinding}; changes when the skills it's about do. */
+  id: string;
+  severity: Severity;
+  /** The core's English; the UI words most kinds from `kind`. */
+  title: string;
+  explanation: string;
+  harnesses: HarnessId[];
+  item: { id: string; name: string } | null;
+  location: SetupLocation | null;
+  alsoIn: SetupLocation[];
+  kind: SetupFindingKind;
+  /** A fix iskillo can make, offered and never automatic. */
+  fix: { label: string; outcome: string; turnOff: { harness: HarnessId; file: ShownPath; skills: number }[] } | null;
+}
+
+export interface SetupCheck {
+  /** Most severe first. */
+  findings: SetupFinding[];
+  /** How many installed items' files were scanned. */
+  itemsChecked: number;
+}
+
+/** Check my setup: reads only. Null outside the desktop app; rejects with the core's message. */
+export async function checkSetup(): Promise<SetupCheck | null> {
+  if (!inDesktopApp()) return null;
+  return invoke<SetupCheck>("check_setup");
+}
+
+/**
+ * Makes the fix a finding offers, through the core's plan and safe-write
+ * pipeline. Resolves with the Activity entry (for Undo); rejects with a
+ * {@link TurnFailure}, and nothing is changed.
+ */
+export async function fixSetupFinding(findingId: string): Promise<ActivityEntry> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies TurnFailure;
+  try {
+    return await invoke<ActivityEntry>("fix_setup_finding", { findingId });
+  } catch (error) {
+    throw asFailure<TurnFailure>(error);
+  }
+}
+
+/** Whether iskillo was never opened before, so the walkthrough opens. False when that can't be told. */
+export async function firstLaunch(): Promise<boolean> {
+  if (!inDesktopApp()) return false;
+  try {
+    return await invoke<boolean>("first_launch");
+  } catch {
+    return false;
+  }
+}
+
+/** Remembers that the walkthrough was closed. */
+export async function closeWalkthrough(): Promise<void> {
+  if (!inDesktopApp()) return;
+  await invoke("close_walkthrough");
 }
 
 // --- Outside edits (the app's file watcher) ---------------------------------

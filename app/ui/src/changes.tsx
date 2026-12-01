@@ -5,7 +5,7 @@
 // it again, and a toast says what happened, with Undo. `version` also moves
 // on when the app's file watcher notices an outside edit.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { followEverywhere as followEverywhereSetting, onSetupChanged, setMcpState, setPluginState, setSkillState, undoActivity, type ActivityEntry, type Sharing, type Step, type TurnFailure } from "./bridge/core";
+import { fixSetupFinding, followEverywhere as followEverywhereSetting, onSetupChanged, setMcpState, setPluginState, setSkillState, undoActivity, type ActivityEntry, type Sharing, type Step, type TurnFailure } from "./bridge/core";
 import { copy } from "./copy";
 import type { HarnessId } from "./harness";
 
@@ -35,8 +35,18 @@ type Changes = {
   followEverywhere: (itemId: string, harness: HarnessId, project: string, from?: HTMLElement | null) => Promise<void>;
   /** An install the Install dialog made: the setup is read again and the toast offers Undo. */
   installed: (entry: ActivityEntry) => void;
-  /** Undoes Activity entry `id`. Resolves with the entry, or rejects with the reason (also shown in the toast when `fromToast`). */
-  undo: (id: number, fromToast?: boolean) => Promise<ActivityEntry>;
+  /**
+   * Makes the fix a Check my setup finding offers. Resolves with the Activity
+   * entry, or rejects with the reason in words. The walkthrough shows both in
+   * its own toast, since the page's is out of reach behind a dialog.
+   */
+  fixSetup: (findingId: string) => Promise<ActivityEntry>;
+  /**
+   * Undoes Activity entry `id`. Resolves with the entry, or rejects with the
+   * reason (also shown in the toast when `fromToast`). `quiet` leaves the
+   * page's toast alone.
+   */
+  undo: (id: number, fromToast?: boolean, quiet?: boolean) => Promise<ActivityEntry>;
   dismissToast: () => void;
 };
 
@@ -105,6 +115,16 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     [run],
   );
 
+  const fixSetup = useCallback<Changes["fixSetup"]>(async (findingId) => {
+    try {
+      return await fixSetupFinding(findingId);
+    } catch (error) {
+      throw new Error(turnFailureWords(error as TurnFailure));
+    } finally {
+      setVersion((v) => v + 1);
+    }
+  }, []);
+
   // The app's file watcher: another installer or a hand edit changed an AI
   // tool's files, so pages that show the setup read it again, in place.
   useEffect(() => {
@@ -121,11 +141,11 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const undo = useCallback<Changes["undo"]>(
-    async (id, fromToast) => {
+    async (id, fromToast, quiet) => {
       try {
         const entry = await undoActivity(id);
         setVersion((v) => v + 1);
-        show({ kind: "undone", text: undoneWords(entry.steps) });
+        if (!quiet) show({ kind: "undone", text: undoneWords(entry.steps) });
         if (fromToast) {
           // The Undo button goes away with the toast: hand focus back to the
           // switch that made the change, or to the page.
@@ -153,8 +173,8 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
 
   const dismissToast = useCallback(() => setToast(null), []);
   const value = useMemo(
-    () => ({ version, toast, turn, turnMcp, turnPlugin, followEverywhere, installed, undo, dismissToast }),
-    [version, toast, turn, turnMcp, turnPlugin, followEverywhere, installed, undo, dismissToast],
+    () => ({ version, toast, turn, turnMcp, turnPlugin, followEverywhere, installed, fixSetup, undo, dismissToast }),
+    [version, toast, turn, turnMcp, turnPlugin, followEverywhere, installed, fixSetup, undo, dismissToast],
   );
   return <ChangesContext.Provider value={value}>{children}</ChangesContext.Provider>;
 }
@@ -213,9 +233,28 @@ function distinct(steps: Step[]): Step[] {
   });
 }
 
+/** More changes than this, all alike, are summed up in one sentence. */
+const SPELLED_OUT = 4;
+
+/**
+ * Many skills turned the same way everywhere (a setup fix), summed up; null
+ * for anything smaller or mixed, which is spelled out.
+ */
+function manyOf(steps: Step[]): { on: boolean; count: number; tools: string } | null {
+  const kind = steps[0]?.change.kind;
+  if (steps.length <= SPELLED_OUT || (kind !== "turnOn" && kind !== "turnOff")) return null;
+  if (steps.some((s) => s.change.kind !== kind || s.project || (s.kind ?? "skill") !== "skill")) return null;
+  const tools = [...new Set(steps.flatMap((s) => (s.harness ? [s.harness] : [])))];
+  // Two copies of a skill under one name are two, as in My setup.
+  const count = Math.max(...tools.map((t) => steps.filter((s) => s.harness === t).length));
+  return { on: kind === "turnOn", count, tools: copy.check.list(tools.map((t) => copy.harness[t])) };
+}
+
 /** An entry's steps in the past tense, for Activity. */
 export function entryWords(steps: Step[]): string {
   if (isInstall(steps)) return installWords(steps);
+  const many = manyOf(steps);
+  if (many) return copy.change.turnedMany(many.on, many.count, many.tools, true);
   return distinct(steps)
     .map((step) => stepWords(step, true))
     .join(" ");
@@ -224,6 +263,8 @@ export function entryWords(steps: Step[]): string {
 /** A change's steps in the past tense, short, for the toast. */
 export function changeWords(steps: Step[]): string {
   if (isInstall(steps)) return installWords(steps);
+  const many = manyOf(steps);
+  if (many) return copy.change.turnedMany(many.on, many.count, many.tools, false);
   return distinct(steps)
     .map((step) => stepWords(step, false))
     .join(" ");
@@ -239,8 +280,10 @@ export function sharingNotes(steps: Step[]): string[] {
 }
 
 /** What an undo put back, for the toast. */
-function undoneWords(steps: Step[]): string {
+export function undoneWords(steps: Step[]): string {
   if (isInstall(steps)) return copy.change.installUndone(steps[0]?.change.item ?? "");
+  const many = manyOf(steps);
+  if (many) return copy.change.undoneMany(!many.on, many.count, many.tools);
   return distinct(steps)
     .map((step) => {
       const tool = step.harness ? copy.harness[step.harness] : copy.install.library;

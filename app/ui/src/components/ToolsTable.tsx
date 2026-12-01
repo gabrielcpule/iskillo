@@ -9,10 +9,11 @@ const COUNT_COLUMNS = [copy.tools.columns.skills, copy.tools.columns.mcp, copy.t
  * version and config location (or "not installed" with its install link),
  * and a column per kind of Item. `seenTwice` adds "N seen twice" under an AI
  * tool's Skills count when it reaches skills through more than one folder
- * (OpenCode, today). `skillCounts` (from the inventory) and
- * `pluginCounts` fill the Skills and Plugins cells they cover; every other count cell says it isn't counted yet.
+ * (OpenCode, today). `skillCounts` (from the inventory) fills the
+ * Skills cells it covers, `mcpCounts` the MCP servers cells and `pluginCounts`
+ * the Plugins cells; every other count cell says it isn't counted yet.
  */
-export function ToolsTable({ detection, labelledBy, skillCounts = [], pluginCounts = [], seenTwice = [] }: { detection: Detection; labelledBy: string; skillCounts?: GroupCount[]; pluginCounts?: GroupCount[]; seenTwice?: SeenTwice[] }) {
+export function ToolsTable({ detection, labelledBy, skillCounts = [], mcpCounts = [], pluginCounts = [], seenTwice = [] }: { detection: Detection; labelledBy: string; skillCounts?: GroupCount[]; mcpCounts?: GroupCount[]; pluginCounts?: GroupCount[]; seenTwice?: SeenTwice[] }) {
   return (
     <table className="tools-table" aria-labelledby={labelledBy}>
       <thead>
@@ -31,6 +32,7 @@ export function ToolsTable({ detection, labelledBy, skillCounts = [], pluginCoun
             key={detected.harness}
             detected={detected}
             skills={skillCounts.find((c) => c.harness === detected.harness)}
+            mcp={mcpCounts.find((c) => c.harness === detected.harness)}
             plugins={pluginCounts.find((c) => c.harness === detected.harness)}
             twice={seenTwice.find((c) => c.harness === detected.harness)?.skills ?? 0}
           />
@@ -40,7 +42,7 @@ export function ToolsTable({ detection, labelledBy, skillCounts = [], pluginCoun
   );
 }
 
-function ToolRow({ detected, skills, plugins, twice }: { detected: DetectedHarness; skills: GroupCount | undefined; plugins: GroupCount | undefined; twice: number }) {
+function ToolRow({ detected, skills, mcp, plugins, twice }: { detected: DetectedHarness; skills: GroupCount | undefined; mcp: GroupCount | undefined; plugins: GroupCount | undefined; twice: number }) {
   const name = copy.harness[detected.harness];
   return (
     <tr className={detected.installed ? undefined : "is-missing"}>
@@ -76,7 +78,13 @@ function ToolRow({ detected, skills, plugins, twice }: { detected: DetectedHarne
           </td>
         ) : label === copy.tools.columns.plugins && plugins && detected.installed ? (
           <td key={label} className="tools-count">
-            {copy.tools.onCount(plugins.on, plugins.of)}
+            {plugins.of > 0 ? copy.tools.onCount(plugins.on, plugins.of) : copy.tools.none}
+          </td>
+        ) : label === copy.tools.columns.mcp && mcp && detected.installed ? (
+          <td key={label} className="tools-count">
+            {mcp.of > 0 && copy.tools.onCount(mcp.on, mcp.of)}
+            {mcp.of === 0 && mcp.managedElsewhere === 0 && copy.tools.none}
+            {mcp.managedElsewhere > 0 && <span className="tools-managed">{copy.tools.managedElsewhere(mcp.managedElsewhere)}</span>}
           </td>
         ) : (
           <td key={label}>

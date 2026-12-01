@@ -68,7 +68,8 @@ export function Toast() {
   );
 }
 
-function Body({ toast, onUndo, onDismiss }: { toast: ToastMessage; onUndo: (id: number) => void; onDismiss: () => void }) {
+/** A toast's contents; the walkthrough shows one inside its dialog too. */
+export function Body({ toast, onUndo, onDismiss }: { toast: ToastMessage; onUndo: (id: number) => void; onDismiss: () => void }) {
   const notes = toast.kind === "changed" ? [...sharingNotes(toast.entry.steps), ...new Set(toast.entry.steps.flatMap((s) => (s.harness ? [(s.kind === "plugin" ? copy.pluginTakesEffect : copy.takesEffect)[s.harness]] : [])))] : [];
   return (
     <div className={`toast toast-${toast.kind}`} key={toast.id}>

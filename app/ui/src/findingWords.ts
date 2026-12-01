@@ -1,0 +1,66 @@
+// Check my setup's findings in the UI's words. The core sends each finding's
+// kind with its values; the words come from copy.check, so a translation can
+// order them its own way. Rule findings use the Safety Check rule's own copy.
+import type { SetupFinding, SetupLocation, SkillsPlace } from "./bridge/core";
+import { copy } from "./copy";
+import type { HarnessId } from "./harness";
+
+export interface FindingWords {
+  title: string;
+  detail: string;
+  /** Paths and names, shown as secondary text. */
+  secondary: string[];
+  /** The fix iskillo offers; null when it has none. */
+  fix: { label: string; outcome: string; steps: string[] } | null;
+  /** Without a fix, what the user can do. */
+  todo: string;
+}
+
+const tools = (ids: HarnessId[]) => copy.check.list(ids.map((id) => copy.harness[id]));
+const placeWords = (place: SkillsPlace) => (place === "library" ? copy.check.place.library : copy.check.place.harness(copy.harness[place.harness]));
+const at = (location: SetupLocation) => (location.line ? `${location.file.shown}:${location.line}` : location.file.shown);
+
+export function findingWords(finding: SetupFinding): FindingWords {
+  const { kind } = finding;
+  const c = copy.check;
+  switch (kind.kind) {
+    case "mismatch": {
+      const off = tools(kind.offIn);
+      const on = tools(kind.onIn);
+      const n = kind.skills.length;
+      return {
+        title: c.mismatch.title(n, off, on),
+        detail: c.mismatch.detail(n, off, on, kind.onIn.length),
+        secondary: [c.someNames(kind.skills)],
+        fix: finding.fix && {
+          label: c.mismatch.fix(n, on),
+          outcome: c.mismatch.outcome(off, on),
+          steps: [...finding.fix.turnOff.map((t) => c.mismatch.step(t.skills, copy.harness[t.harness], t.file.shown)), c.backupStep],
+        },
+        todo: "",
+      };
+    }
+    case "seenTwice": {
+      const tool = copy.harness[kind.harness];
+      return { title: c.seenTwice.title(kind.skills.length, tool), detail: c.seenTwice.detail(tool), secondary: [c.someNames(kind.skills)], fix: null, todo: c.seenTwice.todo };
+    }
+    case "leftoverFolder":
+      return {
+        title: c.leftover.title(placeWords(kind.place)),
+        detail: c.leftover.detail(tools(finding.harnesses), finding.harnesses.length),
+        secondary: [kind.folder.shown],
+        fix: null,
+        todo: c.leftover.todo,
+      };
+    case "danglingLink":
+      return { title: c.dangling.title(placeWords(kind.place)), detail: c.dangling.detail(kind.target), secondary: [kind.link.shown], fix: null, todo: c.dangling.todo };
+    case "unreadableFile":
+      return { title: c.unreadable.title, detail: c.unreadable.detail, secondary: [finding.location ? at(finding.location) : kind.file.shown], fix: null, todo: c.unreadable.todo };
+    case "notChecked":
+      return { title: c.notChecked.title(finding.item?.name ?? kind.folder.shown), detail: c.notChecked.detail, secondary: [kind.folder.shown], fix: null, todo: c.notChecked.todo };
+    case "rule": {
+      const where = finding.location ? [finding.item ? c.rule.where(finding.item.name, at(finding.location)) : at(finding.location)] : [];
+      return { title: finding.title, detail: finding.explanation, secondary: [...where, ...finding.alsoIn.map((l) => c.rule.alsoIn(at(l)))], fix: null, todo: c.rule.todo };
+    }
+  }
+}

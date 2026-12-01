@@ -9,7 +9,7 @@ pub(crate) mod inventory;
 mod link;
 mod reading;
 mod report;
-mod rules;
+pub(crate) mod rules;
 mod signals;
 pub(crate) mod tree;
 
