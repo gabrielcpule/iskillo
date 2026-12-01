@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { detectTools, listInventory, type Detection, type GroupCount, type SeenTwice } from "../bridge/core";
+import { detectTools, listInventory, listPlugins, type Detection, type GroupCount, type SeenTwice } from "../bridge/core";
 import { useChanges } from "../changes";
 import { ToolsTable } from "../components/ToolsTable";
 import { copy } from "../copy";
@@ -16,6 +16,7 @@ export function HomePage() {
   const { version } = useChanges();
   const tools = useDetectedTools(version);
   const { counts: skillCounts, seenTwice } = useSkillCounts(version);
+  const pluginCounts = usePluginCounts(version);
   return (
     <PageFrame title={copy.nav.home} lede={copy.pages.home.lede}>
       <section className="page-section tools-section" aria-labelledby="home-tools">
@@ -33,7 +34,7 @@ export function HomePage() {
         )}
         {tools.state === "found" && (
           <>
-            <ToolsTable detection={tools.detection} labelledBy="home-tools" skillCounts={skillCounts} seenTwice={seenTwice} />
+            <ToolsTable detection={tools.detection} labelledBy="home-tools" skillCounts={skillCounts} pluginCounts={pluginCounts} seenTwice={seenTwice} />
             {tools.detection.unsupported.length > 0 && (
               <p className="muted tools-unsupported">{copy.tools.notSupportedYet(tools.detection.unsupported.map((u) => u.name))}</p>
             )}
@@ -87,6 +88,35 @@ function useSkillCounts(version: number): { counts: GroupCount[]; seenTwice: See
           }
         }
         setCounts({ counts: totals, seenTwice: inventory.seenTwice ?? [] });
+      },
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [version]);
+  return counts;
+}
+
+/**
+ * How many plugins each AI tool has and how many it loads, with or without a
+ * switch here: the question Home's table answers.
+ * Empty until it arrives, or if it can't be read. Read again when `version`
+ * moves on.
+ */
+function usePluginCounts(version: number): GroupCount[] {
+  const [counts, setCounts] = useState<GroupCount[]>([]);
+  useEffect(() => {
+    let current = true;
+    listPlugins().then(
+      (plugins) => {
+        if (!current || !plugins) return;
+        setCounts(
+          plugins.harnesses.map((harness) => {
+            const own = plugins.groups.flatMap((g) => g.plugins).filter((p) => p.harness === harness);
+            return { harness, on: own.filter((p) => p.state === "on").length, of: own.length, managedElsewhere: 0 };
+          }),
+        );
       },
       () => undefined,
     );

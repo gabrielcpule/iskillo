@@ -57,6 +57,11 @@ pub(crate) fn watched_paths(home: &Path, xdg_state_home: Option<&Path>) -> Vec<W
             add(join(home, folder), WatchedKind::Folder);
         }
     }
+    // Plugins Codex and OpenCode find in folders (their settings files are
+    // listed above).
+    for folder in crate::plugins::watched_folders(home) {
+        add(folder, WatchedKind::Folder);
+    }
     add(library::lock_path(home, xdg_state_home), WatchedKind::File);
     shown(home, paths)
 }
@@ -91,6 +96,9 @@ pub(crate) fn project_paths(home: &Path, project: &Path, platform: Platform) -> 
         for folder in project::skill_folders(harness) {
             add(join(project, folder), WatchedKind::Folder);
         }
+    }
+    for (path, kind) in crate::plugins::watched_in_project(project) {
+        add(path, kind);
     }
     shown(home, paths)
 }

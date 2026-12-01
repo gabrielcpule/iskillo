@@ -88,9 +88,9 @@ fn prints_each_source_group_with_x_of_y_on_and_each_skills_state() {
         line_with(&stdout, "write-commit").ends_with("-"),
         "{stdout}"
     );
-    let totals = line_with(&stdout, "9 skills");
+    let totals = line_with(&stdout, "13 skills");
     assert!(
-        totals.contains("5 of 7 on in Claude Code (1 managed elsewhere)"),
+        totals.contains("5 of 7 on in Claude Code (3 managed elsewhere)"),
         "{stdout}"
     );
     assert!(totals.contains("3 of 4 on in Codex"), "{stdout}");

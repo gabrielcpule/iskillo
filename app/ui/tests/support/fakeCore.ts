@@ -32,6 +32,10 @@ export type FakeCoreOptions = {
   projects?: unknown;
   /** What list_inventory answers for each project folder. */
   projectInventories?: Record<string, unknown>;
+  /** What list_plugins answers everywhere (see ./plugins.ts); set_plugin_state flips these. */
+  plugins?: unknown;
+  /** What list_plugins answers for each project folder. */
+  projectPlugins?: Record<string, unknown>;
   /** What item_detail answers about each item, by id, besides its rows (built from the inventories); an item without facts is not found. */
   itemFacts?: Record<string, unknown>;
 };
@@ -67,6 +71,9 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
       type Projects = { projects: Project[]; missing: unknown[] };
       type Step = { harness: string; change: { kind: string; item: string }; project?: { path: string } };
       type Entry = { id: number; steps: Step[]; undoneAt: string | null; [k: string]: unknown };
+      type PluginItem = { id: string; name: string; harness: string; state: string; noSwitch: string | null; project?: Setting };
+      type PluginGroup = { plugins: PluginItem[]; counts: { harness: string; on: number; of: number }[] };
+      type PluginList = { groups: PluginGroup[] };
       /** What undoing an entry puts back. */
       type Restore = { where: string | null; itemId: string; harness: string; state: string; setHere: string | null };
       const w = window as unknown as Record<string, unknown>;
@@ -76,6 +83,19 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
         projects: structuredClone(options.projects ?? { projects: [], missing: [] }) as Projects,
         entries: structuredClone(options.activity ?? []) as Entry[],
         restore: new Map<number, Restore>(),
+        plugins: structuredClone(options.plugins ?? null) as PluginList | null,
+        projectPlugins: structuredClone(options.projectPlugins ?? {}) as Record<string, PluginList>,
+        pluginRestore: new Map<number, { where: string | null; id: string; state: string; setHere: string | null }>(),
+      };
+      const pluginsAt = (where: string | null) => (where ? state.projectPlugins[where] : state.plugins);
+      const findPlugin = (list: PluginList | null | undefined, id: unknown) => {
+        for (const group of list?.groups ?? []) for (const plugin of group.plugins) if (plugin.id === id) return { group, plugin };
+        return null;
+      };
+      const setPlugin = (group: PluginGroup, plugin: PluginItem, on: boolean) => {
+        plugin.state = on ? "on" : "off";
+        const c = group.counts.find((x) => x.harness === plugin.harness)!;
+        c.on = group.plugins.filter((p) => p.noSwitch === null && p.state === "on").length;
       };
       const calls: { cmd: string; args: Record<string, unknown> }[] = [];
       w.__calls = calls;
@@ -250,13 +270,48 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             setState(found.group, found.item, harness, h.project.everywhere === "on");
             return Promise.resolve(record(harness, "useEverywhere", found.item.name, where, sharing, restore));
           }
+          if (cmd === "list_plugins") {
+            const found = pluginsAt(where);
+            return found ? Promise.resolve(structuredClone(found)) : Promise.reject(`no fake plugins for ${where}`);
+          }
+          if (cmd === "set_plugin_state") {
+            if (options.refuseTurn) return Promise.reject(options.refuseTurn);
+            return later(() => {
+              const found = findPlugin(pluginsAt(where), args.pluginId);
+              if (!found) throw `there's no plugin ${String(args.pluginId)}`;
+              const { group, plugin } = found;
+              if (plugin.noSwitch) throw `${plugin.name} has no switch here`;
+              const on = Boolean(args.on);
+              const restored = { where, id: plugin.id, state: plugin.state, setHere: plugin.project?.setHere ?? null };
+              let sharing: string | null = null;
+              if (where && plugin.project) {
+                if (plugin.project.switch.kind !== "saves") throw `can't turn ${plugin.name} on or off for one project`;
+                sharing = plugin.project.switch.sharing ?? null;
+                plugin.project.setHere = (on ? "on" : "off") === plugin.project.everywhere ? null : sharing;
+              }
+              setPlugin(group, plugin, on);
+              const made = record(plugin.harness, on ? "turnOn" : "turnOff", plugin.name, where, sharing, { where, itemId: "", harness: plugin.harness, state: "", setHere: null });
+              state.restore.delete(made.id);
+              state.pluginRestore.set(made.id, restored);
+              const stored = state.entries.find((e) => e.id === made.id)!;
+              for (const step of stored.steps) (step as Step & { kind?: string }).kind = "plugin";
+              return structuredClone(stored);
+            }, options.delayMs ?? 0);
+          }
           if (cmd === "undo_activity") {
             if (options.refuseUndo) return Promise.reject(options.refuseUndo);
             const made = state.entries.find((e) => e.id === args.id);
             if (!made) return Promise.reject(`there's no Activity entry ${String(args.id)}`);
             if (made.undoneAt) return Promise.reject(`Activity entry ${made.id} was already undone`);
             const restore = state.restore.get(made.id);
-            if (restore) {
+            const pluginRestore = state.pluginRestore.get(made.id);
+            if (pluginRestore) {
+              const found = findPlugin(pluginsAt(pluginRestore.where), pluginRestore.id);
+              if (found) {
+                if (found.plugin.project) found.plugin.project.setHere = pluginRestore.setHere;
+                setPlugin(found.group, found.plugin, pluginRestore.state === "on");
+              }
+            } else if (restore) {
               const found = findItem(inventoryAt(restore.where), (i) => i.id === restore.itemId);
               if (found) {
                 const h = found.item.harnesses.find((e) => e.harness === restore.harness)!;

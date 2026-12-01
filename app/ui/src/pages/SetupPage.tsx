@@ -4,6 +4,7 @@ import { useChanges } from "../changes";
 import { InventoryTable, ItemHrefContext, switchKey, type OnFollowEverywhere, type OnTurn } from "../components/InventoryTable";
 import { McpTable, type OnTurnMcp } from "../components/McpTable";
 import { hrefForItem } from "../routes";
+import { PluginsPanel, usePlugins } from "../components/PluginsTable";
 import { copy } from "../copy";
 import { AddProjectDialog } from "../dialogs/AddProjectDialog";
 import type { PageProps } from "../App";
@@ -40,6 +41,7 @@ export function SetupPage({ params }: Partial<PageProps> = {}) {
   const [tab, setTab] = useState<Tab>("skills");
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [adding, setAdding] = useState(false);
+  const plugins = usePlugins(changes.version, project);
   const busy = (key: string, change: Promise<void>) => {
     setPending((now) => new Set(now).add(key));
     void change.finally(() =>
@@ -64,6 +66,7 @@ export function SetupPage({ params }: Partial<PageProps> = {}) {
   const current = list.find((p) => p.folder.path === project) ?? null;
   const skillCount = loaded.state === "found" ? loaded.inventory.skills.reduce((n, g) => n + g.items.length, 0) : null;
   const mcpCount = loaded.state === "found" && loaded.inventory.mcpServers ? loaded.inventory.mcpServers.reduce((n, g) => n + g.items.length, 0) : null;
+  const pluginCount = plugins.state === "found" ? plugins.plugins.groups.reduce((n, g) => n + g.plugins.length, 0) : null;
   const harnesses = loaded.state === "found" ? loaded.inventory.harnesses : [];
   const pin = (p: Project) => void pinProject(p.folder.path, !p.pinned).then((found) => setProjects({ state: "found", projects: found }));
 
@@ -150,10 +153,12 @@ export function SetupPage({ params }: Partial<PageProps> = {}) {
             )}
           </header>
 
-          <Tabs current={tab} onChange={setTab} counts={{ skills: skillCount, mcp: mcpCount }} />
+          <Tabs current={tab} onChange={setTab} counts={{ skills: skillCount, mcp: mcpCount, plugins: pluginCount }} />
 
           <div role="tabpanel" id={`setup-panel-${tab}`} aria-labelledby={`setup-tab-${tab}`} className="setup-panel">
-            {tab !== "skills" && tab !== "mcp" ? (
+            {tab === "plugins" ? (
+              <PluginsPanel loaded={plugins} project={project} />
+            ) : tab !== "skills" && tab !== "mcp" ? (
               <NotBuiltYet />
             ) : (
               <>

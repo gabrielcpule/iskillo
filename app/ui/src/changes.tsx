@@ -5,7 +5,7 @@
 // it again, and a toast says what happened, with Undo. `version` also moves
 // on when the app's file watcher notices an outside edit.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { followEverywhere as followEverywhereSetting, onSetupChanged, setMcpState, setSkillState, undoActivity, type ActivityEntry, type Sharing, type Step, type TurnFailure } from "./bridge/core";
+import { followEverywhere as followEverywhereSetting, onSetupChanged, setMcpState, setPluginState, setSkillState, undoActivity, type ActivityEntry, type Sharing, type Step, type TurnFailure } from "./bridge/core";
 import { copy } from "./copy";
 import type { HarnessId } from "./harness";
 
@@ -29,6 +29,8 @@ type Changes = {
   turn: (itemId: string, harness: HarnessId, on: boolean, from?: HTMLElement | null, project?: string | null, sharing?: Sharing | null) => Promise<void>;
   /** Like `turn`, for the MCP server `itemId`. */
   turnMcp: (itemId: string, harness: HarnessId, on: boolean, from?: HTMLElement | null, project?: string | null, sharing?: Sharing | null) => Promise<void>;
+  /** Like `turn`, for the plugin `pluginId`, with its AI tool's own switch. */
+  turnPlugin: (pluginId: string, harness: HarnessId, on: boolean, from?: HTMLElement | null, project?: string | null) => Promise<void>;
   /** Drops the project's own setting for `itemId` in `harness`. Resolves when done. */
   followEverywhere: (itemId: string, harness: HarnessId, project: string, from?: HTMLElement | null) => Promise<void>;
   /** An install the Install dialog made: the setup is read again and the toast offers Undo. */
@@ -93,6 +95,11 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     [runTurn],
   );
 
+  const turnPlugin = useCallback<Changes["turnPlugin"]>(
+    (pluginId, harness, on, from, project) => run(() => setPluginState(pluginId, harness, on, project ?? null), from),
+    [run],
+  );
+
   const followEverywhere = useCallback<Changes["followEverywhere"]>(
     (itemId, harness, project, from) => run(() => followEverywhereSetting(itemId, harness, project), from),
     [run],
@@ -146,8 +153,8 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
 
   const dismissToast = useCallback(() => setToast(null), []);
   const value = useMemo(
-    () => ({ version, toast, turn, turnMcp, followEverywhere, installed, undo, dismissToast }),
-    [version, toast, turn, turnMcp, followEverywhere, installed, undo, dismissToast],
+    () => ({ version, toast, turn, turnMcp, turnPlugin, followEverywhere, installed, undo, dismissToast }),
+    [version, toast, turn, turnMcp, turnPlugin, followEverywhere, installed, undo, dismissToast],
   );
   return <ChangesContext.Provider value={value}>{children}</ChangesContext.Provider>;
 }

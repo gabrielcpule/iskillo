@@ -37,7 +37,9 @@ use crate::config_doc::{ConfigDoc, Format, KeyEdit};
 use crate::detect::{description, join, shown_from_home};
 use crate::git_ignore::KeepOut;
 use crate::inventory::project::{self, override_in, skill_overrides, state_of};
-use crate::inventory::{HarnessEntry, Item, Placement, ProjectSwitch, Scope, State, codex};
+use crate::inventory::{
+    HarnessEntry, Item, ItemKind, Placement, ProjectSwitch, Scope, State, codex,
+};
 use crate::opencode;
 use crate::plan::{Change, FileWrite, Plan, Sharing, Step};
 use crate::writes::read_optional;
@@ -617,6 +619,7 @@ fn plan(
             file: edited.file.clone(),
             sharing: edited.sharing,
             project: project.clone(),
+            kind: ItemKind::Skill,
         })
         .collect();
     let files = edited

@@ -16,7 +16,7 @@
 
 pub(crate) mod claude_code;
 pub(crate) mod codex;
-mod folder;
+pub(crate) mod folder;
 mod opencode;
 pub(crate) mod project;
 mod sources;
@@ -79,6 +79,15 @@ pub enum NotPossible {
     /// they're keyed by the Skill's path or name, not by Project. So a Skill
     /// Codex sees everywhere is on or off everywhere.
     CodexSwitchesAreEverywhere,
+    /// Codex reads a Project's `.codex/config.toml` (where a Plugin can be
+    /// turned on or off for it) only when it trusts the Project.
+    CodexProjectNotTrusted,
+    /// The Plugin came from the user's ChatGPT account, which turns it on and
+    /// off, not from a setting in Codex's files.
+    CodexRemotePlugin,
+    /// OpenCode's off switch for a Plugin names the id its code exports, and
+    /// iskillo can't read this one's without running it.
+    OpenCodeIdUnknown,
 }
 
 /// What the Harnesses load in one Scope.
@@ -200,10 +209,15 @@ impl Item {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ItemKind {
+    #[default]
     Skill,
+    /// A Plugin (see [`crate::plugins`]); it has its own list.
+    Plugin,
+    /// An MCP Server (see [`crate::mcp`]); in [`Inventory::mcp_servers`].
+    McpServer,
 }
 
 /// How one Harness sees an Item.
@@ -321,10 +335,17 @@ pub(crate) struct Paths<'a> {
 
 pub(crate) fn build(paths: &Paths<'_>, scope: Scope) -> Inventory {
     let mut problems = Vec::new();
-    let mut found = claude_code::global_skills(paths, &mut problems);
+    let project = match &scope {
+        Scope::Project(folder) => {
+            Some(folder::canonical(folder).unwrap_or_else(|_| folder.clone()))
+        }
+        Scope::Global => None,
+    };
+    let mut found = claude_code::global_skills(paths, project.as_deref(), &mut problems);
     let mut harnesses = vec![Harness::ClaudeCode];
     if codex::on_machine(paths) {
         codex::add_global_skills(paths, &mut found, &mut problems);
+        codex::add_plugin_skills(paths, project.as_deref(), &mut found);
         harnesses.push(Harness::Codex);
     }
     if opencode::global_skills(paths, &mut found, &mut problems) {

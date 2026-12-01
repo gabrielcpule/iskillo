@@ -597,6 +597,7 @@ impl Planned {
             file,
             sharing,
             project,
+            kind: ItemKind::Skill,
         });
     }
 

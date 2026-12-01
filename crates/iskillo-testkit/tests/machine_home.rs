@@ -115,7 +115,7 @@ fn installed_claude_code_plugins_point_into_the_plugin_cache() {
     let plugins = installed["plugins"]
         .as_object()
         .expect("plugins is an object");
-    assert_eq!(plugins.len(), 2);
+    assert_eq!(plugins.len(), 4);
     for (id, installs) in plugins {
         let install_path = installs[0]["installPath"].as_str().expect("an installPath");
         let manifest = Path::new(install_path).join(".claude-plugin/plugin.json");

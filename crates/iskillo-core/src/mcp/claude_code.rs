@@ -9,12 +9,12 @@ use super::{
     strings, unreadable, url_transport,
 };
 use crate::detect::join;
-use crate::inventory::claude_code::INSTALLED_PLUGINS;
 use crate::inventory::project::{claude_local_settings, claude_shared_settings};
 use crate::inventory::{Problem, State};
+use crate::plugins::{claude_code as plugins, split_key};
 use crate::{Harness, Sharing, ShownPath};
 use serde_json::{Map, Value};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 const HARNESS: Harness = Harness::ClaudeCode;
 
@@ -196,7 +196,7 @@ pub(super) fn servers(
         }
     }
 
-    found.extend(plugin_servers(home, &user_settings, &disabled, problems));
+    found.extend(plugin_servers(home, project, &disabled, problems));
 
     for name in strings(state.get("claudeAiMcpEverConnected")) {
         let off = connectors_off || is_disabled(&name);
@@ -285,51 +285,41 @@ pub(crate) fn transport(def: &Value) -> Transport {
     }
 }
 
-/// MCP Servers that come with a Plugin installed for the user: the
-/// Plugin's `.mcp.json`, or `mcpServers` in its `plugin.json` (an object, or
-/// the path of a file holding one). On while the Plugin is on and the
-/// Project doesn't turn `plugin:<plugin>:<server>` off.
+/// MCP Servers that come with a Plugin installed for the user, or for the
+/// Project. On while the Plugin is on here (see [`plugins::Switches`], the
+/// same answer the Plugins list gives) and the Project doesn't turn
+/// `plugin:<plugin>:<server>` off, where `<plugin>` is the name in its
+/// manifest, which can differ from its marketplace entry's
+/// (<https://code.claude.com/docs/en/plugins/components>).
 fn plugin_servers(
     home: &Path,
-    settings: &Value,
+    project: Option<&Path>,
     disabled: &[String],
     problems: &mut Vec<Problem>,
 ) -> Vec<Found> {
-    let records = join(home, INSTALLED_PLUGINS);
-    let Some(records) = read_json(home, &records, &mut Vec::new()) else {
-        return Vec::new();
-    };
-    let Some(plugins) = records.get("plugins").and_then(Value::as_object) else {
-        return Vec::new();
-    };
+    // Problems with these files are reported by the Skills inventory.
+    let records = plugins::applying(plugins::records(home, &mut Vec::new()), project);
+    let platform = crate::Platform::current();
+    let switches = plugins::Switches::read(home, project, platform, &mut Vec::new());
     let mut found = Vec::new();
-    for (key, installs) in plugins {
-        let (plugin, marketplace) = key.split_once('@').unwrap_or((key.as_str(), ""));
-        let Some(install_path) = installs
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|install| install.get("scope").and_then(Value::as_str) == Some("user"))
-            .and_then(|install| install.get("installPath"))
+    for record in records {
+        let (plugin, marketplace) = split_key(&record.key);
+        let root = &record.install_path;
+        let manifest = plugins::manifest(root);
+        let manifest_name = manifest
+            .get("name")
             .and_then(Value::as_str)
-        else {
-            continue;
-        };
-        let root = PathBuf::from(install_path);
-        let plugin_on = settings
-            .get("enabledPlugins")
-            .and_then(|p| p.get(key))
-            .and_then(Value::as_bool)
-            != Some(false);
-        for (name, def, file) in plugin_definitions(home, &root, problems) {
-            let off = !plugin_on || disabled.contains(&format!("plugin:{plugin}:{name}"));
+            .unwrap_or(plugin);
+        let plugin_on = switches.state(&record.key, &manifest).0 == State::On;
+        for (name, def, file) in plugins::mcp_servers(home, root, &manifest, problems) {
+            let off = !plugin_on || disabled.contains(&format!("plugin:{manifest_name}:{name}"));
             found.push(Found {
-                group_id: format!("plugin:{key}"),
+                group_id: format!("plugin:{}", record.key),
                 source: McpSource::Plugin {
                     plugin: plugin.to_owned(),
                     marketplace: marketplace.to_owned(),
                 },
-                place: Some(shown(home, &root)),
+                place: Some(shown(home, root)),
                 name,
                 entry: McpEntry {
                     harness: HARNESS,
@@ -346,46 +336,6 @@ fn plugin_servers(
         }
     }
     found
-}
-
-fn plugin_definitions(
-    home: &Path,
-    root: &Path,
-    problems: &mut Vec<Problem>,
-) -> Vec<(String, Value, PathBuf)> {
-    let mut defs = Vec::new();
-    let mut add = |file: PathBuf, json: &Value| {
-        let servers = json.get(SERVERS).unwrap_or(json);
-        if let Some(servers) = servers.as_object() {
-            for (name, def) in servers {
-                if def.is_object()
-                    && !defs
-                        .iter()
-                        .any(|(n, _, _): &(String, Value, PathBuf)| n == name)
-                {
-                    defs.push((name.clone(), def.clone(), file.clone()));
-                }
-            }
-        }
-    };
-    let mcp_json = root.join(".mcp.json");
-    if let Some(json) = read_json(home, &mcp_json, problems) {
-        add(mcp_json, &json);
-    }
-    let manifest = root.join(".claude-plugin").join("plugin.json");
-    if let Some(json) = read_json(home, &manifest, &mut Vec::new()) {
-        match json.get(SERVERS) {
-            Some(Value::Object(_)) => add(manifest.clone(), &json),
-            Some(Value::String(rel)) => {
-                let file = root.join(rel.trim_start_matches("./"));
-                if let Some(json) = read_json(home, &file, problems) {
-                    add(file, &json);
-                }
-            }
-            _ => {}
-        }
-    }
-    defs
 }
 
 /// The organization's servers: `managed-mcp.json` and `managedMcpServers`

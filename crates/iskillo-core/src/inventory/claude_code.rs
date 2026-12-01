@@ -4,19 +4,24 @@
 use super::folder::{self, Read};
 use super::sources::{self, Origin, Stores};
 use super::{Found, HarnessEntry, Item, ItemKind, Paths, Placement, Problem, Source, State};
-use crate::Harness;
 use crate::detect::{description, join};
 use crate::library::SkillLock;
+use crate::plugins::claude_code as plugins;
+use crate::{Harness, Platform};
 use serde_json::Value;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 const HARNESS: Harness = Harness::ClaudeCode;
 
-/// Claude Code's Plugin install records.
-pub(crate) const INSTALLED_PLUGINS: &str = ".claude/plugins/installed_plugins.json";
+pub(crate) use crate::plugins::claude_code::INSTALLED_PLUGINS;
 
-pub(crate) fn global_skills(paths: &Paths<'_>, problems: &mut Vec<Problem>) -> Vec<Found> {
+/// Claude Code's Global Skills, plus in `project` the Skills of Plugins
+/// installed only for it (its own Skills folder is read by [`super::project`]).
+pub(crate) fn global_skills(
+    paths: &Paths<'_>,
+    project: Option<&Path>,
+    problems: &mut Vec<Problem>,
+) -> Vec<Found> {
     // Shown paths are measured from the canonical home, the form links resolve to.
     let home = folder::canonical(paths.home).unwrap_or_else(|_| paths.home.to_path_buf());
     let home = home.as_path();
@@ -40,7 +45,7 @@ pub(crate) fn global_skills(paths: &Paths<'_>, problems: &mut Vec<Problem>) -> V
             }
         }
     }
-    found.extend(plugin_skills(home, &settings, problems));
+    found.extend(plugin_skills(home, project, &settings, problems));
     found
 }
 
@@ -94,43 +99,32 @@ fn from_folder(
     }
 }
 
-/// Skills that come with a Plugin installed for the user (Global scope). They
-/// follow the Plugin's own switch (`enabledPlugins`), so they're managed
-/// elsewhere.
-fn plugin_skills(home: &Path, settings: &Settings, problems: &mut Vec<Problem>) -> Vec<Found> {
-    let file = join(home, INSTALLED_PLUGINS);
-    let records = match folder::read_json(&file) {
-        Ok(Some(records)) => records,
-        Ok(None) => return Vec::new(),
-        Err(reason) => {
-            problems.push(Problem::UnreadableFile {
-                file: folder::shown(home, &file),
-                reason,
-            });
-            return Vec::new();
-        }
-    };
-    let Some(plugins) = records.get("plugins").and_then(Value::as_object) else {
+/// Skills that come with a Plugin installed for the user, or in a Project
+/// for that Project. They follow the Plugin's own switch (`enabledPlugins`,
+/// in a Project the highest settings file that has it), so they're managed
+/// elsewhere. A Plugin's Skills are wherever its manifest puts them, nested
+/// folders included (see [`plugins::skill_folders`]).
+fn plugin_skills(
+    home: &Path,
+    project: Option<&Path>,
+    settings: &Settings,
+    problems: &mut Vec<Problem>,
+) -> Vec<Found> {
+    let records = plugins::applying(plugins::records(home, problems), project);
+    if records.is_empty() {
         return Vec::new();
-    };
+    }
+    // Problems with these files are reported by the Skills settings read.
+    let switches = plugins::Switches::read(home, project, Platform::current(), &mut Vec::new());
     let mut found = Vec::new();
-    for (key, installs) in plugins {
-        let (plugin, marketplace) = key.split_once('@').unwrap_or((key.as_str(), ""));
-        let user_install = installs
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|install| install.get("scope").and_then(Value::as_str) == Some("user"));
-        let Some(install_path) = user_install
-            .and_then(|install| install.get("installPath"))
-            .and_then(Value::as_str)
-        else {
-            continue;
-        };
-        let install_path = PathBuf::from(install_path);
+    for record in records {
+        let key = record.key.as_str();
+        let (plugin, marketplace) = key.split_once('@').unwrap_or((key, ""));
+        let install_path = record.install_path.clone();
+        let manifest = plugins::manifest(&install_path);
+        let plugin_on = switches.state(key, &manifest).0 == State::On;
         let group_id = format!("plugin:{key}");
-        let plugin_on = settings.plugin_enabled(key);
-        for skill_folder in skill_folders_in(&install_path.join("skills")) {
+        for skill_folder in plugins::skill_folders(&install_path, &manifest) {
             let Some(skill) = folder::skill_md(&skill_folder) else {
                 continue;
             };
@@ -170,18 +164,6 @@ fn plugin_skills(home: &Path, settings: &Settings, problems: &mut Vec<Problem>) 
     found
 }
 
-fn skill_folders_in(folder: &Path) -> Vec<PathBuf> {
-    let mut folders: Vec<PathBuf> = fs::read_dir(folder)
-        .into_iter()
-        .flatten()
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| path.is_dir())
-        .collect();
-    folders.sort();
-    folders
-}
-
 fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -192,7 +174,6 @@ fn file_name(path: &Path) -> String {
 #[derive(Default)]
 struct Settings {
     skill_overrides: serde_json::Map<String, Value>,
-    enabled_plugins: serde_json::Map<String, Value>,
 }
 
 impl Settings {
@@ -216,7 +197,6 @@ impl Settings {
         };
         Settings {
             skill_overrides: object("skillOverrides"),
-            enabled_plugins: object("enabledPlugins"),
         }
     }
 
@@ -232,10 +212,5 @@ impl Settings {
         } else {
             State::On
         }
-    }
-
-    /// A Plugin is on unless `enabledPlugins` says `false`.
-    fn plugin_enabled(&self, key: &str) -> bool {
-        self.enabled_plugins.get(key).and_then(Value::as_bool) != Some(false)
     }
 }

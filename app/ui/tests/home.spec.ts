@@ -4,6 +4,7 @@
 // in app/src-tauri/src/commands.rs).
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { PLUGINS } from "./support/plugins";
 
 const DETECTION = {
   harnesses: [
@@ -38,21 +39,22 @@ const DETECTION = {
   ],
 };
 
-async function fakeDesktopApp(page: Page, answer: unknown, inventory: unknown = null) {
+async function fakeDesktopApp(page: Page, answer: unknown, inventory: unknown = null, plugins: unknown = null) {
   await page.addInitScript(
-    ([detection, inventory]) => {
+    ([detection, inventory, plugins]) => {
       const w = window as unknown as Record<string, unknown>;
       w.isTauri = true;
       w.__TAURI_INTERNALS__ = {
         invoke: (cmd: string) => {
           if (cmd === "detect_tools") return detection === "fail" ? Promise.reject("couldn't tell where your home folder is") : Promise.resolve(detection);
           if (cmd === "list_inventory" && inventory) return Promise.resolve(inventory);
+          if (cmd === "list_plugins" && plugins) return Promise.resolve(plugins);
           return Promise.reject(new Error(`unknown command ${cmd}`));
         },
         transformCallback: () => 0,
       };
     },
-    [answer, inventory],
+    [answer, inventory, plugins],
   );
 }
 
@@ -89,6 +91,17 @@ test("Home counts the skills that are on in Codex too", async ({ page }) => {
   await page.goto("/#/home");
 
   await expect(page.getByRole("row", { name: /Codex/ }).getByRole("cell").first()).toHaveText("1 of 4 on");
+});
+
+test("Home counts the plugins each AI tool has and loads", async ({ page }) => {
+  await fakeDesktopApp(page, DETECTION, INVENTORY, PLUGINS);
+  await page.goto("/#/home");
+
+  const cells = (tool: RegExp) => page.getByRole("row", { name: tool }).getByRole("cell");
+  await expect(cells(/Claude Code/)).toHaveText(["5 of 7 on", "—Not counted yet", "2 of 3 on"]);
+  await expect(cells(/OpenCode/)).toHaveText(["—Not counted yet", "—Not counted yet", "2 of 2 on"]);
+  // Codex isn't installed here, so nothing is claimed about it.
+  await expect(cells(/Codex/).last()).toHaveText("—Not counted yet");
 });
 
 const WCAG_A_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"];

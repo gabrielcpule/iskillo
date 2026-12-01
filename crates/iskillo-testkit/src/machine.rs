@@ -28,6 +28,9 @@ fn projects(home: &FakeHome) {
         r#"{
   "skillOverrides": {
     "sql-formatter": "on"
+  },
+  "enabledPlugins": {
+    "release-bot@acme-tools": true
   }
 }
 "#,
@@ -268,6 +271,72 @@ fn claude_code(home: &FakeHome) {
         &format!("{commit_helper}/skills/write-commit/SKILL.md"),
         &skill_md("write-commit", "Write a commit message for staged changes."),
     );
+    // Commands (one in a subfolder, `/commit-helper:vcs:amend`), an agent
+    // and a hook that runs a command before each tool call.
+    home.write(
+        &format!("{commit_helper}/commands/commit.md"),
+        "Write a commit message.\n",
+    );
+    home.write(
+        &format!("{commit_helper}/commands/vcs/amend.md"),
+        "Amend the last commit.\n",
+    );
+    home.write(
+        &format!("{commit_helper}/agents/reviewer.md"),
+        "---\nname: reviewer\ndescription: Review a commit.\n---\n",
+    );
+    home.write(
+        &format!("{commit_helper}/hooks/hooks.json"),
+        r#"{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/scripts/check.sh" }
+        ]
+      }
+    ]
+  }
+}
+"#,
+    );
+    // Nested Skills, reached only through the folders its manifest lists
+    // (like mattpocock-skills' `skills/engineering/tdd`).
+    let eng_kit = ".claude/plugins/cache/acme-tools/eng-kit/2.0.0";
+    home.write(
+        &format!("{eng_kit}/.claude-plugin/plugin.json"),
+        r#"{
+  "name": "eng-kit",
+  "version": "2.0.0",
+  "description": "Engineering habits.",
+  "skills": [
+    "./skills/engineering/tdd",
+    "./skills/engineering/code-review"
+  ]
+}
+"#,
+    );
+    for (name, description) in [
+        ("tdd", "Work test-first."),
+        ("code-review", "Review a change."),
+    ] {
+        home.write(
+            &format!("{eng_kit}/skills/engineering/{name}/SKILL.md"),
+            &skill_md(name, description),
+        );
+    }
+    // Installed for acme-web only (`--scope project`): turned on in its
+    // shared settings.
+    let release_bot = ".claude/plugins/cache/acme-tools/release-bot/0.9.0";
+    home.write(
+        &format!("{release_bot}/.claude-plugin/plugin.json"),
+        &plugin_json("release-bot", "0.9.0", "Cut releases."),
+    );
+    home.write(
+        &format!("{release_bot}/skills/cut-release/SKILL.md"),
+        &skill_md("cut-release", "Cut a release."),
+    );
     let pdf_kit = ".claude/plugins/cache/acme-tools/pdf-kit/0.3.1";
     home.write(
         &format!("{pdf_kit}/.claude-plugin/plugin.json"),
@@ -316,6 +385,27 @@ const INSTALLED_PLUGINS: &str = r#"{
         "lastUpdated": "2026-08-01T10:05:00.000Z",
         "gitCommitSha": "5e4d3c2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f7e6d"
       }
+    ],
+    "eng-kit@acme-tools": [
+      {
+        "scope": "user",
+        "installPath": "{{path:.claude/plugins/cache/acme-tools/eng-kit/2.0.0}}",
+        "version": "2.0.0",
+        "installedAt": "2026-09-03T08:00:00.000Z",
+        "lastUpdated": "2026-09-03T08:00:00.000Z",
+        "gitCommitSha": "6f5e4d3c2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f7e"
+      }
+    ],
+    "release-bot@acme-tools": [
+      {
+        "scope": "project",
+        "projectPath": "{{path:code/acme-web}}",
+        "installPath": "{{path:.claude/plugins/cache/acme-tools/release-bot/0.9.0}}",
+        "version": "0.9.0",
+        "installedAt": "2026-10-01T09:00:00.000Z",
+        "lastUpdated": "2026-10-01T09:00:00.000Z",
+        "gitCommitSha": "7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f"
+      }
     ]
   }
 }
@@ -338,7 +428,9 @@ const MARKETPLACE_JSON: &str = r#"{
   "owner": { "name": "Acme Labs" },
   "plugins": [
     { "name": "commit-helper", "source": "./plugins/commit-helper", "description": "Write commit messages." },
-    { "name": "pdf-kit", "source": "./plugins/pdf-kit", "description": "Read and fill PDF forms." }
+    { "name": "pdf-kit", "source": "./plugins/pdf-kit", "description": "Read and fill PDF forms." },
+    { "name": "eng-kit", "source": "./plugins/eng-kit", "description": "Engineering habits." },
+    { "name": "release-bot", "source": "./plugins/release-bot", "description": "Cut releases." }
   ]
 }
 "#;
@@ -357,7 +449,8 @@ const CLAUDE_SETTINGS: &str = r#"{
   },
   "enabledPlugins": {
     "commit-helper@acme-tools": true,
-    "pdf-kit@acme-tools": false
+    "pdf-kit@acme-tools": false,
+    "eng-kit@acme-tools": true
   }
 }
 "#;
@@ -433,6 +526,61 @@ fn codex(home: &FakeHome) {
         ".codex/skills/commit-style/SKILL.md",
         &skill_md("commit-style", "Follow the house commit style."),
     );
+    codex_plugins(home);
+}
+
+/// Codex's Plugin cache, `~/.codex/plugins/cache/<marketplace>/<plugin>/<version>`
+/// (`PluginStore` in `codex-rs/core-plugins/src/store.rs`): the version is
+/// the manifest's, or `local` without one. A Plugin installed from the
+/// user's ChatGPT account has `.codex-remote-plugin-install.json` beside its
+/// versions and no entry in `config.toml`.
+fn codex_plugins(home: &FakeHome) {
+    let lint_pack = ".codex/plugins/cache/acme-tools/lint-pack/1.4.0";
+    home.write(
+        &format!("{lint_pack}/.codex-plugin/plugin.json"),
+        r#"{
+  "name": "lint-pack",
+  "version": "1.4.0",
+  "description": "Lint fixes for Codex.",
+  "skills": "./skills/"
+}
+"#,
+    );
+    home.write(
+        &format!("{lint_pack}/skills/style/lint-fix/SKILL.md"),
+        &skill_md("lint-fix", "Fix lint errors."),
+    );
+    home.write(
+        &format!("{lint_pack}/.mcp.json"),
+        r#"{ "mcpServers": { "eslint": { "command": "npx", "args": ["-y", "eslint-mcp@2.0.1"] } } }
+"#,
+    );
+    home.write(
+        &format!("{lint_pack}/hooks/hooks.json"),
+        r#"{ "hooks": { "SessionStart": [ { "hooks": [ { "type": "command", "command": "lint-pack warm" } ] } ] } }
+"#,
+    );
+    let notes_sync = ".codex/plugins/cache/acme-tools/notes-sync/local";
+    home.write(
+        &format!("{notes_sync}/.codex-plugin/plugin.json"),
+        r#"{ "name": "notes-sync", "description": "Sync notes." }
+"#,
+    );
+    let remote = ".codex/plugins/cache/openai-curated-remote/visualize";
+    home.write(
+        &format!("{remote}/.codex-remote-plugin-install.json"),
+        r#"{ "schema_version": 1, "remote_plugin_id": "plugin_example_0001" }
+"#,
+    );
+    home.write(
+        &format!("{remote}/1.0.89/.codex-plugin/plugin.json"),
+        r#"{ "name": "visualize", "version": "1.0.89", "description": "Draw charts.", "skills": "./skills/" }
+"#,
+    );
+    home.write(
+        &format!("{remote}/1.0.89/skills/chart/SKILL.md"),
+        &skill_md("chart", "Draw a chart."),
+    );
 }
 
 // `[[skills.config]]` with an absolute `path` to a `SKILL.md` and `enabled =
@@ -466,6 +614,17 @@ url = "https://mcp.docs-search.example/mcp"
 bearer_token_env_var = "DOCS_SEARCH_TOKEN"
 enabled = false # off until I get a token
 
+# Plugins (`codex plugin add` writes these; Space in /plugins flips them).
+[plugins."lint-pack@acme-tools"]
+enabled = true
+
+[plugins."notes-sync@acme-tools"]
+enabled = false # too chatty
+
+[marketplaces.acme-tools]
+source_type = "git"
+source = "https://github.com/acme-labs/acme-tools.git"
+
 # Skills I keep off.
 [[skills.config]]
 path = "{{path:.agents/skills/legacy-deploy/SKILL.md}}"
@@ -476,6 +635,12 @@ enabled = false
 
 fn opencode(home: &FakeHome) {
     home.write(".config/opencode/opencode.jsonc", OPENCODE_CONFIG);
+    // A Plugin OpenCode finds on its own in its `plugins` folder
+    // (`packages/core/src/plugin/source-directory.ts`).
+    home.write(
+        ".config/opencode/plugins/notify.ts",
+        "export default { id: \"acme.notify\", setup() {} }\n",
+    );
     opencode_projects(home);
 }
 
@@ -553,6 +718,8 @@ const OPENCODE_CONFIG: &str = r#"{
       },
     },
   },
+  // Plugins: npm packages (and files); "-<id>" turns one off.
+  "plugins": ["opencode-wakatime@1.2.0"],
   "permissions": [
     { "action": "skill", "resource": "legacy-deploy", "effect": "deny" }, // off here too
   ],

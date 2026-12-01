@@ -609,6 +609,7 @@ fn plan(
             file: edited.file.clone(),
             sharing: edited.sharing,
             project: project.clone(),
+            kind: crate::inventory::ItemKind::McpServer,
         })
         .collect();
     let files = edited

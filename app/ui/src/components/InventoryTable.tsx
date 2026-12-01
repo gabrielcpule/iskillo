@@ -329,7 +329,7 @@ export function SharingIcon({ sharing }: { sharing: "justMe" | "sharedViaGit" })
   );
 }
 
-function SwitchFace({ on }: { on: boolean }) {
+export function SwitchFace({ on }: { on: boolean }) {
   return (
     <>
       <span className="switch-track">

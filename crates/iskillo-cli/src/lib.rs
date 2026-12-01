@@ -7,6 +7,7 @@
 mod activity;
 mod list;
 mod mcp;
+mod plugins;
 mod projects;
 mod render;
 mod tools;
@@ -53,6 +54,17 @@ enum Command {
         #[arg(long)]
         mcp: bool,
     },
+    /// List each AI tool's plugins everywhere (or in one project), grouped by
+    /// marketplace, with version, what each contains and whether it's on.
+    /// Reads only; changes nothing.
+    Plugins {
+        /// Print the plugins as JSON.
+        #[arg(long)]
+        json: bool,
+        /// List the plugins each AI tool loads in this project folder.
+        #[arg(long, value_name = "PATH")]
+        project: Option<PathBuf>,
+    },
     /// List your projects: the folders Claude Code, Codex and OpenCode were
     /// used in, plus the ones you added, most recent first. Reads only.
     Projects {
@@ -63,12 +75,12 @@ enum Command {
     /// List the AI tools on this computer: each one's version and where its
     /// settings live, or how to install it. Reads only; changes nothing.
     Tools,
-    /// Turn a skill off everywhere (or in one project), with the AI tool's
-    /// own off switch. Backs the settings file up first; never deletes
-    /// anything.
+    /// Turn a skill (or with --plugin, a plugin) off everywhere (or in one
+    /// project), with the AI tool's own off switch. Backs the settings file
+    /// up first; never deletes or uninstalls anything.
     Off(Turn),
-    /// Turn a skill back on everywhere (or in one project). Backs the
-    /// settings file up first.
+    /// Turn a skill (or with --plugin, a plugin) back on everywhere (or in
+    /// one project). Backs the settings file up first.
     On(Turn),
     /// List every change iskillo made, newest first, with its files.
     Activity {
@@ -87,7 +99,11 @@ enum Command {
 struct Turn {
     /// The skill's name, as `iskillo list` shows it (with --mcp, the MCP
     /// server's, as `iskillo list --mcp` shows it).
-    skill: String,
+    #[arg(required_unless_present = "plugin", conflicts_with = "plugin")]
+    skill: Option<String>,
+    /// A plugin instead, as `iskillo plugins` shows it (`name@marketplace`).
+    #[arg(long, value_name = "NAME@MARKETPLACE", conflicts_with = "mcp")]
+    plugin: Option<String>,
     /// The AI tool to change.
     #[arg(long, value_enum, default_value = "claude")]
     tool: Tool,
@@ -182,6 +198,17 @@ where
             Ok(entry) => finish(activity::undone(out, &entry), err),
             Err(e) => fail(err, e),
         },
+        Command::Plugins { json, project } => {
+            let found = iskillo.plugins(scope_of(project.as_deref()));
+            let written = if json {
+                serde_json::to_string_pretty(&found)
+                    .map_err(std::io::Error::other)
+                    .and_then(|text| writeln!(out, "{text}"))
+            } else {
+                plugins::render(out, &found)
+            };
+            finish(written, err)
+        }
         Command::Projects { json } => {
             let found = iskillo.projects();
             let written = if json {
@@ -264,17 +291,23 @@ fn turn_skill(
     err: &mut dyn Write,
 ) -> i32 {
     let scope = scope_of(turn.project.as_deref());
+    if let Some(plugin) = &turn.plugin {
+        let planned = if turn.shared {
+            iskillo.plan_turn_plugin_as(plugin, turn.tool.into(), scope, on, Sharing::SharedViaGit)
+        } else {
+            iskillo.plan_turn_plugin(plugin, turn.tool.into(), scope, on)
+        };
+        return match planned {
+            Ok(plan) => apply_turn(iskillo, &plan, turn.dry_run, out, err),
+            Err(e) => fail(err, e),
+        };
+    }
+    let skill = turn.skill.as_deref().unwrap_or_default();
     if turn.mcp {
         let planned = if turn.shared {
-            iskillo.plan_mcp_turn_as(
-                &turn.skill,
-                turn.tool.into(),
-                scope,
-                on,
-                Sharing::SharedViaGit,
-            )
+            iskillo.plan_mcp_turn_as(skill, turn.tool.into(), scope, on, Sharing::SharedViaGit)
         } else {
-            iskillo.plan_mcp_turn(&turn.skill, turn.tool.into(), scope, on)
+            iskillo.plan_mcp_turn(skill, turn.tool.into(), scope, on)
         };
         return match planned {
             Ok(plan) => apply_turn(iskillo, &plan, turn.dry_run, out, err),
@@ -285,15 +318,9 @@ fn turn_skill(
         };
     }
     let planned = if turn.shared {
-        iskillo.plan_turn_as(
-            &turn.skill,
-            turn.tool.into(),
-            scope,
-            on,
-            Sharing::SharedViaGit,
-        )
+        iskillo.plan_turn_as(skill, turn.tool.into(), scope, on, Sharing::SharedViaGit)
     } else {
-        iskillo.plan_turn(&turn.skill, turn.tool.into(), scope, on)
+        iskillo.plan_turn(skill, turn.tool.into(), scope, on)
     };
     let plan = match planned {
         Ok(plan) => plan,

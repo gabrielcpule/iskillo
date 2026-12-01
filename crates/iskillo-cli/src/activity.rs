@@ -1,6 +1,7 @@
 //! What `iskillo off|on`, `iskillo activity` and `iskillo undo` print: plans,
 //! Activity entries and their files, in plain words.
 
+use iskillo_core::inventory::ItemKind;
 use iskillo_core::{ActivityEntry, Change, Harness, Plan, Step};
 use std::io::{self, Write};
 
@@ -17,6 +18,20 @@ pub(crate) fn takes_effect(harness: Harness) -> String {
             "Takes effect once OpenCode reloads its settings: run opencode reload.".to_owned()
         }
         _ => format!("Takes effect in new {harness} sessions."),
+    }
+}
+
+/// When a Plugin change reaches each Harness. Claude Code: "run
+/// `/reload-plugins` in the session or start a new session"
+/// (https://code.claude.com/docs/en/plugins/loading). Codex reads its
+/// Plugins when it starts. OpenCode loads Plugins when it starts.
+pub(crate) fn plugin_takes_effect(harness: Harness) -> String {
+    match harness {
+        Harness::ClaudeCode => {
+            "Takes effect in new Claude Code sessions, or after /reload-plugins.".to_owned()
+        }
+        Harness::Codex => "Restart Codex to pick this up.".to_owned(),
+        Harness::OpenCode => "Restart OpenCode to pick this up.".to_owned(),
     }
 }
 
@@ -93,10 +108,19 @@ pub(crate) fn applied(out: &mut dyn Write, entry: &ActivityEntry) -> io::Result<
             step.file.shown
         )?;
     }
-    let mut harnesses: Vec<Harness> = entry.steps.iter().filter_map(|s| s.harness).collect();
-    harnesses.dedup();
-    for harness in harnesses {
-        writeln!(out, "{}", takes_effect(harness))?;
+    let mut notes: Vec<String> = entry
+        .steps
+        .iter()
+        .filter_map(|s| {
+            s.harness.map(|harness| match s.kind {
+                ItemKind::Plugin => plugin_takes_effect(harness),
+                _ => takes_effect(harness),
+            })
+        })
+        .collect();
+    notes.dedup();
+    for note in notes {
+        writeln!(out, "{note}")?;
     }
     writeln!(out, "Undo with: iskillo undo {}", entry.id)
 }

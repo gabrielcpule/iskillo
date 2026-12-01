@@ -26,6 +26,7 @@ mod library;
 pub mod mcp;
 mod opencode;
 mod plan;
+pub mod plugins;
 mod process_runner;
 mod projects;
 pub mod safety;
