@@ -16,6 +16,7 @@ mod environment;
 mod error;
 mod explain;
 mod folders;
+mod git_ignore;
 mod harness;
 mod harness_runner;
 mod http;

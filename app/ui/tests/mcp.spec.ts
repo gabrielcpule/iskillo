@@ -124,6 +124,35 @@ test("in a project, the project's own servers come first and Claude Code saves j
   expect(await callsTo(page, "set_mcp_state")).toEqual([{ cmd: "set_mcp_state", args: { itemId: "settings/weather", harness: "claude", on: false, project: ACME } }]);
 });
 
+test("a Just-me switch in a settings file git tracks is refused plainly, with Shared via git offered", async ({ page }) => {
+  await fakeCore(page, {
+    inventory: EVERYWHERE,
+    projects: PROJECTS,
+    projectInventories: { [ACME]: ACME_WEB },
+    refuseJustMeTurn: { kind: "shared-through-git", file: "~/code/acme-web/.claude/settings.local.json" },
+  });
+  await page.goto("/#/setup");
+  await page.getByRole("tab", { name: /MCP servers/ }).click();
+  await page.getByRole("complementary", { name: "Where settings apply" }).getByRole("button", { name: /^acme-web/ }).click();
+  const search = toggle(page, "acme-search", "Claude Code");
+  await search.click();
+
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("This project's settings.local.json is shared through git, so it can't hold a Just-me setting.");
+  await expect(search).toHaveAttribute("aria-checked", "true");
+  await expectNoAxeViolations(page);
+  expect(await textUnder12px(page)).toEqual([]);
+
+  await alert.getByRole("button", { name: "Save shared via git instead" }).click();
+
+  await expect(search).toHaveAttribute("aria-checked", "false");
+  await expect(search).toBeFocused();
+  await expect(page.locator(".toast")).toContainText("Shared via git: teammates get it");
+  const calls = await callsTo(page, "set_mcp_state");
+  expect(calls.map((call) => call.args.sharing)).toEqual([undefined, "sharedViaGit"]);
+  expect(calls[1].args).toMatchObject({ itemId: calls[0].args.itemId, harness: "claude", on: false, project: ACME });
+});
+
 test("the MCP servers tab has no WCAG A/AA violations and no text under 12px", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await openTab(page);

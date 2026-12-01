@@ -25,6 +25,7 @@ use super::opencode::{self as oc, Shape};
 use super::{ManagedBy, McpEntry, McpNotPossible, McpProjectSwitch, McpServer};
 use crate::config_doc::{ConfigDoc, Format, KeyEdit};
 use crate::detect::{join, shown_from_home};
+use crate::git_ignore::KeepOut;
 use crate::inventory::project::{claude_local_settings, claude_shared_settings};
 use crate::inventory::{Scope, State};
 use crate::plan::{Change, FileWrite, Plan, Sharing, Step};
@@ -66,6 +67,12 @@ pub enum McpTurnError {
     OffInSharedSettings { server: String },
     #[error("couldn't read {file}: {reason}")]
     SettingsUnreadable { file: String, reason: String },
+    /// The Project's Just-me file is tracked by git, so whatever it holds
+    /// reaches the team; save Shared via git instead.
+    #[error(
+        "This project's settings.local.json is shared through git, so it can't hold a Just-me setting"
+    )]
+    SharedThroughGit { file: String },
 }
 
 fn managed_words(by: &ManagedBy) -> String {
@@ -107,6 +114,8 @@ struct Edited {
     doc: ConfigDoc,
     edits: Vec<KeyEdit>,
     sharing: Option<Sharing>,
+    /// A supporting write the plan's steps don't show (git's exclude list).
+    quiet: bool,
 }
 
 impl Edited {
@@ -124,6 +133,7 @@ impl Edited {
             doc,
             edits: Vec::new(),
             sharing,
+            quiet: false,
         })
     }
 
@@ -344,6 +354,41 @@ impl Iskillo {
         ))
     }
 
+    /// Before a Just-me write to the Project's `settings.local.json`
+    /// (`local`): the quiet `info/exclude` edit that keeps it out of git, or
+    /// a refusal when git tracks it. See [`crate::git_ignore`].
+    fn mcp_keep_out_of_git(
+        &self,
+        local: &Edited,
+        sharing: Sharing,
+    ) -> Result<Option<Edited>, McpTurnError> {
+        if sharing != Sharing::JustMe || local.edits.is_empty() {
+            return Ok(None);
+        }
+        let keep_out = self
+            .just_me_in_git(&local.file.path)
+            .map_err(|(file, reason)| unreadable(&file)(reason))?;
+        match keep_out {
+            KeepOut::Nothing => Ok(None),
+            KeepOut::SharedThroughGit => Err(McpTurnError::SharedThroughGit {
+                file: local.file.shown.clone(),
+            }),
+            KeepOut::Exclude {
+                file,
+                before,
+                doc,
+                edit,
+            } => Ok(Some(Edited {
+                file,
+                before,
+                doc: *doc,
+                edits: vec![edit],
+                sharing: None,
+                quiet: true,
+            })),
+        }
+    }
+
     fn mcp_shown(&self, path: PathBuf) -> ShownPath {
         ShownPath {
             shown: shown_from_home(self.home(), &path),
@@ -449,8 +494,10 @@ impl Iskillo {
                 Sharing::JustMe => local.add_name(&key, name)?,
                 Sharing::SharedViaGit => shared.add_name(&key, name)?,
             }
-            return Ok([shared, local]
+            let exclude = self.mcp_keep_out_of_git(&local, sharing)?;
+            return Ok(exclude
                 .into_iter()
+                .chain([shared, local])
                 .filter(|e| !e.edits.is_empty())
                 .collect());
         }
@@ -470,8 +517,10 @@ impl Iskillo {
             }
             shared.remove_name(&key, name)?;
         }
-        Ok([shared, local, state]
+        let exclude = self.mcp_keep_out_of_git(&local, sharing)?;
+        Ok(exclude
             .into_iter()
+            .chain([shared, local, state])
             .filter(|e| !e.edits.is_empty())
             .collect())
     }
@@ -553,6 +602,7 @@ fn plan(
 ) -> Plan {
     let steps = edited
         .iter()
+        .filter(|edited| !edited.quiet)
         .map(|edited| Step {
             harness: Some(harness),
             change: change.clone(),

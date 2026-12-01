@@ -35,6 +35,7 @@
 
 use crate::config_doc::{ConfigDoc, Format, KeyEdit};
 use crate::detect::{description, join, shown_from_home};
+use crate::git_ignore::KeepOut;
 use crate::inventory::project::{self, override_in, skill_overrides, state_of};
 use crate::inventory::{HarnessEntry, Item, Placement, ProjectSwitch, Scope, State, codex};
 use crate::opencode;
@@ -78,6 +79,12 @@ pub enum TurnError {
     NotSetHere { item: String, harness: Harness },
     #[error("only a project has its own settings to drop; everywhere is the Everywhere setting")]
     NotInAProject,
+    /// The Project's Just-me file is tracked by git, so whatever it holds
+    /// reaches the team. Saving Shared via git is the honest alternative.
+    #[error(
+        "This project's settings.local.json is shared through git, so it can't hold a Just-me setting"
+    )]
+    SharedThroughGit { file: String },
 }
 
 fn sharing_words(sharing: Sharing) -> &'static str {
@@ -95,6 +102,10 @@ pub(crate) struct Edited {
     pub(crate) edits: Vec<KeyEdit>,
     /// Who it reaches, for a Project setting.
     pub(crate) sharing: Option<Sharing>,
+    /// A supporting write the plan's steps don't show (git's exclude list,
+    /// keeping a Just-me file out of git). It's still in the plan's files,
+    /// Activity and Undo.
+    pub(crate) quiet: bool,
 }
 
 impl Edited {
@@ -112,6 +123,7 @@ impl Edited {
             doc,
             edits: Vec::new(),
             sharing,
+            quiet: false,
         })
     }
 }
@@ -406,7 +418,12 @@ impl Iskillo {
                 let below =
                     override_in(&shared_overrides, &key_refs).or(override_in(&user, &key_refs));
                 set_override(&mut local, &keys, wanted, state_of(below))?;
-                Ok(vec![local])
+                let mut files = Vec::new();
+                if !local.edits.is_empty() {
+                    files.extend(self.keep_out_of_git(&local.file)?);
+                }
+                files.push(local);
+                Ok(files)
             }
             Sharing::SharedViaGit => {
                 let below = override_in(&user, &key_refs);
@@ -417,6 +434,35 @@ impl Iskillo {
                     .filter(|e| !e.edits.is_empty())
                     .collect())
             }
+        }
+    }
+
+    /// Before a Just-me write to `file`: when git would offer to commit it,
+    /// the edit to the repo's `info/exclude` that stops that (written first,
+    /// so the file is never offered). Refused when git already tracks it:
+    /// then it's shared with the team. See [`crate::git_ignore`].
+    fn keep_out_of_git(&self, file: &ShownPath) -> Result<Option<Edited>, TurnError> {
+        let keep_out = self
+            .just_me_in_git(&file.path)
+            .map_err(|(file, reason)| unreadable(&file)(reason))?;
+        match keep_out {
+            KeepOut::Nothing => Ok(None),
+            KeepOut::SharedThroughGit => Err(TurnError::SharedThroughGit {
+                file: file.shown.clone(),
+            }),
+            KeepOut::Exclude {
+                file,
+                before,
+                doc,
+                edit,
+            } => Ok(Some(Edited {
+                file,
+                before,
+                doc: *doc,
+                edits: vec![edit],
+                sharing: None,
+                quiet: true,
+            })),
         }
     }
 
@@ -564,6 +610,7 @@ fn plan(
 ) -> Plan {
     let steps = edited
         .iter()
+        .filter(|edited| !edited.quiet)
         .map(|edited| Step {
             harness: Some(harness),
             change: change.clone(),

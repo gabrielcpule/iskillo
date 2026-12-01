@@ -9,8 +9,11 @@ import { followEverywhere as followEverywhereSetting, onSetupChanged, setMcpStat
 import { copy } from "./copy";
 import type { HarnessId } from "./harness";
 
-/** What the toast shows: a change (with Undo), an undo, or a failure. */
-type NewToast = { kind: "changed"; entry: ActivityEntry } | { kind: "undone"; text: string } | { kind: "failed"; text: string };
+/** Another way to make a refused change, offered on the failure's toast. */
+export type ToastAction = { label: string; run: () => void };
+
+/** What the toast shows: a change (with Undo), an undo, or a failure (maybe with another way to make the change). */
+type NewToast = { kind: "changed"; entry: ActivityEntry } | { kind: "undone"; text: string } | { kind: "failed"; text: string; action?: ToastAction };
 export type ToastMessage = NewToast & { id: number };
 
 type Changes = {
@@ -49,7 +52,7 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const run = useCallback(
-    async (change: () => Promise<ActivityEntry>, from?: HTMLElement | null) => {
+    async (change: () => Promise<ActivityEntry>, from?: HTMLElement | null, asShared?: () => void) => {
       try {
         const entry = await change();
         if (from) origins.current.set(entry.id, from);
@@ -58,20 +61,36 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
       } catch (error) {
         // Read the setup again either way: after an outside edit, this shows its current state.
         setVersion((v) => v + 1);
-        show({ kind: "failed", text: turnFailureWords(error as TurnFailure) });
+        const failure = error as TurnFailure;
+        const action = failure.kind === "shared-through-git" && asShared ? { label: copy.change.saveShared, run: asShared } : undefined;
+        show({ kind: "failed", text: turnFailureWords(failure), action });
       }
     },
     [show],
   );
 
-  const turn = useCallback<Changes["turn"]>(
-    (itemId, harness, on, from, project, sharing) => run(() => setSkillState(itemId, harness, on, project ?? null, sharing ?? null), from),
+  /** Runs a switch change; refused as Just me because the file is shared through git, it offers Shared via git. */
+  const runTurn = useCallback(
+    (change: (sharing: Sharing | null) => Promise<ActivityEntry>, sharing: Sharing | null, from?: HTMLElement | null): Promise<void> => {
+      const asShared = () => {
+        // The button goes away with the toast: hand focus back to the switch.
+        const target = from?.isConnected ? from : document.getElementById("main");
+        target?.focus();
+        void runTurn(change, "sharedViaGit", from);
+      };
+      return run(() => change(sharing), from, sharing === "sharedViaGit" ? undefined : asShared);
+    },
     [run],
   );
 
+  const turn = useCallback<Changes["turn"]>(
+    (itemId, harness, on, from, project, sharing) => runTurn((as) => setSkillState(itemId, harness, on, project ?? null, as), sharing ?? null, from),
+    [runTurn],
+  );
+
   const turnMcp = useCallback<Changes["turnMcp"]>(
-    (itemId, harness, on, from, project, sharing) => run(() => setMcpState(itemId, harness, on, project ?? null, sharing ?? null), from),
-    [run],
+    (itemId, harness, on, from, project, sharing) => runTurn((as) => setMcpState(itemId, harness, on, project ?? null, as), sharing ?? null, from),
+    [runTurn],
   );
 
   const followEverywhere = useCallback<Changes["followEverywhere"]>(
@@ -230,6 +249,8 @@ function turnFailureWords(failure: TurnFailure): string {
   switch (failure.kind) {
     case "changed-outside":
       return copy.change.changedOutside(failure.harness ? copy.harness[failure.harness] : null, failure.file);
+    case "shared-through-git":
+      return copy.change.failed(copy.change.sharedThroughGit);
     case "other":
       return copy.change.failed(failure.message);
     case "desktop-only":

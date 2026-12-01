@@ -21,12 +21,15 @@
 //! Undo of an entry restores the exact bytes from its backup when the file
 //! hasn't changed since. When later changes touched the same file, it
 //! reverses only that entry's keys and keeps the rest; if one of those keys
-//! changed since, it refuses rather than overwrite the newer change.
+//! changed since, it refuses rather than overwrite the newer change. A line
+//! added to git's exclude list for a Just-me file stays while another Just-me
+//! setting still depends on it.
 
 use crate::activity::{ActivityEntry, ActivityFile, ActivityLog};
-use crate::config_doc::{self, ConfigDoc, KeyEdit};
+use crate::config_doc::{self, ConfigDoc, Format, KeyEdit};
 use crate::folders;
-use crate::plan::{FileWrite, FolderWrite, Plan, Step};
+use crate::git_ignore;
+use crate::plan::{FileWrite, FolderWrite, Plan, Sharing, Step};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -227,6 +230,12 @@ pub(crate) fn plan_undo(data_dir: &Path, id: u64) -> Result<Plan, WriteError> {
             }
             Some(doc.text())
         };
+        if file.format == Format::Lines
+            && after.as_deref() == Some(current.as_deref().unwrap_or(""))
+        {
+            // The line is gone already: nothing to undo here.
+            continue;
+        }
         files.push(FileWrite {
             file: file.file.clone(),
             format: file.format,
@@ -235,6 +244,13 @@ pub(crate) fn plan_undo(data_dir: &Path, id: u64) -> Result<Plan, WriteError> {
             edits: file.edits.iter().rev().map(reversed).collect(),
         });
     }
+    let mut kept: Vec<PathBuf> = Vec::new();
+    for write in files.iter().filter(|write| write.format == Format::Lines) {
+        if exclude_still_needed(&log, entry, &files, &write.file.path)? {
+            kept.push(write.file.path.clone());
+        }
+    }
+    files.retain(|write| !kept.contains(&write.file.path));
     Ok(Plan {
         summary: format!("Undo: {}", entry.summary),
         steps: entry
@@ -249,6 +265,51 @@ pub(crate) fn plan_undo(data_dir: &Path, id: u64) -> Result<Plan, WriteError> {
         folders: undo_folders,
         undoes: Some(id),
     })
+}
+
+/// Whether undoing `entry` (as `undo` writes it) must leave its line in the
+/// git exclude list `exclude`, because a Just-me setting in that repo would
+/// otherwise be offered for commit: later settings in the same file stay, or
+/// another change that wasn't undone wrote a file there (a worktree's own).
+fn exclude_still_needed(
+    log: &ActivityLog,
+    entry: &ActivityEntry,
+    undo: &[FileWrite],
+    exclude: &Path,
+) -> Result<bool, WriteError> {
+    let just_me_files = |of: &ActivityEntry| -> Vec<PathBuf> {
+        of.steps
+            .iter()
+            .filter(|step| step.sharing == Some(Sharing::JustMe))
+            .map(|step| step.file.path.clone())
+            .filter(|path| git_ignore::exclude_file_for(path).as_deref() == Some(exclude))
+            .collect()
+    };
+    let after_undo = |path: &Path| undo.iter().find(|write| write.file.path == path);
+    for path in just_me_files(entry) {
+        let Some(after) = after_undo(&path).and_then(|write| write.after.as_ref()) else {
+            continue;
+        };
+        let before = entry
+            .files
+            .iter()
+            .find(|file| file.file.path == path)
+            .and_then(|file| file.backup.as_deref())
+            .map(|relative| read_backup(&log.backup_path(relative)))
+            .transpose()?;
+        if before.as_ref() != Some(after) {
+            return Ok(true);
+        }
+    }
+    let stays = |path: &PathBuf| match after_undo(path) {
+        Some(write) => write.after.is_some(),
+        None => path.exists(),
+    };
+    Ok(log
+        .newest_first()
+        .iter()
+        .filter(|other| other.id != entry.id && other.undone_at.is_none())
+        .any(|other| just_me_files(other).iter().any(stays)))
 }
 
 fn reversed(edit: &KeyEdit) -> KeyEdit {

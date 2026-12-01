@@ -278,6 +278,9 @@ fn turn_skill(
         };
         return match planned {
             Ok(plan) => apply_turn(iskillo, &plan, turn.dry_run, out, err),
+            Err(e @ iskillo_core::mcp::McpTurnError::SharedThroughGit { .. }) => {
+                fail_offering_shared(err, e)
+            }
             Err(e) => fail(err, e),
         };
     }
@@ -294,9 +297,20 @@ fn turn_skill(
     };
     let plan = match planned {
         Ok(plan) => plan,
+        Err(e @ iskillo_core::TurnError::SharedThroughGit { .. }) => {
+            return fail_offering_shared(err, e);
+        }
         Err(e) => return fail(err, e),
     };
     apply_turn(iskillo, &plan, turn.dry_run, out, err)
+}
+
+/// Fails a Just-me change that can only be saved Shared via git.
+fn fail_offering_shared(err: &mut dyn Write, e: impl std::fmt::Display) -> i32 {
+    fail(
+        err,
+        format!("{e}. To save it shared via git instead, add --shared."),
+    )
 }
 
 /// Applies exactly `plan` (or only prints it, with `dry_run`).

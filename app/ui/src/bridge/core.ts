@@ -442,7 +442,8 @@ export interface Step {
 /** A file an Activity entry wrote. */
 export interface ActivityFile {
   file: ShownPath;
-  format: "json" | "jsonc" | "toml";
+  /** "lines": a plain list such as git's info/exclude, which keeps a Just-me file out of git. */
+  format: "json" | "jsonc" | "toml" | "lines";
   /** Backup of the file from before the change, relative to iskillo's data folder; null if the change created it. */
   backup: string | null;
   /** The file as the change left it, relative to iskillo's data folder. */
@@ -470,8 +471,15 @@ export interface ActivityEntry {
  * Why a switch change wasn't made; nothing was written. "changed-outside":
  * `file`, one of `harness`'s settings files, changed outside iskillo after
  * the change was planned, and planning it again wasn't obviously safe.
+ * "shared-through-git": a Just-me change, but the project's Just-me file
+ * (`file`) is tracked by git, so it would reach the team; it can be saved
+ * Shared via git instead.
  */
-export type TurnFailure = { kind: "changed-outside"; harness: HarnessId | null; file: string } | { kind: "other"; message: string } | { kind: "desktop-only" };
+export type TurnFailure =
+  | { kind: "changed-outside"; harness: HarnessId | null; file: string }
+  | { kind: "shared-through-git"; file: string }
+  | { kind: "other"; message: string }
+  | { kind: "desktop-only" };
 
 /**
  * Turns one skill on or off for one AI tool everywhere, through the core's

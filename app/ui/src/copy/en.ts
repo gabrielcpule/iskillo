@@ -220,6 +220,9 @@ export const en = {
     undoFailed: (reason: string) => `Couldn't undo that. ${reason}`,
     installed: (item: string, project: string | null) => `Installed ${item}${project ? ` for ${project}` : ""}.`,
     installUndone: (item: string) => `Undone: ${item} is uninstalled, and every file is as it was.`,
+    // A Just-me change, but the project's settings.local.json is committed to git, so it would reach the team.
+    sharedThroughGit: "This project's settings.local.json is shared through git, so it can't hold a Just-me setting.",
+    saveShared: "Save shared via git instead",
   },
 
   toast: {
