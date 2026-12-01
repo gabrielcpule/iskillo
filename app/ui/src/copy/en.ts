@@ -666,6 +666,11 @@ export const en = {
       sharingNotPossible: (tool: string) => `${tool} can't save a project setting that way.`,
       sharedThroughGit: "This project's settings.local.json is shared through git, so it can't hold a Just-me setting. Nothing was installed.",
       shareInstead: "Share the setting via git instead",
+      alsoTurns: (on: boolean, skills: string[], tool: string, project: string | null) => `turn ${on ? "on" : "off"} ${listOf(skills)} in ${tool}${project ? ` in ${project}` : ""}`,
+      wouldChangeOthers: (skill: string, changes: string[], tools: number, canLeaveOut: boolean) =>
+        `Installing ${skill} would also ${listOf(changes)}, which ${tools === 1 ? "knows" : "know"} them by the same name. Nothing was installed. ${
+          canLeaveOut ? `Untick ${tools === 1 ? "that AI tool" : "those AI tools"}` : "Choose differently"
+        }, or rename one of the skills first.`,
       other: (message: string) => `Couldn't install it. ${message}`,
       desktopOnly: "Installing works in the iskillo desktop app.",
     },

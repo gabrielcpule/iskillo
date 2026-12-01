@@ -49,7 +49,7 @@ pub(super) fn add_global_skills(
     let home = home.as_path();
     let description = description(HARNESS);
     let switches = join(home, description.skill_switches);
-    let rules = match std::fs::read_to_string(&switches) {
+    let rules = match paths.text(&switches) {
         Ok(text) => SkillRules::parse(&text).unwrap_or_else(|reason| {
             problems.push(Problem::UnreadableFile {
                 file: folder::shown(home, &switches),

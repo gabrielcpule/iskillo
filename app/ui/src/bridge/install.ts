@@ -84,6 +84,16 @@ export interface InstallPlan {
   at: string;
 }
 
+/** Skills an install would change besides its own, in one AI tool and place. */
+export interface InstallConflict {
+  harness: HarnessId;
+  skills: string[];
+  /** Whether it would turn them on, rather than off. */
+  on: boolean;
+  /** The project's name, when only there; null everywhere. */
+  project: string | null;
+}
+
 /** Why an install wasn't planned or made; nothing was written. */
 export type InstallFailure =
   | { kind: "unknown-check" }
@@ -99,5 +109,6 @@ export type InstallFailure =
   | { kind: "nothing-picked" }
   | { kind: "sharing-not-possible"; harness: HarnessId; sharing: Sharing }
   | { kind: "shared-through-git"; file: string }
+  | { kind: "would-change-others"; skill: string; conflicts: InstallConflict[]; targets: InstallTarget[] }
   | { kind: "other"; message: string }
   | { kind: "desktop-only" };

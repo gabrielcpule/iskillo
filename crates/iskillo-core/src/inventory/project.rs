@@ -194,10 +194,10 @@ pub(super) fn settle(
     problems: &mut Vec<Problem>,
 ) {
     let home = folder::canonical(paths.home).unwrap_or_else(|_| paths.home.to_path_buf());
-    let claude = ClaudeLayers::read(&home, project, problems);
-    let codex_rules = read_codex_rules(&home);
-    let opencode_global = super::opencode::read_rules(&home, &mut Vec::new());
-    let opencode_project = read_opencode_project_rules(&home, project, problems);
+    let claude = ClaudeLayers::read(paths, &home, project, problems);
+    let codex_rules = read_codex_rules(paths, &home);
+    let opencode_global = super::opencode::read_rules(paths, &home, &mut Vec::new());
+    let opencode_project = read_opencode_project_rules(paths, &home, project, problems);
     for found in found.iter_mut() {
         let item = &mut found.item;
         let in_project = item.folder.path.starts_with(project);
@@ -276,9 +276,14 @@ struct ClaudeLayers {
 }
 
 impl ClaudeLayers {
-    fn read(home: &Path, project: &Path, problems: &mut Vec<Problem>) -> ClaudeLayers {
+    fn read(
+        paths: &Paths<'_>,
+        home: &Path,
+        project: &Path,
+        problems: &mut Vec<Problem>,
+    ) -> ClaudeLayers {
         let mut read = |path: PathBuf| -> Map<String, Value> {
-            match folder::read_json(&path) {
+            match paths.json(&path) {
                 Ok(json) => skill_overrides(json.as_ref()),
                 Err(reason) => {
                     let file = folder::shown(home, &path);
@@ -363,26 +368,30 @@ pub(crate) fn state_of(value: Option<&str>) -> State {
     }
 }
 
-fn read_codex_rules(home: &Path) -> codex::SkillRules {
-    std::fs::read_to_string(join(
-        home,
-        crate::detect::description(Harness::Codex).skill_switches,
-    ))
-    .ok()
-    .and_then(|text| codex::SkillRules::parse(&text).ok())
-    .unwrap_or_default()
+fn read_codex_rules(paths: &Paths<'_>, home: &Path) -> codex::SkillRules {
+    paths
+        .text(&join(
+            home,
+            crate::detect::description(Harness::Codex).skill_switches,
+        ))
+        .ok()
+        .and_then(|text| codex::SkillRules::parse(&text).ok())
+        .unwrap_or_default()
 }
 
 /// The `permissions` rules in the Project's OpenCode settings files, in the
 /// order OpenCode applies them.
 pub(crate) fn read_opencode_project_rules(
+    paths: &Paths<'_>,
     home: &Path,
     project: &Path,
     problems: &mut Vec<Problem>,
 ) -> Vec<Rule> {
     let mut rules = Vec::new();
-    for file in opencode::project_settings_files(project) {
-        let parsed = std::fs::read_to_string(&file)
+    let files = opencode::every_project_settings_file(project);
+    for file in files.into_iter().filter(|file| paths.has(file)) {
+        let parsed = paths
+            .text(&file)
             .map_err(|e| e.to_string())
             .and_then(|text| opencode::parse(&text));
         match parsed {

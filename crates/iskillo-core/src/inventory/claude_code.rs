@@ -26,7 +26,7 @@ pub(crate) fn global_skills(
     let home = folder::canonical(paths.home).unwrap_or_else(|_| paths.home.to_path_buf());
     let home = home.as_path();
     let description = description(HARNESS);
-    let settings = Settings::read(home, description.skill_switches, problems);
+    let settings = Settings::read(paths, home, description.skill_switches, problems);
     let lock = sources::read_lock(home, paths.xdg_state_home, problems);
     let stores = Stores::in_home(home);
 
@@ -190,9 +190,9 @@ struct Settings {
 }
 
 impl Settings {
-    fn read(home: &Path, rel: &str, problems: &mut Vec<Problem>) -> Settings {
+    fn read(paths: &Paths<'_>, home: &Path, rel: &str, problems: &mut Vec<Problem>) -> Settings {
         let file = join(home, rel);
-        let json = match folder::read_json(&file) {
+        let json = match paths.json(&file) {
             Ok(json) => json.unwrap_or(Value::Null),
             Err(reason) => {
                 problems.push(Problem::UnreadableFile {

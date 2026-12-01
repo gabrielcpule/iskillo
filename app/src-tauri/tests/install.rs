@@ -203,6 +203,32 @@ fn a_just_me_install_into_a_tracked_settings_file_reaches_the_ui_as_shared_throu
 }
 
 #[test]
+fn a_skill_in_the_way_reaches_the_ui_with_the_ai_tools_so_one_can_be_left_out() {
+    let repo = FakeRepo::known_clean();
+    let app = app_serving(std::slice::from_ref(&repo));
+    app.home.write(
+        ".config/opencode/skills/web-design-guidelines/SKILL.md",
+        "---\nname: My guidelines\n---\n",
+    );
+    let id = app.checks.run(&app.iskillo, &repo.link()).unwrap().id;
+    let off = InstallChoices::default();
+
+    let refused = install::plan_install(&app.iskillo, &app.checks, &id, &off).unwrap_err();
+
+    let sent = serde_json::to_value(&refused).unwrap();
+    assert_eq!(sent["kind"], "would-change-others");
+    assert_eq!(sent["skill"], "web-design-guidelines");
+    assert_eq!(
+        sent["conflicts"],
+        json!([{ "harness": "opencode", "skills": ["My guidelines"], "on": false, "project": null }])
+    );
+    assert_eq!(sent["targets"][2]["harness"], "opencode");
+    assert_eq!(sent["targets"][2]["ticked"], true);
+    // Asked for on, nothing else changes.
+    install::plan_install(&app.iskillo, &app.checks, &id, &on()).expect("plans");
+}
+
+#[test]
 fn refusals_reach_the_ui_as_kinds_it_can_word() {
     let (clean, plugin) = (FakeRepo::known_clean(), FakeRepo::known_risky());
     let nested = FakeRepo::new("acme", "bundle")

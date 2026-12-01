@@ -4,7 +4,8 @@
 
 use crate::checks::Checks;
 use iskillo_core::{
-    ActivityEntry, Harness, InstallChoices, InstallError, InstallPlan, Iskillo, Sharing, WriteError,
+    ActivityEntry, Harness, InstallChoices, InstallConflict, InstallError, InstallPlan,
+    InstallTarget, Iskillo, Sharing, WriteError,
 };
 use serde::Serialize;
 
@@ -49,6 +50,14 @@ pub enum InstallFailure {
     /// by git, so it reaches the team. The dialog says so and offers Shared
     /// via git instead.
     SharedThroughGit { file: String },
+    /// It would change the state of Skills it doesn't install, which an AI
+    /// tool knows by the same name. `targets` are the AI tools, so the dialog
+    /// can still offer to leave one out.
+    WouldChangeOthers {
+        skill: String,
+        conflicts: Vec<InstallConflict>,
+        targets: Vec<InstallTarget>,
+    },
     /// Anything else, in the core's words.
     Other { message: String },
 }
@@ -89,6 +98,15 @@ impl InstallFailure {
             InstallError::SharingNotPossible { harness, sharing } => {
                 InstallFailure::SharingNotPossible { harness, sharing }
             }
+            InstallError::WouldChangeOthers {
+                skill,
+                conflicts,
+                targets,
+            } => InstallFailure::WouldChangeOthers {
+                skill,
+                conflicts,
+                targets,
+            },
             InstallError::SharedThroughGit { file }
             | InstallError::Write(WriteError::SharedThroughGit { file }) => {
                 InstallFailure::SharedThroughGit { file }

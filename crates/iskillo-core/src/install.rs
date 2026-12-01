@@ -25,7 +25,8 @@ use crate::clock;
 use crate::config_doc::Format;
 use crate::detect::{description, join};
 use crate::folders;
-use crate::inventory::{HarnessEntry, Item, ItemKind, Placement, Scope, State, folder};
+use crate::inventory::project as inventory_project;
+use crate::inventory::{self, HarnessEntry, Item, ItemKind, Placement, Scope, State, folder};
 use crate::library::{self, LockWrite};
 use crate::opencode;
 use crate::plan::{Change, FileWrite, FolderWrite, Plan, Sharing, Step};
@@ -170,6 +171,19 @@ pub enum InstallError {
         "this project's settings file is the one used everywhere ({file}), so {harness} can't keep the skill to this project with it"
     )]
     SameFileEverywhere { harness: Harness, file: String },
+    /// A switch it would write reaches other Skills too, which AI tools know
+    /// by the same names. `targets` are the AI tools as planned, so one can be
+    /// left out.
+    #[error(
+        "installing {skill} would also {}, which know{} by the same name, so nothing was installed. Pick different AI tools, or rename one of the skills first",
+        conflict_words(.conflicts),
+        if same_tool(.conflicts) { "s them" } else { " them" }
+    )]
+    WouldChangeOthers {
+        skill: String,
+        conflicts: Vec<InstallConflict>,
+        targets: Vec<InstallTarget>,
+    },
     #[error("{name} is already in your library ({}); replacing it isn't possible yet", .folder.shown)]
     AlreadyInLibrary { name: String, folder: ShownPath },
     #[error("{harness} already has something called {name} ({}), so nothing was installed", .at.shown)]
@@ -200,6 +214,46 @@ pub enum InstallError {
     ChangedSincePlanned { file: String },
     #[error(transparent)]
     Write(#[from] WriteError),
+}
+
+/// Skills an install would change besides its own, in one AI tool and place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallConflict {
+    pub harness: Harness,
+    /// Their names.
+    pub skills: Vec<String>,
+    /// Whether it would turn them on, rather than off.
+    pub on: bool,
+    /// The Project's name, when only there; `None` Everywhere.
+    pub project: Option<String>,
+}
+
+fn conflict_words(conflicts: &[InstallConflict]) -> String {
+    let parts: Vec<String> = conflicts
+        .iter()
+        .map(|conflict| {
+            let place = match &conflict.project {
+                Some(project) => format!(" in {project}"),
+                None => String::new(),
+            };
+            format!(
+                "turn {} {} in {}{place}",
+                if conflict.on { "on" } else { "off" },
+                conflict.skills.join(", "),
+                conflict.harness
+            )
+        })
+        .collect();
+    match parts.as_slice() {
+        [rest @ .., last] if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => parts.concat(),
+    }
+}
+
+/// Whether `conflicts` are all in one AI tool.
+fn same_tool(conflicts: &[InstallConflict]) -> bool {
+    conflicts.iter().all(|c| c.harness == conflicts[0].harness)
 }
 
 impl From<TurnError> for InstallError {
@@ -526,6 +580,14 @@ impl Iskillo {
             .collect::<std::collections::BTreeSet<_>>()
             .len();
         let mut plan = planned.finish()?;
+        let conflicts = self.others_changed(&plan.files, project.as_ref().map(|p| &*p.path));
+        if !conflicts.is_empty() {
+            return Err(InstallError::WouldChangeOthers {
+                skill: display,
+                conflicts,
+                targets,
+            });
+        }
         plan.summary = summary(&display, &outcome);
         Ok(InstallPlan {
             choices: InstallChoices {
@@ -543,6 +605,117 @@ impl Iskillo {
             high_risk,
             at,
         })
+    }
+
+    /// The Skills already here that `files`, written, would change the state
+    /// of: every state worked out again as the inventory reads it, Everywhere,
+    /// in `project`, and in each Project where it could differ from
+    /// Everywhere (the installed Skill itself isn't there yet).
+    fn others_changed(&self, files: &[FileWrite], project: Option<&Path>) -> Vec<InstallConflict> {
+        let mut conflicts: Vec<InstallConflict> = Vec::new();
+        // Each Skill is named once per AI tool, where it comes first:
+        // Everywhere, or the first Project (before its worktrees).
+        let mut named: Vec<(Harness, PathBuf, bool)> = Vec::new();
+        let mut compare = |scope: Scope, name: Option<String>| {
+            let after = self.skill_states(scope.clone(), files);
+            for was in self.skill_states(scope, &[]) {
+                let now = after
+                    .iter()
+                    .find(|now| now.harness == was.harness && now.folder == was.folder);
+                let Some(now) = now.filter(|now| now.state != was.state) else {
+                    continue;
+                };
+                let on = now.state == State::On;
+                let key = (was.harness, was.folder.clone(), on);
+                if named.contains(&key) {
+                    continue;
+                }
+                named.push(key);
+                let group = conflicts
+                    .iter_mut()
+                    .find(|c| c.harness == was.harness && c.on == on && c.project == name);
+                match group {
+                    Some(group) if group.skills.contains(&was.name) => {}
+                    Some(group) => group.skills.push(was.name.clone()),
+                    None => conflicts.push(InstallConflict {
+                        harness: was.harness,
+                        skills: vec![was.name.clone()],
+                        on,
+                        project: name.clone(),
+                    }),
+                }
+            }
+        };
+        compare(Scope::Global, None);
+        for folder in self.projects_to_compare(files, project) {
+            let name = project_name(&folder);
+            compare(Scope::Project(folder), Some(name));
+        }
+        conflicts.sort_by_key(|c| (c.project.is_some(), c.harness));
+        conflicts
+    }
+
+    /// `project`, and the Projects (then their worktrees) that have Skills of
+    /// their own or read one of `files`. In the others every Skill is one
+    /// that's Everywhere too, and follows it or the Project's own settings.
+    fn projects_to_compare(&self, files: &[FileWrite], project: Option<&Path>) -> Vec<PathBuf> {
+        let known = self.projects().projects;
+        let worktrees = known.iter().flat_map(|p| &p.worktrees);
+        let all = known
+            .iter()
+            .map(|p| &p.folder.path)
+            .chain(worktrees.map(|w| &w.folder.path));
+        // Claude Code keys a Plugin's Skills `<plugin>:<skill>`, and a Plugin can
+        // be installed for one Project.
+        let plugin_key = files
+            .iter()
+            .flat_map(|write| &write.edits)
+            .any(|edit| edit.path.last().is_some_and(|key| key.contains(':')));
+        let mut folders: Vec<PathBuf> = project.map(Path::to_path_buf).into_iter().collect();
+        for folder in all {
+            let own_skills = HARNESSES
+                .into_iter()
+                .flat_map(inventory_project::skill_folders)
+                .any(|rel| join(folder, rel).is_dir());
+            let mut settings = opencode::every_project_settings_file(folder);
+            settings.push(self.claude_local_file(folder).path);
+            settings.push(self.claude_shared_file(folder).path);
+            let reads_one = || {
+                settings.iter().any(|file| {
+                    files
+                        .iter()
+                        .any(|write| folders::same_place(&write.file.path, file))
+                })
+            };
+            if (own_skills || plugin_key || reads_one()) && !folders.contains(folder) {
+                folders.push(folder.clone());
+            }
+        }
+        folders
+    }
+
+    /// Every Skill's state in every Harness that sees it in `scope`, with the
+    /// files in `planned` as they will be.
+    fn skill_states(&self, scope: Scope, planned: &[FileWrite]) -> Vec<SkillState> {
+        let paths = self.inventory_paths(planned);
+        let inventory = inventory::build(&paths, scope);
+        let listed = inventory.all_skills().flat_map(|item| {
+            item.harnesses.iter().map(|entry| SkillState {
+                harness: entry.harness,
+                folder: item.folder.path.clone(),
+                name: item.name.clone(),
+                state: entry.state,
+            })
+        });
+        let deeper = inventory::opencode_deeper(&paths, &inventory)
+            .into_iter()
+            .map(|(folder, name, state)| SkillState {
+                harness: Harness::OpenCode,
+                folder,
+                name,
+                state,
+            });
+        listed.chain(deeper).collect()
     }
 
     /// Whether `harness` reads the Library folder itself: Codex and OpenCode
@@ -653,6 +826,16 @@ impl Iskillo {
         edited.edits = opencode::turn_skill(&edited.doc, &rules, id, true).map_err(&unreadable)?;
         Ok(edited)
     }
+}
+
+const HARNESSES: [Harness; 3] = [Harness::ClaudeCode, Harness::Codex, Harness::OpenCode];
+
+/// One Skill's state in one Harness.
+struct SkillState {
+    harness: Harness,
+    folder: PathBuf,
+    name: String,
+    state: State,
 }
 
 /// The plan being put together.

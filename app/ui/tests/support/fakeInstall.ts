@@ -31,6 +31,8 @@ export type InstallFake = {
   installFailure?: Record<string, unknown>;
   /** plan_install rejects with this for a Just-me setting in a project (such as { kind: "shared-through-git", … }). */
   refuseJustMe?: Record<string, unknown>;
+  /** plan_install rejects with `failure` while `harness` is picked (such as { kind: "would-change-others", … }). */
+  inTheWay?: { harness: string; failure: Record<string, unknown> };
 };
 
 export async function fakeInstall(page: Page, fake: InstallFake = {}) {
@@ -92,6 +94,7 @@ export async function fakeInstall(page: Page, fake: InstallFake = {}) {
             if (fake.planFailure) return Promise.reject(fake.planFailure);
             const asked = args.choices as Choices;
             const claude = asked.harnesses?.find((h) => h.harness === "claude");
+            if (fake.inTheWay && (asked.harnesses === null || asked.harnesses.some((h) => h.harness === fake.inTheWay!.harness))) return Promise.reject(fake.inTheWay.failure);
             if (fake.refuseJustMe && asked.project && asked.turnOn && (asked.harnesses === null || (claude && claude.sharing !== "sharedViaGit"))) return Promise.reject(fake.refuseJustMe);
             if (fake.skills && fake.skills.length > 1 && !fake.skills.some((s) => s.path === (args.choices as { skill: string | null }).skill)) {
               return Promise.reject({ kind: "choose-a-skill", skills: fake.skills.map((s) => s.name) });

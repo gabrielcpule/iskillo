@@ -39,6 +39,13 @@ export function installFailureWords(failure: InstallFailure): string {
       return f.sharingNotPossible(copy.harness[failure.harness]);
     case "shared-through-git":
       return f.sharedThroughGit;
+    case "would-change-others": {
+      const tools = [...new Set(failure.conflicts.map((c) => c.harness))];
+      const changes = failure.conflicts.map((c) => f.alsoTurns(c.on, c.skills, copy.harness[c.harness], c.project));
+      // Left out, an AI tool that reads the library still has the skill turned off there.
+      const canLeaveOut = failure.conflicts.every((c) => failure.targets.some((t) => t.harness === c.harness && t.ticked && (c.on || !t.readsLibrary)));
+      return f.wouldChangeOthers(failure.skill, changes, tools.length, canLeaveOut);
+    }
     case "desktop-only":
       return f.desktopOnly;
     case "other":
@@ -79,6 +86,8 @@ export function InstallDialog({
   const highTitles = report.findings.filter((f) => f.severity === "high-risk").map((f) => f.title.replace(/\.$/, ""));
   const [choices, setChoices] = useState<InstallChoices>({ skill: null, project: null, harnesses: null, turnOn: startOn && !highRisk, riskAcknowledged: false });
   const [plan, setPlan] = useState<InstallPlan | null>(null);
+  // The AI tools to choose from: the last plan's, or a refusal's that leaves the choice open.
+  const [knownTargets, setKnownTargets] = useState<InstallTarget[]>([]);
   const [planning, setPlanning] = useState(true);
   const [failure, setFailure] = useState<InstallFailure | null>(null);
   // Why the last try at installing was refused; stays next to the plan made again after it.
@@ -113,12 +122,14 @@ export function InstallDialog({
       (planned) => {
         if (!current) return;
         setPlan(planned);
+        setKnownTargets(planned.targets);
         setFailure(null);
         setPlanning(false);
       },
       (error: InstallFailure) => {
         if (!current) return;
         setFailure(error);
+        if (error.kind === "would-change-others") setKnownTargets(error.targets);
         setPlanning(false);
       },
     );
@@ -135,7 +146,7 @@ export function InstallDialog({
   const refusedJustMe = failure?.kind === "shared-through-git";
   const asked = choices.harnesses ?? (refusedJustMe ? [{ harness: "claude" as const, sharing: "justMe" as const }] : null);
   // Ticks and sharing follow what was picked here, even before (or without) a plan for it.
-  const targets = (plan?.targets ?? []).map((t) => {
+  const targets = knownTargets.map((t) => {
     if (!asked) return t;
     const picked = asked.find((h) => h.harness === t.harness);
     const sharingChoices: Sharing[] = refusedJustMe && t.harness === "claude" ? ["justMe", "sharedViaGit"] : t.sharingChoices;

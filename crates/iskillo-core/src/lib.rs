@@ -60,8 +60,8 @@ pub use harness::Harness;
 pub use harness_runner::{CommandOutput, HarnessCommand, HarnessRunner, RunError};
 pub use http::HttpSources;
 pub use install::{
-    HarnessChoice, InstallChoices, InstallError, InstallOutcome, InstallPlan, InstallTarget,
-    TargetNote,
+    HarnessChoice, InstallChoices, InstallConflict, InstallError, InstallOutcome, InstallPlan,
+    InstallTarget, TargetNote,
 };
 pub use installed_scan::SkipReason;
 pub use inventory::{Inventory, Scope};
@@ -125,20 +125,24 @@ impl Iskillo {
         )
     }
 
+    /// Where the inventory reads from, with the files in `planned` as they
+    /// will be.
+    pub(crate) fn inventory_paths<'a>(&'a self, planned: &'a [FileWrite]) -> inventory::Paths<'a> {
+        inventory::Paths {
+            home: &self.environment.home,
+            xdg_state_home: self.environment.xdg_state_home.as_deref(),
+            claude_code_system: &self.environment.claude_code_system,
+            planned,
+        }
+    }
+
     /// Every Skill the Harnesses load in `scope`, grouped by Source, with its
     /// on/off state per Harness. So far: Claude Code and OpenCode Skills at
     /// Global scope, from `npx skills` (Library links and its lock file),
     /// Orchestra, plain folders and Plugins, with every path each Harness
     /// sees a Skill through. Reads only; changes nothing, not even the lock.
     pub fn inventory(&self, scope: Scope) -> Inventory {
-        let mut inventory = inventory::build(
-            &inventory::Paths {
-                home: &self.environment.home,
-                xdg_state_home: self.environment.xdg_state_home.as_deref(),
-                claude_code_system: &self.environment.claude_code_system,
-            },
-            scope,
-        );
+        let mut inventory = inventory::build(&self.inventory_paths(&[]), scope);
         inventory.mcp_servers = mcp::build(
             &mcp::Paths {
                 home: &self.environment.home,

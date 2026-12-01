@@ -32,7 +32,7 @@ pub(crate) fn global_skills(
     if !join(home, opencode::FOLDER).is_dir() {
         return false;
     }
-    let rules = read_rules(home, problems);
+    let rules = read_rules(paths, home, problems);
     let stores = Stores::in_home(home);
     // Claude Code's adapter already reported any problem with the lock.
     let lock = sources::read_lock(home, paths.xdg_state_home, &mut Vec::new());
@@ -154,10 +154,12 @@ fn new_item(
 
 /// The permission rules in OpenCode's settings files, in the order OpenCode
 /// applies them. A file that isn't valid JSONC is reported and skipped.
-pub(super) fn read_rules(home: &Path, problems: &mut Vec<Problem>) -> Vec<Rule> {
+pub(super) fn read_rules(paths: &Paths<'_>, home: &Path, problems: &mut Vec<Problem>) -> Vec<Rule> {
     let mut rules = Vec::new();
-    for file in opencode::settings_files(home) {
-        let parsed = std::fs::read_to_string(&file)
+    let files = opencode::every_settings_file(home);
+    for file in files.into_iter().filter(|file| paths.has(file)) {
+        let parsed = paths
+            .text(&file)
             .map_err(|e| e.to_string())
             .and_then(|text| opencode::parse(&text));
         match parsed {
