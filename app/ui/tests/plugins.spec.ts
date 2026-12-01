@@ -21,7 +21,7 @@ test("the Plugins tab lists each AI tool's plugins by marketplace with version a
   await fakeCore(page, { plugins: PLUGINS });
   await openPlugins(page);
 
-  await expect(page.getByRole("tab", { name: /Plugins/ })).toContainText("6");
+  await expect(page.getByRole("tab", { name: /Plugins/ })).toContainText("7");
   await expect(page.getByRole("columnheader")).toHaveText(["Name", "Claude Code", "Codex", "OpenCode", "Notes"]);
   await expect(pluginSwitch(page, "commit-helper", "Claude Code")).toHaveAttribute("aria-checked", "true");
   await expect(pluginSwitch(page, "pdf-kit", "Claude Code")).toHaveAttribute("aria-checked", "false");
@@ -51,6 +51,32 @@ test("a plugin from a ChatGPT account is shown read only, with the reason", asyn
   const remote = pluginSwitch(page, "visualize", "Codex");
   await expect(remote).toHaveAttribute("aria-disabled", "true");
   await expect(row(page, "visualize").locator("td.setup-c-note")).toContainText("Managed elsewhere: your ChatGPT account turns it on and off");
+});
+
+test("an OpenCode plugin whose id can't be read is shown read only, with the reason", async ({ page }) => {
+  await fakeCore(page, { plugins: PLUGINS });
+  await openPlugins(page);
+
+  await expect(pluginSwitch(page, "acme.notify", "OpenCode")).not.toHaveAttribute("aria-disabled");
+  const wakatime = pluginSwitch(page, "opencode-wakatime", "OpenCode");
+  await expect(wakatime).toHaveAttribute("aria-disabled", "true");
+  await wakatime.focus();
+  await page.keyboard.press("Enter");
+  expect(await callsTo(page, "set_plugin_state")).toEqual([]);
+  await expect(row(page, "opencode-wakatime").locator("td.setup-c-note")).toContainText("No switch: OpenCode turns plugins off by an id set in their code");
+  // It isn't managed elsewhere: nothing else switches it either.
+  await expect(page.getByRole("rowheader", { name: /npm packages/ }).locator("xpath=ancestor::tr")).not.toContainText("Managed elsewhere");
+});
+
+test("the tab's plugin count shows on the other tabs and follows the place picked", async ({ page }) => {
+  const fewer = { ...ACME_PLUGINS, groups: ACME_PLUGINS.groups.slice(0, 1) };
+  await fakeCore(page, { projects: PROJECTS, projectInventories: { [ACME]: ACME_INVENTORY }, plugins: PLUGINS, projectPlugins: { [ACME]: fewer } });
+  await page.goto("/#/setup");
+
+  await expect(page.getByRole("tab", { name: /Skills/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: /Plugins/ })).toContainText("7");
+  await page.getByRole("button", { name: /^acme-web/ }).click();
+  await expect(page.getByRole("tab", { name: /Plugins/ })).toContainText("3");
 });
 
 test("a plugin switch turns it off with its tool's own switch, says when it takes effect, and Undo puts it back", async ({ page }) => {

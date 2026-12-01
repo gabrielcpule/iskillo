@@ -90,8 +90,11 @@ function plugins(scope: unknown, project?: (on: "on" | "off", setHere: string | 
           ...p("on", null, { kind: "notPossible", reason: "codexRemotePlugin" }),
         }),
       ]),
+      group("opencode", "files", null, [
+        plugin("opencode", "acme.notify", "on", { runsCode: true, folder: ".config/opencode/plugins/notify.ts", ...p("on", null, { kind: "saves", sharing: "sharedViaGit", choices: ["sharedViaGit"] }) }),
+      ]),
       group("opencode", "npm", null, [
-        plugin("opencode", "opencode-wakatime", "on", { version: "1.2.0", runsCode: true, folder: null, ...p("on", null, { kind: "saves", sharing: "sharedViaGit", choices: ["sharedViaGit"] }) }),
+        plugin("opencode", "opencode-wakatime", "on", { version: "1.2.0", runsCode: true, folder: null, noSwitch: "openCodeIdUnknown", ...p("on", null, { kind: "notPossible", reason: "openCodeIdUnknown" }) }),
       ]),
     ],
     problems: [],

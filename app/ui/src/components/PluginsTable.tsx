@@ -1,12 +1,12 @@
 import { useEffect, useId, useState } from "react";
-import { listPlugins, type GroupCount, type InventoryProblem, type Plugin, type PluginGroup, type Plugins } from "../bridge/core";
+import { listPlugins, type InventoryProblem, type Plugin, type PluginGroup, type Plugins } from "../bridge/core";
 import { useChanges } from "../changes";
 import { copy } from "../copy";
 import type { HarnessId } from "../harness";
 import { HarnessShape } from "./HarnessShape";
 import { SharingIcon, SwitchFace, switchKey } from "./InventoryTable";
 
-type Loaded = { state: "loading" } | { state: "outside-desktop-app" } | { state: "failed"; reason: string } | { state: "found"; plugins: Plugins };
+export type LoadedPlugins = { state: "loading" } | { state: "outside-desktop-app" } | { state: "failed"; reason: string } | { state: "found"; plugins: Plugins };
 
 /**
  * The Plugins tab of My setup: each AI tool's plugins, grouped by
@@ -15,12 +15,9 @@ type Loaded = { state: "loading" } | { state: "outside-desktop-app" } | { state:
  * the reason elsewhere. Under its name: its version and what it brings.
  * Hooks are flagged as running commands and managed outside iskillo.
  */
-export function PluginsPanel({ project, onCount }: { project: string | null; onCount?: (n: number | null) => void }) {
+export function PluginsPanel({ loaded, project }: { loaded: LoadedPlugins; project: string | null }) {
   const changes = useChanges();
-  const loaded = usePlugins(changes.version, project);
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
-  const count = loaded.state === "found" ? loaded.plugins.groups.reduce((n, g) => n + g.plugins.length, 0) : null;
-  useEffect(() => onCount?.(count), [count, onCount]);
 
   const onTurn = (plugin: Plugin, on: boolean, from: HTMLElement) => {
     const key = switchKey(plugin.id, plugin.harness);
@@ -50,8 +47,9 @@ export function PluginsPanel({ project, onCount }: { project: string | null; onC
   return <PluginsTable key={project ?? "global"} plugins={loaded.plugins} onTurn={onTurn} pending={pending} />;
 }
 
-function usePlugins(version: number, project: string | null): Loaded {
-  const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
+/** Each AI tool's plugins in one place, read again when `version` moves on; a re-read keeps the table on screen. */
+export function usePlugins(version: number, project: string | null): LoadedPlugins {
+  const [loaded, setLoaded] = useState<LoadedPlugins>({ state: "loading" });
   const [place, setPlace] = useState(project);
   if (place !== project) {
     setPlace(project);
@@ -148,7 +146,7 @@ function Group({ group, harnesses, onTurn, pending }: { group: PluginGroup; harn
         </th>
         {harnesses.map((h) => (
           <td key={h} className="setup-c-h">
-            {h === group.harness ? <GroupState count={group.counts.find((c) => c.harness === h)} /> : <Dash why={copy.plugins.otherTool(copy.harness[h], tool)} />}
+            {h === group.harness ? <GroupState group={group} /> : <Dash why={copy.plugins.otherTool(copy.harness[h], tool)} />}
           </td>
         ))}
         <td className="setup-c-note" />
@@ -158,7 +156,10 @@ function Group({ group, harnesses, onTurn, pending }: { group: PluginGroup; harn
   );
 }
 
-function GroupState({ count }: { count: GroupCount | undefined }) {
+function GroupState({ group }: { group: PluginGroup }) {
+  const count = group.counts.find((c) => c.harness === group.harness);
+  const noSwitch = group.plugins[0]?.noSwitch;
+  if (count?.of === 0 && noSwitch && noSwitch !== "codexRemotePlugin") return <Dash why={copy.plugins.noSwitch[noSwitch]} />;
   if (!count || (count.of === 0 && count.managedElsewhere > 0)) return <span className="muted setup-managed">{copy.setup.managedElsewhere}</span>;
   if (count.of === 0) return <Dash why={copy.setup.managedElsewhere} />;
   const state = count.on === count.of ? "on" : count.on === 0 ? "off" : "mixed";

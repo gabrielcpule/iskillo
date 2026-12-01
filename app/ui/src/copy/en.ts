@@ -89,6 +89,7 @@ export const en = {
     notPossible: {
       codexSwitchesAreEverywhere: (tool: string) => `${tool} can't turn this on or off for one project; it follows Everywhere`,
       codexProjectNotTrusted: (tool: string) => `${tool} only reads this project's settings once you trust the project in ${tool}`,
+      openCodeIdUnknown: (tool: string) => `${tool} turns plugins off by an id set in their code, and iskillo can't read this one's`,
       codexRemotePlugin: (tool: string) => `Installed from your ChatGPT account, which turns it on and off in ${tool}`,
     },
     tabsLabel: "Kinds of things",
@@ -236,6 +237,7 @@ export const en = {
     installedJustMe: (project: string) => `Installed just for you in ${project}`,
     noSwitch: {
       codexRemotePlugin: "Managed elsewhere: your ChatGPT account turns it on and off",
+      openCodeIdUnknown: "No switch: OpenCode turns plugins off by an id set in their code, and iskillo can't read this one's",
     },
     otherTool: (tool: string, owner: string) => `A ${owner} plugin; ${tool} doesn't load it`,
   },

@@ -77,7 +77,7 @@ export type ItemState = "on" | "off";
 export type Placement = "native" | "linked" | "ownFolder" | "managedElsewhere";
 
 /** Why an AI tool can't turn an item on or off for one project (worded by copy.setup.notPossible). */
-export type NotPossible = "codexSwitchesAreEverywhere" | "codexProjectNotTrusted" | "codexRemotePlugin";
+export type NotPossible = "codexSwitchesAreEverywhere" | "codexProjectNotTrusted" | "codexRemotePlugin" | "openCodeIdUnknown";
 
 /** How a switch in a project saves for one AI tool, or why there's none. */
 export type ProjectSwitch = { kind: "saves"; sharing: Sharing; choices: Sharing[] } | { kind: "notPossible"; reason: NotPossible };
@@ -521,7 +521,7 @@ export interface PluginContents {
 export type PluginInstalled = { kind: "user" } | { kind: "project"; project: ShownPath } | { kind: "local"; project: ShownPath };
 
 /** Why a plugin can't be turned on or off here (worded by copy.plugins.noSwitch). */
-export type PluginNoSwitch = "codexRemotePlugin";
+export type PluginNoSwitch = "codexRemotePlugin" | "openCodeIdUnknown";
 
 /** One installed plugin of one AI tool. */
 export interface Plugin {
