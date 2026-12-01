@@ -39,6 +39,10 @@ pub enum InstallFailure {
     NothingPicked,
     /// That AI tool can't save a project setting that way.
     SharingNotPossible { harness: Harness, sharing: Sharing },
+    /// A Just-me install, but the Project's Just-me file (`file`) is tracked
+    /// by git, so it reaches the team. The dialog says so and offers Shared
+    /// via git instead.
+    SharedThroughGit { file: String },
     /// Anything else, in the core's words.
     Other { message: String },
 }
@@ -72,6 +76,7 @@ impl InstallFailure {
             InstallError::SharingNotPossible { harness, sharing } => {
                 InstallFailure::SharingNotPossible { harness, sharing }
             }
+            InstallError::SharedThroughGit { file } => InstallFailure::SharedThroughGit { file },
             other => InstallFailure::Other {
                 message: other.to_string(),
             },

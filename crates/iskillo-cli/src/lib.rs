@@ -319,6 +319,9 @@ fn turn_skill(
         };
         return match planned {
             Ok(plan) => apply_turn(iskillo, &plan, turn.dry_run, out, err),
+            Err(e @ iskillo_core::plugins::PluginTurnError::SharedThroughGit { .. }) => {
+                fail_offering_shared(err, e)
+            }
             Err(e) => fail(err, e),
         };
     }

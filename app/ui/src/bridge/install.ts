@@ -2,7 +2,7 @@
 // (crates/iskillo-core/src/install.rs, app/src-tauri/src/install.rs). The
 // commands themselves are in ./core.ts with the others.
 import type { HarnessId } from "../harness";
-import type { ShownPath, Sharing, Step } from "./core";
+import type { ActivityFile, ShownPath, Sharing, Step } from "./core";
 
 /** One picked AI tool, with its sharing choice in a project (null for its default). */
 export interface HarnessChoice {
@@ -56,7 +56,7 @@ export type FolderWrite =
 /** A file a plan writes. */
 export interface PlanFile {
   file: ShownPath;
-  format: "json" | "jsonc" | "toml";
+  format: ActivityFile["format"];
   before: string | null;
   after: string | null;
   edits: unknown[];
@@ -95,5 +95,6 @@ export type InstallFailure =
   | { kind: "choose-a-skill"; skills: string[] }
   | { kind: "nothing-picked" }
   | { kind: "sharing-not-possible"; harness: HarnessId; sharing: Sharing }
+  | { kind: "shared-through-git"; file: string }
   | { kind: "other"; message: string }
   | { kind: "desktop-only" };

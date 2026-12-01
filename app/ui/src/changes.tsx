@@ -106,8 +106,8 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
   );
 
   const turnPlugin = useCallback<Changes["turnPlugin"]>(
-    (pluginId, harness, on, from, project) => run(() => setPluginState(pluginId, harness, on, project ?? null), from),
-    [run],
+    (pluginId, harness, on, from, project) => runTurn((as) => setPluginState(pluginId, harness, on, project ?? null, as), null, from),
+    [runTurn],
   );
 
   const followEverywhere = useCallback<Changes["followEverywhere"]>(

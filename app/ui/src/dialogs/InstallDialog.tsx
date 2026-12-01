@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { install, listProjects, planInstall, type ActivityEntry, type Project, type Sharing, type Step } from "../bridge/core";
 import type { HarnessChoice, InstallChoices, InstallFailure, InstallPlan, InstallTarget } from "../bridge/install";
 import type { CheckResult } from "../bridge/safety";
@@ -31,6 +31,8 @@ export function installFailureWords(failure: InstallFailure): string {
       return f.nothingPicked;
     case "sharing-not-possible":
       return f.sharingNotPossible(copy.harness[failure.harness]);
+    case "shared-through-git":
+      return f.sharedThroughGit;
     case "desktop-only":
       return f.desktopOnly;
     case "other":
@@ -85,6 +87,7 @@ export function InstallDialog({
   const turnOnHelpId = useId();
   const ackId = useId();
   const whatId = useId();
+  const whatRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     let current = true;
@@ -122,12 +125,21 @@ export function InstallDialog({
     setRefused(null);
     setChoices((now) => ({ ...now, ...next }));
   };
+  // Refused as Just me: there's no plan for this project, so the targets are another plan's. Claude Code, the one with a Just me, was asked for it.
+  const refusedJustMe = failure?.kind === "shared-through-git";
+  const asked = choices.harnesses ?? (refusedJustMe ? [{ harness: "claude" as const, sharing: "justMe" as const }] : null);
   // Ticks and sharing follow what was picked here, even before (or without) a plan for it.
   const targets = (plan?.targets ?? []).map((t) => {
-    if (!choices.harnesses) return t;
-    const picked = choices.harnesses.find((h) => h.harness === t.harness);
-    return { ...t, ticked: picked !== undefined, sharing: picked?.sharing ?? t.sharing };
+    if (!asked) return t;
+    const picked = asked.find((h) => h.harness === t.harness);
+    const sharingChoices: Sharing[] = refusedJustMe && t.harness === "claude" ? ["justMe", "sharedViaGit"] : t.sharingChoices;
+    return { ...t, ticked: picked !== undefined, sharing: picked?.sharing ?? t.sharing, sharingChoices };
   });
+  const shareInstead = () => {
+    // The button goes away with the refusal: focus stays by what it explains.
+    whatRef.current?.focus();
+    change({ harnesses: (asked ?? []).map((h) => (h.harness === "claude" ? { ...h, sharing: "sharedViaGit" } : h)) });
+  };
   const project = projects.find((p) => p.folder.path === choices.project) ?? null;
   const projectName = project?.name ?? null;
   const skills = report.inventory.skills;
@@ -268,7 +280,7 @@ export function InstallDialog({
         </section>
 
         <section className="install-sec install-what" aria-labelledby={whatId}>
-          <h3 id={whatId} className="install-h">
+          <h3 id={whatId} ref={whatRef} tabIndex={-1} className="install-h">
             {copy.install.whatHappens}
           </h3>
           {refused && !(failure && failure.kind === refused.kind) && (
@@ -283,6 +295,11 @@ export function InstallDialog({
                 {failure.kind === "unknown-check" && (
                   <button type="button" className="btn btn-sm" onClick={onCheckAgain}>
                     {copy.install.failure.checkAgain}
+                  </button>
+                )}
+                {refusedJustMe && (
+                  <button type="button" className="btn btn-sm" onClick={shareInstead}>
+                    {copy.install.failure.shareInstead}
                   </button>
                 )}
               </div>

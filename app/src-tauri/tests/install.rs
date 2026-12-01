@@ -155,6 +155,54 @@ fn an_outside_edit_reaches_the_ui_as_changed_outside_naming_the_ai_tool() {
 }
 
 #[test]
+fn a_just_me_install_into_a_tracked_settings_file_reaches_the_ui_as_shared_through_git() {
+    let repo = FakeRepo::known_clean();
+    let app = app_serving(std::slice::from_ref(&repo));
+    let dir = app.home.join("code/team-app");
+    app.home
+        .write("code/team-app/.claude/settings.local.json", "{}\n");
+    for args in [&["init", "-q"][..], &["add", "-f", "."]] {
+        let status = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&dir)
+            .env("HOME", app.home.path())
+            .env("USERPROFILE", app.home.path())
+            .env("XDG_CONFIG_HOME", app.home.join(".config"))
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env_remove("GIT_CONFIG_GLOBAL")
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .status()
+            .expect("git runs");
+        assert!(status.success(), "git {args:?}");
+    }
+    let id = app.checks.run(&app.iskillo, &repo.link()).unwrap().id;
+    let here = |sharing| InstallChoices {
+        project: Some(dir.clone()),
+        harnesses: Some(vec![iskillo_core::HarnessChoice {
+            harness: iskillo_core::Harness::ClaudeCode,
+            sharing,
+        }]),
+        ..on()
+    };
+
+    let refused = install::plan_install(&app.iskillo, &app.checks, &id, &here(None)).unwrap_err();
+
+    let sent = serde_json::to_value(&refused).unwrap();
+    assert_eq!(sent["kind"], "shared-through-git");
+    let file = sent["file"].as_str().unwrap();
+    assert!(file.ends_with("settings.local.json"), "{file}");
+    // The dialog's way out asks again, Shared via git.
+    install::plan_install(
+        &app.iskillo,
+        &app.checks,
+        &id,
+        &here(Some(iskillo_core::Sharing::SharedViaGit)),
+    )
+    .expect("plans shared via git");
+}
+
+#[test]
 fn refusals_reach_the_ui_as_kinds_it_can_word() {
     let (clean, plugin) = (FakeRepo::known_clean(), FakeRepo::known_risky());
     let app = app_serving(&[clean.clone(), plugin.clone()]);

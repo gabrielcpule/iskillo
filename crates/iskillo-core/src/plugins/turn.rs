@@ -19,6 +19,7 @@ use super::claude_code::{ENABLED_PLUGINS, Layers, USER_SETTINGS};
 use super::{NoSwitch, Plugin, codex, opencode};
 use crate::config_doc::{ConfigDoc, Format, KeyEdit};
 use crate::detect::{join, shown_from_home};
+use crate::git_ignore::KeepOut;
 use crate::inventory::project::{claude_local_settings, claude_shared_settings};
 use crate::inventory::{ItemKind, ProjectSwitch, Scope, State};
 use crate::plan::{Change, FileWrite, Plan, Sharing, Step};
@@ -50,6 +51,12 @@ pub enum PluginTurnError {
     SharingNotPossible { harness: Harness, sharing: Sharing },
     #[error("couldn't read {file}: {reason}")]
     SettingsUnreadable { file: String, reason: String },
+    /// The Project's Just-me file is tracked by git, so whatever it holds
+    /// reaches the team; save Shared via git instead.
+    #[error(
+        "This project's settings.local.json is shared through git, so it can't hold a Just-me setting"
+    )]
+    SharedThroughGit { file: String },
 }
 
 fn no_switch_words(reason: NoSwitch) -> &'static str {
@@ -77,6 +84,8 @@ pub(crate) struct Edited {
     pub(crate) doc: ConfigDoc,
     pub(crate) edits: Vec<KeyEdit>,
     pub(crate) sharing: Option<Sharing>,
+    /// A supporting write the plan's steps don't show (git's exclude list).
+    pub(crate) quiet: bool,
 }
 
 impl Edited {
@@ -94,6 +103,7 @@ impl Edited {
             doc,
             edits: Vec::new(),
             sharing,
+            quiet: false,
         })
     }
 
@@ -311,7 +321,8 @@ impl Iskillo {
         match sharing {
             Sharing::JustMe => {
                 local.set(&path, value)?;
-                Ok(vec![local])
+                let exclude = self.plugin_keep_out_of_git(&local)?;
+                Ok(exclude.into_iter().chain([local]).collect())
             }
             Sharing::SharedViaGit => {
                 let shared_file = self.shown_path(claude_shared_settings(project));
@@ -326,6 +337,37 @@ impl Iskillo {
                     .filter(|e| !e.edits.is_empty())
                     .collect())
             }
+        }
+    }
+
+    /// Before a Just-me write to the Project's `settings.local.json`
+    /// (`local`): the quiet `info/exclude` edit that keeps it out of git, or
+    /// a refusal when git tracks it. See [`crate::git_ignore`].
+    fn plugin_keep_out_of_git(&self, local: &Edited) -> Result<Option<Edited>, PluginTurnError> {
+        if local.edits.is_empty() {
+            return Ok(None);
+        }
+        let keep_out = self
+            .just_me_in_git(&local.file.path)
+            .map_err(|(file, reason)| unreadable(&file)(reason))?;
+        match keep_out {
+            KeepOut::Nothing => Ok(None),
+            KeepOut::SharedThroughGit => Err(PluginTurnError::SharedThroughGit {
+                file: local.file.shown.clone(),
+            }),
+            KeepOut::Exclude {
+                file,
+                before,
+                doc,
+                edit,
+            } => Ok(Some(Edited {
+                file,
+                before,
+                doc: *doc,
+                edits: vec![edit],
+                sharing: None,
+                quiet: true,
+            })),
         }
     }
 }
@@ -343,6 +385,7 @@ fn plan(
 ) -> Plan {
     let steps = edited
         .iter()
+        .filter(|edited| !edited.quiet)
         .map(|edited| Step {
             harness: Some(harness),
             change: change.clone(),

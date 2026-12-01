@@ -18,7 +18,7 @@ export type FakeCoreOptions = {
   activity?: unknown[];
   /** set_skill_state rejects with this reason (a string, or a TurnFailure such as { kind: "changed-outside", … }). */
   refuseTurn?: string | Record<string, unknown>;
-  /** set_skill_state and set_mcp_state reject with this unless it's asked to save Shared via git (such as { kind: "shared-through-git", … }). */
+  /** set_skill_state, set_mcp_state and set_plugin_state reject with this unless it's asked to save Shared via git (such as { kind: "shared-through-git", … }). */
   refuseJustMeTurn?: Record<string, unknown>;
   /** Just before set_skill_state answers, another tool sets this switch (an outside edit). */
   outsideEditOnTurn?: OutsideEdit;
@@ -290,6 +290,7 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             return found ? Promise.resolve(structuredClone(found)) : Promise.reject(`no fake plugins for ${where}`);
           }
           if (cmd === "set_plugin_state") {
+            if (options.refuseJustMeTurn && args.sharing !== "sharedViaGit") return Promise.reject(options.refuseJustMeTurn);
             if (options.refuseTurn) return Promise.reject(options.refuseTurn);
             return later(() => {
               const found = findPlugin(pluginsAt(where), args.pluginId);
@@ -301,7 +302,7 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
               let sharing: string | null = null;
               if (where && plugin.project) {
                 if (plugin.project.switch.kind !== "saves") throw `can't turn ${plugin.name} on or off for one project`;
-                sharing = plugin.project.switch.sharing ?? null;
+                sharing = typeof args.sharing === "string" ? args.sharing : (plugin.project.switch.sharing ?? null);
                 plugin.project.setHere = (on ? "on" : "off") === plugin.project.everywhere ? null : sharing;
               }
               setPlugin(group, plugin, on);

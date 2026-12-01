@@ -428,7 +428,7 @@ impl Iskillo {
     /// the edit to the repo's `info/exclude` that stops that (written first,
     /// so the file is never offered). Refused when git already tracks it:
     /// then it's shared with the team. See [`crate::git_ignore`].
-    fn keep_out_of_git(&self, file: &ShownPath) -> Result<Option<Edited>, TurnError> {
+    pub(crate) fn keep_out_of_git(&self, file: &ShownPath) -> Result<Option<Edited>, TurnError> {
         let keep_out = self
             .just_me_in_git(&file.path)
             .map_err(|(file, reason)| unreadable(&file)(reason))?;

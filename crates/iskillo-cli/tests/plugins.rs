@@ -35,6 +35,48 @@ fn line_with<'a>(stdout: &'a str, text: &str) -> &'a str {
 }
 
 #[test]
+fn a_just_me_plugin_change_to_a_settings_file_git_tracks_points_to_shared() {
+    let home = FakeHome::machine();
+    let dir = home.join("code/team-app");
+    home.write("code/team-app/.claude/settings.local.json", "{}\n");
+    for args in [&["init", "-q"][..], &["add", "-f", "."]] {
+        let status = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&dir)
+            .env("HOME", home.path())
+            .env("USERPROFILE", home.path())
+            .env("XDG_CONFIG_HOME", home.join(".config"))
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env_remove("GIT_CONFIG_GLOBAL")
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .status()
+            .expect("git runs");
+        assert!(status.success(), "git {args:?}");
+    }
+    let project = dir.to_string_lossy().into_owned();
+    let off = [
+        "off",
+        "--plugin",
+        "commit-helper@acme-tools",
+        "--project",
+        &project,
+    ];
+
+    let (code, _, stderr) = iskillo(&home, &off);
+
+    assert_eq!(code, 1);
+    assert!(
+        stderr.contains(
+            "can't hold a Just-me setting. To save it shared via git instead, add --shared."
+        ),
+        "{stderr}"
+    );
+    let stdout = ok(&home, &[&off[..], &["--shared"]].concat());
+    assert!(stdout.contains("(shared via git)"), "{stdout}");
+}
+
+#[test]
 fn plugins_lists_each_ai_tools_plugins_with_version_contents_and_state() {
     let home = FakeHome::machine();
 

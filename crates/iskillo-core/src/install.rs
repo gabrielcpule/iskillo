@@ -171,6 +171,12 @@ pub enum InstallError {
     NotOnThisComputer(Harness),
     #[error("pick at least one AI tool")]
     NothingPicked,
+    /// The Project's Just-me file is tracked by git, so whatever it holds
+    /// reaches the team; install Shared via git instead.
+    #[error(
+        "This project's settings.local.json is shared through git, so it can't hold a Just-me setting"
+    )]
+    SharedThroughGit { file: String },
     #[error("{harness} can't save a project setting that way ({sharing:?})")]
     SharingNotPossible { harness: Harness, sharing: Sharing },
     #[error("couldn't read {file}: {reason}")]
@@ -189,6 +195,7 @@ impl From<TurnError> for InstallError {
             TurnError::SettingsUnreadable { file, reason } => {
                 InstallError::Unreadable { file, reason }
             }
+            TurnError::SharedThroughGit { file } => InstallError::SharedThroughGit { file },
             other => InstallError::Unreadable {
                 file: String::new(),
                 reason: other.to_string(),
@@ -499,8 +506,9 @@ impl Iskillo {
     }
 
     /// `"on"` for the Skill in the Project's Just-me or shared Claude Code
-    /// settings (it's off Everywhere). Shared, the Just-me file's own value
-    /// for it is removed too, since it would win.
+    /// settings (it's off Everywhere). Just me, the file is kept out of git
+    /// first, or refused when git tracks it. Shared, the Just-me file's own
+    /// value for it is removed too, since it would win.
     fn claude_project_on(
         &self,
         item: &Item,
@@ -518,7 +526,11 @@ impl Iskillo {
             .set(&path, Some(Value::from("on")))
             .map_err(unreadable(&edited.file))?;
         edited.edits.extend(edits);
-        let mut files = vec![edited];
+        let mut files = Vec::new();
+        if sharing == Sharing::JustMe && !edited.edits.is_empty() {
+            files.extend(self.keep_out_of_git(&edited.file)?);
+        }
+        files.push(edited);
         if sharing == Sharing::SharedViaGit {
             let mut local = Edited::open(
                 self.claude_local_file(project),
@@ -617,19 +629,21 @@ impl Planned {
         if edited.edits.is_empty() {
             return;
         }
-        let item = self.item.clone();
-        let change = if on {
-            Change::TurnOn { item }
-        } else {
-            Change::TurnOff { item }
-        };
-        self.step(
-            Some(harness),
-            change,
-            edited.file.clone(),
-            edited.sharing,
-            project,
-        );
+        if !edited.quiet {
+            let item = self.item.clone();
+            let change = if on {
+                Change::TurnOn { item }
+            } else {
+                Change::TurnOff { item }
+            };
+            self.step(
+                Some(harness),
+                change,
+                edited.file.clone(),
+                edited.sharing,
+                project,
+            );
+        }
         self.plan.files.push(FileWrite {
             format: edited.doc.format(),
             after: Some(edited.doc.text()),

@@ -855,6 +855,23 @@
           },
           {
             "file": {
+              "path": "/home/you/code/acme-web/.git/info/exclude",
+              "shown": "~/code/acme-web/.git/info/exclude"
+            },
+            "format": "lines",
+            "before": "# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n",
+            "after": "# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n/.claude/settings.local.json\n",
+            "edits": [
+              {
+                "path": [],
+                "before": null,
+                "after": "/.claude/settings.local.json",
+                "element": 2
+              }
+            ]
+          },
+          {
+            "file": {
               "path": "/home/you/code/acme-web/.claude/settings.local.json",
               "shown": "~/code/acme-web/.claude/settings.local.json"
             },
@@ -1458,6 +1475,23 @@
           },
           {
             "file": {
+              "path": "/home/you/code/acme-web/.git/info/exclude",
+              "shown": "~/code/acme-web/.git/info/exclude"
+            },
+            "format": "lines",
+            "before": "# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n",
+            "after": "# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n/.claude/settings.local.json\n",
+            "edits": [
+              {
+                "path": [],
+                "before": null,
+                "after": "/.claude/settings.local.json",
+                "element": 2
+              }
+            ]
+          },
+          {
+            "file": {
               "path": "/home/you/code/acme-web/.claude/settings.local.json",
               "shown": "~/code/acme-web/.claude/settings.local.json"
             },
@@ -1783,6 +1817,23 @@
                 ],
                 "before": null,
                 "after": "off"
+              }
+            ]
+          },
+          {
+            "file": {
+              "path": "/home/you/code/acme-web/.git/info/exclude",
+              "shown": "~/code/acme-web/.git/info/exclude"
+            },
+            "format": "lines",
+            "before": "# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n",
+            "after": "# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n/.claude/settings.local.json\n",
+            "edits": [
+              {
+                "path": [],
+                "before": null,
+                "after": "/.claude/settings.local.json",
+                "element": 2
               }
             ]
           },

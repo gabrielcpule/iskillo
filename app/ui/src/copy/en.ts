@@ -609,6 +609,8 @@ export const en = {
       chooseSkill: "Pick which skill to install.",
       nothingPicked: "Pick at least one AI tool.",
       sharingNotPossible: (tool: string) => `${tool} can't save a project setting that way.`,
+      sharedThroughGit: "This project's settings.local.json is shared through git, so it can't hold a Just-me setting. Nothing was installed.",
+      shareInstead: "Share the setting via git instead",
       other: (message: string) => `Couldn't install it. ${message}`,
       desktopOnly: "Installing works in the iskillo desktop app.",
     },

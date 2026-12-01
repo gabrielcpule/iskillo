@@ -129,6 +129,12 @@ fn git_repo(home: &FakeHome, rel: &str) {
         &format!("{rel}/.git/config"),
         "[core]\n\trepositoryformatversion = 0\n\tbare = false\n",
     );
+    // What `git init` puts there from its default template.
+    home.write(
+        &format!("{rel}/.git/info/exclude"),
+        "# git ls-files --others --exclude-from=.git/info/exclude\n\
+         # Lines that start with '#' are comments.\n",
+    );
 }
 
 // --- Library (`npx skills`) --------------------------------------------------

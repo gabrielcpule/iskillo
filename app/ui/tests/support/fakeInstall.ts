@@ -25,6 +25,8 @@ export type InstallFake = {
   planFailure?: Record<string, unknown>;
   /** install rejects with this failure. */
   installFailure?: Record<string, unknown>;
+  /** plan_install rejects with this for a Just-me setting in a project (such as { kind: "shared-through-git", … }). */
+  refuseJustMe?: Record<string, unknown>;
 };
 
 export async function fakeInstall(page: Page, fake: InstallFake = {}) {
@@ -82,6 +84,9 @@ export async function fakeInstall(page: Page, fake: InstallFake = {}) {
           if (cmd === "plan_install") {
             if (state.repo === "plugin") return Promise.reject({ kind: "plugin-not-yet", plugin: "deploy-helper" });
             if (fake.planFailure) return Promise.reject(fake.planFailure);
+            const asked = args.choices as Choices;
+            const claude = asked.harnesses?.find((h) => h.harness === "claude");
+            if (fake.refuseJustMe && asked.project && asked.turnOn && (asked.harnesses === null || (claude && claude.sharing !== "sharedViaGit"))) return Promise.reject(fake.refuseJustMe);
             if ((args.choices as Choices).harnesses?.length === 0) return Promise.reject({ kind: "nothing-picked" });
             const plan = byKey.get(key(state.repo, args.choices as Choices));
             if (!plan) return Promise.reject({ kind: "other", message: `no fake plan for ${key(state.repo, args.choices as Choices)}` });
