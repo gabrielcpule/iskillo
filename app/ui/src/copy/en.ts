@@ -39,6 +39,8 @@ export const en = {
     howToInstall: (tool: string) => `How to install ${tool}`,
     notCountedYet: "Not counted yet",
     onCount: (on: number, of: number) => `${on} of ${of} on`,
+    none: "None",
+    managedElsewhere: (n: number) => `${n} managed elsewhere`,
     seenTwice: (n: number) => `${n} seen twice`,
     seenTwiceWhy: (tool: string) => `${tool} reaches these skills through more than one folder, so it may load the same instructions twice.`,
     notSupportedYet: (names: string[]) =>
@@ -205,6 +207,9 @@ export const en = {
     usedEverywhere: (item: string, tool: string, project: string) => `${item} in ${tool} follows your Everywhere setting in ${project} again.`,
     setForProject: (item: string, tool: string, project: string) => `${project}'s own setting for ${item} in ${tool} is back.`,
     undoneIn: (item: string, tool: string, project: string) => `Undone: ${item} in ${tool} is as it was in ${project}.`,
+    // One change to many skills (a setup fix), summed up.
+    turnedMany: (on: boolean, n: number, tools: string, everywhere: boolean) => `Turned ${on ? "on" : "off"} ${n} skills in ${tools}${everywhere ? " everywhere" : ""}.`,
+    undoneMany: (on: boolean, n: number, tools: string) => `Undone: ${n} skills are ${on ? "on" : "off"} again in ${tools}.`,
     justMeNote: "Just me: teammates don't get it.",
     sharedNote: "Shared via git: teammates get it once the project's files are committed.",
     opencodeSharedNote: "OpenCode has no Just me setting, so this is shared via git.",
@@ -213,6 +218,98 @@ export const en = {
     changedOutside: (tool: string | null, file: string) =>
       `${tool ? `${tool}'s settings` : file} changed outside iskillo, so nothing was written. Here's the current state. Try again if you still want the change.`,
     undoFailed: (reason: string) => `Couldn't undo that. ${reason}`,
+  },
+
+  // Check my setup: results on Home, and each finding in words.
+  check: {
+    list: (words: string[]) => new Intl.ListFormat("en", { type: "conjunction" }).format(words),
+    heading: (n: number) => (n === 0 ? "Your setup check" : `${n} ${n === 1 ? "thing" : "things"} from your setup check`),
+    nothing: (checked: number) => `Nothing needs a look. ${checked} installed ${checked === 1 ? "item" : "items"} checked.`,
+    running: "Checking your setup. Reading only.",
+    failed: (reason: string) => `Couldn't check your setup: ${reason}`,
+    again: "Check again",
+    checkedAgain: "Checked again.",
+    goThrough: "Go through them",
+    someNames: (names: string[]) => (names.length <= 8 ? names.join(", ") : `${names.slice(0, 8).join(", ")} and ${names.length - 8} more`),
+    ifFixed: "If you fix it:",
+    whatYouCanDo: "What you can do:",
+    fixedAlready: "You fixed this. You can undo it in Activity.",
+    showSteps: "Show steps",
+    backupStep: "Saves a backup first. You can undo this in Activity.",
+    place: {
+      library: "the skills library",
+      harness: (tool: string) => `${tool}'s skills folder`,
+    },
+    mismatch: {
+      title: (n: number, off: string, on: string) => `${n} ${n === 1 ? "skill is" : "skills are"} off in ${off} but still on in ${on}`,
+      detail: (n: number, off: string, on: string, tools: number) =>
+        `You turned ${n === 1 ? "this skill" : "these skills"} off in ${off}. ${on} ${tools === 1 ? "sees" : "see"} the same ${n === 1 ? "skill" : "skills"} and still ${tools === 1 ? "has" : "have"} ${n === 1 ? "it" : "them"} on.`,
+      outcome: (off: string, on: string) => `${on} will load the same skills as ${off}. Nothing is deleted.`,
+      step: (n: number, tool: string, file: string) => `Turns ${n} ${n === 1 ? "skill" : "skills"} off in ${tool} (${file})`,
+      fix: (n: number, on: string) => `Turn ${n === 1 ? "it" : "them"} off in ${on} too`,
+    },
+    seenTwice: {
+      title: (n: number, tool: string) => `${n} ${n === 1 ? "skill shows" : "skills show"} up more than once in ${tool}`,
+      detail: (tool: string) => `${tool} reads more than one skills folder, and some of them link to the same skills. It may load the same instructions twice or pick the wrong copy.`,
+      todo: "Nothing is broken. iskillo can't fix this yet.",
+    },
+    leftover: {
+      title: (place: string) => `A folder in ${place} isn't a skill`,
+      detail: (tools: string, n: number) => `It has no SKILL.md, so ${tools} ${n === 1 ? "ignores" : "ignore"} it. It may be left over from an old install or a sync tool.`,
+      todo: "Look inside, and delete it yourself if you don't need it. iskillo never deletes it for you.",
+    },
+    dangling: {
+      title: (place: string) => `A link in ${place} points to a folder that's gone`,
+      detail: (target: string) => `It points to ${target}, which isn't there any more. The skill was probably moved or uninstalled.`,
+      todo: "Delete the link if you don't need the skill, or install the skill again.",
+    },
+    unreadable: {
+      title: "A settings file can't be read",
+      detail: "What it says may not be in effect, and iskillo won't change it until it can be read again.",
+      todo: "Open the file and put it right, or restore it from a backup.",
+    },
+    notChecked: {
+      title: (item: string) => `${item} couldn't be checked`,
+      detail: "Some of its files couldn't be read, so iskillo doesn't know what's in them.",
+      todo: "Make the files readable, then check again.",
+    },
+    rule: {
+      where: (item: string, place: string) => `${item} · ${place}`,
+      alsoIn: (place: string) => `also ${place}`,
+      todo: "Read the file, and turn the item off in My setup if you don't trust it.",
+    },
+  },
+
+  // The first-launch walkthrough.
+  firstLaunch: {
+    readingTitle: "Looking at your AI tools",
+    readingOnly: "Reading settings only. Nothing will change.",
+    readNothingChanged: "iskillo only read files. Nothing changed.",
+    lookingForTools: "Looking for AI tools",
+    found: (tool: string, version: string | null) => (version ? `Found ${tool} ${version}` : `Found ${tool}`),
+    noTools: "No supported AI tools found",
+    readingSkills: "Reading skills and MCP servers",
+    readSkills: (skills: number, servers: number) => `Read ${skills} ${skills === 1 ? "skill" : "skills"} and ${servers} MCP ${servers === 1 ? "server" : "servers"}`,
+    checking: "Checking everything for warning signs",
+    checked: "Checked everything for warning signs",
+    done: "done",
+    inProgress: "in progress",
+    summaryTitle: "Here's your setup",
+    summaryLede: "What each AI tool loads everywhere, side by side.",
+    findings: (n: number) => `${n} ${n === 1 ? "finding" : "findings"}`,
+    bySeverity: (n: number, level: string) => `${n} ${level.toLowerCase()}`,
+    fixable: (n: number) =>
+      n === 0 ? "None of them can be fixed here, but each says what you can do." : `${n} can be fixed here, one at a time. Each fix shows what it changes, saves a backup, and can be undone in Activity.`,
+    later: "Later",
+    showMe: "Show me",
+    progress: (at: number, of: number) => `${at} of ${of}`,
+    back: "Back",
+    skip: "Skip",
+    next: "Next",
+    doneTitle: "All set for now",
+    doneText: (fixed: number, left: number) => `${fixed} fixed, ${left} left for later.`,
+    doneNote: "Anything left stays on Home, and you can check again from there.",
+    goHome: "Go to Home",
   },
 
   toast: {

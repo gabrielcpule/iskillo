@@ -15,6 +15,7 @@ import "./styles/setup.css";
 import "./styles/toast.css";
 import "./styles/activity.css";
 import "./styles/detail.css";
+import "./styles/check.css";
 import { App } from "./App";
 
 createRoot(document.getElementById("root")!).render(

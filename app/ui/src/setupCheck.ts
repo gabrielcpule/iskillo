@@ -1,66 +1,72 @@
 // Check my setup's latest result, kept for the whole session so Home and the
-// first-launch walkthrough share one run. Home asks for it on its first
-// visit; "Check again", and any change or outside edit while Home is open,
-// run it again. Reading only: the check itself never changes anything.
-import { useCallback, useEffect, useState } from "react";
+// first-launch walkthrough share one run. It runs on Home's first visit, when
+// the setup has changed since (a change, an undo or an outside edit), and on
+// "Check again". The check itself only reads.
+import { useEffect, useState } from "react";
 import { checkSetup, type SetupCheck } from "./bridge/core";
 
-export type CheckState =
-  | { state: "idle" }
-  | { state: "running"; previous: SetupCheck | null }
-  | { state: "done"; check: SetupCheck }
-  | { state: "outside-desktop-app" }
-  | { state: "failed"; reason: string; previous: SetupCheck | null };
+export type CheckState = {
+  /** A run is under way. */
+  running: boolean;
+  /** The latest result, kept while a newer run is under way. */
+  check: SetupCheck | null;
+  /** Why the latest run failed. */
+  failed: string | null;
+  /** Nothing to ask outside the desktop app. */
+  outsideDesktopApp: boolean;
+};
 
-let latest: CheckState = { state: "idle" };
-let running: Promise<void> | null = null;
+let latest: CheckState = { running: false, check: null, failed: null, outsideDesktopApp: false };
+/** The setup's version (see changes.tsx) the latest run started at. */
+let checkedAt: number | null = null;
+let run: Promise<void> | null = null;
+let again = false;
 const listeners = new Set<(state: CheckState) => void>();
 
-function set(state: CheckState) {
-  latest = state;
-  for (const listener of listeners) listener(state);
+function set(next: Partial<CheckState>) {
+  latest = { ...latest, ...next };
+  for (const listener of listeners) listener(latest);
 }
 
-function previousOf(state: CheckState): SetupCheck | null {
-  if (state.state === "done") return state.check;
-  if (state.state === "running" || state.state === "failed") return state.previous;
-  return null;
+async function checkOnce() {
+  try {
+    const check = await checkSetup();
+    set(check ? { check, failed: null, outsideDesktopApp: false } : { check: null, failed: null, outsideDesktopApp: true });
+  } catch (error) {
+    // The earlier result may no longer be true.
+    set({ check: null, failed: error instanceof Error ? error.message : String(error) });
+  }
 }
 
-/** Runs Check my setup now (once at a time) and shares the result. */
-export function runSetupCheck(): Promise<void> {
-  if (running) return running;
-  set({ state: "running", previous: previousOf(latest) });
-  running = checkSetup()
-    .then(
-      (check) => set(check ? { state: "done", check } : { state: "outside-desktop-app" }),
-      (error: unknown) => set({ state: "failed", reason: String(error), previous: previousOf(latest) }),
-    )
-    .finally(() => {
-      running = null;
-    });
-  return running;
+/** Runs the check, one run at a time: asked for during a run, it runs once more after it. */
+function runCheck(version: number): Promise<void> {
+  checkedAt = version;
+  if (run) {
+    again = true;
+    return run;
+  }
+  set({ running: true });
+  run = (async () => {
+    do {
+      again = false;
+      await checkOnce();
+    } while (again);
+    run = null;
+    set({ running: false });
+  })();
+  return run;
 }
 
-/**
- * The shared check result. With `autoRun`, runs it when nothing has run yet
- * this session.
- */
-export function useSetupCheck(autoRun = false): { check: CheckState; run: () => Promise<void> } {
-  const [check, setCheck] = useState<CheckState>(latest);
+/** The shared check, run when nothing has run yet or `version` (the setup's) moved on. */
+export function useSetupCheck(version: number): CheckState & { checkAgain: () => Promise<void> } {
+  const [state, setState] = useState(latest);
   useEffect(() => {
-    listeners.add(setCheck);
-    setCheck(latest);
-    if (autoRun && latest.state === "idle") void runSetupCheck();
+    listeners.add(setState);
+    if (checkedAt !== version) void runCheck(version);
+    setState(latest);
     return () => {
-      listeners.delete(setCheck);
+      listeners.delete(setState);
     };
-  }, [autoRun]);
-  const run = useCallback(() => runSetupCheck(), []);
-  return { check, run };
-}
-
-/** The findings to show for a state: the latest result, or the one before while it runs again. */
-export function findingsOf(state: CheckState): SetupCheck | null {
-  return previousOf(state);
+  }, [version]);
+  return { ...state, checkAgain: () => runCheck(version) };
 }

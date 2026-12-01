@@ -32,6 +32,14 @@ export type FakeCoreOptions = {
   projectInventories?: Record<string, unknown>;
   /** What item_detail answers about each item, by id, besides its rows (built from the inventories); an item without facts is not found. */
   itemFacts?: Record<string, unknown>;
+  /** What check_setup answers; a string rejects with it. Without it, check_setup isn't known. */
+  setupCheck?: unknown;
+  /** check_setup waits for {@link releaseCheck}. */
+  holdCheck?: boolean;
+  /** Whether it's the first launch, until close_walkthrough (remembered across reloads). */
+  firstLaunch?: boolean;
+  /** fix_setup_finding rejects with this TurnFailure. */
+  refuseFix?: Record<string, unknown>;
 };
 
 /** A switch another tool or a person sets outside iskillo. */
@@ -75,6 +83,13 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
         entries: structuredClone(options.activity ?? []) as Entry[],
         restore: new Map<number, Restore>(),
       };
+      // Check my setup: a fix takes its Finding out, and undoing it puts it back.
+      type Fixable = { id: string; kind: { skills?: string[] }; fix: { turnOff: { harness: string; file: unknown }[] } | null };
+      const setup = structuredClone(options.setupCheck) as { findings: Fixable[] } | string | undefined;
+      const fixed = new Map<number, { finding: Fixable; at: number }>();
+      let letCheckGo: () => void = () => undefined;
+      const checkMayGo = options.holdCheck ? new Promise<void>((resolve) => (letCheckGo = resolve)) : Promise.resolve();
+      w.__releaseCheck = () => letCheckGo();
       const calls: { cmd: string; args: Record<string, unknown> }[] = [];
       w.__calls = calls;
       const inventoryAt = (where: string | null) => (where ? state.projectInventories[where] : state.inventory);
@@ -246,8 +261,30 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             setState(found.group, found.item, harness, h.project.everywhere === "on");
             return Promise.resolve(record(harness, "useEverywhere", found.item.name, where, sharing, restore));
           }
+          if (cmd === "first_launch") return Promise.resolve(Boolean(options.firstLaunch) && !localStorage.getItem("fake-walkthrough-closed"));
+          if (cmd === "close_walkthrough") {
+            localStorage.setItem("fake-walkthrough-closed", "yes");
+            return Promise.resolve(null);
+          }
+          if (cmd === "check_setup" && setup) return checkMayGo.then(() => (typeof setup === "string" ? Promise.reject(setup) : structuredClone(setup)));
+          if (cmd === "fix_setup_finding") {
+            if (options.refuseFix) return Promise.reject(options.refuseFix);
+            const findings = typeof setup === "object" ? setup.findings : [];
+            const at = findings.findIndex((f) => f.id === args.findingId);
+            const finding = findings[at];
+            if (!finding?.fix) return Promise.reject({ kind: "other", message: "your setup changed since this was found, so nothing was written; check again" });
+            findings.splice(at, 1);
+            const id = Math.max(0, ...state.entries.map((e) => e.id)) + 1;
+            const steps = finding.fix.turnOff.flatMap((t) => (finding.kind.skills ?? []).map((item) => ({ harness: t.harness, change: { kind: "turnOff", item }, file: t.file, sharing: null })));
+            const made: Entry = { id, at: new Date().toISOString(), summary: "Fix.", steps, files: finding.fix.turnOff.map((t) => ({ file: t.file, format: "json", backup: null, written: null })), undoneAt: null };
+            state.entries.unshift(made);
+            fixed.set(id, { finding, at });
+            return Promise.resolve(structuredClone(made));
+          }
           if (cmd === "undo_activity") {
             if (options.refuseUndo) return Promise.reject(options.refuseUndo);
+            const refound = fixed.get(Number(args.id));
+            if (refound && typeof setup === "object") setup.findings.splice(refound.at, 0, refound.finding);
             const made = state.entries.find((e) => e.id === args.id);
             if (!made) return Promise.reject(`there's no Activity entry ${String(args.id)}`);
             if (made.undoneAt) return Promise.reject(`Activity entry ${made.id} was already undone`);
@@ -284,6 +321,11 @@ export async function editOutside(page: Page, edit: OutsideEdit) {
 /** The app's file watcher says the setup changed outside iskillo. */
 export async function emitSetupChanged(page: Page) {
   await page.evaluate(() => (window as unknown as { __emit: (event: string) => void }).__emit("setup-changed"));
+}
+
+/** Lets a check_setup held with `holdCheck` answer. */
+export async function releaseCheck(page: Page) {
+  await page.evaluate(() => (window as unknown as { __releaseCheck: () => void }).__releaseCheck());
 }
 
 export async function callsTo(page: Page, cmd: string) {
