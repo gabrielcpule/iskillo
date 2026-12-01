@@ -24,6 +24,7 @@ use crate::safety::{Location, Severity, inventory as safety_inventory, rules};
 use crate::{Harness, Iskillo, Plan, ShownPath, TurnError};
 use serde::Serialize;
 use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 /// The result of one Check my setup.
@@ -111,9 +112,14 @@ pub enum SetupFindingKind {
         target: String,
         place: SkillsPlace,
     },
-    /// A settings or lock file that couldn't be read.
+    /// A settings or lock file that couldn't be read. The reason isn't kept:
+    /// a parser's message can quote the file, and settings can hold secrets.
     #[serde(rename_all = "camelCase")]
-    UnreadableFile { file: ShownPath, reason: String },
+    UnreadableFile { file: ShownPath },
+    /// An installed Item whose files in `folder` couldn't all be read, so the
+    /// rules didn't run over it.
+    #[serde(rename_all = "camelCase")]
+    NotChecked { folder: ShownPath },
     /// A Safety Check rule matched in an installed Item's files.
     #[serde(rename_all = "camelCase")]
     Rule { behaviour: String },
@@ -154,8 +160,10 @@ pub struct FixTarget {
 /// Why a fix couldn't be planned.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SetupFixError {
-    #[error("there's nothing to fix for {0} any more")]
-    NotFound(String),
+    /// There's no such Finding with a fix now: it's fixed already, or the
+    /// Skills it's about changed since the user read it.
+    #[error("your setup changed since this was found, so nothing was written; check again")]
+    Gone,
     #[error(transparent)]
     Turn(#[from] TurnError),
 }
@@ -183,18 +191,16 @@ impl Iskillo {
     /// [`Iskillo::apply`].
     pub fn plan_setup_fix(&self, finding_id: &str) -> Result<Plan, SetupFixError> {
         let inventory = self.inventory(Scope::Global);
-        let not_found = || SetupFixError::NotFound(finding_id.to_owned());
         let finding = mismatches(self, &inventory)
             .into_iter()
             .find(|f| f.id == finding_id)
-            .ok_or_else(not_found)?;
-        let SetupFindingKind::Mismatch { on_in, .. } = &finding.kind else {
-            return Err(not_found());
+            .ok_or(SetupFixError::Gone)?;
+        let SetupFindingKind::Mismatch { off_in, on_in, .. } = &finding.kind else {
+            return Err(SetupFixError::Gone);
         };
         let turns: Vec<(String, Harness)> = mismatched(&inventory)
             .into_iter()
-            .filter(|(_, _, on)| on == on_in)
-            .filter(|(off, _, _)| finding.id == mismatch_id(off, on_in))
+            .filter(|(off, _, on)| off == off_in && on == on_in)
             .flat_map(|(_, item, on)| on.into_iter().map(move |h| (item.id.clone(), h)))
             .collect();
         Ok(self.plan_turn_off_all(&turns, format!("{}.", finding.fix_label()))?)
@@ -234,8 +240,12 @@ fn mismatched(inventory: &Inventory) -> Vec<(Vec<Harness>, &Item, Vec<Harness>)>
         .collect()
 }
 
-fn mismatch_id(off: &[Harness], on: &[Harness]) -> String {
-    format!("mismatch:{}:{}", ids(off), ids(on))
+/// Changes with the Skills it's about, so a fix never reaches more Skills
+/// than the Finding the user read.
+fn mismatch_id(off: &[Harness], on: &[Harness], items: &[String]) -> String {
+    let mut hasher = DefaultHasher::new();
+    items.hash(&mut hasher);
+    format!("mismatch:{}:{}:{:016x}", ids(off), ids(on), hasher.finish())
 }
 
 fn ids(harnesses: &[Harness]) -> String {
@@ -252,15 +262,17 @@ fn ids(harnesses: &[Harness]) -> String {
 
 /// One Finding per pair of "off in" and "on in" Harnesses.
 fn mismatches(iskillo: &Iskillo, inventory: &Inventory) -> Vec<SetupFinding> {
-    let mut groups: BTreeMap<(Vec<Harness>, Vec<Harness>), Vec<String>> = BTreeMap::new();
+    let mut groups: BTreeMap<(Vec<Harness>, Vec<Harness>), Vec<&Item>> = BTreeMap::new();
     for (off, item, on) in mismatched(inventory) {
-        groups.entry((off, on)).or_default().push(item.name.clone());
+        groups.entry((off, on)).or_default().push(item);
     }
     groups
         .into_iter()
-        .map(|((off_in, on_in), mut skills)| {
+        .map(|((off_in, on_in), items)| {
+            let mut skills: Vec<String> = items.iter().map(|i| i.name.clone()).collect();
             skills.sort();
-            skills.dedup();
+            let mut item_ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
+            item_ids.sort();
             let count = skills.len();
             let off_words = and_list(&off_in);
             let on_words = and_list(&on_in);
@@ -274,7 +286,7 @@ fn mismatches(iskillo: &Iskillo, inventory: &Inventory) -> Vec<SetupFinding> {
                 })
                 .collect();
             SetupFinding {
-                id: mismatch_id(&off_in, &on_in),
+                id: mismatch_id(&off_in, &on_in, &item_ids),
                 severity: Severity::Info,
                 title: format!(
                     "{} {} off in {off_words} but still on in {on_words}",
@@ -482,21 +494,16 @@ fn problems(home: &Path, inventory: &Inventory) -> Vec<SetupFinding> {
                 id: format!("unreadable:{}", file.shown),
                 severity: Severity::CheckThis,
                 title: "A settings file can't be read".to_owned(),
-                explanation: format!(
-                    "iskillo couldn't read it ({reason}). What it says may not be in effect, and iskillo won't change it until it reads again."
-                ),
+                explanation: "iskillo couldn't read it. What it says may not be in effect, and iskillo won't change it until it can be read again.".to_owned(),
                 harnesses: Vec::new(),
                 item: None,
                 location: Some(SetupLocation {
                     file: file.clone(),
-                    line: None,
+                    line: line_in(reason),
                     snippet: None,
                 }),
                 also_in: Vec::new(),
-                kind: SetupFindingKind::UnreadableFile {
-                    file: file.clone(),
-                    reason: reason.clone(),
-                },
+                kind: SetupFindingKind::UnreadableFile { file: file.clone() },
                 fix: None,
             },
         };
@@ -505,6 +512,13 @@ fn problems(home: &Path, inventory: &Inventory) -> Vec<SetupFinding> {
         }
     }
     findings
+}
+
+/// The line a parser's message points at ("... at line 3, column 5").
+fn line_in(reason: &str) -> Option<usize> {
+    let after = reason.split("line ").nth(1)?;
+    let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok()
 }
 
 impl Iskillo {
@@ -570,10 +584,32 @@ fn rule_findings(home: &Path, inventory: &Inventory) -> (Vec<SetupFinding>, usiz
     }
     let mut findings: Vec<SetupFinding> = Vec::new();
     let mut folded: Vec<String> = Vec::new();
+    let mut checked = 0;
     for (root, item, name) in &roots {
+        let harnesses: Vec<Harness> = item.harnesses.iter().map(|e| e.harness).collect();
+        let item_ref = ItemRef {
+            id: item.id.clone(),
+            name: (*name).to_owned(),
+        };
         let Ok(tree) = Tree::read(root) else {
+            let folder = inventory_shown(home, root);
+            findings.push(SetupFinding {
+                id: format!("not-checked:{}", folder.shown),
+                severity: Severity::CheckThis,
+                title: format!("{name} couldn't be checked"),
+                explanation:
+                    "Some of its files couldn't be read, so iskillo doesn't know what's in them."
+                        .to_owned(),
+                harnesses,
+                item: Some(item_ref),
+                location: None,
+                also_in: Vec::new(),
+                kind: SetupFindingKind::NotChecked { folder },
+                fix: None,
+            });
             continue;
         };
+        checked += 1;
         let found = safety_inventory::inventory(&tree);
         let raws = rules::combine(rules, rules::scan(rules, &tree, &found, true));
         for (finding, _) in rules::findings(rules, raws) {
@@ -592,11 +628,8 @@ fn rule_findings(home: &Path, inventory: &Inventory) -> (Vec<SetupFinding>, usiz
                 severity: finding.severity,
                 title: finding.title,
                 explanation: finding.explanation,
-                harnesses: item.harnesses.iter().map(|e| e.harness).collect(),
-                item: Some(ItemRef {
-                    id: item.id.clone(),
-                    name: (*name).to_owned(),
-                }),
+                harnesses: harnesses.clone(),
+                item: Some(item_ref.clone()),
                 location: finding.location.as_ref().map(at),
                 also_in: finding.also_in.iter().map(at).collect(),
                 kind: SetupFindingKind::Rule {
@@ -625,7 +658,7 @@ fn rule_findings(home: &Path, inventory: &Inventory) -> (Vec<SetupFinding>, usiz
             finding.title = format!("{} ({places} skills)", finding.title);
         }
     }
-    (findings, roots.len())
+    (findings, checked)
 }
 
 /// Adds `new` to `findings`. An Info Finding the same as one already there

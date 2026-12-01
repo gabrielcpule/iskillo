@@ -32,7 +32,8 @@ fn prints_each_finding_most_severe_first_with_its_path_as_secondary_text() {
     let home = machine_with_leftover_and_risky_skill();
     let settings = fs::read_to_string(home.join(".claude/settings.json")).unwrap();
 
-    let stdout = check_setup(&home, &[]);
+    // The same on every OS: shown paths use the platform's separators.
+    let stdout = check_setup(&home, &[]).replace('\\', "/");
 
     assert!(stdout.starts_with("Check my setup: "), "{stdout}");
     assert!(stdout.contains("Read only; nothing changed."), "{stdout}");

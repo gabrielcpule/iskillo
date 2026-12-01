@@ -119,7 +119,7 @@ mod tests {
         assert_eq!(entry["steps"][0]["harness"], "opencode");
         assert_eq!(
             serde_json::to_value(fix_in(&iskillo, id).expect_err("already fixed")).unwrap(),
-            json!({ "kind": "other", "message": format!("there's nothing to fix for {id} any more") })
+            json!({ "kind": "other", "message": "your setup changed since this was found, so nothing was written; check again" })
         );
     }
 }

@@ -45,7 +45,8 @@ fn finding(out: &mut dyn Write, finding: &SetupFinding) -> io::Result<()> {
         (None, None) => {}
     }
     match &finding.kind {
-        SetupFindingKind::LeftoverFolder { folder, .. } => secondary.push(folder.shown.clone()),
+        SetupFindingKind::LeftoverFolder { folder, .. }
+        | SetupFindingKind::NotChecked { folder } => secondary.push(folder.shown.clone()),
         SetupFindingKind::DanglingLink { link, .. } => secondary.push(link.shown.clone()),
         SetupFindingKind::Mismatch { skills, .. } | SetupFindingKind::SeenTwice { skills, .. } => {
             secondary.push(first_few(skills))

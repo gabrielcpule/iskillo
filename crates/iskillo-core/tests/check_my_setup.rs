@@ -5,7 +5,9 @@
 
 use iskillo_core::inventory::{Scope, State};
 use iskillo_core::safety::Severity;
-use iskillo_core::{Environment, Harness, Iskillo, SetupFindingKind, SetupFixError, SkillsPlace};
+use iskillo_core::{
+    Environment, Harness, Iskillo, SetupFindingKind, SetupFixError, ShownPath, SkillsPlace,
+};
 use iskillo_testkit::{FakeHome, LinkTarget};
 use std::fs;
 
@@ -29,6 +31,11 @@ fn machine_with_two_off_in_claude_code() -> FakeHome {
         ),
     );
     home
+}
+
+/// A shown path with `/` separators, the same on every OS.
+fn slashes(path: &ShownPath) -> String {
+    path.shown.replace('\\', "/")
 }
 
 fn state(iskillo: &Iskillo, name: &str, harness: Harness) -> State {
@@ -168,12 +175,62 @@ fn a_finding_without_a_fix_or_one_already_fixed_plans_nothing() {
     let iskillo = open(&home);
 
     for id in ["seen-twice:opencode", "mismatch:claude:codex,opencode"] {
-        assert_eq!(
-            iskillo.plan_setup_fix(id),
-            Err(SetupFixError::NotFound(id.to_owned())),
-            "{id}"
-        );
+        assert_eq!(iskillo.plan_setup_fix(id), Err(SetupFixError::Gone), "{id}");
     }
+}
+
+#[test]
+fn a_fix_is_refused_when_more_skills_would_be_turned_off_than_the_finding_listed() {
+    let home = machine_with_two_off_in_claude_code();
+    let iskillo = open(&home);
+    let id = iskillo
+        .check_my_setup()
+        .findings
+        .into_iter()
+        .find(|f| f.title.starts_with("2 skills are off in Claude Code"))
+        .expect("the mismatch finding")
+        .id;
+    // A third Skill joins the mismatch after the user read the Finding.
+    home.write(".agents/skills/third/SKILL.md", "---\nname: third\n---\n");
+    home.link_dir(
+        ".claude/skills/third",
+        LinkTarget::Relative("../../.agents/skills/third"),
+    );
+    let settings = fs::read_to_string(home.join(".claude/settings.json")).unwrap();
+    home.write(
+        ".claude/settings.json",
+        &settings.replace(
+            r#""chart-maker": "off""#,
+            r#""chart-maker": "off", "third": "off""#,
+        ),
+    );
+
+    assert_eq!(iskillo.plan_setup_fix(&id), Err(SetupFixError::Gone));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_item_whose_files_cant_be_read_is_reported_and_not_counted_as_checked() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = FakeHome::machine();
+    let checked = open(&home).check_my_setup().items_checked;
+    let script = home.write(".claude/skills/meeting-notes/run.sh", "echo hi\n");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::read(&script).is_ok() {
+        return; // Running as root: nothing is unreadable.
+    }
+    let iskillo = open(&home);
+
+    let check = iskillo.check_my_setup();
+
+    let unchecked = check
+        .findings
+        .iter()
+        .find(|f| matches!(f.kind, SetupFindingKind::NotChecked { .. }))
+        .unwrap_or_else(|| panic!("nothing about the unreadable skill: {:#?}", check.findings));
+    assert_eq!(unchecked.title, "meeting-notes couldn't be checked");
+    assert_eq!(unchecked.severity, Severity::CheckThis);
+    assert_eq!(check.items_checked, checked - 1);
 }
 
 #[test]
@@ -232,7 +289,7 @@ fn a_folder_without_skill_md_in_a_skills_folder_is_a_leftover_in_plain_words() {
     let SetupFindingKind::LeftoverFolder { folder, place } = &leftover.kind else {
         unreachable!()
     };
-    assert_eq!(folder.shown, "~/.claude/skills/synced");
+    assert_eq!(slashes(folder), "~/.claude/skills/synced");
     assert_eq!(*place, SkillsPlace::Harness(Harness::ClaudeCode));
 }
 
@@ -262,7 +319,7 @@ fn a_link_to_a_folder_thats_gone_is_reported_once() {
     let SetupFindingKind::DanglingLink { link, .. } = &dangling[0].kind else {
         unreachable!()
     };
-    assert_eq!(link.shown, "~/.claude/skills/gone");
+    assert_eq!(slashes(link), "~/.claude/skills/gone");
     assert!(
         !check
             .findings
@@ -312,7 +369,10 @@ fn an_installed_skill_is_scanned_with_the_safety_check_rules_and_linked_to_its_f
         Some("quick-setup")
     );
     let location = finding.location.as_ref().expect("a file and line");
-    assert_eq!(location.file.shown, "~/.claude/skills/quick-setup/SKILL.md");
+    assert_eq!(
+        slashes(&location.file),
+        "~/.claude/skills/quick-setup/SKILL.md"
+    );
     assert_eq!(location.line, Some(10));
     assert_eq!(
         finding.harnesses,
@@ -346,7 +406,7 @@ fn a_plugins_skill_brings_the_whole_plugin_into_the_scan() {
         .iter()
         .find(|f| {
             f.location.as_ref().is_some_and(|l| {
-                l.file.shown
+                slashes(&l.file)
                     == "~/.claude/plugins/cache/acme-tools/commit-helper/1.2.0/hooks/hooks.json"
             })
         })
@@ -384,11 +444,11 @@ fn the_same_info_finding_in_several_skills_is_one_finding_listing_every_place() 
         .collect();
     assert_eq!(info.len(), 1, "{info:#?}");
     assert_eq!(info[0].title, "In OpenCode it can use any tool (2 skills)");
-    let places: Vec<&str> = info[0]
+    let places: Vec<String> = info[0]
         .location
         .iter()
         .chain(&info[0].also_in)
-        .map(|l| l.file.shown.as_str())
+        .map(|l| slashes(&l.file))
         .collect();
     assert_eq!(
         places,
@@ -439,6 +499,27 @@ fn snapshot(root: &std::path::Path) -> Vec<(String, Vec<u8>, Option<std::time::S
 }
 
 #[test]
+fn an_unreadable_settings_file_never_shows_what_is_in_it() {
+    let home = FakeHome::machine();
+    home.write(
+        ".codex/config.toml",
+        "model = \"x\"\n[mcp_servers.weather.env]\nKEY = \"sk-secret-value\n",
+    );
+    let iskillo = open(&home);
+
+    let check = iskillo.check_my_setup();
+
+    let unreadable = check
+        .findings
+        .iter()
+        .find(|f| matches!(f.kind, SetupFindingKind::UnreadableFile { .. }))
+        .unwrap_or_else(|| panic!("no unreadable finding in {:#?}", check.findings));
+    assert_eq!(unreadable.location.as_ref().and_then(|l| l.line), Some(3));
+    let json = serde_json::to_string(&check).expect("serializes");
+    assert!(!json.contains("sk-secret-value"), "{json}");
+}
+
+#[test]
 fn a_settings_file_that_isnt_valid_is_reported() {
     let home = FakeHome::machine();
     home.write(".claude/settings.json", "{ not json");
@@ -454,7 +535,7 @@ fn a_settings_file_that_isnt_valid_is_reported() {
     assert_eq!(unreadable.title, "A settings file can't be read");
     assert_eq!(unreadable.severity, Severity::CheckThis);
     assert_eq!(
-        unreadable.location.as_ref().map(|l| l.file.shown.as_str()),
-        Some("~/.claude/settings.json")
+        unreadable.location.as_ref().map(|l| slashes(&l.file)),
+        Some("~/.claude/settings.json".to_owned())
     );
 }
