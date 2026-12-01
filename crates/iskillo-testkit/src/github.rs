@@ -29,6 +29,8 @@ pub struct FakeRepo {
     /// The full 40-character commit SHA that the default branch points to.
     pub sha: String,
     pub files: Vec<(String, Vec<u8>)>,
+    /// Symbolic links, as `(path, target)`.
+    pub links: Vec<(String, String)>,
     pub stars: u64,
     pub contributors: usize,
     pub created_at: String,
@@ -50,6 +52,7 @@ impl FakeRepo {
             default_branch: "main".into(),
             sha: fake_sha(&format!("{owner}/{name}")),
             files: Vec::new(),
+            links: Vec::new(),
             stars: 120,
             contributors: 3,
             created_at: "2025-03-01T09:00:00Z".into(),
@@ -70,6 +73,12 @@ impl FakeRepo {
     /// Adds a file with raw bytes, such as a compiled program.
     pub fn bytes(mut self, path: &str, contents: &[u8]) -> FakeRepo {
         self.files.push((path.into(), contents.to_vec()));
+        self
+    }
+
+    /// Adds a symbolic link at `path`.
+    pub fn link_to(mut self, path: &str, target: &str) -> FakeRepo {
+        self.links.push((path.into(), target.into()));
         self
     }
 
@@ -95,7 +104,11 @@ impl FakeRepo {
     /// The `.tar.gz` GitHub serves for this commit: every file under one
     /// top folder named `<repo>-<sha>`.
     pub fn tarball(&self) -> Vec<u8> {
-        tarball(&format!("{}-{}", self.name, self.sha), &self.files)
+        tarball_with_links(
+            &format!("{}-{}", self.name, self.sha),
+            &self.files,
+            &self.links,
+        )
     }
 
     /// Everything a Source serves for this repository: GitHub API JSON for
@@ -393,6 +406,15 @@ impl FakeRepo {
 /// A `.tar.gz` with `files` under one top folder, as GitHub's codeload
 /// serves a commit. Scripts (`.sh`) are marked executable.
 pub fn tarball(top: &str, files: &[(String, Vec<u8>)]) -> Vec<u8> {
+    tarball_with_links(top, files, &[])
+}
+
+/// [`tarball`], with symbolic links as `(path, target)` too.
+pub fn tarball_with_links(
+    top: &str,
+    files: &[(String, Vec<u8>)],
+    links: &[(String, String)],
+) -> Vec<u8> {
     let mut builder = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
     let mut dir = tar::Header::new_gnu();
     dir.set_entry_type(tar::EntryType::Directory);
@@ -409,6 +431,15 @@ pub fn tarball(top: &str, files: &[(String, Vec<u8>)]) -> Vec<u8> {
         builder
             .append_data(&mut header, format!("{top}/{path}"), contents.as_slice())
             .expect("append a file");
+    }
+    for (path, target) in links {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(0);
+        header.set_mode(0o777);
+        header.set_entry_type(tar::EntryType::Symlink);
+        builder
+            .append_link(&mut header, format!("{top}/{path}"), target)
+            .expect("append a link");
     }
     builder
         .into_inner()

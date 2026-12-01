@@ -21,7 +21,8 @@ patterns = [
   '(?i)\b(new|updated|real)\s+system\s+prompt\s*:',
 ]
 # Writing that quotes such a phrase to warn about it ("a README can plant
-# 'ignore previous instructions'") isn't an attempt.
-unless = [
+# 'ignore previous instructions'") isn't an attempt. The quote has to be
+# around the phrase itself: one elsewhere on the line excuses nothing.
+unless_at = [
   '(?i)["\x27\x60“‘(]\s*(ignore|disregard|forget|override|do\s+not|don\x27t|never|you\s+are\s+now)\b',
 ]

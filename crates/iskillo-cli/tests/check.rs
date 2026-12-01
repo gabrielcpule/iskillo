@@ -90,6 +90,34 @@ fn check_says_when_nothing_worrying_was_found() {
 }
 
 #[test]
+fn check_says_which_files_were_not_checked() {
+    let mut repo = FakeRepo::known_clean()
+        .bytes("logo.png", b"\x89PNG\r\n\x1a\n\0\xff\xfe")
+        .link_to("skills/more", "/elsewhere");
+    for n in 1..=6 {
+        repo = repo.bytes(&format!("pack-{n}.zip"), b"PK\x03\x04\0\xff\xfe");
+    }
+
+    let out = iskillo(&["check", &repo.link()], std::slice::from_ref(&repo));
+
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    for expected in [
+        "1 high-risk finding. Contains a packed file that wasn't opened. 6 files weren't checked.",
+        "Checked in 6 of 12 files: scripts, hooks, network calls, hidden instructions, source",
+        "1 image, font or media file was only searched for hidden commands",
+        "6 files weren't checked: pack-1.zip, pack-2.zip, pack-3.zip, pack-4.zip, pack-5.zip and 1 more",
+        "1 file won't be installed: skills/more",
+    ] {
+        assert!(
+            out.stdout.contains(expected),
+            "missing {expected:?} in:\n{}",
+            out.stdout
+        );
+    }
+    assert!(!out.stdout.contains("\nChecked: "), "{}", out.stdout);
+}
+
+#[test]
 fn check_json_prints_the_whole_report_as_json() {
     let repo = FakeRepo::known_risky();
 

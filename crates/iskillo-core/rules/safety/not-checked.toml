@@ -1,0 +1,116 @@
+# Safety Check rules: files that couldn't be checked, or are written so that
+# they're hard to check.
+#
+# What could hold a program is high risk when it can't be read. Otherwise
+# hiding a script (packing it, compiling it, padding it past the limit) would
+# rate better than showing it, and would skip the risk confirmation. What
+# can't be run as it is (a PDF, an image) is something to check at most.
+
+[[behaviour]]
+id = "unreadable-program"
+severity = "high-risk"
+title = "Contains a program whose code can't be checked"
+explanation = "{file} is a compiled program. iskillo can't read what it does. It only runs if something in this Item starts it."
+can_do = "Run a program whose code can't be checked"
+looks_in = ["not-checked"]
+reasons = ["program"]
+
+[[behaviour]]
+id = "unreadable-file"
+severity = "high-risk"
+title = "Contains a file whose contents can't be checked"
+explanation = "{file} isn't text and isn't a kind of file iskillo knows, so nobody can tell what it holds. It could be a program."
+can_do = "Use a file whose contents can't be checked"
+looks_in = ["not-checked"]
+reasons = ["unknown"]
+
+[[behaviour]]
+id = "unopened-archive"
+severity = "high-risk"
+title = "Contains a packed file that wasn't opened"
+explanation = "{file} is a packed file (such as a ZIP or an Office document). iskillo doesn't open those, so what's packed in it wasn't checked. It could hold a program."
+can_do = "Unpack and use files that weren't checked"
+looks_in = ["not-checked"]
+reasons = ["archive"]
+
+[[behaviour]]
+id = "too-much-to-check"
+severity = "high-risk"
+title = "Too big to check in full"
+explanation = "There's more in this Item than iskillo reads, so {file} wasn't checked, or only its start was. Padding is one way to hide a program."
+can_do = "Do things in files that weren't checked"
+looks_in = ["not-checked"]
+reasons = ["over-limit"]
+
+[[behaviour]]
+id = "unreadable-settings"
+severity = "high-risk"
+title = "Has settings that couldn't be read"
+explanation = "{file} is where an AI tool looks for hooks or servers to run, but iskillo couldn't make sense of it. An AI tool might, and run commands from it."
+can_do = "Run commands from settings that couldn't be checked"
+looks_in = ["not-checked"]
+reasons = ["settings"]
+
+[[behaviour]]
+id = "unread-document"
+severity = "check-this"
+title = "Contains a document iskillo can't read"
+explanation = "iskillo can't read the text in {file}, but your AI tool may. Open it and check that it doesn't tell your AI tool to do something you wouldn't want."
+can_do = "Show your AI tool a document that wasn't checked"
+looks_in = ["not-checked"]
+reasons = ["document"]
+
+[[behaviour]]
+id = "media-not-searched"
+severity = "check-this"
+title = "Contains images or media too big to search"
+explanation = "{file} and what comes after it is past how much iskillo reads, so it wasn't searched for commands hidden in it. It looks like an ordinary image, font, sound or video."
+looks_in = ["not-checked"]
+reasons = ["media-over-limit"]
+
+[[behaviour]]
+id = "link-not-followed"
+severity = "check-this"
+title = "Contains a link to somewhere else"
+explanation = "{file} isn't a file of its own: it points somewhere outside this folder, or nowhere. iskillo doesn't follow it, so what it points to wasn't checked."
+can_do = "Use files from outside its folder"
+looks_in = ["not-checked"]
+reasons = ["link", "special"]
+
+[[behaviour]]
+id = "python-cache"
+severity = "info"
+title = "Contains files Python made"
+explanation = "{file} is a copy Python keeps of a script to start it faster. iskillo can't read it, but Python makes it again when it doesn't go with the script, which was checked."
+looks_in = ["not-checked"]
+reasons = ["python-cache"]
+
+[[behaviour]]
+id = "unusual-bytes"
+severity = "check-this"
+title = "Contains text written in an unusual way"
+explanation = "{name} has bytes that don't belong in a text file, or isn't in the usual encoding (UTF-8). iskillo checked what can be read of it, but this is also a way to hide text from a check."
+can_do = "Use text that's written to be hard to check"
+looks_in = ["unusual-bytes"]
+
+[[behaviour]]
+id = "mislabelled-file"
+severity = "check-this"
+title = "Contains text that pretends to be another kind of file"
+explanation = "{file} is named as an image, program, document or packed file, but it's text. iskillo checked it as a script."
+can_do = "Use a file that isn't what its name says"
+looks_in = ["mislabelled"]
+
+[[behaviour]]
+id = "left-out-files"
+severity = "info"
+title = "Some files won't be installed"
+explanation = "Links and a few other special files, such as {file}, are left out of what gets installed, as they could reach outside it. If something in this Item needs them, it may not work."
+looks_in = ["left-out"]
+
+[[behaviour]]
+id = "more-findings"
+severity = "info"
+title = "{count} more findings aren't listed"
+explanation = "This is far more than any ordinary Item has. The most severe ones are listed."
+looks_in = ["overflow"]

@@ -54,6 +54,12 @@
         "hidden instructions",
         "source"
       ],
+      "coverage": {
+        "read": 5,
+        "searched": 0,
+        "not_checked": [],
+        "left_out": []
+      },
       "inventory": {
         "plugins": [],
         "skills": [

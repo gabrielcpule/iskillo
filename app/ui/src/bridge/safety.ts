@@ -30,6 +30,15 @@ export type SafetyReport = {
   can_do: Capability[];
   findings: Finding[];
   checked: string[];
+  /** What was read and what wasn't, so the page never claims more. */
+  coverage: {
+    read: number;
+    /** Images, fonts and media: only searched for commands hidden in them. */
+    searched: number;
+    not_checked: { file: string; reason: string }[];
+    /** In the download, but not installed (links, mostly). */
+    left_out: string[];
+  };
   inventory: {
     plugins: { name: string; version: string | null; description: string | null; manifest: string }[];
     skills: { name: string; description: string | null; path: string }[];

@@ -18,14 +18,24 @@
 //!   (Markdown an AI tool loads: `SKILL.md`, agents, commands, rules),
 //!   `docs` (other Markdown, such as a README), `config` (JSON, TOML, YAML),
 //!   `any-text`,
-//!   `hook-commands` (each hook's command), `binaries` (each compiled
-//!   program) and `license` (raised when the Source has no licence);
+//!   `hook-commands` (each hook's command), `license` (raised when the
+//!   Source has no licence), `not-checked` (files that weren't checked, for
+//!   the `reasons` given: see [`Reason`]), `unusual-bytes`, `mislabelled`,
+//!   `left-out` (files left out of the copy) and `overflow` (more Findings
+//!   than are listed);
 //! - `patterns`: regular expressions (Rust `regex` syntax) matched one line
-//!   at a time; `unless` (optional): lines also matching one of these are
-//!   skipped; `only_files` (optional): file names to look in.
+//!   at a time, and again with lines a shell would join joined; `\b` is
+//!   between ASCII words; `unless` (optional): lines also matching one of
+//!   these are skipped; `unless_at` (optional): matches one of these overlaps
+//!   are skipped; `only_files` (optional): file names to look in.
+//!
+//! A high-risk behaviour that looks in `code` also looks in every text file
+//! that is neither documentation nor settings, whatever it's called, and in
+//! what can be read of files that aren't text. Someone hiding a script
+//! chooses its name.
 //!
 //! Matches of one behaviour in one file with the same title become one
-//! Finding listing every line.
+//! Finding listing the lines.
 //!
 //! `[[combination]]` keys: `id`, `severity`, `title`, `explanation`,
 //! `can_do`, and `first` / `then`, two behaviour ids. A `first` Finding
@@ -38,12 +48,24 @@
 //! (the first web address's host on the line) and, for hooks, `{when}`,
 //! `{subject}`, `{sent}` and `{command}`.
 
-use super::report::{Finding, HookEntry, Inventory, Location, Severity};
-use super::tree::{Tree, TreeFile};
+use super::bytes::Odd;
+use super::inventory::unread_settings;
+use super::places::{Place, Places};
+use super::report::{Finding, HookEntry, Inventory, Location, NotChecked, Reason, Severity};
+use super::tree::{Tree, lines};
 use regex::Regex;
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::ops::Range;
 use std::sync::OnceLock;
+
+/// Lines of one behaviour in one file that are looked at. It's raised by
+/// then, and a file made of nothing else would take for ever.
+const MAX_LINES: usize = 100;
+/// "Also in" places listed for one Finding.
+const MAX_ALSO_IN: usize = 100;
+/// Findings listed, most severe first.
+const MAX_FINDINGS: usize = 500;
 
 /// The built-in rule files, in the order their Findings are listed when
 /// severities tie.
@@ -74,8 +96,8 @@ const RULE_FILES: &[(&str, &str)] = &[
     ),
     ("hooks.toml", include_str!("../../rules/safety/hooks.toml")),
     (
-        "programs.toml",
-        include_str!("../../rules/safety/programs.toml"),
+        "not-checked.toml",
+        include_str!("../../rules/safety/not-checked.toml"),
     ),
     (
         "source.toml",
@@ -86,20 +108,6 @@ const RULE_FILES: &[(&str, &str)] = &[
         include_str!("../../rules/safety/compatibility.toml"),
     ),
 ];
-
-/// Where a behaviour looks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-enum Place {
-    Code,
-    Instructions,
-    Docs,
-    Config,
-    AnyText,
-    HookCommands,
-    Binaries,
-    License,
-}
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -124,7 +132,11 @@ struct BehaviourDef {
     #[serde(default)]
     unless: Vec<String>,
     #[serde(default)]
+    unless_at: Vec<String>,
+    #[serde(default)]
     only_files: Vec<String>,
+    #[serde(default)]
+    reasons: Vec<Reason>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -142,8 +154,15 @@ struct CombinationDef {
 /// A behaviour with its patterns compiled.
 struct Behaviour {
     def: BehaviourDef,
-    patterns: Vec<Regex>,
+    patterns: Vec<Pattern>,
     unless: Vec<Regex>,
+    unless_at: Vec<Regex>,
+}
+
+struct Pattern {
+    line: Regex,
+    /// Whether any line of a whole text could match: quick to rule out.
+    anywhere: Regex,
 }
 
 /// Every built-in rule, loaded and checked once.
@@ -181,26 +200,40 @@ impl RuleSet {
                 combinations.push(combination);
             }
             for def in file.behaviour {
-                let compile = |patterns: &[String]| -> Result<Vec<Regex>, String> {
-                    patterns
-                        .iter()
-                        .map(|p| Regex::new(p).map_err(|e| format!("{name}: {}: {e}", def.id)))
-                        .collect()
+                let compile = |pattern: &str| -> Result<Regex, String> {
+                    // Word edges by ASCII letters: quicker, and "é" can't be
+                    // used to glue a word on.
+                    Regex::new(&pattern.replace(r"\b", r"(?-u:\b)"))
+                        .map_err(|e| format!("{name}: {}: {e}", def.id))
                 };
-                let patterns = compile(&def.patterns)?;
-                let unless = compile(&def.unless)?;
-                let needs_patterns = def
-                    .looks_in
+                let all = |patterns: &[String]| -> Result<Vec<Regex>, String> {
+                    patterns.iter().map(|p| compile(p)).collect()
+                };
+                let patterns = def
+                    .patterns
                     .iter()
-                    .any(|p| !matches!(p, Place::Binaries | Place::License));
+                    .map(|p| {
+                        Ok(Pattern {
+                            line: compile(p)?,
+                            anywhere: compile(&format!("(?m){p}"))?,
+                        })
+                    })
+                    .collect::<Result<Vec<Pattern>, String>>()?;
+                let unless = all(&def.unless)?;
+                let unless_at = all(&def.unless_at)?;
+                let needs_patterns = def.looks_in.iter().any(|p| p.is_text());
                 if needs_patterns && patterns.is_empty() {
                     return Err(format!("{name}: {} has no patterns", def.id));
+                }
+                if def.looks_in.contains(&Place::NotChecked) && def.reasons.is_empty() {
+                    return Err(format!("{name}: {} has no reasons", def.id));
                 }
                 order.push(def.id.clone());
                 behaviours.push(Behaviour {
                     def,
                     patterns,
                     unless,
+                    unless_at,
                 });
             }
         }
@@ -258,8 +291,8 @@ pub(crate) struct Raw {
     pub location: Option<Location>,
     pub also_in: Vec<Location>,
     pub vars: BTreeMap<&'static str, String>,
-    /// The hook command, for hooks: used to connect combinations.
-    pub command: Option<String>,
+    /// The hook commands, for hooks: used to connect combinations.
+    pub commands: Vec<String>,
 }
 
 impl Raw {
@@ -271,7 +304,8 @@ impl Raw {
     }
 }
 
-/// Scans the tree, the inventory's hooks and binaries, and the licence.
+/// Scans the tree, the inventory's hooks, what wasn't checked, and the
+/// licence.
 pub(crate) fn scan(
     rules: &RuleSet,
     tree: &Tree,
@@ -279,57 +313,113 @@ pub(crate) fn scan(
     has_license: bool,
 ) -> Vec<Raw> {
     let mut raws = Vec::new();
+    let places = Places::new(tree, inventory);
     for file in &tree.files {
-        if file.text.is_none() {
-            continue;
-        }
-        let places = places(file, inventory);
+        let file_places = places.of(file);
+        let readings: Vec<Reading> = file
+            .text
+            .iter()
+            .chain(&file.also)
+            .map(|text| Reading::new(text))
+            .collect();
         for behaviour in &rules.behaviours {
             let def = &behaviour.def;
-            if !def.looks_in.iter().any(|p| places.contains(p)) {
+            let listed = def.looks_in.iter().any(|p| file_places.contains(p));
+            let high_risk_for =
+                |place: &Place| def.severity == Severity::HighRisk && def.looks_in.contains(place);
+            let loose = file_places.contains(&Place::Loose) && high_risk_for(&Place::Code);
+            let strings = file_places.contains(&Place::Strings)
+                && (high_risk_for(&Place::Code) || high_risk_for(&Place::Instructions));
+            if def.patterns.is_empty() || !(listed || loose || strings) {
                 continue;
             }
             if !def.only_files.is_empty() && !def.only_files.iter().any(|n| n == file.name()) {
                 continue;
             }
-            for (number, line) in file.lines() {
-                if behaviour.matches(line) {
-                    raws.push(Raw {
-                        behaviour: def.id.clone(),
-                        location: Some(location(&file.path, Some(number), Some(line))),
-                        also_in: Vec::new(),
-                        vars: file_vars(&file.path, line),
-                        command: None,
-                    });
-                }
+            // Reading it another way only matters when the first shows
+            // nothing.
+            let mut found = readings
+                .iter()
+                .map(|reading| behaviour.matches_in(reading))
+                .find(|found| !found.is_empty())
+                .unwrap_or_default();
+            // A file that isn't text has no lines to point at.
+            if file.text.is_none() {
+                found.truncate(1);
+                found.iter_mut().for_each(|m| m.line = None);
+            }
+            for found in found {
+                raws.push(Raw {
+                    behaviour: def.id.clone(),
+                    location: Some(Location {
+                        file: file.path.clone(),
+                        line: found.line,
+                        snippet: Some(found.snippet),
+                    }),
+                    also_in: Vec::new(),
+                    vars: file_vars(&file.path, found.host),
+                    commands: Vec::new(),
+                });
             }
         }
     }
     for hook in &inventory.hooks {
         for behaviour in rules.behaviours_in(Place::HookCommands) {
-            if behaviour.matches(&hook.command) {
-                let mut vars = file_vars(&hook.file, &hook.command);
+            if let Some(at) = behaviour.find(&hook.command) {
+                let mut vars = file_vars(&hook.file, host_at(&hook.command, &at));
                 vars.extend(hook_vars(hook));
                 raws.push(Raw {
                     behaviour: behaviour.def.id.clone(),
-                    location: Some(location(&hook.file, Some(hook.line), Some(&hook.command))),
+                    location: Some(Location {
+                        file: hook.file.clone(),
+                        line: Some(hook.line),
+                        snippet: Some(excerpt(&hook.command, &at)),
+                    }),
                     also_in: Vec::new(),
                     vars,
-                    command: Some(hook.command.clone()),
+                    commands: vec![hook.command.clone()],
                 });
             }
         }
     }
-    for binary in &inventory.binaries {
-        for behaviour in rules.behaviours_in(Place::Binaries) {
-            raws.push(Raw {
-                behaviour: behaviour.def.id.clone(),
-                location: Some(location(binary, None, None)),
-                also_in: Vec::new(),
-                vars: file_vars(binary, ""),
-                command: None,
-            });
+    let unread = unread_settings(tree, inventory);
+    let not_checked: Vec<NotChecked> = tree
+        .not_checked()
+        .into_iter()
+        .chain(unread.into_iter().map(|file| NotChecked {
+            file,
+            reason: Reason::Settings,
+        }))
+        .collect();
+    for behaviour in rules.behaviours_in(Place::NotChecked) {
+        let files = not_checked
+            .iter()
+            .filter(|n| behaviour.def.reasons.contains(&n.reason))
+            .map(|n| n.file.as_str());
+        raws.extend(whole_files(behaviour, files));
+    }
+    let oddly_written = tree.files.iter().filter(|file| match file.odd {
+        Some(Odd::Control) => true,
+        // Names and data in an older encoding are ordinary.
+        Some(Odd::Encoding) => {
+            let places = places.of(file);
+            [Place::Code, Place::Instructions, Place::Config]
+                .iter()
+                .any(|p| places.contains(p))
         }
+        None => false,
+    });
+    for behaviour in rules.behaviours_in(Place::UnusualBytes) {
+        let files = oddly_written.clone().map(|f| f.path.as_str());
+        raws.extend(whole_files(behaviour, files));
+    }
+    for behaviour in rules.behaviours_in(Place::Mislabelled) {
+        let files = tree.files.iter().filter(|f| f.mislabelled);
+        raws.extend(whole_files(behaviour, files.map(|f| f.path.as_str())));
+    }
+    for behaviour in rules.behaviours_in(Place::LeftOut) {
+        let files = tree.left_out.iter().map(String::as_str);
+        raws.extend(whole_files(behaviour, files));
     }
     if !has_license {
         for behaviour in rules.behaviours_in(Place::License) {
@@ -338,11 +428,28 @@ pub(crate) fn scan(
                 location: None,
                 also_in: Vec::new(),
                 vars: BTreeMap::new(),
-                command: None,
+                commands: Vec::new(),
             });
         }
     }
     merge(rules, raws)
+}
+
+/// One Raw for all of `files`, or none.
+fn whole_files<'a>(behaviour: &Behaviour, files: impl Iterator<Item = &'a str>) -> Option<Raw> {
+    let mut files = files.map(|file| Location {
+        file: file.to_string(),
+        line: None,
+        snippet: None,
+    });
+    let first = files.next()?;
+    Some(Raw {
+        behaviour: behaviour.def.id.clone(),
+        vars: file_vars(&first.file, None),
+        location: Some(first),
+        also_in: files.take(MAX_ALSO_IN).collect(),
+        commands: Vec::new(),
+    })
 }
 
 impl RuleSet {
@@ -353,77 +460,190 @@ impl RuleSet {
     }
 }
 
+/// A place in a text where a behaviour matched.
+struct Match {
+    line: Option<usize>,
+    snippet: String,
+    host: Option<String>,
+}
+
+/// A text to look in.
+struct Reading<'a> {
+    text: &'a str,
+    /// Lines that go together, joined (see [`joined_lines`]).
+    joined: Vec<(Range<usize>, String)>,
+}
+
+impl Reading<'_> {
+    fn new(text: &str) -> Reading<'_> {
+        Reading {
+            text,
+            joined: joined_lines(text),
+        }
+    }
+}
+
 impl Behaviour {
-    fn matches(&self, line: &str) -> bool {
-        self.patterns.iter().any(|p| p.is_match(line))
-            && !self.unless.iter().any(|u| u.is_match(line))
+    /// Where the behaviour matches in one line.
+    fn find(&self, line: &str) -> Option<Range<usize>> {
+        self.find_by(line, &self.patterns.iter().collect::<Vec<_>>())
+    }
+
+    fn find_by(&self, line: &str, patterns: &[&Pattern]) -> Option<Range<usize>> {
+        let at = patterns.iter().find_map(|pattern| {
+            pattern.line.find_iter(line).map(|m| m.range()).find(|at| {
+                !self
+                    .unless_at
+                    .iter()
+                    .flat_map(|unless| unless.find_iter(line))
+                    .any(|not| not.start() < at.end && at.start < not.end())
+            })
+        })?;
+        (!self.unless.iter().any(|unless| unless.is_match(line))).then_some(at)
+    }
+
+    /// Where the behaviour matches in a whole text, line by line.
+    fn matches_in(&self, reading: &Reading) -> Vec<Match> {
+        let mut found: Vec<Match> = Vec::new();
+        let mut take = |line: usize, text: &str, at: Range<usize>| {
+            found.push(Match {
+                line: Some(line),
+                snippet: excerpt(text, &at),
+                host: host_at(text, &at),
+            });
+        };
+        let mut seen: Vec<usize> = Vec::new();
+        let patterns: Vec<&Pattern> = self
+            .patterns
+            .iter()
+            .filter(|pattern| pattern.anywhere.is_match(reading.text))
+            .collect();
+        if !patterns.is_empty() {
+            for (number, line) in lines(reading.text) {
+                if let Some(at) = self.find_by(line, &patterns) {
+                    take(number, line, at);
+                    seen.push(number);
+                    if seen.len() >= MAX_LINES {
+                        break;
+                    }
+                }
+            }
+        }
+        // Joining can make a match out of lines that have none, so every
+        // pattern is tried.
+        let all: Vec<&Pattern> = self.patterns.iter().collect();
+        let mut count = seen.len();
+        for (numbers, line) in &reading.joined {
+            if count >= MAX_LINES {
+                break;
+            }
+            if seen.iter().any(|n| numbers.contains(n)) {
+                continue;
+            }
+            if let Some(at) = self.find_by(line, &all) {
+                take(numbers.start, line, at);
+                count += 1;
+            }
+        }
+        found
     }
 }
 
-/// Which places a text file counts as.
-fn places(file: &TreeFile, inventory: &Inventory) -> Vec<Place> {
-    let mut places = vec![Place::AnyText];
-    let extension = file.extension().unwrap_or_default();
-    if matches!(extension.as_str(), "md" | "mdc" | "markdown" | "txt") {
-        places.push(if is_instructions(&file.path) {
-            Place::Instructions
-        } else {
-            Place::Docs
-        });
+/// Lines that go together: a line ending in `\`, a PowerShell backtick, a
+/// batch `^` or a `|` goes on in the next one. Only those that span several
+/// lines, with the numbers of the lines they span.
+fn joined_lines(text: &str) -> Vec<(Range<usize>, String)> {
+    /// The part of a line to keep when it goes on in the next one.
+    fn goes_on(line: &str) -> Option<&str> {
+        let line = line.trim_end_matches('\r');
+        if let Some(rest) = line.strip_suffix('\\') {
+            // A doubled one stands for itself.
+            return (!rest.ends_with('\\')).then_some(rest);
+        }
+        if let Some(rest) = line.strip_suffix(['`', '^']) {
+            // Not the end of `some code`.
+            return rest.ends_with([' ', '\t']).then_some(rest);
+        }
+        let line = line.trim_end();
+        line.ends_with('|').then_some(line)
     }
-    if matches!(
-        extension.as_str(),
-        "json" | "jsonc" | "toml" | "yaml" | "yml" | "ini"
-    ) {
-        places.push(Place::Config);
+    let mut out = Vec::new();
+    let mut open: Option<(usize, String)> = None;
+    let mut last = 0;
+    for (number, line) in text.lines().enumerate().map(|(i, line)| (i + 1, line)) {
+        last = number;
+        match (goes_on(line), &mut open) {
+            (Some(part), Some((_, so_far))) => so_far.push_str(part),
+            (Some(part), None) => open = Some((number, part.to_owned())),
+            (None, Some(_)) => {
+                if let Some((start, mut whole)) = open.take() {
+                    whole.push_str(line);
+                    out.push((start..number + 1, whole));
+                }
+            }
+            (None, None) => {}
+        }
     }
-    if inventory.scripts.contains(&file.path) {
-        places.push(Place::Code);
+    if let Some((start, whole)) = open {
+        out.push((start..last + 1, whole));
     }
-    places
+    out
 }
 
-/// Whether a text file is something an AI tool loads as instructions (a
-/// Skill, agent, command or rule), rather than documentation for people.
-fn is_instructions(path: &str) -> bool {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    matches!(name, "SKILL.md" | "AGENTS.md" | "CLAUDE.md" | "GEMINI.md")
-        || path.split('/').any(|part| {
-            matches!(
-                part,
-                "skills" | "agents" | "commands" | "prompts" | "rules" | ".claude" | ".cursor"
-            )
-        })
+/// What to show of a line: the part that matched, and what's around it.
+fn excerpt(line: &str, at: &Range<usize>) -> String {
+    const LONGEST: usize = 200;
+    const BEFORE: usize = 60;
+    let trimmed = line.trim();
+    if trimmed.chars().count() <= LONGEST {
+        return trimmed.to_string();
+    }
+    let lead = line.len() - line.trim_start().len();
+    let at = at.start.saturating_sub(lead).min(trimmed.len());
+    let start = trimmed[..at]
+        .char_indices()
+        .rev()
+        .nth(BEFORE - 1)
+        .map_or(0, |(i, _)| i);
+    // A match in the part that's shown anyway is shown from the beginning.
+    let start = if at + BEFORE <= LONGEST { 0 } else { start };
+    let shown: String = trimmed[start..].chars().take(LONGEST).collect();
+    let before = if start > 0 { "…" } else { "" };
+    let after = if trimmed[start..].len() > shown.len() {
+        "…"
+    } else {
+        ""
+    };
+    format!("{before}{shown}{after}")
 }
 
 /// Merges matches of one behaviour in one file that read the same.
 fn merge(rules: &RuleSet, raws: Vec<Raw>) -> Vec<Raw> {
     let mut merged: Vec<Raw> = Vec::new();
+    let mut by_words: HashMap<(String, Option<String>, String), usize> = HashMap::new();
     for raw in raws {
-        let file = raw.location.as_ref().map(|l| l.file.clone());
-        let title = raw.title(rules);
-        let existing = merged.iter_mut().find(|m| {
-            m.behaviour == raw.behaviour
-                && m.location.as_ref().map(|l| &l.file) == file.as_ref()
-                && m.title(rules) == title
-        });
-        match existing {
-            Some(existing) => {
-                let same_spot = existing.location == raw.location
-                    || existing
-                        .also_in
-                        .iter()
-                        .any(|l| Some(l) == raw.location.as_ref());
-                if !same_spot && let Some(location) = raw.location {
-                    existing.also_in.push(location);
-                }
-                if existing.command.is_none() {
-                    existing.command = raw.command;
-                    existing.vars.extend(raw.vars);
-                }
-            }
-            None => merged.push(raw),
+        let key = (
+            raw.behaviour.clone(),
+            raw.location.as_ref().map(|l| l.file.clone()),
+            raw.title(rules),
+        );
+        let Some(&at) = by_words.get(&key) else {
+            by_words.insert(key, merged.len());
+            merged.push(raw);
+            continue;
+        };
+        let existing = &mut merged[at];
+        if let Some(location) = raw.location
+            && existing.also_in.len() < MAX_ALSO_IN
+            && existing.location.as_ref() != Some(&location)
+            && !existing.also_in.contains(&location)
+        {
+            existing.also_in.push(location);
         }
+        if existing.commands.is_empty() {
+            existing.vars.extend(raw.vars);
+        }
+        existing.commands.extend(raw.commands);
     }
     merged
 }
@@ -458,7 +678,10 @@ pub(crate) fn combine(rules: &RuleSet, mut raws: Vec<Raw>) -> Vec<Raw> {
             for &j in &connected {
                 consumed[j] = true;
                 for location in raws[j].location.iter().chain(raws[j].also_in.iter()) {
-                    if Some(location) != first.location.as_ref() && !also_in.contains(location) {
+                    if also_in.len() < MAX_ALSO_IN
+                        && Some(location) != first.location.as_ref()
+                        && !also_in.contains(location)
+                    {
                         also_in.push(location.clone());
                     }
                 }
@@ -472,7 +695,7 @@ pub(crate) fn combine(rules: &RuleSet, mut raws: Vec<Raw>) -> Vec<Raw> {
                 location: first.location.clone(),
                 also_in,
                 vars,
-                command: first.command.clone(),
+                commands: first.commands.clone(),
             });
         }
         raws = raws
@@ -492,14 +715,19 @@ fn connects(first: &Raw, then: &Raw) -> bool {
     let (Some(at), Some(there)) = (&first.location, &then.location) else {
         return false;
     };
-    if at.file == there.file && at.line == there.line {
+    if std::iter::once(at)
+        .chain(&first.also_in)
+        .any(|at| at.file == there.file && at.line == there.line)
+    {
         return true;
     }
-    let Some(command) = &first.command else {
-        return false;
-    };
     let name = there.file.rsplit('/').next().unwrap_or(&there.file);
-    command.contains(&there.file) || (name.contains('.') && command.contains(name))
+    let in_folder = format!("/{name}");
+    first.commands.iter().any(|command| {
+        command.contains(&there.file)
+            || (name.contains('.') && command.contains(name))
+            || command.contains(&in_folder)
+    })
 }
 
 /// Turns Raw matches into Findings: severities from the rules, copy
@@ -532,6 +760,25 @@ pub(crate) fn findings(
             .then_with(|| rules.rank(&a.behaviour).cmp(&rules.rank(&b.behaviour)))
             .then_with(|| a.location.cmp(&b.location))
     });
+    if findings.len() > MAX_FINDINGS {
+        let more = findings.len() - MAX_FINDINGS;
+        findings.truncate(MAX_FINDINGS);
+        for behaviour in rules.behaviours_in(Place::Overflow) {
+            let vars = BTreeMap::from([("count", more.to_string())]);
+            findings.push((
+                Finding {
+                    id: String::new(),
+                    behaviour: behaviour.def.id.clone(),
+                    severity: behaviour.def.severity,
+                    title: render(&behaviour.def.title, &vars),
+                    explanation: render(&behaviour.def.explanation, &vars),
+                    location: None,
+                    also_in: Vec::new(),
+                },
+                vars,
+            ));
+        }
+    }
     for (n, (finding, _)) in findings.iter_mut().enumerate() {
         finding.id = format!("f{}", n + 1);
     }
@@ -574,29 +821,22 @@ fn fallback(key: &str) -> String {
     .to_string()
 }
 
-fn location(file: &str, line: Option<usize>, snippet: Option<&str>) -> Location {
-    Location {
-        file: file.to_string(),
-        line,
-        snippet: snippet.map(|s| {
-            let s = s.trim();
-            if s.chars().count() > 200 {
-                format!("{}…", s.chars().take(200).collect::<String>())
-            } else {
-                s.to_string()
-            }
-        }),
-    }
-}
-
-fn file_vars(file: &str, line: &str) -> BTreeMap<&'static str, String> {
+fn file_vars(file: &str, host: Option<String>) -> BTreeMap<&'static str, String> {
     let mut vars = BTreeMap::new();
     vars.insert("file", file.to_string());
     vars.insert("name", file.rsplit('/').next().unwrap_or(file).to_string());
-    if let Some(host) = host(line) {
+    if let Some(host) = host {
         vars.insert("host", host);
     }
     vars
+}
+
+/// The host in what matched, or else the first one after it, or else the
+/// first on the line.
+fn host_at(line: &str, at: &Range<usize>) -> Option<String> {
+    host(&line[at.clone()])
+        .or_else(|| host(&line[at.start..]))
+        .or_else(|| host(line))
 }
 
 /// The host of the first web address in `text`.

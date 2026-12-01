@@ -142,7 +142,7 @@ fn a_compiled_program_is_flagged_because_it_cannot_be_read() {
     let report = report_for(&repo);
 
     let found = finding(&report, "unreadable-program");
-    assert_eq!(found.severity, Severity::CheckThis);
+    assert_eq!(found.severity, Severity::HighRisk);
     assert_eq!(found.location.as_ref().unwrap().file, "bin/helper");
 }
 

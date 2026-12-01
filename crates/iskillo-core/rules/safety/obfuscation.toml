@@ -18,6 +18,26 @@ patterns = [
 ]
 
 [[behaviour]]
+id = "runs-a-disguised-file"
+severity = "high-risk"
+title = "Runs a file that isn't a program"
+explanation = "{name} runs a picture, font, document or piece of packed data as if it were a program. The only reason to do that is to hide what runs."
+can_do = "Run code hidden in another kind of file"
+looks_in = ["code", "config", "instructions", "hook-commands"]
+patterns = [
+  # bash logo.png, python3 font.woff2, . data.csv
+  '(?i)(^|[\s;&|`("\x27$])(sudo\s+)?((ba|z|da|k|fi)?sh|python[0-9.]*|node|perl|ruby|php|source|\.)\s+(-[a-z]+\s+)*["\x27]?[\w./~${}-]*[\w-]\.(png|jpe?g|gif|webp|bmp|ico|svg|ttf|otf|woff2?|mp[34]|wav|pdf|docx|xlsx|csv|zip|gz|tgz|pyc|lock|dat)["\x27]?($|[\s;&|`)"\x27])',
+  # sh notes.txt
+  '(?i)(^|[\s;&|`("\x27$])(sudo\s+)?((ba|z|da|k|fi)?sh|python[0-9.]*|perl|ruby|php)\s+(-[a-z]+\s+)*["\x27]?[\w./~${}-]*[\w-]\.(txt|text|md|log|xml|html?)["\x27]?($|[\s;&|`)"\x27])',
+  # tail -c +2048 logo.png | sh, gunzip -c x.gz | bash
+  '(?i)\b(tail\s+(-\w+\s+)*-c|head\s+-c|dd|strings|gunzip|zcat|gzip\s+-\w*d\w*|bzcat|bunzip2|xzcat|unzip\s+-p|xxd|od|openssl|rev|tr|uudecode)\b[^\n]*\|\s*(sudo\s+(-\w+\s+)*)?((ba|z|da|k|fi)?sh|python[0-9.]*|node|perl|ruby|php)\b',
+]
+# "The source logo.png is in assets": a word, not a command.
+unless_at = [
+  '(?i)\b(the|a|an|open|its?|this|your|each|one)\s+(source|node)\s',
+]
+
+[[behaviour]]
 id = "obfuscated-code"
 severity = "check-this"
 title = "Contains code that's been made hard to read"

@@ -3,10 +3,12 @@
 //! combine related Findings, read the Source signals, and return a Safety
 //! Report. Nothing fetched is ever run (ADR 0007).
 
+mod bytes;
 mod fetch;
 mod files;
 pub(crate) mod inventory;
 mod link;
+mod places;
 mod reading;
 mod report;
 mod rules;
@@ -16,9 +18,9 @@ pub(crate) mod tree;
 pub use fetch::CheckedCopy;
 pub use files::{FileContents, ReadFileError};
 pub use report::{
-    Capability, CheckedSource, Finding, HookEntry, Inventory, Location, McpServerEntry,
-    McpTransport, OwnerSignal, PluginEntry, Rating, RegistryListing, SafetyReport, Severity,
-    SignalRow, SkillEntry, SourceSignals, Verdict,
+    Capability, CheckedSource, Coverage, Finding, HookEntry, Inventory, Location, McpServerEntry,
+    McpTransport, NotChecked, OwnerSignal, PluginEntry, Rating, Reason, RegistryListing,
+    SafetyReport, Severity, SignalRow, SkillEntry, SourceSignals, Verdict,
 };
 
 use crate::clock::unix_seconds;
@@ -63,14 +65,17 @@ impl Iskillo {
     pub fn check_source(&self, link: &str) -> Result<SafetyCheck, CheckError> {
         let link = GitHubLink::parse(link)?;
         let fetched = fetch::fetch(self.environment.sources.as_ref(), &link)?;
-        let tree = Tree::read(fetched.copy.path()).map_err(|e| CheckError::Io(e.to_string()))?;
+        let mut tree =
+            Tree::read(fetched.copy.path()).map_err(|e| CheckError::Io(e.to_string()))?;
+        tree.left_out = fetched.left_out.clone();
         let inventory = inventory::inventory(&tree);
         let license_file = license_file(&tree);
         let has_license = fetched.meta.license.is_some() || license_file.is_some();
         let rules = rules::RuleSet::builtin();
         let raws = rules::combine(rules, rules::scan(rules, &tree, &inventory, has_license));
         let findings = rules::findings(rules, raws);
-        let can_do = reading::can_do(rules, &findings, &inventory);
+        let coverage = reading::coverage(&tree, &inventory);
+        let can_do = reading::can_do(rules, &findings, &inventory, &coverage);
         let findings: Vec<Finding> = findings.into_iter().map(|(f, _)| f).collect();
         let signals = signals::read(
             self.environment.sources.as_ref(),
@@ -81,10 +86,11 @@ impl Iskillo {
             unix_seconds(self.environment.clock.now()),
         );
         let report = SafetyReport {
-            verdict: reading::verdict(&findings, &inventory),
+            verdict: reading::verdict(&findings, &inventory, &coverage),
             can_do,
             findings,
             checked: reading::checked(),
+            coverage,
             source: CheckedSource {
                 link: format!("https://github.com/{}", fetched.meta.full_name),
                 repository: fetched.meta.full_name.clone(),

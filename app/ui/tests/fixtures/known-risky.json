@@ -120,6 +120,12 @@
         "hidden instructions",
         "source"
       ],
+      "coverage": {
+        "read": 6,
+        "searched": 0,
+        "not_checked": [],
+        "left_out": []
+      },
       "inventory": {
         "plugins": [
           {

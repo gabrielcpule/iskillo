@@ -361,6 +361,15 @@ export const en = {
     },
 
     checked: (things: string[]) => `Checked: ${things.join(", ")}.`,
+    checkedPart: (done: number, all: number, things: string[]) => `Checked in ${done} of ${all} files: ${things.join(", ")}.`,
+    /** Names the first few files. */
+    notChecked: (files: string[]) => {
+      const named = files.slice(0, 3).join(", ");
+      const more = files.length > 3 ? ` and ${files.length - 3} more` : "";
+      return files.length === 1 ? `1 file wasn't checked: ${named}.` : `${files.length} files weren't checked: ${named}${more}.`;
+    },
+    searched: (n: number) =>
+      n === 1 ? "1 image, font or media file was only searched for hidden commands." : `${n} images, fonts or media files were only searched for hidden commands.`,
     canDoHeading: "What it can do once it's on",
     findingsHeading: "Findings",
     findingsCount: (n: number) => `${n}`,
