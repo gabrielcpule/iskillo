@@ -1,0 +1,20 @@
+/* The per-AI-tool table on Home (and, later, the first-launch summary). */
+.tools-section { justify-items: stretch; }
+
+.tools-table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-m); font-size: var(--text-m); overflow: hidden; }
+.tools-table th, .tools-table td { text-align: left; padding: 10px 14px; border-top: 1px solid var(--line-2); vertical-align: middle; }
+.tools-table thead th { font-size: var(--text-s); font-weight: 600; color: var(--ink-3); border-top: 0; background: var(--sunk); }
+.tools-table tbody th { font-weight: 400; }
+.tools-table td { color: var(--ink-3); white-space: nowrap; }
+.tools-table td.tools-count { color: var(--ink); font-weight: 600; }
+/* "57 seen twice" under OpenCode's Skills count, as in the prototype. */
+.tools-dupe { display: block; margin-top: 2px; font-size: var(--text-s); font-weight: 700; color: var(--amber); }
+
+.tools-name { font-weight: 700; font-size: var(--text-body); }
+.tools-detail { display: block; margin-top: 2px; font-size: var(--text-s); color: var(--ink-3); }
+.tools-config { display: block; font-size: var(--text-xs); overflow-wrap: anywhere; }
+.tools-detail a { color: var(--focus); font-weight: 600; }
+.tools-detail a:hover { color: var(--ink); }
+
+.tools-unsupported { font-size: var(--text-s); }
+.tools-failed { color: var(--alarm); font-weight: 600; }

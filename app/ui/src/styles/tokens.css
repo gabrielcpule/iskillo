@@ -1,0 +1,61 @@
+/*
+ * Design tokens, from the final UI prototype (branch prototype/ui).
+ * Light theme only in v0.1. Rules that keep the look honest:
+ *   - UI text is 12px or larger (--text-xs is the floor);
+ *   - no purple "AI" styling and no side-stripe accents;
+ *   - each AI tool has a shape as well as a colour, so colour is never the only cue.
+ */
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --paper: #f4f6f8;
+  --rail: #e6ebef;
+  --surface: #ffffff;
+  --sunk: #eef2f5;
+
+  /* Ink, darkest first. --ink-3 still passes 4.5:1 on --paper. */
+  --ink: #16202a;
+  --ink-2: #44525f;
+  --ink-3: #5f6b78;
+  --ink-hover: #26323e;
+
+  /* Lines */
+  --line: #d3dae0;
+  --line-2: #e5eaee;
+  --line-strong: #aab4bd;
+
+  /* Meaning */
+  --on: #0a7558;
+  --on-ink: #075c45;
+  --on-soft: #dcf1e9;
+  --off-track: #c4ccd3;
+  --inherited: #8d99a5;
+  --amber: #8a5000;
+  --amber-soft: #fcefd8;
+  --alarm: #b42318;
+  --alarm-soft: #fde8e5;
+  --focus: #1f5fbf;
+  --info-soft: #e9f0fb;
+
+  /* AI tools (Harnesses), always paired with their shape */
+  --h-claude: #1f5fbf;
+  --h-codex: #2b3742;
+  --h-opencode: #0e7c86;
+
+  /* Shape */
+  --radius-s: 6px;
+  --radius-m: 10px;
+  --radius-l: 18px;
+  --shadow-dialog: 0 24px 60px rgba(22, 32, 42, 0.3);
+  --scrim: rgba(22, 32, 42, 0.5);
+
+  /* Type */
+  --font: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+  --display: "Bricolage Grotesque Variable", "Atkinson Hyperlegible Next", system-ui, sans-serif;
+  --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+  --text-xs: 12px;
+  --text-s: 13px;
+  --text-m: 14px;
+  --text-body: 15px;
+}

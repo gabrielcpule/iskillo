@@ -1,0 +1,13 @@
+/* The one Modal (components/Modal.tsx). Dialog-specific layout lives in the dialog's body. */
+.modal-backdrop { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: 90; padding: 24px; animation: modal-scrim-in 0.14s ease-out; }
+.modal { position: relative; width: min(680px, 100%); max-height: calc(100vh - 48px); overflow: auto; background: var(--surface); border-radius: var(--radius-l); padding: 24px 28px 22px; box-shadow: var(--shadow-dialog); display: grid; gap: 14px; animation: modal-in 0.16s ease-out; }
+.modal:focus { outline: none; }
+.modal-wide { width: min(960px, 100%); }
+.modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.modal-head h2 { font-size: 22px; padding-top: 4px; }
+.modal-close { margin: -4px -10px 0 0; flex: none; }
+.modal-body { display: grid; gap: 10px; color: var(--ink-2); }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line-2); }
+
+@keyframes modal-scrim-in { from { opacity: 0; } }
+@keyframes modal-in { from { opacity: 0; transform: translateY(6px) scale(0.99); } }

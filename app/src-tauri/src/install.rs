@@ -1,0 +1,184 @@
+//! Install from a Safety Check: the app's side of `Iskillo::plan_install`
+//! and `Iskillo::install`, working from a kept check's copy so what gets
+//! installed is exactly what was checked (ADR 0005).
+
+use crate::checks::Checks;
+use iskillo_core::inventory::Listing;
+use iskillo_core::{
+    ActivityEntry, Harness, InstallChoices, InstallConflict, InstallError, InstallPlan,
+    InstallTarget, Iskillo, Sharing, WriteError,
+};
+use serde::Serialize;
+
+/// Why an install wasn't planned or made, as kinds the UI words itself.
+/// Nothing was written in any case.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum InstallFailure {
+    /// The check isn't kept any more (or never was): check the link again.
+    UnknownCheck,
+    /// A file it changes (or a folder it adds) changed outside iskillo after
+    /// it was planned: look again and retry.
+    ChangedOutside {
+        harness: Option<Harness>,
+        file: String,
+    },
+    /// A Skill with that name is already in the Library.
+    AlreadyInstalled { name: String, folder: String },
+    /// That AI tool already has something with that name in its own folder.
+    AlreadyInHarness {
+        name: String,
+        harness: Harness,
+        at: String,
+    },
+    /// It's a Plugin; installing Plugins comes later.
+    PluginNotYet { plugin: String },
+    /// What was checked has no Skill.
+    NoSkill,
+    /// What was checked has several Skills; pick one.
+    ChooseASkill { skills: Vec<String> },
+    /// Its folder holds other Skills, which Codex would load by themselves.
+    NestedSkills { skill: String, nested: Vec<String> },
+    /// The checked files changed since the check: check the link again.
+    CopyChanged,
+    /// The Project's settings file is the one used everywhere.
+    SameFileEverywhere { harness: Harness, file: String },
+    /// At least one AI tool has to be picked.
+    NothingPicked,
+    /// That AI tool can't save a project setting that way.
+    SharingNotPossible { harness: Harness, sharing: Sharing },
+    /// A Just-me install, but the Project's Just-me file (`file`) is tracked
+    /// by git, so it reaches the team. The dialog says so and offers Shared
+    /// via git instead.
+    SharedThroughGit { file: String },
+    /// It would change the state of Skills it doesn't install, which an AI
+    /// tool knows by the same name. `targets` are the AI tools, so the dialog
+    /// can still offer to leave one out.
+    WouldChangeOthers {
+        skill: String,
+        conflicts: Vec<InstallConflict>,
+        targets: Vec<InstallTarget>,
+    },
+    /// Claude Code's settings already list a Skill under the new folder's
+    /// name a way iskillo never overwrites (`file`); it's left to `/skills`.
+    ClaudeCodeListsTheName {
+        name: String,
+        listing: Listing,
+        file: String,
+    },
+    /// Anything else, in the core's words.
+    Other { message: String },
+}
+
+impl InstallFailure {
+    fn of(error: InstallError, plan: Option<&InstallPlan>) -> InstallFailure {
+        let harness_of = |file: &str| plan.and_then(|p| p.plan.harness_of(file));
+        match error {
+            InstallError::ChangedSincePlanned { file }
+            | InstallError::Write(WriteError::ChangedSincePlanned { file }) => {
+                InstallFailure::ChangedOutside {
+                    harness: harness_of(&file),
+                    file,
+                }
+            }
+            InstallError::AlreadyInLibrary { name, folder } => InstallFailure::AlreadyInstalled {
+                name,
+                folder: folder.shown,
+            },
+            InstallError::AlreadyInHarness { name, harness, at } => {
+                InstallFailure::AlreadyInHarness {
+                    name,
+                    harness,
+                    at: at.shown,
+                }
+            }
+            InstallError::PluginNotYet { plugin } => InstallFailure::PluginNotYet { plugin },
+            InstallError::NoSkill => InstallFailure::NoSkill,
+            InstallError::ChooseASkill { skills } => InstallFailure::ChooseASkill { skills },
+            InstallError::NothingPicked => InstallFailure::NothingPicked,
+            InstallError::NestedSkills { skill, nested } => {
+                InstallFailure::NestedSkills { skill, nested }
+            }
+            InstallError::CopyChanged => InstallFailure::CopyChanged,
+            InstallError::SameFileEverywhere { harness, file } => {
+                InstallFailure::SameFileEverywhere { harness, file }
+            }
+            InstallError::SharingNotPossible { harness, sharing } => {
+                InstallFailure::SharingNotPossible { harness, sharing }
+            }
+            InstallError::WouldChangeOthers {
+                skill,
+                conflicts,
+                targets,
+            } => InstallFailure::WouldChangeOthers {
+                skill,
+                conflicts,
+                targets,
+            },
+            InstallError::SharedThroughGit { file }
+            | InstallError::Write(WriteError::SharedThroughGit { file }) => {
+                InstallFailure::SharedThroughGit { file }
+            }
+            InstallError::ClaudeCodeListsTheName {
+                name,
+                listing,
+                file,
+            } => InstallFailure::ClaudeCodeListsTheName {
+                name,
+                listing,
+                file,
+            },
+            other => InstallFailure::Other {
+                message: other.to_string(),
+            },
+        }
+    }
+
+    pub(crate) fn other(error: impl ToString) -> InstallFailure {
+        InstallFailure::Other {
+            message: error.to_string(),
+        }
+    }
+}
+
+/// Plans installing from the copy of check `id`. Reads only.
+pub fn plan_install(
+    iskillo: &Iskillo,
+    checks: &Checks,
+    id: &str,
+    choices: &InstallChoices,
+) -> Result<InstallPlan, InstallFailure> {
+    let copy = checks.copy(id).ok_or(InstallFailure::UnknownCheck)?;
+    iskillo
+        .plan_install(&copy, choices)
+        .map_err(|e| InstallFailure::of(e, None))
+}
+
+/// Installs exactly `plan` (as shown in the Install dialog) from the copy of
+/// check `id`. Returns the Activity entry, for the toast's Undo.
+pub fn install(
+    iskillo: &Iskillo,
+    checks: &Checks,
+    id: &str,
+    plan: &InstallPlan,
+) -> Result<ActivityEntry, InstallFailure> {
+    let copy = checks.copy(id).ok_or(InstallFailure::UnknownCheck)?;
+    iskillo
+        .install(&copy, plan)
+        .map_err(|e| InstallFailure::of(e, Some(plan)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_shared_through_git_since_planning_reaches_the_ui_as_shared_through_git() {
+        let file = "~/code/team-app/.claude/settings.local.json".to_owned();
+        let error = WriteError::SharedThroughGit { file: file.clone() };
+
+        let failure = InstallFailure::of(InstallError::Write(error), None);
+
+        assert_eq!(failure, InstallFailure::SharedThroughGit { file });
+    }
+}

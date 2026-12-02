@@ -1,0 +1,573 @@
+{
+  "scope": {
+    "project": "/home/sam/code/acme-web"
+  },
+  "harnesses": [
+    "claude",
+    "codex",
+    "opencode"
+  ],
+  "skills": [],
+  "mcpServers": [
+    {
+      "id": "project:just-me",
+      "source": {
+        "kind": "project",
+        "sharing": "justMe"
+      },
+      "place": {
+        "path": "/home/sam/.claude.json",
+        "shown": "~/.claude.json"
+      },
+      "items": [
+        {
+          "id": "project:just-me/acme-db",
+          "kind": "mcpServer",
+          "name": "acme-db",
+          "harnesses": [
+            {
+              "harness": "claude",
+              "state": "on",
+              "transport": {
+                "kind": "command",
+                "command": "node",
+                "args": [
+                  "scripts/db-mcp.js"
+                ],
+                "env": []
+              },
+              "definedIn": {
+                "path": "/home/sam/.claude.json",
+                "shown": "~/.claude.json"
+              },
+              "managedBy": null,
+              "notPossible": null,
+              "project": {
+                "everywhere": "on",
+                "setHere": null,
+                "switch": {
+                  "kind": "saves",
+                  "sharing": "justMe",
+                  "choices": [
+                    "justMe"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "counts": [
+        {
+          "harness": "claude",
+          "on": 1,
+          "of": 1,
+          "managedElsewhere": 0
+        },
+        {
+          "harness": "codex",
+          "on": 0,
+          "of": 0,
+          "managedElsewhere": 0
+        },
+        {
+          "harness": "opencode",
+          "on": 0,
+          "of": 0,
+          "managedElsewhere": 0
+        }
+      ]
+    },
+    {
+      "id": "project:shared",
+      "source": {
+        "kind": "project",
+        "sharing": "sharedViaGit"
+      },
+      "place": null,
+      "items": [
+        {
+          "id": "project:shared/acme-search",
+          "kind": "mcpServer",
+          "name": "acme-search",
+          "harnesses": [
+            {
+              "harness": "claude",
+              "state": "on",
+              "transport": {
+                "kind": "url",
+                "url": "https://search.acme.example/mcp?team=•••&key=•••",
+                "protocol": "http",
+                "headers": [],
+                "tokenFrom": null
+              },
+              "definedIn": {
+                "path": "/home/sam/code/acme-web/.mcp.json",
+                "shown": "~/code/acme-web/.mcp.json"
+              },
+              "managedBy": null,
+              "notPossible": null,
+              "project": {
+                "everywhere": "on",
+                "setHere": null,
+                "switch": {
+                  "kind": "saves",
+                  "sharing": "justMe",
+                  "choices": [
+                    "justMe",
+                    "sharedViaGit"
+                  ]
+                }
+              }
+            },
+            {
+              "harness": "codex",
+              "state": "on",
+              "transport": {
+                "kind": "url",
+                "url": "https://search.acme.example/mcp",
+                "protocol": "http",
+                "headers": [],
+                "tokenFrom": null
+              },
+              "definedIn": {
+                "path": "/home/sam/code/acme-web/.codex/config.toml",
+                "shown": "~/code/acme-web/.codex/config.toml"
+              },
+              "managedBy": null,
+              "notPossible": null,
+              "project": {
+                "everywhere": "on",
+                "setHere": null,
+                "switch": {
+                  "kind": "saves",
+                  "sharing": "sharedViaGit",
+                  "choices": [
+                    "sharedViaGit"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "counts": [
+        {
+          "harness": "claude",
+          "on": 1,
+          "of": 1,
+          "managedElsewhere": 0
+        },
+        {
+          "harness": "codex",
+          "on": 1,
+          "of": 1,
+          "managedElsewhere": 0
+        },
+        {
+          "harness": "opencode",
+          "on": 0,
+          "of": 0,
+          "managedElsewhere": 0
+        }
+      ]
+    },
+    {
+      "id": "settings",
+      "source": {
+        "kind": "settings"
+      },
+      "place": null,
+      "items": [
+        {
+          "id": "settings/docs-search",
+          "kind": "mcpServer",
+          "name": "docs-search",
+          "harnesses": [
+            {
+              "harness": "claude",
+              "state": "off",
+              "transport": {
+                "kind": "url",
+                "url": "https://mcp.docs-search.example/mcp",
+                "protocol": "http",
+                "headers": [
+                  "Authorization"
+                ],
+                "tokenFrom": null
+              },
+              "definedIn": {
+                "path": "/home/sam/.claude.json",
+                "shown": "~/.claude.json"
+              },
+              "managedBy": null,
+              "notPossible": null,
+              "project": {
+                "everywhere": "on",
+                "setHere": "justMe",
+                "switch": {
+                  "kind": "saves",
+                  "sharing": "justMe",
+                  "choices": [
+                    "justMe"
+                  ]
+                }
+              }
+            },
+            {
+              "harness": "codex",
+              "state": "off",
+              "transport": {
+                "kind": "url",
+                "url": "https://mcp.docs-search.example/mcp",
+                "protocol": "http",
+                "headers": [],
+                "tokenFrom": "DOCS_SEARCH_TOKEN"
+              },
+              "definedIn": {
+                "path": "/home/sam/.codex/config.toml",
+                "shown": "~/.codex/config.toml"
+              },
+              "managedBy": null,
+              "notPossible": null,
+              "project": {
+                "everywhere": "off",
+                "setHere": null,
+                "switch": {
+                  "kind": "saves",
+                  "sharing": "sharedViaGit",
+                  "choices": [
+                    "sharedViaGit"
+                  ]
+                }
+              }
+            },
+            {
+              "harness": "opencode",
+              "state": "off",
+              "transport": {
+                "kind": "url",
+                "url": "https://mcp.docs-search.example/mcp",
+                "protocol": "http",
+                "headers": [
+                  "Authorization"
+                ],
+                "tokenFrom": null
+              },
+              "definedIn": {
+                "path": "/home/sam/.config/opencode/opencode.jsonc",
+                "shown": "~/.config/opencode/opencode.jsonc"
+              },
+              "managedBy": null,
+              "notPossible": "openCodeWouldCopyTheServer",
+              "project": {
+                "everywhere": "off",
+                "setHere": null,
+                "switch": {
+                  "kind": "notPossible",
+                  "reason": "openCodeWouldCopyTheServer"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "settings/weather",
+          "kind": "mcpServer",
+          "name": "weather",
+          "harnesses": [
+            {
+              "harness": "claude",
+              "state": "on",
+              "transport": {
+                "kind": "command",
+                "command": "npx",
+                "args": [
+                  "-y",
+                  "weather-mcp@1.4.2"
+                ],
+                "env": [
+                  "WEATHER_API_KEY"
+                ]
+              },
+              "definedIn": {
+                "path": "/home/sam/.claude.json",
+                "shown": "~/.claude.json"
+              },
+              "managedBy": null,
+              "notPossible": null,
+              "project": {
+                "everywhere": "on",
+                "setHere": null,
+                "switch": {
+                  "kind": "saves",
+                  "sharing": "justMe",
+                  "choices": [
+                    "justMe"
+                  ]
+                }
+              }
+            },
+            {
+              "harness": "codex",
+              "state": "on",
+              "transport": {
+                "kind": "command",
+                "command": "npx",
+                "args": [
+                  "-y",
+                  "weather-mcp@1.4.2"
+                ],
+                "env": [
+                  "WEATHER_API_KEY"
+                ]
+              },
+              "definedIn": {
+                "path": "/home/sam/.codex/config.toml",
+                "shown": "~/.codex/config.toml"
+              },
+              "managedBy": null,
+              "notPossible": null,
+              "project": {
+                "everywhere": "on",
+                "setHere": null,
+                "switch": {
+                  "kind": "saves",
+                  "sharing": "sharedViaGit",
+                  "choices": [
+                    "sharedViaGit"
+                  ]
+                }
+              }
+            },
+            {
+              "harness": "opencode",
+              "state": "on",
+              "transport": {
+                "kind": "command",
+                "command": "npx",
+                "args": [
+                  "-y",
+                  "weather-mcp@1.4.2"
+                ],
+                "env": [
+                  "WEATHER_API_KEY"
+                ]
+              },
+              "definedIn": {
+                "path": "/home/sam/.config/opencode/opencode.jsonc",
+                "shown": "~/.config/opencode/opencode.jsonc"
+              },
+              "managedBy": null,
+              "notPossible": "openCodeWouldCopyTheServer",
+              "project": {
+                "everywhere": "on",
+                "setHere": null,
+                "switch": {
+                  "kind": "notPossible",
+                  "reason": "openCodeWouldCopyTheServer"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "counts": [
+        {
+          "harness": "claude",
+          "on": 1,
+          "of": 2,
+          "managedElsewhere": 0
+        },
+        {
+          "harness": "codex",
+          "on": 1,
+          "of": 2,
+          "managedElsewhere": 0
+        },
+        {
+          "harness": "opencode",
+          "on": 1,
+          "of": 2,
+          "managedElsewhere": 0
+        }
+      ]
+    },
+    {
+      "id": "plugin:codex:lint-pack@acme-tools",
+      "source": {
+        "kind": "plugin",
+        "plugin": "lint-pack",
+        "marketplace": "acme-tools"
+      },
+      "place": {
+        "path": "/home/sam/.codex/plugins/cache/acme-tools/lint-pack/1.4.0",
+        "shown": "~/.codex/plugins/cache/acme-tools/lint-pack/1.4.0"
+      },
+      "items": [
+        {
+          "id": "plugin:codex:lint-pack@acme-tools/eslint",
+          "kind": "mcpServer",
+          "name": "eslint",
+          "harnesses": [
+            {
+              "harness": "codex",
+              "state": "on",
+              "transport": {
+                "kind": "command",
+                "command": "npx",
+                "args": [
+                  "-y",
+                  "eslint-mcp@2.0.1"
+                ],
+                "env": []
+              },
+              "definedIn": {
+                "path": "/home/sam/.codex/plugins/cache/acme-tools/lint-pack/1.4.0/.mcp.json",
+                "shown": "~/.codex/plugins/cache/acme-tools/lint-pack/1.4.0/.mcp.json"
+              },
+              "managedBy": {
+                "kind": "plugin",
+                "plugin": "lint-pack"
+              },
+              "notPossible": null
+            }
+          ]
+        }
+      ],
+      "counts": [
+        {
+          "harness": "claude",
+          "on": 0,
+          "of": 0,
+          "managedElsewhere": 0
+        },
+        {
+          "harness": "codex",
+          "on": 0,
+          "of": 0,
+          "managedElsewhere": 1
+        },
+        {
+          "harness": "opencode",
+          "on": 0,
+          "of": 0,
+          "managedElsewhere": 0
+        }
+      ]
+    },
+    {
+      "id": "plugin:pdf-kit@acme-tools",
+      "source": {
+        "kind": "plugin",
+        "plugin": "pdf-kit",
+        "marketplace": "acme-tools"
+      },
+      "place": {
+        "path": "/home/sam/.claude/plugins/cache/acme-tools/pdf-kit/0.3.1",
+        "shown": "~/.claude/plugins/cache/acme-tools/pdf-kit/0.3.1"
+      },
+      "items": [
+        {
+          "id": "plugin:pdf-kit@acme-tools/pdf",
+          "kind": "mcpServer",
+          "name": "pdf",
+          "harnesses": [
+            {
+              "harness": "claude",
+              "state": "off",
+              "transport": {
+                "kind": "command",
+                "command": "npx",
+                "args": [
+                  "-y",
+                  "pdf-kit-mcp@0.3.1"
+                ],
+                "env": []
+              },
+              "definedIn": {
+                "path": "/home/sam/.claude/plugins/cache/acme-tools/pdf-kit/0.3.1/.mcp.json",
+                "shown": "~/.claude/plugins/cache/acme-tools/pdf-kit/0.3.1/.mcp.json"
+              },
+              "managedBy": {
+                "kind": "plugin",
+                "plugin": "pdf-kit"
+              },
+              "notPossible": null
+            }
+          ]
+        }
+      ],
+      "counts": [
+        {
+          "harness": "claude",
+          "on": 0,
+          "of": 0,
+          "managedElsewhere": 1
+        },
+        {
+          "harness": "codex",
+          "on": 0,
+          "of": 0,
+          "managedElsewhere": 0
+        },
+        {
+          "harness": "opencode",
+          "on": 0,
+          "of": 0,
+          "managedElsewhere": 0
+        }
+      ]
+    },
+    {
+      "id": "claude-ai",
+      "source": {
+        "kind": "claudeAi"
+      },
+      "place": null,
+      "items": [
+        {
+          "id": "claude-ai/claude.ai Calendar",
+          "kind": "mcpServer",
+          "name": "claude.ai Calendar",
+          "harnesses": [
+            {
+              "harness": "claude",
+              "state": "on",
+              "transport": {
+                "kind": "unknown"
+              },
+              "definedIn": null,
+              "managedBy": {
+                "kind": "claudeAiAccount"
+              },
+              "notPossible": null
+            }
+          ]
+        }
+      ],
+      "counts": [
+        {
+          "harness": "claude",
+          "on": 0,
+          "of": 0,
+          "managedElsewhere": 1
+        },
+        {
+          "harness": "codex",
+          "on": 0,
+          "of": 0,
+          "managedElsewhere": 0
+        },
+        {
+          "harness": "opencode",
+          "on": 0,
+          "of": 0,
+          "managedElsewhere": 0
+        }
+      ]
+    }
+  ],
+  "problems": [],
+  "seenTwice": []
+}

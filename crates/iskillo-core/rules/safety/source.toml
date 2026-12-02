@@ -1,0 +1,8 @@
+# Safety Check rules: the Source as a whole.
+
+[[behaviour]]
+id = "no-license"
+severity = "minor"
+title = "No license file"
+explanation = "Without a license you don't have clear permission to use or change this code."
+looks_in = ["license"]

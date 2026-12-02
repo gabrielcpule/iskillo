@@ -1,0 +1,13 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "app/src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/gabrielcpule/iskillo"
+
+[workspace.dependencies]
+iskillo-core = { path = "crates/iskillo-core" }
+iskillo-testkit = { path = "crates/iskillo-testkit" }

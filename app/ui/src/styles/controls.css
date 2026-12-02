@@ -1,0 +1,74 @@
+/*
+ * Buttons, chips and switches. Every pressable control has hover, press
+ * (:active) and keyboard focus states.
+ */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 8px; padding: 8px 14px; font-weight: 600; font-size: var(--text-m); border: 1px solid var(--line); background: var(--surface); color: var(--ink); white-space: nowrap; }
+.btn:hover { border-color: var(--line-strong); }
+.btn:active:not(:disabled) { transform: translateY(1px); filter: brightness(0.96); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-primary { background: var(--ink); border-color: var(--ink); color: #fff; }
+.btn-primary:hover { background: var(--ink-hover); border-color: var(--ink-hover); }
+.btn-on { background: var(--on); border-color: var(--on); color: #fff; }
+.btn-danger { background: var(--alarm); border-color: var(--alarm); color: #fff; }
+.btn-quiet { border-color: transparent; background: transparent; color: var(--ink-2); }
+.btn-quiet:hover { background: var(--sunk); border-color: transparent; }
+.btn-quiet:active:not(:disabled) { background: var(--line-2); }
+.btn-sm { padding: 4px 10px; font-size: var(--text-s); }
+.btn-icon { padding: 6px; width: 34px; height: 34px; }
+
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 99px; border: 1px solid var(--line); background: var(--surface); font-size: var(--text-s); font-weight: 600; color: var(--ink-2); }
+.chip:hover { border-color: var(--line-strong); }
+.chip:active { transform: translateY(1px); }
+.chip[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+.switch { display: inline-flex; align-items: center; gap: 7px; background: none; border: 0; padding: 3px; border-radius: 99px; }
+.switch-track { width: 36px; height: 21px; border-radius: 99px; background: var(--off-track); position: relative; transition: background 0.15s; flex: none; }
+.switch-thumb { position: absolute; top: 2.5px; left: 2.5px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); transition: transform 0.15s; }
+.switch:active:not(:disabled) .switch-track { transform: translateY(1px); filter: brightness(0.94); }
+.switch[aria-checked="true"] .switch-track { background: var(--on); }
+.switch[aria-checked="true"] .switch-thumb { transform: translateX(15px); }
+.switch-text { font-size: var(--text-s); font-weight: 600; min-width: 2em; text-align: left; color: var(--ink-3); }
+.switch[aria-checked="true"] .switch-text { color: var(--on-ink); }
+.switch.is-inherited .switch-track { background: transparent; box-shadow: inset 0 0 0 1.5px var(--inherited); }
+.switch.is-inherited .switch-thumb { background: var(--inherited); box-shadow: none; }
+.switch.is-inherited[aria-checked="true"] .switch-track { box-shadow: inset 0 0 0 1.5px var(--on); }
+.switch.is-inherited[aria-checked="true"] .switch-thumb { background: var(--on); }
+.switch:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/*
+ * The one severity scale (components/Severity.tsx): one colour and one shape
+ * per level. "Expected" is a neutral label, not a severity.
+ */
+.sev { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.sev-icon { flex: none; }
+.sev-high-risk { color: var(--alarm); }
+.sev-check-this { color: var(--amber); }
+.sev-minor { color: var(--ink-2); }
+.sev-info { color: var(--focus); }
+.sev-icon-high-risk { fill: var(--alarm); }
+.sev-icon-check-this { fill: var(--amber); }
+.sev-icon-minor { stroke: var(--ink-2); }
+.sev-icon-info { fill: var(--focus); }
+.sev-expected { font-size: 13px; font-weight: 700; color: var(--ink-3); }
+
+/* A text-styled button, for actions inside a sentence. */
+.link-button { border: 0; background: none; padding: 0; color: var(--focus); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.link-button:active { transform: translateY(1px); }
+
+/* Text fields */
+.field-label { font-weight: 600; font-size: var(--text-m); }
+.text-input { border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px 12px; background: var(--surface); min-width: 0; }
+.text-input:hover { border-color: var(--ink-3); }
+.text-input[aria-invalid="true"] { border-color: var(--alarm); }
+.field-error { color: var(--alarm); font-weight: 600; font-size: var(--text-m); }
+.field-hint { font-size: var(--text-m); }
+
+/* Radio choices (Settings): a native radio, its label, and an optional line under it. */
+.choices { display: grid; gap: 6px; }
+.choice { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: center; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.choice:hover:not(.is-disabled) { border-color: var(--line-strong); }
+.choice input { margin: 0; width: 16px; height: 16px; accent-color: var(--ink); }
+.choice label { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; font-size: var(--text-m); cursor: pointer; }
+.choice-detail { grid-column: 2; font-size: var(--text-s); color: var(--ink-3); }
+.choice.is-disabled { background: var(--sunk); }
+.choice.is-disabled label { cursor: not-allowed; color: var(--ink-2); }

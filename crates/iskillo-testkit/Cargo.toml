@@ -1,0 +1,23 @@
+[package]
+name = "iskillo-testkit"
+description = "Test kit for iskillo: per-test fake home folders shaped like real machines"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+dunce = "1.0.5"
+flate2 = "1.1.11"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = "1.0.154"
+tar = "0.4.46"
+tempfile = "3.27.0"
+
+[target."cfg(windows)".dependencies]
+junction = "2.1.0"
+
+[dev-dependencies]
+jsonc-parser = { version = "0.34.0", features = ["serde"] }
+toml = "1.2.2"

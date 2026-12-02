@@ -1,2 +1,8 @@
 .claude/worktrees/
 .playwright-mcp/
+/target
+node_modules/
+/app/src-tauri/gen/
+/app/ui/dist/
+/app/ui/test-results/
+/app/ui/playwright-report/

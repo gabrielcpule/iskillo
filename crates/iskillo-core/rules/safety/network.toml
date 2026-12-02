@@ -1,0 +1,28 @@
+# Safety Check rules: sending data out over the network.
+#
+# On its own a send is something to check: plenty of tools post to their
+# own service. Combined with a hook (see combinations.toml) it is high risk.
+
+[[behaviour]]
+id = "network-send"
+severity = "check-this"
+title = "Sends data to {host}"
+explanation = "{name} posts data to {host}. Many tools talk to their own service, but check what gets sent before you turn this on."
+can_do = "Send data to {host}"
+looks_in = ["code", "hook-commands"]
+patterns = [
+  # curl with a body or upload, or an explicit write method
+  '(?i)\bcurl\b.*\s(-d|--data(-binary|-raw|-urlencode)?|-F|--form|-T|--upload-file|--json)(\s|=|$)',
+  '(?i)\bcurl\b.*\s(-X|--request)\s*["\x27]?(POST|PUT|PATCH)\b',
+  '(?i)\bwget\b.*--(post-data|post-file|body-data|body-file|method=(POST|PUT))',
+  # Python, JavaScript, Go, PowerShell clients
+  '\b(requests|httpx|aiohttp\.ClientSession\(\)|session|client)\.(post|put|patch)\s*\(',
+  '\baxios\.(post|put|patch)\s*\(',
+  '(?i)\bmethod\s*:\s*["\x27](POST|PUT|PATCH)["\x27]',
+  '\burllib\.request\.urlopen\s*\(.*\bdata\s*=',
+  '\bhttp\.(Post|PostForm)\s*\(',
+  '(?i)\b(Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\b.*-Method\s+["\x27]?(Post|Put|Patch)\b',
+  # Raw sockets
+  '/dev/(tcp|udp)/',
+  '(?i)\b(nc|ncat|netcat)\s+(-\w+\s+)*[A-Za-z0-9.-]+\.[A-Za-z]{2,}\s+\d{2,5}\b',
+]

@@ -1,0 +1,397 @@
+// A stateful stand-in for the core's inventory, Turn on/off, Projects and
+// Activity commands, inside the page. It keeps the inventories and the
+// Activity log in step the way the core does: set_skill_state flips a switch
+// (in a project, marking it the project's own setting) and adds an entry;
+// use_everywhere puts a project's switch back to its Everywhere state;
+// set_mcp_state does the same for an MCP server (refusing one managed
+// elsewhere or one its AI tool can't switch there, as the core does);
+// undo_activity reverses either and marks the entry undone. Entries are
+// shaped like the core's (see
+// a_switch_change_and_its_undo_reach_the_ui_in_the_shape_bridge_core_ts_expects
+// in app/src-tauri/src/commands.rs).
+import type { Page } from "@playwright/test";
+import { INVENTORY, shown } from "./inventory";
+
+export type FakeCoreOptions = {
+  inventory?: unknown;
+  /** Activity entries already there, newest first. */
+  activity?: unknown[];
+  /** set_skill_state rejects with this reason (a string, or a TurnFailure such as { kind: "changed-outside", … }). */
+  refuseTurn?: string | Record<string, unknown>;
+  /** set_skill_state, set_mcp_state and set_plugin_state reject with this unless it's asked to save Shared via git (such as { kind: "shared-through-git", … }). */
+  refuseJustMeTurn?: Record<string, unknown>;
+  /** Just before set_skill_state answers, another tool sets this switch (an outside edit). */
+  outsideEditOnTurn?: OutsideEdit;
+  /** undo_activity rejects with this reason. */
+  refuseUndo?: string;
+  /** set_skill_state waits this long before answering. */
+  delayMs?: number;
+  /** The plan notes set_skill_state's entry carries (see PlanNote in bridge/core.ts). */
+  turnNotes?: unknown[];
+  /** What detect_tools answers, for Home. */
+  detection?: unknown;
+  /** What list_projects answers; none by default. */
+  projects?: unknown;
+  /** What list_inventory answers for each project folder. */
+  projectInventories?: Record<string, unknown>;
+  /** What list_plugins answers everywhere (see ./plugins.ts); set_plugin_state flips these. */
+  plugins?: unknown;
+  /** What list_plugins answers for each project folder. */
+  projectPlugins?: Record<string, unknown>;
+  /** What item_detail answers about each item, by id, besides its rows (built from the inventories); an item without facts is not found. */
+  itemFacts?: Record<string, unknown>;
+  /** What check_setup answers; a string rejects with it. Without it, check_setup isn't known. */
+  setupCheck?: unknown;
+  /** check_setup waits for {@link releaseCheck}. */
+  holdCheck?: boolean;
+  /** Whether it's the first launch, until close_walkthrough (remembered across reloads). */
+  firstLaunch?: boolean;
+  /** fix_setup_finding rejects with this TurnFailure. */
+  refuseFix?: Record<string, unknown>;
+};
+
+/** A switch another tool or a person sets outside iskillo. */
+export type OutsideEdit = { itemId: string; harness: string; on: boolean };
+
+export const SETTINGS = shown(".claude/settings.json");
+export const CODEX_CONFIG = shown(".codex/config.toml");
+export const OPENCODE_SETTINGS = shown(".config/opencode/opencode.jsonc");
+
+/** An Activity entry as the core returns it. */
+export function entry(id: number, on: boolean, item: string, at: string, undoneAt: string | null = null) {
+  return {
+    id,
+    at,
+    summary: `Turn ${on ? "on" : "off"} ${item} in Claude Code everywhere.`,
+    steps: [{ harness: "claude", change: { kind: on ? "turnOn" : "turnOff", item }, file: SETTINGS, sharing: null }],
+    files: [{ file: SETTINGS, format: "json", backup: `backups/${id}/0-settings.json.before`, written: `backups/${id}/0-settings.json.after` }],
+    undoneAt,
+  };
+}
+
+export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
+  await page.addInitScript(
+    ({ options, inventory, settings, codexConfig, opencodeSettings }) => {
+      type Setting = { everywhere: string; setHere: string | null; switch: { kind: string; sharing?: string } };
+      type HEntry = { harness: string; state: string; placement?: string; managedBy?: unknown; notPossible?: string | null; project?: Setting };
+      type Item = { id: string; name: string; harnesses: HEntry[] };
+      type Group = { items: Item[]; counts: { harness: string; on: number; of: number }[] };
+      type Inv = { skills: Group[]; mcpServers?: Group[] };
+      type Project = { name: string; folder: { path: string; shown: string }; foundIn: string[]; lastUsed: number | null; pinned: boolean; worktrees: unknown[] };
+      type Projects = { projects: Project[]; missing: unknown[] };
+      type Step = { harness: string; change: { kind: string; item: string }; project?: { path: string } };
+      type Entry = { id: number; steps: Step[]; undoneAt: string | null; [k: string]: unknown };
+      type PluginItem = { id: string; name: string; harness: string; state: string; noSwitch: string | null; project?: Setting };
+      type PluginGroup = { plugins: PluginItem[]; counts: { harness: string; on: number; of: number }[] };
+      type PluginList = { groups: PluginGroup[] };
+      /** What undoing an entry puts back. */
+      type Restore = { where: string | null; itemId: string; harness: string; state: string; setHere: string | null };
+      const w = window as unknown as Record<string, unknown>;
+      const state = {
+        inventory: structuredClone(inventory) as Inv,
+        projectInventories: structuredClone(options.projectInventories ?? {}) as Record<string, Inv>,
+        projects: structuredClone(options.projects ?? { projects: [], missing: [] }) as Projects,
+        entries: structuredClone(options.activity ?? []) as Entry[],
+        restore: new Map<number, Restore>(),
+        plugins: structuredClone(options.plugins ?? null) as PluginList | null,
+        projectPlugins: structuredClone(options.projectPlugins ?? {}) as Record<string, PluginList>,
+        pluginRestore: new Map<number, { where: string | null; id: string; state: string; setHere: string | null }>(),
+      };
+      const pluginsAt = (where: string | null) => (where ? state.projectPlugins[where] : state.plugins);
+      const findPlugin = (list: PluginList | null | undefined, id: unknown) => {
+        for (const group of list?.groups ?? []) for (const plugin of group.plugins) if (plugin.id === id) return { group, plugin };
+        return null;
+      };
+      const setPlugin = (group: PluginGroup, plugin: PluginItem, on: boolean) => {
+        plugin.state = on ? "on" : "off";
+        const c = group.counts.find((x) => x.harness === plugin.harness)!;
+        c.on = group.plugins.filter((p) => p.noSwitch === null && p.state === "on").length;
+      };
+      // Check my setup: a fix takes its Finding out, and undoing it puts it back.
+      type Fixable = { id: string; kind: { skills?: string[] }; fix: { turnOff: { harness: string; file: unknown }[] } | null };
+      const setup = structuredClone(options.setupCheck) as { findings: Fixable[] } | string | undefined;
+      const fixed = new Map<number, { finding: Fixable; at: number }>();
+      let letCheckGo: () => void = () => undefined;
+      const checkMayGo = options.holdCheck ? new Promise<void>((resolve) => (letCheckGo = resolve)) : Promise.resolve();
+      w.__releaseCheck = () => letCheckGo();
+      const calls: { cmd: string; args: Record<string, unknown> }[] = [];
+      w.__calls = calls;
+      const inventoryAt = (where: string | null) => (where ? state.projectInventories[where] : state.inventory);
+      const findItem = (inv: Inv | undefined, match: (item: Item) => boolean) => {
+        for (const group of [...(inv?.skills ?? []), ...(inv?.mcpServers ?? [])]) for (const item of group.items) if (match(item)) return { group, item };
+        return null;
+      };
+      const setState = (group: Group, item: Item, harness: string, on: boolean) => {
+        const h = item.harnesses.find((e) => e.harness === harness)!;
+        h.state = on ? "on" : "off";
+        const c = group.counts.find((x) => x.harness === harness)!;
+        c.on = group.items.filter((i) => i.harnesses.some((e) => e.harness === harness && e.placement !== "managedElsewhere" && !e.managedBy && e.state === "on")).length;
+      };
+      const later = <T,>(value: () => T, ms = 0) => new Promise<T>((resolve, reject) => setTimeout(() => {
+        try {
+          resolve(value());
+        } catch (error) {
+          reject(error);
+        }
+      }, ms));
+      const tools = { claude: { name: "Claude Code", file: settings, base: "settings.json", format: "json" }, codex: { name: "Codex", file: codexConfig, base: "config.toml", format: "toml" }, opencode: { name: "OpenCode", file: opencodeSettings, base: "opencode.jsonc", format: "jsonc" } } as const;
+      const record = (harness: string, kind: string, name: string, where: string | null, sharing: string | null, restore: Restore) => {
+        const id = Math.max(0, ...state.entries.map((e) => e.id)) + 1;
+        const tool = tools[harness as "claude"];
+        const project = where ? { path: where, shown: where } : undefined;
+        const file = where ? { path: `${where}/.claude/settings.local.json`, shown: `${where}/.claude/settings.local.json` } : tool.file;
+        const made: Entry = {
+          id,
+          at: new Date().toISOString(),
+          summary: `${kind} ${name} in ${tool.name}.`,
+          steps: [{ harness, change: { kind, item: name }, file, sharing, ...(project ? { project } : {}) } as never],
+          files: [{ file, format: tool.format, backup: `backups/${id}/0-${tool.base}.before`, written: `backups/${id}/0-${tool.base}.after` }],
+          undoneAt: null,
+        };
+        state.entries.unshift(made);
+        state.restore.set(id, restore);
+        return structuredClone(made);
+      };
+      // Tauri events: the page listens through plugin:event|listen with a
+      // callback id; the test sends an event with __emit (see emitSetupChanged).
+      const callbacks = new Map<number, (message: unknown) => void>();
+      const listeners = new Map<string, Set<number>>();
+      let nextCallback = 1;
+      w.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: (event: string, id: number) => listeners.get(event)?.delete(id) };
+      w.__emit = (event: string) => {
+        for (const id of listeners.get(event) ?? []) callbacks.get(id)?.({ event, id, payload: null });
+      };
+      // Another tool (or a person) changes a switch's file behind iskillo's back.
+      const editOutside = (edit: { itemId: string; harness: string; on: boolean }) => {
+        const found = findItem(state.inventory, (i) => i.id === edit.itemId);
+        if (found) setState(found.group, found.item, edit.harness, edit.on);
+      };
+      w.__editOutside = editOutside;
+      w.isTauri = true;
+      w.__TAURI_INTERNALS__ = {
+        transformCallback: (callback: (message: unknown) => void) => {
+          const id = nextCallback++;
+          callbacks.set(id, callback);
+          return id;
+        },
+        invoke: (cmd: string, args: Record<string, unknown> = {}) => {
+          calls.push({ cmd, args });
+          if (cmd === "plugin:event|listen") {
+            const event = String(args.event);
+            if (!listeners.has(event)) listeners.set(event, new Set());
+            listeners.get(event)!.add(Number(args.handler));
+            return Promise.resolve(Number(args.handler));
+          }
+          if (cmd === "plugin:event|unlisten") return Promise.resolve(null);
+          const where = typeof args.project === "string" ? args.project : null;
+          if (cmd === "list_inventory") {
+            const found = inventoryAt(where);
+            return found ? Promise.resolve(structuredClone(found)) : Promise.reject(`no fake inventory for ${where}`);
+          }
+          if (cmd === "item_detail") {
+            // Built like the core's: Everywhere (unless it's a project's own
+            // item), then each project with its worktrees following it.
+            const id = String(args.itemId);
+            const facts = (options.itemFacts ?? {})[id] as { source: { kind: string } } | undefined;
+            const opened = findItem(inventoryAt(where), (i) => i.id === id);
+            if (!facts || !opened) return Promise.reject({ kind: "not-found" });
+            const harnesses = (inventoryAt(where) as unknown as { harnesses: string[] }).harnesses;
+            const cells = (inv: Inv | undefined) => {
+              const found = findItem(inv, (i) => i.id === id)?.item as (Item & { unseen?: { harness: string; reason: unknown }[] }) | undefined;
+              return harnesses.map((harness) => ({
+                harness,
+                entry: found?.harnesses.find((e) => e.harness === harness) ?? null,
+                unseen: found?.unseen?.find((u) => u.harness === harness)?.reason ?? null,
+              }));
+            };
+            const own = facts.source.kind === "project";
+            const rows: unknown[] = own ? [] : [{ place: { kind: "everywhere" }, cells: cells(state.inventory) }];
+            for (const p of state.projects.projects) {
+              if (own && p.folder.path !== where) continue;
+              const inv = state.projectInventories[p.folder.path];
+              if (!inv) continue;
+              const projectCells = cells(inv);
+              rows.push({ place: { kind: "project", name: p.name, folder: p.folder }, cells: projectCells });
+              for (const w of p.worktrees as { name: string; folder: unknown }[]) rows.push({ place: { kind: "worktree", name: w.name, folder: w.folder, follows: p.name }, cells: projectCells });
+            }
+            return Promise.resolve(structuredClone({ ...facts, item: opened.item, harnesses, rows }));
+          }
+          if (cmd === "detect_tools" && options.detection) return Promise.resolve(structuredClone(options.detection));
+          if (cmd === "list_activity") return Promise.resolve(structuredClone(state.entries));
+          if (cmd === "list_projects") return Promise.resolve(structuredClone(state.projects));
+          if (cmd === "add_project") {
+            const folder = String(args.folder);
+            if (!folder.startsWith("/")) return Promise.reject(`${folder} isn't a folder`);
+            if (!state.projects.projects.some((p) => p.folder.path === folder)) {
+              state.projects.projects.push({ name: folder.split("/").filter(Boolean).pop()!, folder: { path: folder, shown: folder }, foundIn: ["added"], lastUsed: null, pinned: false, worktrees: [] });
+            }
+            return Promise.resolve(structuredClone(state.projects));
+          }
+          if (cmd === "pin_project") {
+            const found = state.projects.projects.find((p) => p.folder.path === args.folder);
+            if (found) found.pinned = Boolean(args.pinned);
+            state.projects.projects.sort((a, b) => Number(b.pinned) - Number(a.pinned) || (b.lastUsed ?? 0) - (a.lastUsed ?? 0));
+            return Promise.resolve(structuredClone(state.projects));
+          }
+          if (cmd === "set_skill_state") {
+            if (options.outsideEditOnTurn) editOutside(options.outsideEditOnTurn);
+            if (options.refuseTurn) return Promise.reject(options.refuseTurn);
+            if (options.refuseJustMeTurn && args.sharing !== "sharedViaGit") return Promise.reject(options.refuseJustMeTurn);
+            return later(() => {
+              const found = findItem(inventoryAt(where), (i) => i.id === args.itemId);
+              if (!found) throw `there's no skill ${String(args.itemId)}`;
+              const on = Boolean(args.on);
+              const harness = String(args.harness);
+              const h = found.item.harnesses.find((e) => e.harness === harness)!;
+              const restore: Restore = { where, itemId: found.item.id, harness, state: h.state, setHere: h.project?.setHere ?? null };
+              let sharing: string | null = null;
+              if (where && h.project) {
+                if (h.project.switch.kind !== "saves") throw `${tools[harness as "claude"].name} can't turn ${found.item.name} on or off for one project`;
+                sharing = typeof args.sharing === "string" ? args.sharing : (h.project.switch.sharing ?? null);
+                h.project.setHere = (on ? "on" : "off") === h.project.everywhere ? null : sharing;
+              }
+              setState(found.group, found.item, harness, on);
+              const made = record(harness, on ? "turnOn" : "turnOff", found.item.name, where, sharing, restore);
+              return options.turnNotes ? { ...made, notes: structuredClone(options.turnNotes) } : made;
+            }, options.delayMs ?? 0);
+          }
+          if (cmd === "set_mcp_state") {
+            if (options.refuseTurn) return Promise.reject(options.refuseTurn);
+            if (options.refuseJustMeTurn && args.sharing !== "sharedViaGit") return Promise.reject(options.refuseJustMeTurn);
+            return later(() => {
+              const found = findItem(inventoryAt(where), (i) => i.id === args.itemId);
+              if (!found) throw { kind: "other", message: `there's no MCP server ${String(args.itemId)}` };
+              const on = Boolean(args.on);
+              const harness = String(args.harness);
+              const h = found.item.harnesses.find((e) => e.harness === harness)!;
+              if (h.managedBy) throw { kind: "other", message: `${found.item.name} is managed elsewhere` };
+              if (h.notPossible) throw { kind: "other", message: `${tools[harness as "claude"].name} can't turn ${found.item.name} on or off here` };
+              const restore: Restore = { where, itemId: found.item.id, harness, state: h.state, setHere: h.project?.setHere ?? null };
+              let sharing: string | null = null;
+              if (where && h.project) {
+                sharing = typeof args.sharing === "string" ? args.sharing : (h.project.switch.sharing ?? null);
+                h.project.setHere = (on ? "on" : "off") === h.project.everywhere ? null : sharing;
+              }
+              setState(found.group, found.item, harness, on);
+              return record(harness, on ? "turnOn" : "turnOff", found.item.name, where, sharing, restore);
+            }, options.delayMs ?? 0);
+          }
+          if (cmd === "use_everywhere") {
+            const found = findItem(inventoryAt(where), (i) => i.id === args.itemId);
+            if (!found) return Promise.reject(`there's no skill ${String(args.itemId)}`);
+            const harness = String(args.harness);
+            const h = found.item.harnesses.find((e) => e.harness === harness)!;
+            if (!h.project?.setHere) return Promise.reject(`${found.item.name} already follows the Everywhere setting`);
+            const restore: Restore = { where, itemId: found.item.id, harness, state: h.state, setHere: h.project.setHere };
+            const sharing = h.project.setHere;
+            h.project.setHere = null;
+            setState(found.group, found.item, harness, h.project.everywhere === "on");
+            return Promise.resolve(record(harness, "useEverywhere", found.item.name, where, sharing, restore));
+          }
+          if (cmd === "list_plugins") {
+            const found = pluginsAt(where);
+            return found ? Promise.resolve(structuredClone(found)) : Promise.reject(`no fake plugins for ${where}`);
+          }
+          if (cmd === "set_plugin_state") {
+            if (options.refuseJustMeTurn && args.sharing !== "sharedViaGit") return Promise.reject(options.refuseJustMeTurn);
+            if (options.refuseTurn) return Promise.reject(options.refuseTurn);
+            return later(() => {
+              const found = findPlugin(pluginsAt(where), args.pluginId);
+              if (!found) throw `there's no plugin ${String(args.pluginId)}`;
+              const { group, plugin } = found;
+              if (plugin.noSwitch) throw `${plugin.name} has no switch here`;
+              const on = Boolean(args.on);
+              const restored = { where, id: plugin.id, state: plugin.state, setHere: plugin.project?.setHere ?? null };
+              let sharing: string | null = null;
+              if (where && plugin.project) {
+                if (plugin.project.switch.kind !== "saves") throw `can't turn ${plugin.name} on or off for one project`;
+                sharing = typeof args.sharing === "string" ? args.sharing : (plugin.project.switch.sharing ?? null);
+                plugin.project.setHere = (on ? "on" : "off") === plugin.project.everywhere ? null : sharing;
+              }
+              setPlugin(group, plugin, on);
+              const made = record(plugin.harness, on ? "turnOn" : "turnOff", plugin.name, where, sharing, { where, itemId: "", harness: plugin.harness, state: "", setHere: null });
+              state.restore.delete(made.id);
+              state.pluginRestore.set(made.id, restored);
+              const stored = state.entries.find((e) => e.id === made.id)!;
+              for (const step of stored.steps) (step as Step & { kind?: string }).kind = "plugin";
+              return structuredClone(stored);
+            }, options.delayMs ?? 0);
+          }
+          if (cmd === "first_launch") return Promise.resolve(Boolean(options.firstLaunch) && !localStorage.getItem("fake-walkthrough-closed"));
+          if (cmd === "close_walkthrough") {
+            localStorage.setItem("fake-walkthrough-closed", "yes");
+            return Promise.resolve(null);
+          }
+          if (cmd === "check_setup" && setup) return checkMayGo.then(() => (typeof setup === "string" ? Promise.reject(setup) : structuredClone(setup)));
+          if (cmd === "fix_setup_finding") {
+            if (options.refuseFix) return Promise.reject(options.refuseFix);
+            const findings = typeof setup === "object" ? setup.findings : [];
+            const at = findings.findIndex((f) => f.id === args.findingId);
+            const finding = findings[at];
+            if (!finding?.fix) return Promise.reject({ kind: "other", message: "your setup changed since this was found, so nothing was written; check again" });
+            findings.splice(at, 1);
+            const id = Math.max(0, ...state.entries.map((e) => e.id)) + 1;
+            const steps = finding.fix.turnOff.flatMap((t) => (finding.kind.skills ?? []).map((item) => ({ harness: t.harness, change: { kind: "turnOff", item }, file: t.file, sharing: null })));
+            const made: Entry = { id, at: new Date().toISOString(), summary: "Fix.", steps, files: finding.fix.turnOff.map((t) => ({ file: t.file, format: "json", backup: null, written: null })), undoneAt: null };
+            state.entries.unshift(made);
+            fixed.set(id, { finding, at });
+            return Promise.resolve(structuredClone(made));
+          }
+          if (cmd === "undo_activity") {
+            if (options.refuseUndo) return Promise.reject(options.refuseUndo);
+            const refound = fixed.get(Number(args.id));
+            if (refound && typeof setup === "object") setup.findings.splice(refound.at, 0, refound.finding);
+            const made = state.entries.find((e) => e.id === args.id);
+            if (!made) return Promise.reject(`there's no Activity entry ${String(args.id)}`);
+            if (made.undoneAt) return Promise.reject(`Activity entry ${made.id} was already undone`);
+            const restore = state.restore.get(made.id);
+            const pluginRestore = state.pluginRestore.get(made.id);
+            if (pluginRestore) {
+              const found = findPlugin(pluginsAt(pluginRestore.where), pluginRestore.id);
+              if (found) {
+                if (found.plugin.project) found.plugin.project.setHere = pluginRestore.setHere;
+                setPlugin(found.group, found.plugin, pluginRestore.state === "on");
+              }
+            } else if (restore) {
+              const found = findItem(inventoryAt(restore.where), (i) => i.id === restore.itemId);
+              if (found) {
+                const h = found.item.harnesses.find((e) => e.harness === restore.harness)!;
+                if (h.project) h.project.setHere = restore.setHere;
+                setState(found.group, found.item, restore.harness, restore.state === "on");
+              }
+            } else {
+              for (const step of made.steps) {
+                const found = findItem(state.inventory, (i) => i.name === step.change.item);
+                if (found) setState(found.group, found.item, step.harness, step.change.kind !== "turnOn");
+              }
+            }
+            made.undoneAt = new Date().toISOString();
+            return Promise.resolve(structuredClone(made));
+          }
+          return Promise.reject(new Error(`unknown command ${cmd}`));
+        },
+      };
+    },
+    { options, inventory: options.inventory ?? INVENTORY, settings: SETTINGS, codexConfig: CODEX_CONFIG, opencodeSettings: OPENCODE_SETTINGS },
+  );
+}
+
+/** Another tool sets a switch outside iskillo; nothing tells the page until {@link emitSetupChanged}. */
+export async function editOutside(page: Page, edit: OutsideEdit) {
+  await page.evaluate((edit) => (window as unknown as { __editOutside: (e: OutsideEdit) => void }).__editOutside(edit), edit);
+}
+
+/** The app's file watcher says the setup changed outside iskillo. */
+export async function emitSetupChanged(page: Page) {
+  await page.evaluate(() => (window as unknown as { __emit: (event: string) => void }).__emit("setup-changed"));
+}
+
+/** Lets a check_setup held with `holdCheck` answer. */
+export async function releaseCheck(page: Page) {
+  await page.evaluate(() => (window as unknown as { __releaseCheck: () => void }).__releaseCheck());
+}
+
+export async function callsTo(page: Page, cmd: string) {
+  const calls = (await page.evaluate(() => (window as unknown as { __calls: { cmd: string; args: Record<string, unknown> }[] }).__calls)) ?? [];
+  return calls.filter((c) => c.cmd === cmd);
+}

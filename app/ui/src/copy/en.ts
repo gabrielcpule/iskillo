@@ -1,0 +1,853 @@
+// Every word the UI shows, in English. Components never hold their own text:
+// they read it from `copy` (see ./index.ts). A translation is another object
+// of type `Copy`. Text that needs values is a function, so each language can
+// order the words its own way.
+//
+// Voice: plain and lower-case for common nouns ("skills", "AI tools"); the
+// glossary's capitalised terms stay in code and docs. "Harness" is shown as
+// "AI tool". Paths, when shown, are secondary text.
+
+/** "A", "A and B", "A, B and C". */
+function listOf(items: string[]): string {
+  return items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+export const en = {
+  app: {
+    name: "iskillo",
+    skipToContent: "Skip to content",
+    railLabel: "Main",
+    railFoot: "Every change is backed up.",
+    pageTitle: (page: string) => `${page} – iskillo`,
+  },
+
+  nav: {
+    home: "Home",
+    setup: "My setup",
+    add: "Search and add",
+    updates: "Updates",
+    activity: "Activity",
+    settings: "Settings",
+  },
+
+  tools: {
+    heading: "What each AI tool loads",
+    columns: {
+      tool: "AI tool",
+      skills: "Skills",
+      mcp: "MCP servers",
+      plugins: "Plugins",
+    },
+    version: (version: string) => `Version ${version}`,
+    versionUnknown: "Version unknown",
+    notInstalled: "Not installed",
+    howToInstall: (tool: string) => `How to install ${tool}`,
+    notCountedYet: "Not counted yet",
+    onCount: (on: number, of: number) => `${on} of ${of} on`,
+    none: "None",
+    managedElsewhere: (n: number) => `${n} managed elsewhere`,
+    seenTwice: (n: number) => `${n} seen twice`,
+    seenTwiceWhy: (tool: string) => `${tool} reaches these skills through more than one folder, so it may load the same instructions twice.`,
+    notSupportedYet: (names: string[]) =>
+      `${new Intl.ListFormat("en", { type: "conjunction" }).format(names)} ${names.length === 1 ? "is" : "are"} installed but not supported yet.`,
+    loading: "Looking at your AI tools…",
+    outsideDesktopApp: "Your AI tools show when iskillo runs as the desktop app.",
+    failed: (reason: string) => `Couldn't look at your AI tools: ${reason}`,
+  },
+
+  setup: {
+    where: "Where",
+    whereLabel: "Where settings apply",
+    everywhere: "Everywhere",
+    everywhereSub: "Global settings for each AI tool",
+    everywhereLede: "What each AI tool loads in every folder, unless a project says otherwise.",
+    projects: "Projects",
+    noProjects: "No projects yet. Folders you use Claude Code, Codex or OpenCode in show up here.",
+    missingHidden: (n: number) => `${n} missing ${n === 1 ? "folder" : "folders"} hidden`,
+    pin: (project: string) => `Pin ${project}`,
+    unpin: (project: string) => `Unpin ${project}`,
+    pinned: "Pinned",
+    worktreesOf: (project: string) => `Worktrees of ${project}`,
+    follows: (project: string) => `follows ${project}`,
+    projectsFailed: (reason: string) => `Couldn't list your projects: ${reason}`,
+    addProject: "Add a project folder",
+    addProjectTitle: "Add a project folder",
+    addProjectField: "Folder",
+    addProjectHint: "The folder's full path, like /home/you/code/my-app. Only iskillo remembers it; your AI tools' settings don't change.",
+    addProjectSubmit: "Add folder",
+    addProjectCancel: "Cancel",
+    addProjectFailed: (reason: string) => `Couldn't add it: ${reason}`,
+    projectLede: "Changes here apply only in this project.",
+    // The one legend line in a project view: only exceptions carry text.
+    legend: "An outlined switch follows your Everywhere setting. Only this project's own settings are labelled.",
+    codexNotice: "Codex turns a skill on or off everywhere, so its column follows your Everywhere setting, apart from this project's own skills.",
+    opencodeNotice: "OpenCode has no Just me setting for a project: OpenCode changes here are saved in the project's files and shared via git.",
+    inheritedLabel: (item: string, tool: string) => `${item} in ${tool}, from Everywhere`,
+    sharing: {
+      justMe: "Just me",
+      sharedViaGit: "Shared via git",
+    },
+    sharingTitle: {
+      justMe: "Saved only for you. Teammates don't get it.",
+      sharedViaGit: "Saved in the project's files. Teammates get it through git.",
+    },
+    useEverywhere: "Use Everywhere setting",
+    useEverywhereLabel: (item: string, tool: string) => `Use Everywhere setting for ${item} in ${tool}`,
+    notPossible: {
+      codexSwitchesAreEverywhere: (tool: string) => `${tool} can't turn this on or off for one project; it follows Everywhere`,
+      codexProjectNotTrusted: (tool: string) => `${tool} only reads this project's settings once you trust the project in ${tool}`,
+      openCodeOffElsewhere: (tool: string) => `Another ${tool} setting turns this off; adding its name here could install a package of that name`,
+      codexPluginsOff: (tool: string) => `Plugins are turned off altogether in ${tool}'s settings`,
+      organization: () => "Your organization's settings decide this",
+      openCodeIdUnknown: (tool: string) => `${tool} turns plugins off by an id set in their code, and iskillo can't read this one's`,
+      codexRemotePlugin: (tool: string) => `Installed from your ChatGPT account, which turns it on and off in ${tool}`,
+      claudeCodeListing: (tool: string) => `${tool}'s own setting lists this another way, which iskillo leaves as it is. Change it with /skills in ${tool}`,
+    },
+    // How Claude Code lists a skill that's on but not in full, beside its switch.
+    listing: {
+      nameOnly: "Name only",
+      userInvocableOnly: "Only when you ask",
+    },
+    listingDetail: {
+      nameOnly: (tool: string) => `${tool} shows Claude its name but not its description`,
+      userInvocableOnly: (tool: string) => `Hidden from Claude; you can still run it from ${tool}'s / menu`,
+    },
+    tabsLabel: "Kinds of things",
+    tabs: {
+      skills: "Skills",
+      mcp: "MCP servers",
+      plugins: "Plugins",
+      bundles: "Bundles",
+    },
+    columns: {
+      name: "Name",
+      notes: "Notes",
+    },
+    switchHint: "Each change saves a backup first, and you can undo it in Activity.",
+    source: {
+      npxSkills: (repository: string) => repository,
+      npxSkillsDetail: "Added with npx skills",
+      library: "Skills library",
+      libraryDetail: "No record of where these came from",
+      orchestra: "Orchestra",
+      orchestraDetail: "Added by Orchestra",
+      folder: "Folders you added",
+      folderDetail: "Plain folders",
+      plugin: (plugin: string) => `${plugin} plugin`,
+      pluginDetail: "They come with the plugin, which turns them on and off",
+      project: (folder: string) => `This project's ${folder}`,
+      projectDetail: "In the project's files, so teammates get them through git",
+    },
+    groupCount: (on: number, of: number) => `${on} of ${of} on`,
+    groupItems: (n: number) => `${n} ${n === 1 ? "skill" : "skills"}`,
+    showGroup: (group: string) => `Show the skills in ${group}`,
+    managedElsewhere: "Managed elsewhere",
+    on: "On",
+    off: "Off",
+    switchLabel: (item: string, tool: string) => `${item} in ${tool}`,
+    comesWithPlugin: (plugin: string) => `Comes with the ${plugin} plugin`,
+    notSeen: (tool: string) => `${tool} doesn't load this`,
+    // Why an AI tool can't see a skill, for its dash and the row's note.
+    unseen: {
+      orchestraFolder: (tool: string) => `${tool} can't see Orchestra's folder`,
+      plugin: (tool: string, owner: string) => `${tool} can't use ${owner} plugins`,
+      onlyIn: (tool: string, folder: string) => `Only in ${folder}, which ${tool} doesn't read`,
+    },
+    empty: "No skills found. Skills you add with npx skills, Orchestra or a plugin show up here.",
+    loading: "Reading your skills…",
+    outsideDesktopApp: "Your skills show when iskillo runs as the desktop app.",
+    failed: (reason: string) => `Couldn't read your skills: ${reason}`,
+    problemsHeading: "Couldn't read everything",
+    danglingLink: (link: string) => `${link} points to a folder that's gone.`,
+    unreadableFile: (file: string) => `${file} couldn't be read.`,
+  },
+
+  // The MCP servers tab in My setup.
+  mcp: {
+    empty: "No MCP servers found. Servers you add to Claude Code, Codex or OpenCode show up here.",
+    groupItems: (n: number) => `${n} ${n === 1 ? "server" : "servers"}`,
+    source: {
+      settings: "Your settings",
+      settingsDetail: "In each AI tool's own settings, so they're there in every folder",
+      projectJustMe: "This project, just for you",
+      projectJustMeDetail: "Only you get these, only in this project",
+      projectShared: "This project, shared via git",
+      projectSharedDetail: "In the project's files, so teammates get them through git",
+      plugin: (plugin: string) => `${plugin} plugin`,
+      pluginDetail: "They come with the plugin, which turns them on and off",
+      claudeAi: "Your claude.ai account",
+      claudeAiDetail: "Connectors from claude.ai/customize/connectors",
+      organization: "Your organization",
+      organizationDetail: "Set up for everyone by your organization",
+    },
+    // How a server runs, in plain words. Secret values are never shown.
+    runs: (command: string) => `Runs ${command}`,
+    talksTo: (url: string) => `Talks to ${url}`,
+    sse: "older server-sent events",
+    given: (names: string) => `given ${names}`,
+    sends: (names: string) => `sends ${names}`,
+    tokenFrom: (name: string) => `token from $${name}`,
+    hidden: "values hidden",
+    unknown: "Set up in your claude.ai account",
+    managedBy: {
+      plugin: (plugin: string) => `Comes with the ${plugin} plugin`,
+      claudeAiAccount: "From your claude.ai account",
+      organization: "From your organization",
+    },
+    notPossible: {
+      claudeCodeTurnsOffPerProject: (tool: string) => `${tool} turns MCP servers off one project at a time. Pick a project to turn it off there.`,
+      claudeCodeOffInYourSettings: (tool: string) => `Turned off for every project in your ${tool} settings`,
+      openCodeWouldCopyTheServer: (tool: string) => `${tool} could only turn this off here by copying the whole server, keys included, into the project's shared file`,
+      codexProjectNotTrusted: (tool: string) => `${tool} ignores this project's settings until you trust the project`,
+    },
+    // The same reasons, short, for the Notes column.
+    notPossibleShort: {
+      claudeCodeTurnsOffPerProject: (tool: string) => `${tool}: per project only`,
+      claudeCodeOffInYourSettings: (tool: string) => `${tool}: off in your settings`,
+      openCodeWouldCopyTheServer: (tool: string) => `${tool}: everywhere only`,
+      codexProjectNotTrusted: (tool: string) => `${tool}: project not trusted`,
+    },
+    notSetUp: (tool: string) => `Not set up in ${tool}`,
+    legend: "Secret values, such as keys and tokens, are never shown.",
+  },
+
+  // When a change reaches each AI tool.
+  takesEffect: {
+    claude: "Takes effect in new Claude Code sessions.",
+    codex: "Restart Codex to pick this up.",
+    // OpenCode's background service holds its settings until they're reloaded.
+    opencode: "Takes effect once OpenCode reloads its settings: run opencode reload.",
+  },
+
+  // When a plugin change reaches each AI tool.
+  pluginTakesEffect: {
+    // https://code.claude.com/docs/en/plugins/loading
+    claude: "Takes effect in new Claude Code sessions, or after /reload-plugins.",
+    codex: "Restart Codex to pick this up.",
+    opencode: "Restart OpenCode to pick this up.",
+  },
+
+  // The Plugins tab in My setup.
+  plugins: {
+    loading: "Reading your plugins…",
+    outsideDesktopApp: "Your plugins show when iskillo runs as the desktop app.",
+    failed: (reason: string) => `Couldn't read your plugins: ${reason}`,
+    empty: "No plugins found. Plugins you add in Claude Code, Codex or OpenCode show up here.",
+    hint: "Turning a plugin off uses the AI tool's own switch. Nothing is uninstalled, and you can undo it in Activity.",
+    hooksNotice: "Some plugins run commands (hooks) when they're on. iskillo shows hooks but doesn't manage them yet.",
+    group: (marketplace: string) => marketplace,
+    groupDetail: (tool: string) => `${tool} plugins`,
+    groupItems: (n: number) => `${n} ${n === 1 ? "plugin" : "plugins"}`,
+    marketplaces: {
+      npm: "npm packages",
+      files: "Plugin files",
+    } as Record<string, string>,
+    version: (version: string) => `v${version}`,
+    parts: {
+      skills: (n: number) => `${n} ${n === 1 ? "skill" : "skills"}`,
+      mcpServers: (n: number) => `${n} ${n === 1 ? "MCP server" : "MCP servers"}`,
+      commands: (n: number) => `${n} ${n === 1 ? "command" : "commands"}`,
+      agents: (n: number) => `${n} ${n === 1 ? "agent" : "agents"}`,
+      hooks: (n: number) => `${n} ${n === 1 ? "hook" : "hooks"}`,
+    },
+    nothingListed: "No skills, servers or commands",
+    hooks: (events: string) => `Runs commands on ${events} · managed outside iskillo`,
+    opencodeCode: "Code that runs inside OpenCode",
+    installedFor: (project: string) => `Installed for ${project} only`,
+    installedJustMe: (project: string) => `Installed just for you in ${project}`,
+    noSwitch: {
+      codexRemotePlugin: "Managed elsewhere: your ChatGPT account turns it on and off",
+      openCodeOffElsewhere: "No switch: another OpenCode setting turns it off, and adding its name could install a package of that name",
+      codexPluginsOff: "No switch: plugins are turned off altogether in Codex's settings",
+      organization: "Managed elsewhere: your organization's settings decide this",
+      openCodeIdUnknown: "No switch: OpenCode turns plugins off by an id set in their code, and iskillo can't read this one's",
+    },
+    unknown: "Unknown",
+    unknownLabel: (plugin: string, tool: string) => `Whether ${plugin} is on in ${tool} isn't known`,
+    unknownWhy: "An OpenCode setting may or may not turn this one off",
+    otherTool: (tool: string, owner: string) => `A ${owner} plugin; ${tool} doesn't load it`,
+  },
+
+  // What a change did, in the past tense, for the toast and Activity.
+  change: {
+    turned: (on: boolean, item: string, tool: string) => `Turned ${on ? "on" : "off"} ${item} in ${tool}.`,
+    turnedEverywhere: (on: boolean, item: string, tool: string) => `Turned ${on ? "on" : "off"} ${item} in ${tool} everywhere.`,
+    undone: (on: boolean, item: string, tool: string) => `Undone: ${item} is ${on ? "on" : "off"} again in ${tool}.`,
+    turnedIn: (on: boolean, item: string, tool: string, project: string) => `Turned ${on ? "on" : "off"} ${item} in ${tool} in ${project}.`,
+    usedEverywhere: (item: string, tool: string, project: string) => `${item} in ${tool} follows your Everywhere setting in ${project} again.`,
+    setForProject: (item: string, tool: string, project: string) => `${project}'s own setting for ${item} in ${tool} is back.`,
+    undoneIn: (item: string, tool: string, project: string) => `Undone: ${item} in ${tool} is as it was in ${project}.`,
+    // One change to many skills (a setup fix), summed up.
+    turnedMany: (on: boolean, n: number, tools: string, everywhere: boolean) => `Turned ${on ? "on" : "off"} ${n} skills in ${tools}${everywhere ? " everywhere" : ""}.`,
+    undoneMany: (on: boolean, n: number, tools: string) => `Undone: ${n} skills are ${on ? "on" : "off"} again in ${tools}.`,
+    justMeNote: "Just me: teammates don't get it.",
+    sharedNote: "Shared via git: teammates get it once the project's files are committed.",
+    opencodeSharedNote: "OpenCode has no Just me setting, so this is shared via git.",
+    failed: (reason: string) => `Couldn't change that. ${reason}`,
+    // A file changed outside iskillo (another installer, a hand edit) after the change was planned.
+    changedOutside: (tool: string | null, file: string) =>
+      `${tool ? `${tool}'s settings` : file} changed outside iskillo, so nothing was written. Here's the current state. Try again if you still want the change.`,
+    undoFailed: (reason: string) => `Couldn't undo that. ${reason}`,
+    installed: (item: string, project: string | null) => `Installed ${item}${project ? ` for ${project}` : ""}.`,
+    installUnfinished: (item: string) => `Started installing ${item}, but iskillo stopped before it finished. Undo puts everything back.`,
+    installUndone: (item: string) => `Undone: ${item} is uninstalled, and every file is as it was.`,
+    // A Just-me change, but the project's settings.local.json is committed to git, so it would reach the team.
+    sharedThroughGit: "This project's settings.local.json is shared through git, so it can't hold a Just-me setting.",
+    // It removed a key the AI tool also reads for skills in folders iskillo doesn't look in.
+    mayReachUnseen: (tool: string, key: string) =>
+      `${tool} also reads “${key}” for skills in folders iskillo doesn't look in (a project it doesn't know, or a subfolder's .claude/skills); removing it reaches those too.`,
+    // A switch that would also switch other skills the AI tool knows by the same name.
+    sameName: (tool: string, skill: string, others: string, count: number, on: boolean) =>
+      `${tool} knows ${others} by the same name as ${skill}, so turning ${skill} ${on ? "on" : "off"} would turn ${count === 1 ? "it" : "them"} ${on ? "on" : "off"} too. Nothing was written. Rename one of the skill folders first.`,
+    // Claude Code's own "name only" / "only when you ask" value, which iskillo never overwrites.
+    setInClaudeCode: (skill: string, listing: string, file: string) =>
+      `${skill} is set to “${listing}” in ${file}, a Claude Code setting iskillo leaves as it is. Change it with /skills in Claude Code.`,
+    setByOrganization: (skill: string, tool: string) => `Your organization's settings decide whether ${skill} is on in ${tool}, so it can't be changed here.`,
+    saveShared: "Save shared via git instead",
+  },
+
+  // Check my setup: results on Home, and each finding in words.
+  check: {
+    list: (words: string[]) => new Intl.ListFormat("en", { type: "conjunction" }).format(words),
+    heading: (n: number) => (n === 0 ? "Your setup check" : `${n} ${n === 1 ? "thing" : "things"} from your setup check`),
+    nothing: "Nothing needs a look in what was checked.",
+    // Exactly what was and wasn't checked, under the results and in the summary.
+    counted: (whole: number, partly: number) => `${whole} skills, plugins and folders checked whole${partly > 0 ? `, ${partly} checked in part` : ""}.`,
+    coverage: (checked: string, notChecked: string) => `Checked: ${checked}. Not checked: ${notChecked}.`,
+    covered: {
+      skillsEverywhere: "skills loaded everywhere",
+      pluginsWithSkills: "Claude Code and Codex plugins that come with skills",
+      setup: "switches, links and leftovers",
+    },
+    notCovered: {
+      pluginsWithoutSkills: "plugins without skills",
+      pluginHooksElsewhere: "hooks plugins set up outside hooks.json",
+      openCodePlugins: "OpenCode plugins",
+      mcpServers: "MCP servers",
+      settingsHooks: "hooks in settings",
+      commandsAndAgents: "commands, agents and instruction files",
+      projects: "projects",
+    },
+    running: "Checking your setup. Reading only.",
+    failed: (reason: string) => `Couldn't check your setup: ${reason}`,
+    again: "Check again",
+    checkedAgain: "Checked again.",
+    goThrough: "Go through them",
+    someNames: (names: string[]) => (names.length <= 8 ? names.join(", ") : `${names.slice(0, 8).join(", ")} and ${names.length - 8} more`),
+    ifFixed: "If you fix it:",
+    whatYouCanDo: "What you can do:",
+    fixedAlready: "You fixed this. You can undo it in Activity.",
+    showSteps: "Show steps",
+    backupStep: "Saves a backup first. You can undo this in Activity.",
+    place: {
+      library: "the skills library",
+      harness: (tool: string) => `${tool}'s skills folder`,
+    },
+    mismatch: {
+      title: (n: number, off: string, on: string) => `${n} ${n === 1 ? "skill is" : "skills are"} off in ${off} but still on in ${on}`,
+      detail: (n: number, off: string, on: string, tools: number) =>
+        `You turned ${n === 1 ? "this skill" : "these skills"} off in ${off}. ${on} ${tools === 1 ? "sees" : "see"} the same ${n === 1 ? "skill" : "skills"} and still ${tools === 1 ? "has" : "have"} ${n === 1 ? "it" : "them"} on.`,
+      outcome: (off: string, on: string) => `${on} will load the same skills as ${off}. Nothing is deleted.`,
+      step: (n: number, tool: string, file: string) => `Turns ${n} ${n === 1 ? "skill" : "skills"} off in ${tool} (${file})`,
+      fix: (n: number, on: string) => `Turn ${n === 1 ? "it" : "them"} off in ${on} too`,
+    },
+    seenTwice: {
+      title: (n: number, tool: string) => `${n} ${n === 1 ? "skill shows" : "skills show"} up more than once in ${tool}`,
+      detail: (tool: string) => `${tool} reads more than one skills folder, and some of them link to the same skills. It may load the same instructions twice or pick the wrong copy.`,
+      todo: "Nothing is broken. iskillo can't fix this yet.",
+    },
+    leftover: {
+      title: (place: string) => `A folder in ${place} isn't a skill`,
+      detail: (tools: string, n: number) => `There's no skill in it, so ${tools} ${n === 1 ? "ignores" : "ignore"} it. It may be left over from an old install or a sync tool.`,
+      todo: "Look inside, and delete it yourself if you don't need it. iskillo never deletes it for you.",
+    },
+    dangling: {
+      title: (place: string) => `A link in ${place} points to a folder that's gone`,
+      detail: (target: string) => `It points to ${target}, which isn't there any more. The skill was probably moved or uninstalled.`,
+      todo: "Delete the link if you don't need the skill, or install the skill again.",
+    },
+    unreadable: {
+      title: "A settings file can't be read",
+      detail: "What it says may not be in effect, and iskillo won't change it until it can be read again.",
+      todo: "Open the file and put it right, or restore it from a backup.",
+    },
+    notChecked: {
+      title: (item: string) => `${item} couldn't be fully checked`,
+      detail: "iskillo couldn't read some of its files, or not all of them, so it doesn't know what's in them.",
+      todo: "Have a look at these files yourself before you trust it.",
+      notTextTitle: (n: number) => `Pictures and other files that aren't text weren't read in ${n} ${n === 1 ? "skill" : "skills"}`,
+      notTextDetail: "The check reads text. Pictures, archives, git history and broken links aren't looked into.",
+      notTextTodo: "Nothing, unless you don't expect them there.",
+      file: (file: string, why: string) => `${file}: ${why}`,
+      more: (n: number) => `and ${n} more ${n === 1 ? "file" : "files"}`,
+      skipped: {
+        unreadable: "couldn't be read",
+        linkLeavesItem: "a link to something outside the folder",
+        onlyTheStart: "too large, only its start was scanned",
+        notUnderstood: "sets up hooks or servers, but isn't valid JSON",
+        tooMuch: "too many files, reading stopped here",
+        special: "not a file",
+        notText: "not text",
+        gitFolder: "git history",
+        brokenLink: "a link to something that's gone",
+      },
+    },
+    // Why a fix isn't offered.
+    blocked: {
+      wouldAlsoTurnOff: (skills: string, tool: string) => `iskillo can't fix this in one go: it would also turn off ${skills} in ${tool}, which has the same switch. You can turn skills off one by one in My setup.`,
+      nameIsAPattern: (skill: string, tool: string) => `iskillo can't fix this: ${tool} reads ${skill}'s folder name as a pattern for other skills too. Rename the folder first.`,
+      settingsUnusable: (file: string) => `iskillo can't fix this: ${file} can't be read or edited.`,
+    },
+    rule: {
+      where: (item: string, place: string) => `${item} · ${place}`,
+      alsoIn: (place: string) => `also ${place}`,
+      todo: "Read the file, and turn the item off in My setup if you don't trust it.",
+    },
+  },
+
+  // The first-launch walkthrough.
+  firstLaunch: {
+    readingTitle: "Looking at your AI tools",
+    readingOnly: "Reading settings only. Nothing will change.",
+    readNothingChanged: "iskillo only read files. Nothing changed.",
+    lookingForTools: "Looking for AI tools",
+    found: (tool: string, version: string | null) => (version ? `Found ${tool} ${version}` : `Found ${tool}`),
+    noTools: "No supported AI tools found",
+    readingSkills: "Reading skills and MCP servers",
+    readSkills: (skills: number, servers: number) => `Read ${skills} ${skills === 1 ? "skill" : "skills"} and ${servers} MCP ${servers === 1 ? "server" : "servers"}`,
+    checking: "Checking skills and their plugins for warning signs",
+    checked: "Checked skills and their plugins for warning signs",
+    done: "done",
+    inProgress: "in progress",
+    summaryTitle: "Here's your setup",
+    summaryLede: "What each AI tool loads everywhere, side by side.",
+    findings: (n: number) => `${n} ${n === 1 ? "finding" : "findings"}`,
+    bySeverity: (n: number, level: string) => `${n} ${level.toLowerCase()}`,
+    fixable: (n: number) =>
+      n === 0 ? "None of them can be fixed here, but each says what you can do." : `${n} can be fixed here, one at a time. Each fix shows what it changes, saves a backup, and can be undone in Activity.`,
+    later: "Later",
+    showMe: "Show me",
+    progress: (at: number, of: number) => `${at} of ${of}`,
+    back: "Back",
+    skip: "Skip",
+    next: "Next",
+    doneTitle: "All set for now",
+    doneText: (fixed: number, left: number) => `${fixed} fixed, ${left} left for later.`,
+    doneNote: "Anything left stays on Home, and you can check again from there.",
+    goHome: "Go to Home",
+  },
+
+  toast: {
+    undo: "Undo",
+    dismiss: "Dismiss",
+  },
+
+  activity: {
+    listLabel: "Changes, newest first",
+    loading: "Reading Activity…",
+    outsideDesktopApp: "Activity shows when iskillo runs as the desktop app.",
+    failed: (reason: string) => `Couldn't read Activity: ${reason}`,
+    empty: "Nothing changed yet. Turn something on or off in My setup and it shows up here.",
+    showFiles: (n: number) => `Show files (${n})`,
+    undo: "Undo",
+    undoLabel: (what: string) => `Undo: ${what}`,
+    undoneAt: (time: string) => `Undone at ${time}`,
+    time: (at: Date, now: Date) =>
+      at.toDateString() === now.toDateString()
+        ? at.toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" })
+        : at.toLocaleString("en", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }),
+  },
+
+  pages: {
+    home: {
+      lede: "What each AI tool has turned on, and anything that needs a look.",
+    },
+    setup: {
+      lede: "Turn skills, MCP servers and plugins on or off, everywhere or for one project.",
+    },
+    add: {
+      lede: "Find skills, MCP servers and plugins, check what they do, then add them.",
+    },
+    updates: {
+      lede: "Newer versions of the things you've added. Review each one before you take it.",
+    },
+    activity: {
+      lede: "Every change iskillo has made. Each file is backed up first, and each change can be undone on its own.",
+    },
+    settings: {
+      lede: "How iskillo looks after your AI tools.",
+    },
+    placeholder: {
+      title: "Nothing here yet",
+      body: "This page is still being built.",
+    },
+  },
+
+  settings: {
+    aboutHeading: "About",
+    aboutOpen: "About iskillo",
+    loading: "Reading your settings…",
+    outsideDesktopApp: "Your settings show when iskillo runs as the desktop app.",
+    failed: (reason: string) => `Couldn't read your settings: ${reason}`,
+    problem: "Your saved settings couldn't be read, so iskillo is using the defaults. Changing a setting saves them again.",
+    saved: "Saved.",
+    saveFailed: "Couldn't save your settings.",
+    explainHeading: "Explain this",
+    explainLede: "When you ask for a second opinion on a safety check, this AI tool reads the files and explains them in plain words. It uses your own plan.",
+    explainLegend: "AI tool for Explain this",
+    automatic: "Automatic",
+    automaticDetail: "The first one on this computer: Claude Code, then Codex.",
+    notOffered: "Can't run without tools, so Explain this doesn't use it.",
+    updatesHeading: "Updates",
+    checkForUpdates: "Check for a new version when iskillo opens",
+    checkForUpdatesDetail: "Only asks GitHub which version is newest. Nothing about you or your setup is sent.",
+    on: "On",
+    off: "Off",
+    privacyHeading: "Privacy",
+    privacy: "iskillo sends no usage data. It goes online only when you search, add or check something, and for the update check above if it's on.",
+  },
+
+  appUpdate: {
+    available: (version: string) => `iskillo ${version} is available.`,
+    getIt: "Get it from GitHub",
+    upToDate: "You have the newest version.",
+  },
+
+  about: {
+    title: "About iskillo",
+    body: "iskillo shows what your AI tools load and lets you change it safely. It backs up every file before changing it, and every change can be undone.",
+    version: (version: string) => `Version ${version}`,
+    versionLoading: "Checking version…",
+    versionUnavailable: "The version shows when iskillo runs as the desktop app.",
+    done: "Done",
+  },
+
+  modal: {
+    close: "Close",
+  },
+
+  searchAdd: {
+    linkHeading: "Check a GitHub link",
+    linkLabel: "Paste a GitHub link",
+    linkPlaceholder: "https://github.com/owner/repository",
+    linkHint: "iskillo fetches that exact version and checks it before anything is installed. Nothing in it runs.",
+    linkEmpty: "Paste a link to a GitHub repository first.",
+    check: "Check it",
+  },
+
+  // One severity scale everywhere; "Expected" is a separate, neutral label.
+  severity: {
+    "high-risk": "High risk",
+    "check-this": "Check this",
+    minor: "Minor",
+    info: "Info",
+    expected: "Expected",
+  },
+
+  safety: {
+    pageTitle: "Safety check",
+    crumb: "Safety check",
+    crumbLabel: "Breadcrumb",
+    /** "github.com/owner/repo" from a full link, for display. */
+    displayLink: (link: string) => link.replace(/^https?:\/\/(www\.)?/, "").replace(/\/+$/, ""),
+    kind: { plugin: "Plugin", skill: "Skill", skills: "Skills", mcp: "MCP server", repository: "Repository" },
+    source: (kind: string, link: string) => `${kind} from ${link}, at commit `,
+    exactVersion: "This exact version is what gets installed.",
+
+    checking: (link: string) => `Checking ${link}…`,
+    checkingBody: "Fetching that exact commit and reading every file. Nothing in it runs.",
+
+    noLinkTitle: "Nothing to check yet",
+    noLinkBody: "Paste a GitHub link and iskillo checks it before anything is installed.",
+    noLinkAction: "Paste a link on Search and add",
+
+    failure: {
+      notGitHubTitle: "That isn't a GitHub link",
+      notGitHubBody: "Paste a link to a GitHub repository, such as https://github.com/owner/repository.",
+      repoNotFoundTitle: (repo: string) => `There's no public repository ${repo}`,
+      repoNotFoundBody: "Check the spelling in the link. Private repositories can't be checked yet.",
+      refNotFoundTitle: (repo: string, ref: string) => `${repo} has no branch, tag or commit “${ref}”`,
+      refNotFoundBody: "Check the link, or check the repository's default branch instead.",
+      folderNotFoundTitle: (folder: string) => `There's no folder ${folder} in that version`,
+      folderNotFoundBody: "Check the link, or check the whole repository instead.",
+      networkTitle: "Couldn't reach GitHub",
+      networkBody: "Check your internet connection, then try again.",
+      otherTitle: "The check couldn't finish",
+      otherBody: "Try again. If it keeps happening, the details below may help.",
+      desktopOnlyTitle: "Safety checks run in the desktop app",
+      desktopOnlyBody: "Open iskillo on your computer to check this link.",
+      tryAgain: "Try again",
+      tryAnother: "Try another link",
+      checkDefaultBranch: "Check the default branch",
+      checkWholeRepo: "Check the whole repository",
+    },
+
+    checked: (things: string[]) => `Checked: ${things.join(", ")}.`,
+    checkedPart: (read: number, all: number, things: string[]) => `Checked in ${read} of ${all} files: ${things.join(", ")}.`,
+    /** Names the first few files; `count` can be more than are named. */
+    notChecked: (files: string[], count: number) => {
+      const named = files.slice(0, 3).join(", ");
+      const more = count > 3 ? ` and ${count - 3} more` : "";
+      return count === 1 ? `1 file wasn't checked: ${named}.` : `${count} files weren't checked: ${named}${more}.`;
+    },
+    leftOut: (files: string[]) => {
+      const named = files.slice(0, 3).join(", ");
+      const more = files.length > 3 ? ` and ${files.length - 3} more` : "";
+      return files.length === 1 ? `1 file won't be installed: ${named}.` : `${files.length} files won't be installed: ${named}${more}.`;
+    },
+    searched: (n: number) =>
+      n === 1 ? "1 image, font or media file was only searched for hidden commands." : `${n} images, fonts or media files were only searched for hidden commands.`,
+    canDoHeading: "What it can do once it's on",
+    findingsHeading: "Findings",
+    findingsCount: (n: number) => `${n}`,
+    seeIt: (file: string, line: number | null) => (line === null ? `See it in ${file}` : `See it in ${file}, line ${line}`),
+    alsoIn: (file: string, line: number | null) => (line === null ? `Also in ${file}` : `Also in ${file}, line ${line}`),
+    openInFiles: "Open in all files",
+    insideHeading: "What's inside",
+    insideColumns: { kind: "Kind", name: "Name", file: "File" },
+    insideKind: { plugin: "plugin", skill: "skill", mcp: "MCP server", hook: "hook", script: "script", binary: "program" },
+    hookName: (event: string, matcher: string | null) => (matcher ? `${event} (${matcher})` : event),
+    hookDetail: (command: string) => `Runs ${command}`,
+    binaryDetail: "Compiled program. Its code can't be read.",
+    scriptDetail: "A script your AI tool can run",
+    fileCount: (n: number) => (n === 1 ? "1 file in all." : `${n} files in all.`),
+    viewAllFiles: "View all files",
+    whoHeading: "Who made it",
+    flagged: "worth a look",
+
+    target: "Installs for every AI tool that can use it, everywhere.",
+    change: "Change",
+    changeLabel: "Change where it installs",
+    decisionLabel: "Install decision",
+    dontInstall: "Don't install",
+    installOff: "Install, keep it off",
+    installOn: "Install and turn on",
+  },
+
+  // The Install dialog (variant A): Where, which AI tools, turn on, what will happen.
+  install: {
+    title: (name: string) => `Install ${name}`,
+    lede: (link: string) => `Skill from ${link}, exactly as checked, at commit `,
+    where: "Where",
+    everywhere: "Everywhere",
+    onlyInOneProject: "Only in one project",
+    whichSkill: "Which skill",
+    skillAt: (name: string, path: string) => `${name} (${path})`,
+    whichTools: "Which AI tools get it",
+    justMe: "Just me",
+    sharedViaGit: "Shared via git",
+    sharingLegend: (tool: string) => `Who gets this setting in ${tool}`,
+    sharedWarn: "Teammates get this setting when they pull the project.",
+    noteTurnedOffThere: (tool: string) => `${tool} reads your library, so iskillo turns it off there for you.`,
+    noteEverywhereOnly: (project: string) =>
+      `Codex has one setting for this skill, used everywhere, so it can't keep it to ${project}. Tick it to use it everywhere in Codex, or leave it unticked to keep Codex out.`,
+    noteNoJustMe:
+      "OpenCode can't keep a project setting just for you: it only reads the project's own files, which your team gets through git. Ticked, this setting is shared via git.",
+    turnOn: "Turn on right after installing",
+    turnOnHelp: "Turn this off to install it and try it later.",
+    turnOnRisky: "It starts off because the safety check found high risks. You can turn it on later from My setup.",
+    riskAck: (titles: string[]) => `I understand the risk and want to turn it on now. ${titles.join(". ")}.`,
+    whatHappens: "What will happen",
+    planning: "Working out what will happen…",
+    showSteps: (n: number) => `Show steps and files (${n} ${n === 1 ? "file" : "files"}). Each one is backed up first, and you can undo.`,
+    reviewCaption: "Planned changes per AI tool",
+    columns: { tool: "AI tool", change: "What changes", file: "File", who: "Who gets it" },
+    library: "Library",
+    noFile: "No file changes",
+    usesLibrary: "Uses it from your library",
+    stepWords: {
+      addToLibrary: (item: string, isFolder: boolean) => (isFolder ? `Add ${item} to your library` : "Record where it came from"),
+      link: "Link it in from your library",
+      turnOffEverywhere: (project: string | null) => (project ? `Turn it off everywhere except ${project}` : "Turn it off"),
+      turnOn: (project: string | null) => (project ? `Turn it on for ${project}` : "Turn it on"),
+    },
+    outcome: {
+      getsIt: (project: string | null, tools: string[], all: boolean) => {
+        const list = all ? "all 3 AI tools" : listOf(tools);
+        return project ? `Only ${project} gets it, in ${list}.` : `Every project gets it, in ${list}.`;
+      },
+      everywhereIn: (tools: string[]) => `${listOf(tools)} gets it everywhere: it has one setting for this skill, used everywhere.`,
+      startsOn: "It starts turned on.",
+      keptOffForRisk: "It stays off because of its high-risk findings.",
+      staysOff: "It stays off until you turn it on.",
+      turnedOff: (tools: string[]) =>
+        `${listOf(tools)} won't use it: iskillo turns it off there, because ${tools.length > 1 ? "they read" : "it reads"} your library.`,
+      shared: (n: number) => (n === 1 ? "1 setting is shared with your team via git." : `${n} settings are shared with your team via git.`),
+      nothingShared: "Nothing is shared with your team.",
+    },
+    cancel: "Cancel",
+    installOn: "Install and turn on",
+    installOff: "Install, keep it off",
+    installing: "Installing…",
+    justInstalled: "Just installed",
+    target: (tools: string[], project: string | null) =>
+      tools.length === 0 ? "Installs for no AI tool yet." : `Installs for ${listOf(tools)}, ${project ? `only in ${project}` : "everywhere"}.`,
+    failure: {
+      unknownCheck: "This check has expired, so iskillo can't install from it. Check the link again.",
+      checkAgain: "Check again",
+      changedOutside: (what: string) => `${what} changed outside iskillo, so nothing was installed. Here's the plan as it is now; try again if it still looks right.`,
+      alreadyInstalled: (name: string, folder: string) => `${name} is already in your library (${folder}). Replacing it comes in a later version.`,
+      alreadyInHarness: (name: string, tool: string, at: string) => `${tool} already has something called ${name} (${at}), so nothing was installed.`,
+      pluginNotYet: (plugin: string) => `${plugin} is a plugin. Installing plugins comes in a later version; for now you can only install skills.`,
+      noSkill: "There's no skill in what was checked, so there's nothing to install here yet.",
+      chooseSkill: "Pick which skill to install.",
+      nestedSkills: (skill: string, nested: string[]) =>
+        `${skill}'s folder also holds other skills (${nested.join(", ")}). Codex would load those even while ${skill} is off, so iskillo can't install it yet.`,
+      copyChanged: "The files changed since they were checked, so iskillo can't install them. Check the link again.",
+      sameFileEverywhere: (tool: string, file: string) =>
+        `This project's settings file is also the one used everywhere (${file}), so ${tool} can't keep the skill to this project that way.`,
+      nothingPicked: "Pick at least one AI tool.",
+      sharingNotPossible: (tool: string) => `${tool} can't save a project setting that way.`,
+      sharedThroughGit: "This project's settings.local.json is shared through git, so it can't hold a Just-me setting. Nothing was installed.",
+      shareInstead: "Share the setting via git instead",
+      alsoTurns: (on: boolean, skills: string[], tool: string, project: string | null) => `turn ${on ? "on" : "off"} ${listOf(skills)} in ${tool}${project ? ` in ${project}` : ""}`,
+      wouldChangeOthers: (skill: string, changes: string[], tools: number, canLeaveOut: boolean) =>
+        `Installing ${skill} would also ${listOf(changes)}, which ${tools === 1 ? "knows" : "know"} them by the same name. Nothing was installed. ${
+          canLeaveOut ? `Untick ${tools === 1 ? "that AI tool" : "those AI tools"}` : "Choose differently"
+        }, or rename one of the skills first.`,
+      // Claude Code's own "name only" / "only when you ask" under the new folder's name, which iskillo never overwrites.
+      claudeCodeListsTheName: (name: string, listing: string, file: string) =>
+        `Claude Code's settings already list a skill called ${name} as “${listing}” (${file}), a setting iskillo leaves as it is. Nothing was installed. Remove that entry with /skills in Claude Code, or untick Claude Code.`,
+      other: (message: string) => `Couldn't install it. ${message}`,
+      desktopOnly: "Installing works in the iskillo desktop app.",
+    },
+  },
+
+  files: {
+    title: (name: string) => `All files in ${name}`,
+    intro: (link: string) => `${link}, at commit `,
+    readOnly: "Read only: nothing here runs.",
+    back: "Back to the report",
+    treeLabel: "Files",
+    wholeRepo: "About the whole repository",
+    findingsInFile: (n: number) => (n === 0 ? "No findings in this file" : n === 1 ? "1 finding in this file" : `${n} findings in this file`),
+    findingsCount: (n: number) => (n === 1 ? "1 finding" : `${n} findings`),
+    contents: (path: string) => `Contents of ${path}`,
+    findingsHeading: "Findings",
+    noFindings: "No warning signs in any file.",
+    opening: "Opening…",
+    binary: (bytes: number) => `This is a compiled program or other non-text file (${formatBytes(bytes)}). Its code can't be read here.`,
+    tooLarge: (bytes: number) => `This file is too big to show here (${formatBytes(bytes)}).`,
+    couldNotOpen: "This file couldn't be opened.",
+  },
+
+  // Explain this: a second opinion from the user's own AI tool. It can add
+  // concerns but never removes a finding, so the copy never calls it a verdict.
+  explain: {
+    heading: "Second opinion",
+    intro: (tool: string) => `Ask ${tool} on this computer to read the files and explain them in plain words. It can't run or change anything.`,
+    introLooking: "Looking for an AI tool on this computer to ask…",
+    notice: (tool: string) => `Uses your ${tool} plan. Takes up to a minute.`,
+    run: "Explain this",
+    running: (tool: string) => `${tool} is reading the files. It can't run or change anything.`,
+    cancel: "Cancel",
+    cancelled: "Cancelled. Its answer won't be shown.",
+    resultHeading: (tool: string) => `What ${tool} says`,
+    resultNote: (tool: string) => `Written by ${tool} on this computer. It can add concerns, but it can't remove the findings.`,
+    again: "Ask again",
+    tryAgain: "Try again",
+    lookAgain: "Look again",
+    checkAgain: "Check again",
+    noHarnessTitle: "No AI tool here can explain this",
+    noHarnessBody: "Explain this asks Claude Code or Codex, and neither is on this computer. OpenCode isn't asked: it can't run without tools.",
+    unavailableTitle: (tool: string) => `${tool} isn't on this computer`,
+    unavailableBody: "Install it, or look again for another AI tool to ask.",
+    unavailableChosenBody: "Install it, or choose another AI tool in Settings.",
+    openSettings: "Settings",
+    notOfferedTitle: (tool: string) => `${tool} can't explain this`,
+    notOfferedBody: "It can't run without tools, so Explain this doesn't ask it.",
+    timedOutTitle: (tool: string) => `${tool} took too long`,
+    timedOutBody: "It was stopped after 90 seconds. Try again, maybe later.",
+    failedTitle: (tool: string) => `${tool} couldn't explain it`,
+    failedBody: "Try again. If it keeps happening, the details below may help.",
+    unknownCheckTitle: "This check has expired",
+    unknownCheckBody: "iskillo keeps only the most recent checks. Check it again, then ask for a second opinion.",
+    otherTitle: "Explain this couldn't run",
+    desktopOnlyTitle: "Explain this works in the desktop app",
+    desktopOnlyBody: "Open iskillo on your computer to ask for a second opinion.",
+  },
+
+  harness: {
+    claude: "Claude Code",
+    codex: "Codex",
+    opencode: "OpenCode",
+  },
+
+  // An item's page (Item detail A): the AI tool × place grid of switches.
+  detail: {
+    crumbLabel: "Breadcrumb",
+    pageTitle: "Item",
+    kind: { skill: "Skill" },
+    loading: "Reading this skill…",
+    outsideDesktopApp: "An item's details show when iskillo runs as the desktop app.",
+    failed: (reason: string) => `Couldn't read this item: ${reason}`,
+    goneTitle: "This item isn't installed any more",
+    goneBody: "It was uninstalled, or its folder was removed. Changes iskillo made are listed in Activity, with Undo.",
+    openActivity: "Open Activity",
+    backToSetup: "Back to My setup",
+    from: (source: string) => `From ${source}`,
+    version: (version: string) => `version ${version}`,
+    commit: (commit: string) => `commit ${commit.slice(0, 7)}`,
+    updated: (date: string) => `updated ${date}`,
+    date: (at: string) => new Date(at).toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric" }),
+    reviewUpdate: "Review update",
+    updateHint: (version: string | null) => `${version ? `Version ${version} is available` : "An update is available"}. Nothing changes until you review it.`,
+    managedTitle: "Managed elsewhere.",
+    managed: {
+      orchestra: "Orchestra installed this skill. Update or uninstall it with Orchestra. You can still turn it on or off here.",
+      plugin: (plugin: string) => `This skill comes with the ${plugin} plugin, which turns it on and off. Turn the plugin on or off instead.`,
+    },
+    legend: "An outlined switch follows your Everywhere setting. Only a project's own settings are labelled, and they win over Everywhere.",
+    gridCaption: (item: string) => `Where ${item} is on, by AI tool and place. Use the arrow keys to move between cells.`,
+    where: "Where",
+    everywhereSub: "Every folder, unless a project says otherwise",
+    worktreeSub: (project: string) => `Worktree, follows ${project}`,
+    everywhereWhere: "everywhere",
+    cellLabel: (tool: string, where: string) => `${tool}, ${where}`,
+    cellInherited: (tool: string, where: string) => `${tool}, ${where}, follows Everywhere`,
+    cellUnseen: (tool: string, where: string, why: string) => `${tool}, ${where}: can't use it. ${why}`,
+    cellFollows: (tool: string, where: string, on: boolean, project: string) => `${tool}, ${where}: ${on ? "on" : "off"}, follows ${project}`,
+    cellManaged: (tool: string, where: string) => `${tool}, ${where}, managed elsewhere`,
+    compat: { works: "Works", partial: "Partly works", unsupported: "Doesn't work" },
+    partial: {
+      allowedToolsIgnored: "It asks for a limited set of tools (allowed-tools). OpenCode ignores that, so there it can use any tool.",
+    },
+    unsupported: {
+      orchestraFolder: (tool: string) => `${tool} doesn't read Orchestra's folder, and Orchestra didn't link it in.`,
+      plugin: (tool: string, owner: string) => `It comes with a ${owner} plugin, and ${tool} can't load ${owner} plugins.`,
+      onlyIn: (tool: string, folder: string) => `It's only in ${folder}, which ${tool} doesn't read.`,
+    },
+    notesLabel: "How it gets to each AI tool",
+    reach: {
+      native: (tool: string, folder: string) => `${tool} reads it straight from ${folder}.`,
+      linked: (tool: string, folder: string, target: string) => `${tool} sees it through a link in ${folder}, which points to ${target}.`,
+      ownFolder: (tool: string, folder: string) => `It's a plain folder in ${folder}, which ${tool} reads.`,
+      plugin: (plugin: string) => `It comes with the ${plugin} plugin, which turns it on and off.`,
+      seenTwice: (tool: string, n: number) => `${tool} sees it ${n} times, through more than one folder, so it may load the same instructions twice.`,
+      orchestraLinked: "Orchestra linked it there and keeps it updated.",
+    },
+    // ADR 0008: Codex reads skill switches only from the user's own config.
+    codexEverywhereOnly: "Codex only has one setting for this skill, used everywhere, so its project cells follow Everywhere.",
+    saveAs: "Save project changes as",
+    saveAsHint: "For AI tools that can keep a project setting just for you. OpenCode always saves in the project's files.",
+    advanced: "Advanced",
+    advancedBody: "Pinning a copy, so library updates no longer reach this AI tool, is coming soon.",
+    removeHeading: "Remove from everywhere",
+    removeHint: "To stop using it in one place, turn it off there instead. Uninstall removes it from your library and every AI tool.",
+    uninstall: "Uninstall…",
+    uninstallSoon: "Uninstall isn't available yet.",
+    uninstallWithOrchestra: "Uninstall it with Orchestra",
+    uninstallWithOrchestraHint: "Orchestra installed this skill, so uninstall it with Orchestra.",
+    uninstallWithPlugin: (plugin: string) => `Uninstall the ${plugin} plugin instead`,
+    uninstallWithPluginHint: (plugin: string) => `This skill comes with the ${plugin} plugin, so it goes when the plugin is uninstalled.`,
+    openItem: (item: string) => `Open ${item}`,
+  },
+};
+
+export type Copy = typeof en;
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} bytes`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}

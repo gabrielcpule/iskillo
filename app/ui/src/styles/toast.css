@@ -1,0 +1,15 @@
+/* The toast after a change (components/Toast.tsx), from the final prototype. */
+.toast-dock { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; width: max-content; max-width: min(760px, calc(100vw - 32px)); }
+.toast { display: flex; align-items: center; gap: 12px; background: var(--ink); color: #fff; border-radius: var(--radius-m); padding: 10px 10px 10px 16px; font-size: var(--text-m); box-shadow: 0 8px 24px rgba(22, 32, 42, 0.25); animation: toast-in 0.18s ease-out; }
+.toast-failed { background: var(--alarm); }
+.toast-text { margin: 0; }
+.toast-note { color: #d5dde4; }
+.toast-failed .toast-note { color: #fff; }
+.toast-undo { background: transparent; border: 1px solid rgba(255, 255, 255, 0.55); color: #fff; border-radius: var(--radius-s); padding: 4px 12px; font-weight: 700; font-size: var(--text-m); white-space: nowrap; }
+.toast-undo:hover { background: rgba(255, 255, 255, 0.12); }
+.toast-undo:active { transform: translateY(1px); }
+.toast-x { background: none; border: 0; color: #fff; font-size: 18px; line-height: 1; padding: 4px 8px; border-radius: var(--radius-s); }
+.toast-x:hover { background: rgba(255, 255, 255, 0.12); }
+.toast :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
