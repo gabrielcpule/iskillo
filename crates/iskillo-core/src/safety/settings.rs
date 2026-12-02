@@ -1070,7 +1070,7 @@ fn is_inert_opencode(json: &Value) -> bool {
 /// Codex settings with nothing in them that could run something.
 fn is_inert_codex(file: &TreeFile) -> bool {
     let text = file.text.as_deref().filter(|_| !file.cut);
-    text.and_then(|text| text.parse::<toml::Table>().ok())
+    text.and_then(|text| crate::parse::toml_table(text).ok())
         .is_some_and(|table| {
             table.keys().all(|key| {
                 matches!(
@@ -1126,7 +1126,7 @@ fn json(file: &TreeFile) -> Option<Value> {
     file.text
         .as_deref()
         .filter(|text| !file.cut && text.len() <= MAX_SETTINGS_BYTES)
-        .and_then(|text| serde_json::from_str(text).ok())
+        .and_then(|text| crate::parse::json(text).ok())
 }
 
 /// An MCP Registry `server.json`: one MCP Server per package or remote.
