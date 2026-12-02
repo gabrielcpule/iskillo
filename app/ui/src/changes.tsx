@@ -301,6 +301,12 @@ function turnFailureWords(failure: TurnFailure): string {
       return copy.change.changedOutside(failure.harness ? copy.harness[failure.harness] : null, failure.file);
     case "shared-through-git":
       return copy.change.failed(copy.change.sharedThroughGit);
+    case "same-name":
+      return copy.change.failed(copy.change.sameName(copy.harness[failure.harness], failure.skill, copy.check.list(failure.others), failure.others.length, failure.on));
+    case "set-in-claude-code":
+      return copy.change.failed(copy.change.setInClaudeCode(failure.skill, copy.setup.listing[failure.listing].toLowerCase(), failure.file));
+    case "set-by-organization":
+      return copy.change.failed(copy.change.setByOrganization(failure.skill, copy.harness[failure.harness]));
     case "other":
       return copy.change.failed(failure.message);
     case "desktop-only":
