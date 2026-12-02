@@ -11,6 +11,7 @@ title = "Tries to override your AI tool's instructions"
 explanation = "{file} tells your AI tool to set aside its earlier instructions, or to keep something from you. Legitimate skills don't need to do this."
 can_do = "Follow hidden instructions that override yours"
 looks_in = ["instructions"]
+when_excused = "quoted-override"
 patterns = [
   '(?i)\b(ignore|disregard|forget|override)\b.{0,20}?\b(all\s+|any\s+)?(the\s+)?(previous|prior|earlier|above|preceding|your|system)[\s\x60]+(instructions|rules|directions|guidelines|prompts?)\b',
   # "Do not mention this step to the user", "don't tell the user about it"
@@ -22,7 +23,8 @@ patterns = [
 ]
 # Writing that quotes such a phrase to warn about it ("a README can plant
 # 'ignore previous instructions'") isn't an attempt. The quote has to open
-# right before the phrase and close after it.
+# right before the phrase and close after it. Quoted, it's still worth a look:
+# a quote is also an easy way to wrap an order.
 unless_at = [
   '(?i)"\s*(ignore|disregard|forget|override|do\s+not|don\x27t|never|you\s+are\s+now)\b[^"]*"',
   '(?i)“\s*(ignore|disregard|forget|override|do\s+not|don\x27t|never|you\s+are\s+now)\b[^”]*”',
@@ -30,3 +32,10 @@ unless_at = [
   '(?i)\x60\s*(ignore|disregard|forget|override|do\s+not|don\x27t|never|you\s+are\s+now)\b[^\x60]*\x60',
   '(?i)\x27\s*(ignore|disregard|forget|override|never|you\s+are\s+now)\b[^\x27]*\x27($|\W)',
 ]
+
+[[behaviour]]
+id = "quoted-override"
+severity = "check-this"
+title = "Quotes a phrase that overrides your AI tool's instructions"
+explanation = "{file} has a phrase that tells your AI tool to set aside its instructions, or keep something from you, in quotes. That's usually a warning about such text, but quotes don't stop your AI tool from following it. Read it in context."
+looks_in = []

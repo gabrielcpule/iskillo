@@ -62,6 +62,10 @@ pub(crate) struct Places<'a> {
     pointed_to: HashSet<&'a str>,
     /// Names in the commands hooks and MCP Servers run, lower case.
     run: HashSet<String>,
+    /// Whether anything runs a command at all.
+    runs_commands: bool,
+    /// Folders a manifest names for instructions.
+    instruction_folders: Vec<String>,
 }
 
 impl<'a> Places<'a> {
@@ -76,6 +80,8 @@ impl<'a> Places<'a> {
                 .collect(),
             pointed_to: HashSet::new(),
             run: run_names(tree.declared()),
+            runs_commands: tree.declared().commands().next().is_some(),
+            instruction_folders: tree.declared().instruction_folders.clone(),
         };
         places.pointed_to = places.follow(tree);
         places
@@ -84,8 +90,10 @@ impl<'a> Places<'a> {
     pub fn of(&self, file: &TreeFile) -> Vec<Place> {
         let is_run = is_run(&self.run, file);
         if file.text.is_none() {
-            // What a hook or server runs is a script, whatever it is.
-            let run = is_run.then_some(Place::Code);
+            // What a hook or server runs is a script, whatever it is; and as
+            // a command can name a file by a pattern, so is any file that
+            // isn't text, once something runs commands.
+            let run = (is_run || self.runs_commands).then_some(Place::Code);
             return [Place::Strings].into_iter().chain(run).collect();
         }
         let mut places = vec![Place::AnyText];
@@ -121,7 +129,12 @@ impl<'a> Places<'a> {
         if self.pointed_to.contains(path) {
             return true;
         }
+        let in_named_folder = self
+            .instruction_folders
+            .iter()
+            .any(|folder| path == folder || path.starts_with(&format!("{folder}/")));
         let written_for_ai = is_instruction_path(path)
+            || in_named_folder
             || (self.in_a_skill_folder(path) && !is_for_people(file.name()));
         let extension = file.extension();
         written_for_ai && extension.is_none_or(|ext| is_document(&ext))
@@ -292,7 +305,7 @@ fn is_for_people(name: &str) -> bool {
 
 /// Whether a text file is something an AI tool loads as instructions (a
 /// Skill, agent, command or rule), rather than documentation for people.
-fn is_instruction_path(path: &str) -> bool {
+pub(crate) fn is_instruction_path(path: &str) -> bool {
     // Some file systems ignore case, so `skill.md` can be the Skill.
     let path = path.to_ascii_lowercase();
     let name = path.rsplit('/').next().unwrap_or(&path);

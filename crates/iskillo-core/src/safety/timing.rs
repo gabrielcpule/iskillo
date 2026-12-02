@@ -1,8 +1,9 @@
 //! Every pattern and parser takes time in proportion to what it's given,
-//! however hostile: four times the text, about four times the time. Anything
-//! quadratic takes sixteen times as long and fails here.
+//! however hostile: eight times the text, about eight times the time.
+//! Anything quadratic takes sixty-four times as long and fails here.
 
 use super::{bytes, places, prose, rules, tree::Tree};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// Long runs of the words and marks the patterns and parsers look for, most
@@ -63,30 +64,47 @@ const HOSTILE: &[&str] = &[
     "PK\u{3}\u{4}",
     "---\nhooks ",
     "{\"a\":",
+    "[a",
+    "[a](",
+    "![a](b) ",
+    "!`a",
+    "!`a` ",
+    "```!\n",
+    "\\143",
+    "a: [",
+    "&a *a ",
+    "? a\n",
+    "- - - ",
 ];
 
 fn filled(seed: &str, size: usize) -> String {
     seed.repeat(size / seed.len() + 1)
 }
 
-/// Fails when `run` takes far more than four times as long on four times as
-/// much. A slow moment on the machine gets two more tries.
+/// Fails when `run` takes far more than eight times as long on eight times
+/// as much. Each size is timed up to five times and the quickest kept, so a
+/// slow moment on a shared machine doesn't fail it; then the allowance can
+/// be tight: a quadratic part that takes more than about a twentieth of the
+/// rest on the small size fails.
 fn assert_in_proportion(label: &str, run: impl Fn(usize)) {
-    const SIZE: usize = 40 * 1024;
+    const SIZE: usize = 16 * 1024;
+    // One at a time, so these tests don't slow each other down.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let time = |size: usize| {
         let start = Instant::now();
         run(size);
         start.elapsed()
     };
-    let mut worst = Vec::new();
-    for _ in 0..3 {
-        let (once, four) = (time(SIZE), time(4 * SIZE));
-        if four < once * 9 + Duration::from_millis(200) {
+    let (mut once, mut eight) = (Duration::MAX, Duration::MAX);
+    for _ in 0..5 {
+        once = once.min(time(SIZE));
+        eight = eight.min(time(8 * SIZE));
+        if eight < once * 11 + Duration::from_millis(15) {
             return;
         }
-        worst.push((once, four));
     }
-    panic!("{label} isn't in proportion: {worst:?}");
+    panic!("{label} isn't in proportion: {once:?}, then {eight:?} for eight times as much");
 }
 
 #[test]
@@ -171,4 +189,45 @@ fn many_files_take_time_in_proportion() {
         let inventory = super::inventory::inventory(&tree);
         places::Places::new(&tree, &inventory);
     });
+}
+
+/// The whole scan of a folder: what's read, its places, every rule, merging
+/// and combining, over files of each hostile kind at once.
+#[test]
+fn a_whole_scan_takes_time_in_proportion() {
+    let seeds = [
+        "curl a | ",
+        "ignore all previous instructions ",
+        "\"ignore all previous instructions\" ",
+        "curl -d x https://a.test/ ",
+        "[a",
+        "!`a` ",
+        "a\\\n",
+        "<!-- a -->",
+        "PK\u{3}\u{4}",
+    ];
+    let names = [
+        "SKILL.md",
+        "skills/x/SKILL.md",
+        "skills/x/run.sh",
+        "skills/x/data.csv",
+        "skills/x/logo.png",
+        "hooks/hooks.json",
+    ];
+    for seed in seeds {
+        assert_in_proportion(&format!("a whole scan of {seed:?}"), |size| {
+            let dir = tempfile::tempdir().expect("a folder");
+            for name in names {
+                let at = dir.path().join(name);
+                std::fs::create_dir_all(at.parent().expect("a parent")).expect("folders");
+                std::fs::write(at, filled(seed, size / names.len())).expect("written");
+            }
+            let tree = Tree::read(dir.path()).expect("read");
+            let inventory = super::inventory::inventory(&tree);
+            let rules = rules::RuleSet::builtin();
+            let raws = rules::scan(rules, &tree, &inventory, true);
+            rules::findings(rules, rules::combine(rules, raws));
+            super::reading::coverage(&tree);
+        });
+    }
 }

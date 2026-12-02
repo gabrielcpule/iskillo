@@ -99,9 +99,16 @@ fn split(text: &str) -> Vec<Paragraph> {
 /// A line without HTML tags, emphasis or escapes.
 fn words(line: &str) -> String {
     static TAG: OnceLock<Regex> = OnceLock::new();
+    static LINK: OnceLock<Regex> = OnceLock::new();
+    // A link, or a picture, is its text.
+    let line = LINK
+        .get_or_init(|| {
+            Regex::new(r"!?\[([^\[\]\n]*)\](\([^()\n]*\)|\[[^\[\]\n]*\])").expect("valid")
+        })
+        .replace_all(line, "$1");
     let line = TAG
         .get_or_init(|| Regex::new(r"</?[A-Za-z][^<>]{0,200}>").expect("valid"))
-        .replace_all(line, "");
+        .replace_all(&line, "");
     let mut out = String::with_capacity(line.len());
     let mut before = ' ';
     let mut chars = line.chars().peekable();

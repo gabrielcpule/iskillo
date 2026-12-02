@@ -494,7 +494,7 @@ fn is_invisible(c: char) -> bool {
     matches!(c,
         '\u{AD}' | '\u{34F}' | '\u{61C}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}'
         | '\u{180B}'..='\u{180F}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
-        | '\u{2060}'..='\u{206F}' | '\u{3164}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}'
+        | '\u{2060}'..='\u{206F}' | '\u{2800}' | '\u{3164}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}'
         | '\u{FFA0}' | '\u{E0000}'..='\u{E0FFF}')
 }
 
@@ -503,12 +503,17 @@ fn is_invisible(c: char) -> bool {
 /// with them.
 fn unescaped(text: &str) -> Option<String> {
     static ESCAPE: OnceLock<regex::Regex> = OnceLock::new();
-    if !text.contains("\\u") && !text.contains("\\x") && !text.contains("\\U") {
+    let octal = || {
+        text.as_bytes()
+            .windows(2)
+            .any(|pair| pair[0] == b'\\' && pair[1].is_ascii_digit())
+    };
+    if !text.contains("\\u") && !text.contains("\\x") && !text.contains("\\U") && !octal() {
         return None;
     }
     let escape = ESCAPE.get_or_init(|| {
         regex::Regex::new(
-            r"\\(?:u\{([0-9A-Fa-f]{1,6})\}|u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|x([0-9A-Fa-f]{2})|(/))",
+            r"\\(?:u\{([0-9A-Fa-f]{1,6})\}|u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|x([0-9A-Fa-f]{2})|(/)|0?([0-3][0-7]{2}))",
         )
         .expect("valid")
     });
@@ -517,9 +522,11 @@ fn unescaped(text: &str) -> Option<String> {
         if found.get(5).is_some() {
             return "/".to_owned();
         }
-        let code = (1..=4).find_map(|n| found.get(n));
-        match code
+        let code = (1..=4)
+            .find_map(|n| found.get(n))
             .and_then(|code| u32::from_str_radix(code.as_str(), 16).ok())
+            .or_else(|| u32::from_str_radix(found.get(6)?.as_str(), 8).ok());
+        match code
             .and_then(char::from_u32)
             // Words are what's looked for. Lines stay where they are, and
             // code that writes out an invisible character isn't hiding one.

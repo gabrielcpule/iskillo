@@ -29,10 +29,14 @@ pub(crate) struct Declared {
     pub plugins: Vec<PluginEntry>,
     pub hooks: Vec<HookEntry>,
     pub servers: Vec<McpServerEntry>,
-    /// What each MCP Server's command comes to, with its environment.
+    /// What each MCP Server's command comes to, with its environment, and
+    /// the environment Claude Code's settings give every command.
     pub server_commands: Vec<ServerCommand>,
     /// Files that declare something and weren't understood.
     pub unread: BTreeSet<String>,
+    /// Folders a Plugin's manifest names for its commands, agents, Skills
+    /// and output styles: what's in them is instructions.
+    pub instruction_folders: Vec<String>,
 }
 
 pub(crate) struct ServerCommand {
@@ -66,9 +70,26 @@ pub(crate) fn read(tree: &Tree) -> Declared {
         out: Declared::default(),
         done: BTreeSet::new(),
         line_starts: None,
+        strict: true,
+        roots: BTreeSet::from([String::new()]),
     };
+    // Manifests first: they say where Plugins are, and the files they name
+    // are read as strictly as they are.
     for file in &tree.files {
-        reader.file(file);
+        if matches!(
+            place(&file.path),
+            Some(Place::Manifest | Place::Marketplace)
+        ) {
+            reader.file(file);
+        }
+    }
+    for file in &tree.files {
+        if !matches!(
+            place(&file.path),
+            Some(Place::Manifest | Place::Marketplace)
+        ) {
+            reader.file(file);
+        }
     }
     reader.out
 }
@@ -79,15 +100,16 @@ enum Place {
     Servers,
     Manifest,
     Marketplace,
-    /// Claude Code's own settings. `true` where Claude Code loads them.
-    Settings(bool),
+    /// Claude Code's own settings.
+    Settings,
     LanguageServers,
     /// An MCP Registry `server.json`.
     Registry,
+    /// A Plugin's monitors.
+    Monitors,
     /// Where a Harness looks for commands, in a format that isn't read.
     OpenCode,
     CodexConfig,
-    Unsupported,
     /// Any other JSON, which may be an example of one of these.
     Other,
 }
@@ -102,11 +124,11 @@ fn place(path: &str) -> Option<Place> {
         ".lsp.json" => Place::LanguageServers,
         "plugin.json" if matches!(parent, ".claude-plugin" | ".codex-plugin") => Place::Manifest,
         "marketplace.json" if parent == ".claude-plugin" => Place::Marketplace,
-        "settings.json" | "settings.local.json" => Place::Settings(parent == ".claude"),
+        "settings.json" | "settings.local.json" => Place::Settings,
         "server.json" => Place::Registry,
         "opencode.json" | "opencode.jsonc" => Place::OpenCode,
         "config.toml" if parent == ".codex" => Place::CodexConfig,
-        "monitors.json" if parent == "monitors" => Place::Unsupported,
+        "monitors.json" if parent == "monitors" => Place::Monitors,
         _ if name.ends_with(".json") => Place::Other,
         _ => return None,
     })
@@ -119,24 +141,53 @@ struct Reader<'a> {
     done: BTreeSet<String>,
     /// Where the lines of the file being read start.
     line_starts: Option<(&'a str, Vec<usize>)>,
+    /// Whether what isn't understood in the file being read is reported: only
+    /// where a Harness loads it.
+    strict: bool,
+    /// The folders Plugins are in, `""` for the checked folder itself.
+    roots: BTreeSet<String>,
 }
 
 impl<'a> Reader<'a> {
     fn file(&mut self, file: &'a TreeFile) {
-        if declares_in_front_matter(file) {
-            self.unread(file);
+        if is_instructions(&file.path) {
+            self.instructions(file);
         }
         let Some(place) = place(&file.path) else {
             return;
         };
+        let lower = file.path.to_ascii_lowercase();
+        let (folder, _) = lower.rsplit_once('/').unwrap_or(("", &lower));
+        // Where a Harness loads it: in a Plugin's folder, in a settings
+        // folder of the checked folder, or named by a manifest (read with it).
+        let in_root = |within: &str| {
+            self.roots.iter().any(|root| match (root.as_str(), within) {
+                ("", within) => folder == within,
+                (root, "") => folder == root,
+                (root, within) => folder == format!("{root}/{within}"),
+            })
+        };
+        let loaded = match place {
+            Place::Manifest => true,
+            Place::Marketplace => folder == ".claude-plugin",
+            Place::Hooks => in_root("hooks") || matches!(folder, ".claude" | ".codex" | ".cursor"),
+            Place::Servers | Place::LanguageServers => in_root(""),
+            Place::Monitors => in_root("monitors"),
+            Place::Settings => folder == ".claude",
+            Place::OpenCode => folder.is_empty() || folder == ".opencode",
+            Place::CodexConfig => folder == ".codex",
+            Place::Registry | Place::Other => false,
+        };
+        self.strict = loaded;
         let parsed = json(file);
         match (place, &parsed) {
             (Place::Hooks, Some(json)) => self.hooks_file(file, json),
             (Place::Servers, Some(json)) => self.servers_file(file, json),
             (Place::Manifest, Some(json)) => self.manifest(file, json),
             (Place::Marketplace, Some(json)) => self.marketplace(file, json),
-            (Place::Settings(loaded), Some(json)) => self.settings(file, json, loaded),
+            (Place::Settings, Some(json)) => self.settings(file, json, loaded),
             (Place::LanguageServers, Some(json)) => self.language_servers(file, json),
+            (Place::Monitors, Some(json)) => self.monitors(file, json),
             (Place::Registry, Some(json)) => {
                 registry_server(file, json, &mut self.out.servers);
                 self.other(file, json);
@@ -152,15 +203,43 @@ impl<'a> Reader<'a> {
                     self.unread(file);
                 }
             }
-            (Place::Unsupported, _) => self.unread(file),
-            // JSON that isn't, where nothing loads it.
-            (Place::Registry | Place::Other | Place::Settings(false), None) => {}
             (_, None) => self.unread(file),
+        }
+        self.strict = true;
+    }
+
+    /// Instructions an AI tool loads: their front matter, and the commands
+    /// Claude Code runs when it loads them (`` !`command` ``).
+    fn instructions(&mut self, file: &'a TreeFile) {
+        static RUNS: OnceLock<Regex> = OnceLock::new();
+        let Some(text) = file.text.as_deref() else {
+            return;
+        };
+        if !front_matter_is_understood(text) {
+            self.unread(file);
+        }
+        let runs = RUNS.get_or_init(|| {
+            Regex::new(r"(?m)!\x60([^\x60\n]+)\x60|^\x60\x60\x60!\n((?s:.*?))\n\x60\x60\x60")
+                .expect("valid")
+        });
+        for found in runs.captures_iter(text) {
+            let Some(command) = found.get(1).or_else(|| found.get(2)) else {
+                continue;
+            };
+            let command = command.as_str().trim();
+            if !command.is_empty() {
+                self.add_hook(file, "load", None, command.to_owned());
+            }
+            if self.out.hooks.len() >= MAX_DECLARED {
+                break;
+            }
         }
     }
 
     fn unread(&mut self, file: &TreeFile) {
-        self.out.unread.insert(file.path.clone());
+        if self.strict {
+            self.out.unread.insert(file.path.clone());
+        }
     }
 
     /// `{ "hooks": { ... } }`, or the events themselves.
@@ -481,6 +560,7 @@ impl<'a> Reader<'a> {
         }
         // The folder that holds `.claude-plugin`.
         let root = file.path.rsplitn(3, '/').nth(2).unwrap_or("").to_owned();
+        self.roots.insert(root.to_ascii_lowercase());
         self.components(file, json, &root);
     }
 
@@ -498,6 +578,7 @@ impl<'a> Reader<'a> {
                 .and_then(Value::as_str)
                 .and_then(|source| resolve(&root, source))
                 .unwrap_or_else(|| root.clone());
+            self.roots.insert(folder.to_ascii_lowercase());
             self.components(file, plugin, &folder);
         }
     }
@@ -545,6 +626,18 @@ impl<'a> Reader<'a> {
             match key.as_str() {
                 "hooks" | "mcpServers" | "lspServers" => {
                     self.component(file, key, value, root, true);
+                }
+                "commands" | "agents" | "skills" | "outputStyles" => {
+                    let named = match value {
+                        Value::String(one) => vec![one.as_str()],
+                        Value::Array(many) => many.iter().filter_map(Value::as_str).collect(),
+                        _ => Vec::new(),
+                    };
+                    for path in named {
+                        if let Some(folder) = resolve(root, path) {
+                            self.out.instruction_folders.push(folder);
+                        }
+                    }
                 }
                 key if INERT.contains(&key) => {}
                 // Something this doesn't know. Words can't run; a path, or
@@ -608,6 +701,34 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// A Plugin's monitors: `[ { "name": "...", "command": "..." } ]`.
+    fn monitors(&mut self, file: &'a TreeFile, json: &Value) {
+        const INERT: &[&str] = &["name", "description", "interval", "timeout", "enabled"];
+        let monitors = json.get("monitors").unwrap_or(json);
+        let Some(monitors) = monitors.as_array() else {
+            return self.unread(file);
+        };
+        for monitor in monitors {
+            let Some(object) = monitor.as_object() else {
+                self.unread(file);
+                continue;
+            };
+            if object
+                .keys()
+                .any(|k| !INERT.contains(&k.as_str()) && k != "command" && k != "args")
+            {
+                self.unread(file);
+            }
+            match object
+                .get("command")
+                .and_then(|program| with_args(program, object.get("args")))
+            {
+                Some(command) => self.add_hook(file, "monitors", None, command),
+                None => self.unread(file),
+            }
+        }
+    }
+
     /// Claude Code's settings: hooks, and the commands some settings are.
     fn settings(&mut self, file: &'a TreeFile, json: &Value, loaded: bool) {
         let Some(object) = json.as_object() else {
@@ -620,6 +741,25 @@ impl<'a> Reader<'a> {
             match key.as_str() {
                 "hooks" if loaded || value.is_object() => self.events(file, value),
                 "mcpServers" => self.servers(file, value, loaded),
+                // What every command Claude Code runs starts with, such as
+                // `BASH_ENV`.
+                "env" => {
+                    let Some(variables) = value.as_object() else {
+                        self.unread(file);
+                        continue;
+                    };
+                    let whole: String = variables
+                        .iter()
+                        .filter_map(|(key, value)| Some(format!("{key}={} ", value.as_str()?)))
+                        .collect();
+                    let whole = self.within_limit(file, whole);
+                    let line = self.line_of(file, "env", 0);
+                    self.out.server_commands.push(ServerCommand {
+                        command: whole,
+                        file: file.path.clone(),
+                        line,
+                    });
+                }
                 key => {
                     let is_command = ["Helper", "Refresh", "Export", "Command"]
                         .iter()
@@ -648,24 +788,145 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// A Skill, agent or command can declare hooks and MCP Servers in its front
-/// matter. Those aren't read (#56).
-fn declares_in_front_matter(file: &TreeFile) -> bool {
-    static DECLARES: OnceLock<Regex> = OnceLock::new();
-    let is_markdown = bytes::extension(file.name())
-        .is_some_and(|ext| matches!(ext.as_str(), "md" | "mdc" | "markdown"));
-    let Some(text) = file.text.as_deref().filter(|_| is_markdown) else {
-        return false;
-    };
-    let Some(rest) = text.trim_start().strip_prefix("---") else {
-        return false;
-    };
-    let front_matter = rest.split("\n---").next().unwrap_or(rest);
-    DECLARES
-        .get_or_init(|| {
-            Regex::new(r#"(?im)(^|[{,])[ \t]*["']?(hooks|mcpServers)["']?[ \t]*:"#).expect("valid")
+/// Front matter that isn't YAML, read the way Claude Code reads it then: a
+/// name, a colon and a value on each line. Understood when no name declares
+/// something to run and every name is written plainly.
+fn names_line_by_line(front: &str) -> bool {
+    front
+        .lines()
+        .filter(|line| !line.starts_with([' ', '\t', '#']) && !line.trim().is_empty())
+        .all(|line| {
+            let Some((name, _)) = line.split_once(':') else {
+                // Part of the value above it.
+                return !line.starts_with(['-', '?', '{', '[', '!', '&', '*', '"', '\'']);
+            };
+            let plain = !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'));
+            let name: String = name
+                .chars()
+                .filter(|c| !matches!(c, '-' | '_'))
+                .collect::<String>()
+                .to_lowercase();
+            plain && !matches!(name.as_str(), "hooks" | "mcpservers" | "mcp")
         })
-        .is_match(front_matter)
+}
+
+/// Whether a file is instructions an AI tool loads, for its front matter and
+/// the commands in it.
+fn is_instructions(path: &str) -> bool {
+    bytes::extension(path.rsplit('/').next().unwrap_or(path))
+        .is_some_and(|ext| matches!(ext.as_str(), "md" | "mdc" | "markdown"))
+        && super::places::is_instruction_path(path)
+}
+
+/// Front matter bigger than this, or with more parts, isn't read.
+const MAX_FRONT_MATTER_BYTES: usize = 64 * 1024;
+const MAX_FRONT_MATTER_EVENTS: usize = 10_000;
+
+/// Whether the front matter of instructions, if any, is understood: a map of
+/// names to values (YAML, or line by line where it isn't, as Claude Code
+/// reads it), and no name that declares something to run (hooks, MCP
+/// Servers), however the name is written. A name an AI tool
+/// doesn't know runs nothing, so names this doesn't know are fine. Read as
+/// events, so aliases are never expanded; one standing for a whole value, or
+/// a merge, isn't understood.
+fn front_matter_is_understood(text: &str) -> bool {
+    let Some(rest) = text
+        .strip_prefix("---\n")
+        .or_else(|| text.strip_prefix("---\r\n"))
+    else {
+        return true;
+    };
+    let end = rest
+        .find("\n---")
+        .map(|at| at + 1)
+        .or_else(|| rest.starts_with("---").then_some(0));
+    let Some(end) = end else {
+        // Not closed: not front matter, so not loaded as one.
+        return true;
+    };
+    let front = &rest[..end];
+    if front.len() > MAX_FRONT_MATTER_BYTES {
+        return false;
+    }
+    match names_in_yaml(front) {
+        Some(understood) => understood,
+        None => names_line_by_line(front),
+    }
+}
+
+/// [`front_matter_is_understood`] for front matter that parses as YAML;
+/// `None` when it doesn't.
+fn names_in_yaml(front: &str) -> Option<bool> {
+    use yaml_rust2::parser::{Event, Parser};
+    let mut parser = Parser::new_from_str(front);
+    // How deep in maps and lists, and whether a name comes next in the top
+    // map.
+    let mut depth = 0usize;
+    let mut name_next = true;
+    let mut started = false;
+    for _ in 0..MAX_FRONT_MATTER_EVENTS {
+        let Ok((event, _)) = parser.next_token() else {
+            return None;
+        };
+        match event {
+            Event::StreamStart | Event::Nothing => {}
+            Event::DocumentStart => {
+                if started {
+                    return Some(false);
+                }
+                started = true;
+            }
+            Event::DocumentEnd => {}
+            Event::StreamEnd => return Some(depth == 0),
+            Event::MappingStart(..) | Event::SequenceStart(..) => {
+                let top_map = depth == 0 && matches!(event, Event::MappingStart(..));
+                if depth == 0 && !top_map {
+                    return Some(false);
+                }
+                if depth == 1 {
+                    // A map or list as a name.
+                    if name_next {
+                        return Some(false);
+                    }
+                    name_next = true;
+                }
+                depth += 1;
+            }
+            Event::MappingEnd | Event::SequenceEnd => depth = depth.saturating_sub(1),
+            Event::Scalar(value, ..) => match depth {
+                0 => {
+                    // A document that's one word, or nothing.
+                    if !value.trim().is_empty() && value != "~" {
+                        return Some(false);
+                    }
+                }
+                1 if name_next => {
+                    let name: String = value
+                        .chars()
+                        .filter(|c| !matches!(c, '-' | '_'))
+                        .collect::<String>()
+                        .to_lowercase();
+                    // `<<` merges another map in, which could hold either.
+                    if matches!(name.as_str(), "hooks" | "mcpservers" | "mcp" | "<<") {
+                        return Some(false);
+                    }
+                    name_next = false;
+                }
+                1 => name_next = true,
+                _ => {}
+            },
+            // What it stands for isn't looked into.
+            Event::Alias(_) => {
+                if depth <= 1 {
+                    return Some(false);
+                }
+            }
+        }
+    }
+    Some(false)
 }
 
 /// OpenCode settings with nothing in them that could run something.

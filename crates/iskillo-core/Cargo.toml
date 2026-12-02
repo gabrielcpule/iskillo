@@ -21,6 +21,7 @@ thiserror = "2.0.21"
 toml = "1.2.3"
 toml_edit = "0.25.20"
 ureq = "3.5.2"
+yaml-rust2 = { version = "0.13.0", default-features = false }
 
 [dev-dependencies]
 iskillo-testkit.workspace = true

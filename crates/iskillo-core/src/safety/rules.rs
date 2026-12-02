@@ -146,6 +146,10 @@ struct BehaviourDef {
     unless: Vec<String>,
     #[serde(default)]
     unless_at: Vec<String>,
+    /// The behaviour a match `unless_at` excuses becomes instead: excused,
+    /// it's still worth a look, never nothing.
+    #[serde(default)]
+    when_excused: Option<String>,
     #[serde(default)]
     only_files: Vec<String>,
     #[serde(default)]
@@ -238,6 +242,9 @@ impl RuleSet {
                 if needs_patterns && patterns.is_empty() {
                     return Err(format!("{name}: {} has no patterns", def.id));
                 }
+                if !def.unless_at.is_empty() && def.when_excused.is_none() {
+                    return Err(format!("{name}: {} excuses matches into nothing", def.id));
+                }
                 if def.looks_in.contains(&Place::NotChecked) && def.reasons.is_empty() {
                     return Err(format!("{name}: {} has no reasons", def.id));
                 }
@@ -254,6 +261,13 @@ impl RuleSet {
         for id in &order {
             if !seen.insert(id) {
                 return Err(format!("{id} is defined twice"));
+            }
+        }
+        for behaviour in &behaviours {
+            if let Some(excused) = &behaviour.def.when_excused
+                && !behaviours.iter().any(|b| &b.def.id == excused)
+            {
+                return Err(format!("{}: unknown behaviour {excused}", behaviour.def.id));
             }
         }
         for combination in &combinations {
@@ -362,8 +376,12 @@ pub(crate) fn scan(
                 found.iter_mut().for_each(|m| m.line = None);
             }
             for found in found {
+                let behaviour = match (&def.when_excused, found.excused) {
+                    (Some(excused), true) => excused.clone(),
+                    _ => def.id.clone(),
+                };
                 raws.push(Raw {
-                    behaviour: def.id.clone(),
+                    behaviour,
                     location: Some(Location {
                         file: file.path.clone(),
                         line: found.line,
@@ -497,6 +515,8 @@ impl RuleSet {
 
 /// A place in a text where a behaviour matched.
 struct Match {
+    /// Only inside what excuses it, such as quotes.
+    excused: bool,
     line: Option<usize>,
     snippet: String,
     host: Option<String>,
@@ -529,16 +549,29 @@ impl Behaviour {
     /// Where the behaviour matches in one line.
     fn find(&self, line: &str) -> Option<Range<usize>> {
         self.find_by(line, &self.patterns.iter().collect::<Vec<_>>())
+            .filter(|(_, excused)| !excused)
+            .map(|(at, _)| at)
     }
 
-    fn find_by(&self, line: &str, patterns: &[&Pattern]) -> Option<Range<usize>> {
+    /// Where the behaviour matches in one line, and whether only matches it
+    /// excuses were found.
+    fn find_by(&self, line: &str, patterns: &[&Pattern]) -> Option<(Range<usize>, bool)> {
+        if self.unless.iter().any(|unless| unless.is_match(line)) {
+            return None;
+        }
         let mut excuses: Option<Vec<Range<usize>>> = None;
-        let at = patterns.iter().find_map(|pattern| {
+        let mut first_excused: Option<Range<usize>> = None;
+        for pattern in patterns {
             if self.unless_at.is_empty() {
-                return pattern.line.find(line).map(|m| m.range());
+                if let Some(at) = pattern.line.find(line) {
+                    return Some((at.range(), false));
+                }
+                continue;
             }
             let mut matches = pattern.line.find_iter(line).map(|m| m.range()).peekable();
-            matches.peek()?;
+            if matches.peek().is_none() {
+                continue;
+            }
             // Worked out once for the line, in order; then both lists are
             // walked together, so a line of nothing else takes no longer.
             let excuses = excuses.get_or_insert_with(|| {
@@ -552,15 +585,18 @@ impl Behaviour {
                 all
             });
             let (mut next, mut furthest) = (0, 0);
-            matches.find(|at| {
+            for at in matches {
                 while next < excuses.len() && excuses[next].start <= at.start {
                     furthest = furthest.max(excuses[next].end);
                     next += 1;
                 }
-                furthest < at.end
-            })
-        })?;
-        (!self.unless.iter().any(|unless| unless.is_match(line))).then_some(at)
+                if furthest < at.end {
+                    return Some((at, false));
+                }
+                first_excused.get_or_insert(at);
+            }
+        }
+        first_excused.map(|at| (at, true))
     }
 
     /// Whether it's about what's written, rather than what's run.
@@ -573,8 +609,9 @@ impl Behaviour {
     /// Where the behaviour matches in a whole text, line by line.
     fn matches_in(&self, reading: &Reading) -> Vec<Match> {
         let mut found: Vec<Match> = Vec::new();
-        let mut take = |line: usize, text: &str, at: Range<usize>| {
+        let mut take = |line: usize, text: &str, (at, excused): (Range<usize>, bool)| {
             found.push(Match {
+                excused,
                 line: Some(line),
                 snippet: excerpt(text, &at),
                 host: host_at(text, &at),
@@ -623,7 +660,7 @@ impl Behaviour {
                     continue;
                 }
                 if let Some(at) = self.find_by(&paragraph.text, &all) {
-                    let line = paragraph.line_at(at.start);
+                    let line = paragraph.line_at(at.0.start);
                     take(line, &paragraph.text, at);
                     seen.push(line);
                     count += 1;
@@ -965,6 +1002,8 @@ fn hook_vars(hook: &HookEntry) -> BTreeMap<&'static str, String> {
         "statusLine" => "to show the status line".to_string(),
         "headersHelper" => "before connecting to an MCP server".to_string(),
         "apiKeyHelper" => "to get an API key".to_string(),
+        "load" => "whenever your AI tool loads it".to_string(),
+        "monitors" => "in the background while your AI tool runs".to_string(),
         other => format!("on {other}"),
     };
     let (subject, sent) = match hook.event.as_str() {
