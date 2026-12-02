@@ -8,6 +8,7 @@
 //! [`stand_in`] implementations.
 
 mod activity;
+mod bulk;
 mod clock;
 mod config_doc;
 mod detail;
@@ -43,6 +44,7 @@ mod watch;
 mod writes;
 
 pub use activity::{ActivityEntry, ActivityFile};
+pub use bulk::{BulkItem, BulkSkip, BulkTurn};
 pub use clock::{Clock, SystemClock};
 pub use config_doc::{Format, KeyEdit};
 pub use detail::{
@@ -81,16 +83,20 @@ pub use watch::{WatchedKind, WatchedPath};
 pub use writes::WriteError;
 
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// The version of iskillo, shared by every front end.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The core's facade. Every operation a front end offers is a method here.
 pub struct Iskillo {
-    environment: Environment,
+    environment: Arc<Environment>,
     /// Held while applying a plan, so two changes never interleave.
     writing: Mutex<()>,
+    /// Files as a change being planned leaves them, read instead of what's
+    /// on disk: empty, except in the view [`Iskillo::planning_over`] makes
+    /// for planning one Item of a bulk change after the ones before it.
+    planned: Vec<FileWrite>,
 }
 
 impl Iskillo {
@@ -101,9 +107,43 @@ impl Iskillo {
             return Err(Error::HomeNotFound(environment.home));
         }
         Ok(Iskillo {
-            environment,
+            environment: Arc::new(environment),
             writing: Mutex::new(()),
+            planned: Vec::new(),
         })
+    }
+
+    /// The core over the same environment, reading the files in `planned` as
+    /// they will be instead of what's on disk: the setup as a change being
+    /// planned leaves it, for planning the next part of it on top. Only for
+    /// planning; never apply a plan with it.
+    pub(crate) fn planning_over(&self, planned: Vec<FileWrite>) -> Iskillo {
+        Iskillo {
+            environment: Arc::clone(&self.environment),
+            writing: Mutex::new(()),
+            planned,
+        }
+    }
+
+    /// Whether the change being planned writes `file` (see
+    /// [`Iskillo::planning_over`]).
+    pub(crate) fn is_planned(&self, file: &Path) -> bool {
+        self.planned
+            .iter()
+            .any(|write| folders::same_place(&write.file.path, file))
+    }
+
+    /// A settings file's text, as a change being planned leaves it (see
+    /// [`Iskillo::planning_over`]); `None` when it isn't there.
+    pub(crate) fn read_planned(&self, file: &Path) -> Result<Option<String>, WriteError> {
+        match self
+            .planned
+            .iter()
+            .find(|write| folders::same_place(&write.file.path, file))
+        {
+            Some(write) => Ok(write.after.clone()),
+            None => writes::read_optional(file),
+        }
     }
 
     /// The home folder everything is read from and written to.
@@ -127,7 +167,7 @@ impl Iskillo {
     }
 
     /// Where the inventory reads from, with the files in `planned` as they
-    /// will be.
+    /// will be. Pass every file planned so far (see [`Iskillo::with_planned`]).
     pub(crate) fn inventory_paths<'a>(&'a self, planned: &'a [FileWrite]) -> inventory::Paths<'a> {
         inventory::Paths {
             home: &self.environment.home,
@@ -143,7 +183,7 @@ impl Iskillo {
     /// Orchestra, plain folders and Plugins, with every path each Harness
     /// sees a Skill through. Reads only; changes nothing, not even the lock.
     pub fn inventory(&self, scope: Scope) -> Inventory {
-        let mut inventory = inventory::build(&self.inventory_paths(&[]), scope);
+        let mut inventory = inventory::build(&self.inventory_paths(&self.planned), scope);
         inventory.mcp_servers = mcp::build(
             &mcp::Paths {
                 home: &self.environment.home,
@@ -154,6 +194,12 @@ impl Iskillo {
             &mut inventory.problems,
         );
         inventory
+    }
+
+    /// `files` on top of the files planned so far (see
+    /// [`Iskillo::planning_over`]): where both write one file, `files` wins.
+    pub(crate) fn with_planned(&self, files: &[FileWrite]) -> Vec<FileWrite> {
+        files.iter().chain(&self.planned).cloned().collect()
     }
 
     /// Every file and Skills folder the inventory reads, for every Harness,

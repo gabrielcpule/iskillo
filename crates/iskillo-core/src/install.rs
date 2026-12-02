@@ -728,9 +728,11 @@ impl Iskillo {
     }
 
     /// Every Skill's state in every Harness that sees it in `scope`, with the
-    /// files in `planned` as they will be.
+    /// files in `planned` as they will be (on top of any planned before them,
+    /// see [`Iskillo::planning_over`]).
     fn skill_states(&self, scope: Scope, planned: &[FileWrite]) -> Vec<SkillState> {
-        let paths = self.inventory_paths(planned);
+        let planned = self.with_planned(planned);
+        let paths = self.inventory_paths(&planned);
         let inventory = inventory::build(&paths, scope);
         let listed = inventory.all_skills().flat_map(|item| {
             item.harnesses.iter().map(|entry| SkillState {

@@ -76,7 +76,7 @@ impl Plan {
     /// steps, and the same keys of the same files going from the same values
     /// to the same values. The rest of each file's text may differ, so an
     /// outside edit elsewhere in a file doesn't count.
-    pub(crate) fn same_change_as(&self, other: &Plan) -> bool {
+    pub fn same_change_as(&self, other: &Plan) -> bool {
         let same_edit = |a: &KeyEdit, b: &KeyEdit| {
             a.path == b.path
                 && a.before == b.before

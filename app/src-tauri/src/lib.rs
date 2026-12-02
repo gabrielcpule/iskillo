@@ -2,13 +2,15 @@
 //! thin wrapper over `iskillo-core`'s facade, with no domain logic here.
 //! [`checks`] keeps the Safety Checks the app has run; [`explain`] runs
 //! Explain this on them; [`install`] installs from them; [`updates`] runs the launch-time update check;
-//! [`watch`] notices outside edits and tells the UI.
+//! [`watch`] notices outside edits and tells the UI; [`bulk`] turns many Skills
+//! on or off as one change.
 
 use std::sync::Mutex;
 use tauri::{Emitter, Manager};
 
 #[cfg(test)]
 mod broken_settings;
+pub mod bulk;
 pub mod checks;
 pub mod commands;
 pub mod explain;
@@ -66,6 +68,8 @@ pub fn run() {
             commands::explain_harness,
             commands::explain_check,
             commands::set_skill_state,
+            bulk::plan_skills_state,
+            bulk::set_skills_state,
             mcp::set_mcp_state,
             commands::list_activity,
             commands::undo_activity,

@@ -22,7 +22,7 @@ test("My setup has an OpenCode column with each skill's state", async ({ page })
   await fakeCore(page, { inventory: withOpenCode() });
   await page.goto("/#/setup");
 
-  await expect(page.getByRole("columnheader")).toHaveText(["Name", "Claude Code", "OpenCode", "Notes"]);
+  await expect(page.getByRole("columnheader")).toHaveText(["Select", "Name", "Claude Code", "OpenCode", "Notes"]);
   await expect(opencodeSwitch(page, "csv-wrangler")).toHaveAttribute("aria-checked", "true");
   await expect(opencodeSwitch(page, "legacy-deploy")).toHaveAttribute("aria-checked", "false");
   // Off in Claude Code, still on in OpenCode: each has its own switch.

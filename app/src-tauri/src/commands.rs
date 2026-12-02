@@ -272,6 +272,12 @@ pub enum TurnFailure {
     },
     /// The organization's settings decide whether `skill` is on.
     SetByOrganization { harness: Harness, skill: String },
+    /// A bulk change: the setup changed since the change was shown (another
+    /// tool, a person, or an earlier change), so it would now do something
+    /// else. The UI shows the current setup to look again.
+    ChangedSinceShown,
+    /// A bulk change with nothing left to change.
+    NothingToChange,
     /// Anything else, in the core's words.
     Other { message: String },
 }
@@ -292,7 +298,7 @@ impl TurnFailure {
     }
 
     /// The failure for a change that couldn't be planned.
-    fn not_planned(error: TurnError) -> TurnFailure {
+    pub(crate) fn not_planned(error: TurnError) -> TurnFailure {
         match error {
             TurnError::SharedThroughGit { file } => TurnFailure::SharedThroughGit { file },
             TurnError::SameNameAsOthers {

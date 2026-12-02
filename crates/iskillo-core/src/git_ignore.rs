@@ -41,7 +41,6 @@
 use crate::config_doc::{ConfigDoc, Format, KeyEdit};
 use crate::detect::shown_from_home;
 use crate::plan::{FileWrite, Plan, Sharing};
-use crate::writes::read_optional;
 use crate::{Iskillo, ShownPath, WriteError};
 use gix_ignore::glob::pattern::Case;
 use gix_ignore::search::Ignore;
@@ -87,7 +86,18 @@ impl Iskillo {
             GitStatus::NotIgnored { exclude, line } => {
                 let file = shown(exclude);
                 let unreadable = |reason: String| (file.clone(), reason);
-                let before = read_optional(&file.path).map_err(|e| unreadable(e.to_string()))?;
+                let before = self
+                    .read_planned(&file.path)
+                    .map_err(|e| unreadable(e.to_string()))?;
+                // Another part of the change being planned (an earlier Skill of
+                // a bulk change) already adds the line.
+                if self.is_planned(&file.path)
+                    && before
+                        .as_deref()
+                        .is_some_and(|text| text.lines().any(|l| l.trim_end_matches('\r') == line))
+                {
+                    return Ok(KeepOut::Nothing);
+                }
                 let doc = ConfigDoc::parse(Format::Lines, before.as_deref()).map_err(unreadable)?;
                 let edit = doc.add_line(&line).map_err(unreadable)?;
                 Ok(KeepOut::Exclude {
