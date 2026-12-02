@@ -110,11 +110,13 @@ pub async fn plan_skills_state(
     state: State<'_, AppState>,
 ) -> Result<BulkPreview, TurnFailure> {
     let iskillo = core(&state)?;
-    tauri::async_runtime::spawn_blocking(move || preview_in(&iskillo, &turns, on, project.as_deref()))
-        .await
-        .map_err(|e| TurnFailure::Other {
-            message: e.to_string(),
-        })
+    tauri::async_runtime::spawn_blocking(move || {
+        preview_in(&iskillo, &turns, on, project.as_deref())
+    })
+    .await
+    .map_err(|e| TurnFailure::Other {
+        message: e.to_string(),
+    })
 }
 
 pub(crate) fn preview_in(
@@ -258,8 +260,13 @@ mod tests {
     fn the_change_shown_is_made_with_one_activity_entry() {
         let home = home();
         let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
-        let asked = turns(&["folder/csv-wrangler", "folder/chart-maker"], Harness::ClaudeCode);
-        let shown = preview_in(&iskillo, &asked, true, None).plan;
+        let asked = turns(
+            &["folder/csv-wrangler", "folder/chart-maker"],
+            Harness::ClaudeCode,
+        );
+        // As the UI sends it back: through JSON.
+        let sent = serde_json::to_value(preview_in(&iskillo, &asked, true, None).plan).unwrap();
+        let shown: Plan = serde_json::from_value(sent).expect("reads back");
 
         let entry = set_in(&iskillo, &asked, true, None, &shown).expect("made");
 
@@ -275,7 +282,10 @@ mod tests {
     fn a_change_that_differs_from_the_one_shown_is_refused_and_nothing_is_written() {
         let home = home();
         let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
-        let asked = turns(&["folder/csv-wrangler", "folder/chart-maker"], Harness::ClaudeCode);
+        let asked = turns(
+            &["folder/csv-wrangler", "folder/chart-maker"],
+            Harness::ClaudeCode,
+        );
         let shown = preview_in(&iskillo, &asked, false, None).plan;
         // Another tool turns chart-maker on: turning both off is now two
         // changes, not the one shown.
@@ -293,7 +303,13 @@ mod tests {
             "{}\n"
         );
         assert!(iskillo.activity().unwrap().is_empty());
-        let nothing = set_in(&iskillo, &turns(&["folder/gone"], Harness::ClaudeCode), false, None, &shown);
+        let nothing = set_in(
+            &iskillo,
+            &turns(&["folder/gone"], Harness::ClaudeCode),
+            false,
+            None,
+            &shown,
+        );
         assert_eq!(nothing, Err(TurnFailure::NothingToChange));
     }
 }

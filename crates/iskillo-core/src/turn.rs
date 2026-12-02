@@ -800,7 +800,9 @@ impl Iskillo {
                 None => {
                     let edited = match harness {
                         Harness::ClaudeCode => self.claude_code_file()?,
-                        Harness::Codex => self.open_edited(self.codex_file(), Format::Toml, None)?,
+                        Harness::Codex => {
+                            self.open_edited(self.codex_file(), Format::Toml, None)?
+                        }
                         Harness::OpenCode => {
                             let (edited, rules) = self.opencode_file()?;
                             opencode_rules = rules;

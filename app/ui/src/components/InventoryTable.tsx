@@ -182,7 +182,7 @@ function Checkbox({ label, checked, mixed = false, onChange }: { label: string; 
   return <input ref={ref} type="checkbox" className="select-box" aria-label={label} checked={checked} onChange={(event) => onChange(event.target.checked)} />;
 }
 
-/** "x of y on", with a read-only group switch: on, off or mixed. */
+/** "x of y on", with a read-only group switch (on, off or mixed), where nothing in the group can be switched here. */
 function GroupState({ count, unseen }: { count: GroupCount | undefined; unseen?: string }) {
   if (!count || (count.of === 0 && count.managedElsewhere > 0)) {
     return <span className="muted setup-managed">{copy.setup.managedElsewhere}</span>;

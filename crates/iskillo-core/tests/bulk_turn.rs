@@ -58,11 +58,7 @@ fn many_skills_off_everywhere_in_claude_code_are_one_write_one_entry_and_one_und
     let iskillo = open(&home);
     let skills = ["csv-wrangler", "flaky-test-hunter", "release-notes"];
 
-    let bulk = iskillo.plan_bulk_turn(
-        &turns(&skills, Harness::ClaudeCode),
-        Scope::Global,
-        false,
-    );
+    let bulk = iskillo.plan_bulk_turn(&turns(&skills, Harness::ClaudeCode), Scope::Global, false);
 
     assert_eq!(bulk.changes.len(), 3, "{bulk:?}");
     assert!(bulk.skipped.is_empty(), "{:?}", bulk.skipped);
@@ -101,8 +97,9 @@ fn a_skill_already_that_way_is_not_counted_and_one_that_cant_be_switched_is_list
         .inventory(Scope::Global)
         .all_skills()
         .find(|item| {
-            item.entry(Harness::ClaudeCode)
-                .is_some_and(|e| e.placement == iskillo_core::inventory::Placement::ManagedElsewhere)
+            item.entry(Harness::ClaudeCode).is_some_and(|e| {
+                e.placement == iskillo_core::inventory::Placement::ManagedElsewhere
+            })
         })
         .map(|item| item.id.clone())
         .expect("a plugin skill in the machine fixture");
@@ -133,7 +130,10 @@ fn a_skill_already_that_way_is_not_counted_and_one_that_cant_be_switched_is_list
         .map(|s| (s.item.as_str(), &s.reason))
         .collect();
     assert_eq!(reasons.len(), 3, "{reasons:?}");
-    assert!(matches!(reasons[0], ("no-such-skill", TurnError::NotFound(_))));
+    assert!(matches!(
+        reasons[0],
+        ("no-such-skill", TurnError::NotFound(_))
+    ));
     assert!(matches!(
         reasons[1],
         (id, TurnError::ManagedElsewhere { .. }) if id == plugin_skill
@@ -158,7 +158,10 @@ fn skills_in_every_ai_tool_at_once_are_one_entry_whose_undo_puts_every_file_back
     let iskillo = open(&home);
     let mut asked = turns(&["release-notes", "sql-formatter"], Harness::ClaudeCode);
     asked.extend(turns(&["release-notes", "sql-formatter"], Harness::Codex));
-    asked.extend(turns(&["release-notes", "sql-formatter"], Harness::OpenCode));
+    asked.extend(turns(
+        &["release-notes", "sql-formatter"],
+        Harness::OpenCode,
+    ));
 
     let bulk = iskillo.plan_bulk_turn(&asked, Scope::Global, false);
 
@@ -186,7 +189,10 @@ fn skills_in_every_ai_tool_at_once_are_one_entry_whose_undo_puts_every_file_back
 
     iskillo.undo(entry.id).expect("undoes");
 
-    assert_eq!([CLAUDE, CODEX, OPENCODE].map(|rel| read(&home, rel)), before);
+    assert_eq!(
+        [CLAUDE, CODEX, OPENCODE].map(|rel| read(&home, rel)),
+        before
+    );
 }
 
 #[test]
@@ -234,7 +240,11 @@ fn in_a_project_claude_code_skills_save_just_for_me_with_one_line_keeping_the_fi
             .iter()
             .all(|s| s.sharing == Some(Sharing::JustMe))
     );
-    assert_eq!(bulk.plan.files.len(), 2, "the local file and git's exclude list");
+    assert_eq!(
+        bulk.plan.files.len(),
+        2,
+        "the local file and git's exclude list"
+    );
     assert_eq!(
         bulk.plan.summary,
         "Turn off 2 skills in Claude Code in acme-web."
@@ -242,7 +252,10 @@ fn in_a_project_claude_code_skills_save_just_for_me_with_one_line_keeping_the_fi
     let entry = iskillo.apply(&bulk.plan).expect("applies");
     let after = read(&home, ACME_EXCLUDE);
     assert_eq!(
-        after.lines().filter(|l| l.contains("settings.local.json")).count(),
+        after
+            .lines()
+            .filter(|l| l.contains("settings.local.json"))
+            .count(),
         1,
         "one line, not one per skill: {after}"
     );
@@ -270,7 +283,10 @@ fn in_a_project_codex_skills_it_can_only_switch_everywhere_are_listed_as_skipped
     let iskillo = open(&home);
 
     let bulk = iskillo.plan_bulk_turn(
-        &turns(&["release-notes", names::ACME_WEB_AGENTS_SKILL], Harness::Codex),
+        &turns(
+            &["release-notes", names::ACME_WEB_AGENTS_SKILL],
+            Harness::Codex,
+        ),
         acme(&home),
         false,
     );
@@ -309,7 +325,10 @@ fn in_a_project_opencode_saves_shared_via_git_and_says_which_file() {
     );
     let entry = iskillo.apply(&bulk.plan).expect("applies");
     for skill in ["release-notes", "sql-formatter"] {
-        assert_eq!(state(&iskillo, scope.clone(), skill, Harness::OpenCode), State::Off);
+        assert_eq!(
+            state(&iskillo, scope.clone(), skill, Harness::OpenCode),
+            State::Off
+        );
     }
     iskillo.undo(entry.id).expect("undoes");
     assert_eq!(read(&home, NOTES_OPENCODE), before);
@@ -366,7 +385,10 @@ fn a_file_changed_after_planning_refuses_the_whole_change() {
 
     let refused = iskillo.apply(&bulk.plan);
 
-    assert!(matches!(refused, Err(WriteError::ChangedSincePlanned { .. })));
+    assert!(matches!(
+        refused,
+        Err(WriteError::ChangedSincePlanned { .. })
+    ));
     assert_eq!(read(&home, CLAUDE), edited, "nothing written");
     assert!(iskillo.activity().expect("reads").is_empty());
 }
@@ -460,7 +482,12 @@ fn a_skill_whose_switch_would_also_switch_one_not_asked_for_is_listed_and_the_re
     ));
     iskillo.apply(&bulk.plan).expect("applies");
     assert_eq!(
-        state(&iskillo, Scope::Global, "dup-everywhere", Harness::ClaudeCode),
+        state(
+            &iskillo,
+            Scope::Global,
+            "dup-everywhere",
+            Harness::ClaudeCode
+        ),
         State::On
     );
 }
