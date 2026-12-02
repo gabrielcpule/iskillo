@@ -116,8 +116,10 @@ pub(crate) fn json_value<T: DeserializeOwned>(value: Value) -> Result<T, ParseFa
 /// An OpenCode JSONC file (JSON with comments and trailing commas), as `T`,
 /// read as OpenCode reads it (see [`as_opencode_reads`]).
 pub(crate) fn jsonc<T: DeserializeOwned>(text: &str) -> Result<T, ParseFailure> {
-    let (text, _) = as_opencode_reads(text)?;
-    jsonc_parser::parse_to_serde_value::<T>(&text, &jsonc_options()).map_err(|e| jsonc_failure(&e))
+    let (text, restore) = as_opencode_reads(text)?;
+    let value = jsonc_parser::parse_to_serde_value::<Value>(&text, &jsonc_options())
+        .map_err(|e| jsonc_failure(&e))?;
+    json_value(restore.readable(value))
 }
 
 /// A JSON file as an editable tree, comments and layout kept.
@@ -142,7 +144,51 @@ pub(crate) struct Restore {
     swaps: Vec<(String, String)>,
 }
 
+/// Why iskillo won't change or remove a value it read through a stand-in.
+pub(crate) const ENV_VALUE: &str = "the setting iskillo would change takes its value from {env:…}, which only OpenCode fills in, so iskillo leaves it alone; change it in the file yourself";
+
 impl Restore {
+    /// What each stand-in reads as in a parsed value, and what to show for
+    /// it: an `{env:…}` as its own text, a lone surrogate as U+FFFD.
+    fn read_as(&self) -> Vec<(String, String)> {
+        self.swaps
+            .iter()
+            .map(|(stand_in, original)| match stand_in.strip_prefix('"') {
+                Some(inside) => (inside.trim_end_matches('"').to_owned(), original.clone()),
+                None => {
+                    let unit = u32::from_str_radix(&stand_in[2..], 16).unwrap_or(0xfffd);
+                    let read = char::from_u32(unit).unwrap_or('\u{fffd}').to_string();
+                    (read, '\u{fffd}'.to_string())
+                }
+            })
+            .collect()
+    }
+
+    /// Whether `value` holds anything read through a stand-in, which no edit
+    /// may change, remove or copy.
+    pub(crate) fn holds_stand_in(&self, value: &Value) -> bool {
+        let read_as = self.read_as();
+        let mut found = false;
+        walk_strings(value, &mut |s| {
+            found |= read_as.iter().any(|(read, _)| s.contains(read.as_str()));
+        });
+        found
+    }
+
+    /// `value` with every stand-in shown as what it stands for.
+    pub(crate) fn readable(&self, value: Value) -> Value {
+        let read_as = self.read_as();
+        if read_as.is_empty() {
+            return value;
+        }
+        let swap = |s: String| {
+            read_as
+                .iter()
+                .fold(s, |s, (read, shown)| s.replace(read.as_str(), shown))
+        };
+        map_strings(value, &swap)
+    }
+
     pub(crate) fn apply(&self, text: String) -> String {
         let mut text = self.swaps.iter().fold(text, |text, (stand_in, original)| {
             text.replacen(stand_in, original, 1)
@@ -158,16 +204,65 @@ const BOM: char = '\u{feff}';
 /// Marks a stand-in; a file that already holds it gets none.
 const MARK: char = '\u{e000}';
 
+/// Whether `after` holds more of iskillo's stand-ins (or the private-use
+/// characters and escapes they're made of) than `before`: a write that
+/// would leave one in a file. A last check; edits never copy one.
+pub(crate) fn adds_stand_in(before: Option<&str>, after: &str) -> bool {
+    let count = |text: &str| {
+        let chars = text
+            .chars()
+            .filter(|&c| ('\u{e000}'..='\u{f8ff}').contains(&c))
+            .count();
+        let lower = text.to_lowercase();
+        let escapes = lower
+            .match_indices("\\u")
+            .filter(|(at, _)| {
+                u32::from_str_radix(lower.get(at + 2..at + 6).unwrap_or(""), 16)
+                    .is_ok_and(|u| (0xe000..=0xf8ff).contains(&u))
+            })
+            .count();
+        chars + escapes
+    };
+    count(after) > before.map_or(0, count)
+}
+
+fn walk_strings(value: &Value, f: &mut impl FnMut(&str)) {
+    match value {
+        Value::String(s) => f(s),
+        Value::Array(items) => items.iter().for_each(|v| walk_strings(v, f)),
+        Value::Object(map) => map.iter().for_each(|(k, v)| {
+            f(k);
+            walk_strings(v, f);
+        }),
+        _ => {}
+    }
+}
+
+fn map_strings(value: Value, f: &impl Fn(String) -> String) -> Value {
+    match value {
+        Value::String(s) => Value::String(f(s)),
+        Value::Array(items) => Value::Array(items.into_iter().map(|v| map_strings(v, f)).collect()),
+        Value::Object(map) => Value::Object(
+            map.into_iter()
+                .map(|(k, v)| (f(k), map_strings(v, f)))
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
 /// `text` as OpenCode's parser sees it, for jsonc-parser, where their rules
 /// differ. Every swap keeps each character's line and column, so a failure
 /// still points at the right place. From OpenCode 2.4.1's binary (not run):
 ///
 /// - Files are decoded with `new TextDecoder()`, which drops a leading BOM.
 /// - `{env:NAME}` and `{file:path}` are put in before parsing
-///   (`ConfigVariable.substitute`). Their values aren't known here and are
+///   (`ConfigVariable.substitute`). An `{env:…}` value isn't known here and is
 ///   never looked up: one outside a string reads as a string of the same
-///   length (put back by [`Restore`]); inside a string or a comment it's
-///   text already.
+///   length (put back by [`Restore`], shown as its own text, and never
+///   changed, removed or copied by an edit). A file's contents go in escaped
+///   and unquoted, so a `{file:…}` outside a string is invalid to OpenCode
+///   too and isn't swapped. Inside a string or a comment both are text.
 /// - Its scanner takes only space and tab as whitespace and CR and LF as
 ///   line breaks, and refuses any character 0-31 inside a string.
 /// - It takes any `\uXXXX` escape. A lone surrogate, which a Rust string
@@ -299,11 +394,14 @@ enum State {
     BlockComment,
 }
 
-/// The length of the `{env:…}` or `{file:…}` at the start of `chars`, as
-/// OpenCode finds them (`/\{env:([^}]+)\}/`), when it's on one line.
+/// The length of the `{env:…}` at the start of `chars`, as OpenCode finds
+/// one (`/\{env:([^}]+)\}/`), when it's on one line.
 fn token_at(chars: &[char]) -> Option<usize> {
-    let starts = |prefix: &str| chars.iter().copied().take(prefix.len()).eq(prefix.chars());
-    let prefix = ["{env:", "{file:"].into_iter().find(|p| starts(p))?.len();
+    const PREFIX: &str = "{env:";
+    if !chars.iter().copied().take(PREFIX.len()).eq(PREFIX.chars()) {
+        return None;
+    }
+    let prefix = PREFIX.len();
     let end = chars.iter().skip(prefix).position(|&c| c == '}')? + prefix;
     let name = &chars[prefix..end];
     let one_line = !name.is_empty() && !name.iter().any(|&c| c == '\n' || c == '\r');
@@ -433,7 +531,7 @@ mod tests {
             "\u{feff}{ \"a\": 1 }",
             // Put in by OpenCode before it parses: never resolved here.
             "{ \"port\": {env:PORT} }",
-            "{ \"key\": \"{env:API_KEY}\", \"prompt\": {file:./prompt.txt} }",
+            "{ \"key\": \"{env:API_KEY}\", \"prompt\": \"{file:./prompt.txt}\" }",
             "{ {env:NAME}: 1 }",
             // OpenCode rejects a file with no value, which comes to the same
             // as an empty object (nothing in it applies); iskillo reads it
@@ -466,6 +564,8 @@ mod tests {
             "{ \"a\": \"nul\u{0}\" }",
             "{ \"a\": 1 /* open",
             "{ \"a\": {env:PORT }",
+            // OpenCode puts a file's contents in escaped but unquoted.
+            "{ \"prompt\": {file:./prompt.txt} }",
         ];
         for text in rejected {
             assert!(jsonc::<Value>(text).is_err(), "accepted {text:?}");

@@ -641,6 +641,14 @@ fn the_guard_sees_through_every_way_around_it_found_so_far() {
         "fn f(t: &str) { let _ = (\"a//b\", serde_json::from_str::<u8>(t)); }\n",
         // A block comment's end before the call, on one line.
         "fn f(t: &str) { /* note */ let _ = serde_json::from_str::<u8>(t); }\n",
+        // From the second review: a document type's own parse, a parser
+        // function imported by name, a parser crate as `self as`, and a bare
+        // `.parse()` with a number type elsewhere on its line.
+        "fn f(t: &str) { let _ = toml_edit::Document::parse(t.to_owned()); }\n",
+        "fn f(t: &str) { let _ = DocumentMut::parse(t); }\n",
+        "use jsonc_parser::{parse_to_serde_value};\nfn f(t: &str) { let _ = parse_to_serde_value::<u8>(t, &Default::default()); }\n",
+        "use jsonc_parser::{self as jp};\n",
+        "fn f(t: &str) -> (u8, Option<toml::Table>) { (1u8, t.parse().ok()) }\n",
         // Shipped code after a test module with a body.
         "#[cfg(test)]\nmod tests {\n    fn x() { let _ = \"}\"; }\n}\nfn f(t: &str) { let _ = toml::from_str::<u8>(t); }\n",
     ];
@@ -676,20 +684,26 @@ fn parser_calls(text: &str) -> Vec<String> {
         r"\btoml_edit::(de|TomlError)\b|\bTomlError\b",
         // jsonc-parser (OpenCode's JSONC, and every JSON file edited in place).
         r"\bjsonc_parser::(parse_to_serde_value|parse_to_value|parse_to_ast|errors|ParseOptions)\b",
+        r"\buse jsonc_parser::[^;]*\b(parse_to_serde_value|parse_to_value|parse_to_ast|errors|ParseOptions)\b",
+        r"\bparse_to_(serde_value|value|ast)\b",
         r"\bCstRootNode::parse\b",
+        r"\b(Document|ImDocument|DocumentMut)\s*::\s*parse\b",
         // The same reached another way: `FromStr` or serde called by name, a
         // parser crate renamed or imported whole.
         r"\b(from_str|from_slice|from_reader|from_value)\s*(::\s*<[^(]*>)?\s*\(",
         r"\bdeserialize\s*\(",
         r"\b(serde_json|toml|toml_edit|jsonc_parser)\s+as\b",
+        r"\buse\s+(serde_json|toml|toml_edit|jsonc_parser)\s*::\s*\{[^}]*\bself\s+as\b",
         r"\buse\s+(serde_json|toml|toml_edit|jsonc_parser)\s*::\s*(\*|\{[^}]*\*)",
         // `str::parse` into anything but a number.
         r"\.parse::<\s*[^>]*[A-Z][^>]*>",
     ];
     let forbidden: Vec<Regex> = forbidden.iter().map(|r| Regex::new(r).unwrap()).collect();
-    // A bare `.parse()` must say on its line that it reads a number.
+    // A bare `.parse()` must be bound to a number: `let n: u64 = ….parse()`.
     let bare_parse = Regex::new(r"\.parse\(\)").unwrap();
-    let number = Regex::new(r"\b(i|u)(8|16|32|64|128|size)\b|\bf(32|64)\b").unwrap();
+    let number =
+        Regex::new(r"^\s*let\s+(mut\s+)?\w+\s*:\s*((i|u)(8|16|32|64|128|size)|f(32|64))\s*=")
+            .unwrap();
     let originals: Vec<&str> = text.lines().collect();
     let mut found = Vec::new();
     for (n, code) in shipped_code(text) {

@@ -166,9 +166,24 @@ impl ConfigDoc {
         if let Some(toml) = &self.toml {
             return toml.get(path);
         }
+        self.get_as_parsed(path)
+            .map(|value| self.restore.readable(value))
+    }
+
+    /// The value at `path` as the tree holds it, stand-ins and all.
+    fn get_as_parsed(&self, path: &[String]) -> Option<Value> {
         let (key, parents) = path.split_last()?;
         let object = self.object_at(parents)?;
         object.get(key)?.value()?.to_serde_value()
+    }
+
+    /// Refuses an edit that would change, remove or copy a value read
+    /// through a stand-in (an `{env:…}` OpenCode fills in).
+    fn untouched(&self, value: Option<&Value>) -> Result<(), String> {
+        match value {
+            Some(value) if self.restore.holds_stand_in(value) => Err(parse::ENV_VALUE.to_owned()),
+            _ => Ok(()),
+        }
     }
 
     /// Sets the key at `path` to `value`, or removes it when `value` is
@@ -185,6 +200,8 @@ impl ConfigDoc {
         if self.lines.is_some() {
             return Err("a file of lines has no keys".to_owned());
         }
+        self.untouched(self.get_as_parsed(path).as_ref())?;
+        self.untouched(value.as_ref())?;
         let before = self.get(path);
         if before == value {
             return Ok(None);
@@ -227,6 +244,7 @@ impl ConfigDoc {
                     .elements()
                     .iter()
                     .filter_map(|element| element.to_serde_value())
+                    .map(|value| self.restore.readable(value))
                     .collect()
             })
             .unwrap_or_default()
@@ -235,6 +253,7 @@ impl ConfigDoc {
     /// Appends `value` to the array at `path`, creating the array (and its
     /// parent objects) when missing.
     pub(crate) fn push_element(&self, path: &[String], value: Value) -> Result<KeyEdit, String> {
+        self.untouched(Some(&value))?;
         let (key, parents) = path.split_last().ok_or("an empty key path")?;
         let (object, mut created) = self.object_at_or_create(parents)?;
         if object.get(key).is_none() {
@@ -264,6 +283,7 @@ impl ConfigDoc {
             .nth(index)
             .ok_or("the element isn't there")?;
         let before = element.to_serde_value();
+        self.untouched(before.as_ref())?;
         element.remove();
         Ok(KeyEdit {
             path: path.to_vec(),
@@ -343,6 +363,8 @@ impl ConfigDoc {
         if let Some(text) = &self.lines {
             return self.reverse_line(text, edit);
         }
+        self.untouched(edit.before.as_ref())?;
+        self.untouched(edit.after.as_ref())?;
         if let Some(at) = edit.element {
             return self.reverse_element(edit, at);
         }

@@ -347,7 +347,7 @@ fn undoing_an_older_change_keeps_the_later_ones() {
 /// back exactly, and the file stays one OpenCode reads.
 #[test]
 fn a_switch_keeps_what_only_opencode_reads_and_undo_puts_it_back() {
-    let original = "\u{feff}{\n  // {env:IN_A_COMMENT}\n  \"port\": {env:PORT},\n  \"prompt\": {file:./prompt.txt},\n  \"key\": \"{env:API_KEY}\",\n  \"odd\": \"\\ud800\",\n}\n";
+    let original = "\u{feff}{\n  // {env:IN_A_COMMENT}\n  \"port\": {env:PORT},\n  \"prompt\": \"{file:./prompt.txt}\",\n  \"key\": \"{env:API_KEY}\",\n  \"odd\": \"\\ud800\",\n}\n";
     let home = home_with(&["chart-maker"], JSONC, original);
     let iskillo = open(&home);
     assert!(
@@ -364,7 +364,7 @@ fn a_switch_keeps_what_only_opencode_reads_and_undo_puts_it_back() {
         "\u{feff}{\n",
         "// {env:IN_A_COMMENT}",
         "\"port\": {env:PORT},",
-        "\"prompt\": {file:./prompt.txt},",
+        "\"prompt\": \"{file:./prompt.txt}\",",
         "\"key\": \"{env:API_KEY}\",",
         "\"odd\": \"\\ud800\",",
     ] {
@@ -379,4 +379,98 @@ fn a_switch_keeps_what_only_opencode_reads_and_undo_puts_it_back() {
 
     iskillo.undo(id).expect("undoes");
     assert_eq!(read(&home, JSONC), original);
+}
+
+/// An `{env:…}` value outside a string is OpenCode's to fill in: iskillo
+/// never changes, removes or copies it, and nothing it shows or writes
+/// carries what it reads in its place.
+#[test]
+fn a_setting_whose_value_comes_from_env_is_never_changed() {
+    let original = "{\n  \"mcp\": {\n    \"servers\": {\n      \"docs\": { \"type\": \"remote\", \"url\": {env:DOCS_URL}, \"disabled\": {env:DOCS_OFF} },\n    },\n  },\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"chart-maker\", \"effect\": {env:EFFECT} },\n  ],\n}\n";
+    let home = home_with(&["chart-maker"], JSONC, original);
+    let iskillo = open(&home);
+    let shown = serde_json::to_string(&iskillo.inventory(Scope::Global)).unwrap();
+    assert!(!shown.contains('\u{e000}'), "{shown}");
+
+    let mut refused = 0;
+    for on in [true, false] {
+        let attempts = [
+            iskillo
+                .plan_mcp_turn("docs", Harness::OpenCode, Scope::Global, on)
+                .map_err(|e| e.to_string()),
+            iskillo
+                .plan_turn("chart-maker", Harness::OpenCode, Scope::Global, on)
+                .map_err(|e| e.to_string()),
+        ];
+        for attempt in attempts {
+            match attempt {
+                Ok(plan) => {
+                    iskillo.apply(&plan).expect("applies");
+                }
+                Err(e) => {
+                    assert!(!e.contains('\u{e000}'), "{e}");
+                    if e.contains("{env:") {
+                        refused += 1;
+                    }
+                }
+            }
+            let text = read(&home, JSONC);
+            assert!(!text.contains('\u{e000}'), "{text}");
+            for kept in [
+                "\"url\": {env:DOCS_URL}",
+                "\"disabled\": {env:DOCS_OFF}",
+                "\"effect\": {env:EFFECT}",
+            ] {
+                assert!(text.contains(kept), "lost {kept:?}:\n{text}");
+            }
+        }
+    }
+    // Turning docs off would change `disabled`: refused, saying why. The
+    // Skill's switches add their own rule and leave the `{env:EFFECT}` one.
+    assert_eq!(refused, 1);
+}
+
+/// Undo of an earlier change after a later one takes the reverse path (only
+/// its own keys go back), past an `{env:…}` value it must keep.
+#[test]
+fn undo_after_a_later_change_keeps_an_env_value() {
+    let original = "{\n  \"port\": {env:PORT},\n}\n";
+    let home = home_with(&["chart-maker", "csv-wrangler"], JSONC, original);
+    let iskillo = open(&home);
+    let first = turn(&iskillo, "chart-maker", false);
+    turn(&iskillo, "csv-wrangler", false);
+
+    iskillo.undo(first).expect("undoes the earlier change");
+
+    let text = read(&home, JSONC);
+    assert!(text.contains("\"port\": {env:PORT},"), "{text}");
+    assert!(!text.contains('\u{e000}'), "{text}");
+    assert_eq!(opencode_state(&iskillo, "chart-maker"), State::On);
+    assert_eq!(opencode_state(&iskillo, "csv-wrangler"), State::Off);
+}
+
+/// The last line of defence: a JSONC write that would put iskillo's own
+/// stand-in for an `{env:…}` value into the file is refused.
+#[test]
+fn a_write_holding_iskillos_stand_in_is_refused() {
+    let home = home_with(&[], JSONC, "{}\n");
+    let iskillo = open(&home);
+    let plan = iskillo_core::Plan {
+        summary: "a write".to_owned(),
+        files: vec![iskillo_core::FileWrite {
+            file: iskillo_core::ShownPath {
+                path: home.join(JSONC),
+                shown: format!("~/{JSONC}"),
+            },
+            format: Format::Jsonc,
+            before: Some("{}\n".to_owned()),
+            after: Some("{ \"port\": \"\u{e000}0______\" }\n".to_owned()),
+            edits: Vec::new(),
+        }],
+        ..iskillo_core::Plan::default()
+    };
+
+    iskillo.apply(&plan).expect_err("refused");
+
+    assert_eq!(read(&home, JSONC), "{}\n");
 }
