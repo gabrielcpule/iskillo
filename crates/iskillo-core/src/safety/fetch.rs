@@ -7,6 +7,7 @@
 //! Nothing fetched is ever run (ADR 0007).
 
 use super::link::GitHubLink;
+use super::shown;
 use super::{CheckError, SafetyReport};
 use crate::{SourceClient, SourceError};
 use flate2::read::GzDecoder;
@@ -78,6 +79,9 @@ impl CheckedCopy {
     }
 }
 
+/// Files in more folders than this, one in another, aren't copied.
+const MAX_DEPTH: usize = 64;
+
 /// What GitHub says about the repository itself.
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct RepoMeta {
@@ -126,6 +130,9 @@ pub(crate) struct Signature {
 
 /// A repository fetched at one commit.
 pub(crate) struct Fetched {
+    /// Files in the download that were left out of the copy, by path from
+    /// the checked folder.
+    pub left_out: Vec<String>,
     pub meta: RepoMeta,
     pub reference: String,
     pub commit: CommitMeta,
@@ -181,13 +188,19 @@ pub(crate) fn fetch(sources: &dyn SourceClient, link: &GitHubLink) -> Result<Fet
         .tempdir()
         .map_err(|e| CheckError::Io(e.to_string()))?;
     let top = format!("{}-{}", meta.name, commit.sha);
-    unpack(&tarball, &top, dir.path()).map_err(|reason| CheckError::BadAnswer {
-        url: tarball_url.clone(),
-        reason,
-    })?;
+    let mut left_out =
+        unpack(&tarball, &top, dir.path()).map_err(|reason| CheckError::BadAnswer {
+            url: tarball_url.clone(),
+            reason,
+        })?;
 
     let mut root = dir.path().to_path_buf();
     if let Some(subfolder) = &link.subfolder {
+        left_out = left_out
+            .iter()
+            .filter_map(|path| path.strip_prefix(subfolder)?.strip_prefix('/'))
+            .map(str::to_string)
+            .collect();
         root = subfolder
             .split('/')
             .fold(root, |path, part| path.join(part));
@@ -199,6 +212,7 @@ pub(crate) fn fetch(sources: &dyn SourceClient, link: &GitHubLink) -> Result<Fet
         }
     }
     Ok(Fetched {
+        left_out,
         meta,
         reference,
         commit,
@@ -228,10 +242,14 @@ fn is_full_sha(text: &str) -> bool {
 
 /// Unpacks a GitHub tarball into `into`, dropping its single top folder,
 /// which must be named `top` (`<repo>-<sha>`), so a tarball of some other
-/// commit is refused.
-fn unpack(tarball: &[u8], top: &str, into: &Path) -> Result<(), String> {
-    let mut archive = tar::Archive::new(GzDecoder::new(tarball));
+/// commit is refused. Returns what it left out.
+fn unpack(tarball: &[u8], top: &str, into: &Path) -> Result<Vec<String>, String> {
+    // Long names and the like are kept in memory, so they count towards the
+    // limit too.
+    let most = MAX_UNPACKED_BYTES + MAX_ENTRIES as u64 * 1024;
+    let mut archive = tar::Archive::new(GzDecoder::new(tarball).take(most));
     let mut unpacked: u64 = 0;
+    let mut left_out = Vec::new();
     let mut saw_top = false;
     let entries = archive.entries().map_err(describe)?;
     for (count, entry) in entries.enumerate() {
@@ -244,15 +262,16 @@ fn unpack(tarball: &[u8], top: &str, into: &Path) -> Result<(), String> {
             continue;
         }
         let path = entry.path().map_err(describe)?.into_owned();
+        let shown = || shown::one_line(&path.to_string_lossy(), 200);
         let mut parts = path.components();
         let first = match parts.next() {
             Some(Component::Normal(first)) => first.to_string_lossy().into_owned(),
-            _ => return Err(format!("unexpected path {}", path.display())),
+            _ => return Err(format!("unexpected path {}", shown())),
         };
         if !first.eq_ignore_ascii_case(top) {
             return Err(format!(
                 "expected everything under {top}/, found {}",
-                path.display()
+                shown()
             ));
         }
         saw_top = true;
@@ -261,10 +280,16 @@ fn unpack(tarball: &[u8], top: &str, into: &Path) -> Result<(), String> {
             continue;
         }
         if !rest.components().all(|c| matches!(c, Component::Normal(_))) {
-            return Err(format!("unsafe path {}", path.display()));
+            return Err(format!("unsafe path {}", shown()));
         }
+        let plain_name = rest.components().count() <= MAX_DEPTH
+            && rest.components().all(|c| is_plain_name(c.as_os_str()));
         let target = into.join(&rest);
-        if kind.is_dir() {
+        if !plain_name {
+            if !kind.is_dir() {
+                left_out.push(with_slashes(&rest));
+            }
+        } else if kind.is_dir() {
             fs::create_dir_all(&target).map_err(describe)?;
         } else if kind.is_file() {
             unpacked += entry.header().size().map_err(describe)?;
@@ -278,14 +303,40 @@ fn unpack(tarball: &[u8], top: &str, into: &Path) -> Result<(), String> {
             let mut contents = Vec::new();
             entry.read_to_end(&mut contents).map_err(describe)?;
             write_new(&target, &contents, mode).map_err(describe)?;
+        } else {
+            // Links, devices and anything else are left out: a link could
+            // point anywhere on the user's machine.
+            left_out.push(with_slashes(&rest));
         }
-        // Links, devices and anything else are left out: a link could point
-        // anywhere on the user's machine.
     }
     if !saw_top {
         return Err("the download is empty".to_string());
     }
-    Ok(())
+    left_out.sort();
+    Ok(left_out)
+}
+
+/// Whether a file or folder by this name is copied. A `.git` folder never
+/// ships with a commit and would hold settings git acts on. A name with
+/// characters that change how it's shown can't be told from another. On
+/// Windows, some names write to somewhere other than they say (`a:b` is a
+/// hidden part of `a`, and `a.` is `a`), where the check wouldn't see them.
+fn is_plain_name(name: &std::ffi::OsStr) -> bool {
+    let name = name.to_string_lossy();
+    let odd_on_windows =
+        name.contains([':', '<', '>', '"', '|', '?', '*']) || name.ends_with(['.', ' ']);
+    let refused = name.eq_ignore_ascii_case(".git")
+        || !shown::is_plain(&name)
+        || (cfg!(windows) && odd_on_windows);
+    !refused
+}
+
+fn with_slashes(path: &Path) -> String {
+    let parts: Vec<String> = path
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    parts.join("/")
 }
 
 fn write_new(path: &Path, contents: &[u8], mode: u32) -> io::Result<()> {

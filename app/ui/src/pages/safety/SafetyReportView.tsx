@@ -150,7 +150,9 @@ function useTargetLine(checkId: string): string {
 
 function Verdict({ report }: { report: SafetyReport }) {
   const worst = worstSeverity(report.findings.map((f) => f.severity));
-  const tone = worst === "high-risk" ? "risky" : worst === "check-this" ? "mixed" : "clean";
+  const { read, searched, not_checked, unlisted, left_out } = report.coverage;
+  const unread = not_checked.length + unlisted;
+  const tone = worst === "high-risk" ? "risky" : worst === "check-this" || unread > 0 ? "mixed" : "clean";
   const id = useId();
   return (
     <section className={`verdict verdict-${tone}`} aria-labelledby={id}>
@@ -166,7 +168,14 @@ function Verdict({ report }: { report: SafetyReport }) {
       </div>
       <div className="verdict-body">
         <h2 id={id}>{report.verdict.headline}</h2>
-        {tone !== "risky" && <p className="verdict-checked">{copy.safety.checked(report.checked)}</p>}
+        {tone !== "risky" && (
+          <p className="verdict-checked">
+            {unread > 0 ? copy.safety.checkedPart(read, read + searched + unread, report.checked) : copy.safety.checked(report.checked)}
+            {searched > 0 && ` ${copy.safety.searched(searched)}`}
+          </p>
+        )}
+        {unread > 0 && <p className="verdict-checked">{copy.safety.notChecked(not_checked.map((n) => n.file), unread)}</p>}
+        {left_out.length > 0 && <p className="verdict-checked">{copy.safety.leftOut(left_out)}</p>}
         <p className="verdict-promise">
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
             <path d="M8 1.5 13.5 3.5v4c0 3.3-2.3 5.9-5.5 7-3.2-1.1-5.5-3.7-5.5-7v-4Z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />

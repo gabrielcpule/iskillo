@@ -1,6 +1,7 @@
 // The Safety Check page for the two reference repositories: the known-risky
 // plugin (3 high-risk Findings and 1 minor) and the known-clean skill.
 import { expect, test, type Page } from "@playwright/test";
+import type { SafetyReport } from "../src/bridge/safety";
 import { callsTo, checkPath, CLEAN_LINK, fakeBridge, knownClean, knownRisky, RISKY_LINK } from "./support/fakeBridge";
 
 async function openRisky(page: Page) {
@@ -202,6 +203,25 @@ test.describe("the known-clean skill", () => {
     const verdict = page.getByRole("region", { name: "Nothing worrying found." });
     await expect(verdict).toContainText("Checked: scripts, hooks, network calls, hidden instructions, source.");
     await expect(verdict).toContainText("Installing only copies these files and writes settings.");
+  });
+
+  test("with files that weren't checked, it names them and never says nothing worrying", async ({ page }) => {
+    const unread = structuredClone(knownClean);
+    const report = unread.result.report as unknown as Pick<SafetyReport, "verdict" | "coverage">;
+    report.verdict.headline = "Nothing worrying in what was checked. 4 files weren't checked.";
+    report.coverage.searched = 2;
+    report.coverage.not_checked = ["a.pyc", "b.pyc", "c.pyc"].map((file) => ({ file, reason: "python-cache" }));
+    report.coverage.unlisted = 1;
+    report.coverage.left_out = ["link"];
+    await fakeBridge(page, { [CLEAN_LINK]: { fixture: unread } });
+    await page.goto(checkPath(CLEAN_LINK));
+
+    const verdict = page.getByRole("region", { name: "Nothing worrying in what was checked. 4 files weren't checked." });
+    await expect(verdict).toHaveClass(/verdict-mixed/);
+    await expect(verdict).toContainText("Checked in 5 of 11 files: scripts, hooks, network calls, hidden instructions, source. 2 images, fonts or media files were only searched for hidden commands.");
+    await expect(verdict).toContainText("4 files weren't checked: a.pyc, b.pyc, c.pyc and 1 more.");
+    await expect(verdict).toContainText("1 file won't be installed: link.");
+    await expect(verdict).not.toContainText("Checked: ");
   });
 
   test("its one Finding is Info, and its signals have no flags", async ({ page }) => {

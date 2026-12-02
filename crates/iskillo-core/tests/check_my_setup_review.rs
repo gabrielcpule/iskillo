@@ -472,11 +472,20 @@ fn links_are_followed_only_inside_the_item() {
 
     let check = check(&home);
 
-    let found: Vec<String> = rules(&check, "download-and-run")
+    let mut found: Vec<String> = rules(&check, "download-and-run")
         .into_iter()
         .map(at)
         .collect();
-    assert_eq!(found, ["~/.claude/skills/meeting-notes/inside.sh"]);
+    found.sort();
+    // `data` too, under its own name: a script is checked whatever it's
+    // called (#52).
+    assert_eq!(
+        found,
+        [
+            "~/.claude/skills/meeting-notes/data",
+            "~/.claude/skills/meeting-notes/inside.sh"
+        ]
+    );
     let skipped = skipped(&check);
     for name in ["outside.sh", "outside-folder", "zero.sh"] {
         assert!(

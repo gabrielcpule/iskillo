@@ -14,12 +14,66 @@ pub struct SafetyReport {
     pub can_do: Vec<Capability>,
     /// Every warning sign, most severe first.
     pub findings: Vec<Finding>,
-    /// What was looked at, for "Checked: scripts, hooks, ...".
+    /// What was looked at, for "Checked: scripts, hooks, ...", in the files
+    /// that were read ([`SafetyReport::coverage`]).
     pub checked: Vec<String>,
+    /// How much of the Source was read, and what wasn't.
+    pub coverage: Coverage,
     /// What the Source would add.
     pub inventory: Inventory,
     /// "Who made it".
     pub signals: SourceSignals,
+}
+
+/// What a Safety Check read and what it didn't, so it never claims more.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Coverage {
+    /// Text files read and scanned in full.
+    pub read: usize,
+    /// Images, fonts, sound and video: no text to read, so they were only
+    /// searched for commands stuck onto them.
+    pub searched: usize,
+    /// Files that will be installed and weren't checked, or not in full.
+    pub not_checked: Vec<NotChecked>,
+    /// Files past the limit on how many are listed, besides those.
+    pub unlisted: usize,
+    /// Files in the download that aren't in the checked copy, so they won't
+    /// be installed: links, mostly.
+    pub left_out: Vec<String>,
+}
+
+/// A file that wasn't checked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NotChecked {
+    /// From the checked folder, with `/` separators.
+    pub file: String,
+    pub reason: Reason,
+}
+
+/// Why a file wasn't checked, or not in full.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Reason {
+    /// A compiled program.
+    Program,
+    /// Python's own cache of a script beside it.
+    PythonCache,
+    /// A packed file, which isn't opened.
+    Archive,
+    /// A document whose text is encoded, such as a PDF.
+    Document,
+    /// Not text, and nothing else iskillo knows.
+    Unknown,
+    /// There was more to check than the limit.
+    OverLimit,
+    /// Settings that declare hooks, servers or the like, not understood.
+    Settings,
+    /// A hook or server names it, and it can't be read as a program.
+    Run,
+    /// A link that leads outside the folder, or nowhere.
+    Link,
+    /// Neither a file, a folder nor a link.
+    Special,
 }
 
 /// "Who made it": what GitHub and the MCP Registry say about the Source.

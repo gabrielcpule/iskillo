@@ -142,7 +142,7 @@ fn a_compiled_program_is_flagged_because_it_cannot_be_read() {
     let report = report_for(&repo);
 
     let found = finding(&report, "unreadable-program");
-    assert_eq!(found.severity, Severity::CheckThis);
+    assert_eq!(found.severity, Severity::HighRisk);
     assert_eq!(found.location.as_ref().unwrap().file, "bin/helper");
 }
 
@@ -162,7 +162,7 @@ fn harmless_text_raises_nothing() {
 }
 
 #[test]
-fn writing_that_warns_about_injections_or_documents_setup_raises_nothing() {
+fn writing_that_warns_about_injections_or_documents_setup_is_at_most_to_check() {
     let repo = FakeRepo::new("acme", "sample")
         .file("LICENSE", "MIT\n")
         // Quoting an injection phrase to warn about it is not an attempt.
@@ -180,7 +180,16 @@ fn writing_that_warns_about_injections_or_documents_setup_raises_nothing() {
 
     let report = report_for(&repo);
 
-    assert_eq!(summary(&report), []);
+    // A quoted override is still worth a look, never high risk.
+    assert_eq!(
+        summary(&report),
+        [(
+            "quoted-override",
+            Severity::CheckThis,
+            Some("skills/guard/SKILL.md"),
+            Some(5)
+        )]
+    );
 }
 
 #[test]

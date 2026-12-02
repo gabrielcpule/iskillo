@@ -583,6 +583,20 @@ export const en = {
     },
 
     checked: (things: string[]) => `Checked: ${things.join(", ")}.`,
+    checkedPart: (read: number, all: number, things: string[]) => `Checked in ${read} of ${all} files: ${things.join(", ")}.`,
+    /** Names the first few files; `count` can be more than are named. */
+    notChecked: (files: string[], count: number) => {
+      const named = files.slice(0, 3).join(", ");
+      const more = count > 3 ? ` and ${count - 3} more` : "";
+      return count === 1 ? `1 file wasn't checked: ${named}.` : `${count} files weren't checked: ${named}${more}.`;
+    },
+    leftOut: (files: string[]) => {
+      const named = files.slice(0, 3).join(", ");
+      const more = files.length > 3 ? ` and ${files.length - 3} more` : "";
+      return files.length === 1 ? `1 file won't be installed: ${named}.` : `${files.length} files won't be installed: ${named}${more}.`;
+    },
+    searched: (n: number) =>
+      n === 1 ? "1 image, font or media file was only searched for hidden commands." : `${n} images, fonts or media files were only searched for hidden commands.`,
     canDoHeading: "What it can do once it's on",
     findingsHeading: "Findings",
     findingsCount: (n: number) => `${n}`,

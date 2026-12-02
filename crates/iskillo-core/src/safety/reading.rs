@@ -1,9 +1,14 @@
 //! The parts of the report a person reads first: the verdict, "What it can
 //! do once it's on", and what was checked.
 
-use super::report::{Capability, Finding, Inventory, McpTransport, Rating, Severity, Verdict};
+use super::bytes::Kind;
+use super::places;
+use super::report::{
+    Capability, Coverage, Finding, Inventory, McpTransport, Rating, Reason, Severity, Verdict,
+};
 use super::rules::{RuleSet, render};
-use std::collections::BTreeMap;
+use super::tree::Tree;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What every Safety Check looks at, for "Checked: ...".
 const CHECKED: &[&str] = &[
@@ -14,8 +19,53 @@ const CHECKED: &[&str] = &[
     "source",
 ];
 
-pub(crate) fn checked() -> Vec<String> {
-    CHECKED.iter().map(|s| s.to_string()).collect()
+pub(crate) fn checked(coverage: &Coverage) -> Vec<String> {
+    // Hooks that weren't understood weren't checked.
+    let hooks = coverage
+        .not_checked
+        .iter()
+        .all(|n| n.reason != Reason::Settings);
+    CHECKED
+        .iter()
+        .filter(|thing| hooks || **thing != "hooks")
+        .map(|s| s.to_string())
+        .collect()
+}
+
+/// What was read and what wasn't.
+pub(crate) fn coverage(tree: &Tree) -> Coverage {
+    let not_checked = places::not_checked(tree);
+    let left: BTreeSet<&str> = not_checked.iter().map(|n| n.file.as_str()).collect();
+    let count = |kind: Kind| {
+        tree.files
+            .iter()
+            .filter(|f| f.kind == kind && !f.cut && !left.contains(f.path.as_str()))
+            .count()
+    };
+    Coverage {
+        read: count(Kind::Text),
+        searched: count(Kind::Media),
+        unlisted: tree.unlisted,
+        left_out: tree.left_out.clone(),
+        not_checked,
+    }
+}
+
+/// Whether it can be said that nothing in the Source runs on its own: only
+/// when there's nothing but writing and pictures in it, all of it read. A
+/// file of any other kind might be something a Harness loads and iskillo
+/// doesn't know of.
+pub(crate) fn nothing_runs(tree: &Tree, inventory: &Inventory, coverage: &Coverage) -> bool {
+    coverage.not_checked.is_empty()
+        && inventory.scripts.is_empty()
+        && inventory.hooks.is_empty()
+        && inventory.binaries.is_empty()
+        && inventory.mcp_servers.is_empty()
+        && inventory.plugins.is_empty()
+        && tree
+            .files
+            .iter()
+            .all(|file| file.kind == Kind::Media || places::is_plain_writing(file))
 }
 
 /// "What it can do": one line per capability a Finding describes (rated by
@@ -24,6 +74,7 @@ pub(crate) fn can_do(
     rules: &RuleSet,
     findings: &[(Finding, BTreeMap<&'static str, String>)],
     inventory: &Inventory,
+    nothing_runs: bool,
 ) -> Vec<Capability> {
     let mut lines: Vec<Capability> = Vec::new();
     for (finding, vars) in findings {
@@ -66,14 +117,7 @@ pub(crate) fn can_do(
         1 => expected.push("Include 1 script your AI tool can run".to_string()),
         n => expected.push(format!("Include {n} scripts your AI tool can run")),
     }
-    let runs_something = !inventory.scripts.is_empty()
-        || !inventory.hooks.is_empty()
-        || !inventory.binaries.is_empty()
-        || inventory
-            .mcp_servers
-            .iter()
-            .any(|s| s.transport == McpTransport::Stdio);
-    if !runs_something {
+    if nothing_runs {
         expected.push("Nothing runs on its own: no scripts, hooks or programs".to_string());
     }
     for text in expected {
@@ -106,24 +150,37 @@ impl Rating {
 }
 
 /// The headline and the install promise.
-pub(crate) fn verdict(findings: &[Finding], inventory: &Inventory) -> Verdict {
+pub(crate) fn verdict(findings: &[Finding], inventory: &Inventory, coverage: &Coverage) -> Verdict {
     let count = |severity: Severity| findings.iter().filter(|f| f.severity == severity).count();
     let high = count(Severity::HighRisk);
     let check = count(Severity::CheckThis);
+    let unchecked = match coverage.not_checked.len() + coverage.unlisted {
+        0 => String::new(),
+        1 => " 1 file wasn't checked.".to_string(),
+        n => format!(" {n} files weren't checked."),
+    };
+    // Never says more than was read.
     let headline = if high > 0 {
         let first = findings
             .iter()
             .find(|f| f.severity == Severity::HighRisk)
             .map(|f| f.title.as_str())
             .unwrap_or_default();
-        format!("{}. {first}.", plural(high, "high-risk finding"))
+        format!("{}. {first}.{unchecked}", plural(high, "high-risk finding"))
     } else if check > 0 {
+        let within = if unchecked.is_empty() {
+            ""
+        } else {
+            " in what was checked"
+        };
         format!(
-            "Nothing high-risk, but {} to check.",
+            "Nothing high-risk{within}, but {} to check.{unchecked}",
             plural(check, "thing")
         )
-    } else {
+    } else if unchecked.is_empty() {
         "Nothing worrying found.".to_string()
+    } else {
+        format!("Nothing worrying in what was checked.{unchecked}")
     };
     let install_note = match inventory.scripts.first() {
         Some(script) => format!(

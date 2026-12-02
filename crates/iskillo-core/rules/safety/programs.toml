@@ -1,9 +1,0 @@
-# Safety Check rules: compiled programs, whose code can't be read.
-
-[[behaviour]]
-id = "unreadable-program"
-severity = "check-this"
-title = "Contains a program whose code can't be checked"
-explanation = "{file} is a compiled program. iskillo can't read what it does. It only runs if something in this Item starts it."
-can_do = "Run a program whose code can't be checked"
-looks_in = ["binaries"]

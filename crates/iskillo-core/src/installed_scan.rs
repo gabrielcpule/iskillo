@@ -116,7 +116,7 @@ impl Reading {
 /// `prefix`.
 pub(crate) fn read(root: &Path, prefix: &str) -> Reading {
     let mut reading = Reading {
-        tree: Tree { files: Vec::new() },
+        tree: Tree::new(Vec::new()),
         skipped: Vec::new(),
         not_text: Vec::new(),
     };
@@ -233,11 +233,10 @@ fn read_file(path: &Path, real: &Path, name: String, tree_path: String, reading:
         }
     }
     bytes.truncate(8192);
-    reading.tree.files.push(TreeFile {
-        path: tree_path,
-        head: bytes,
-        text,
-    });
+    reading
+        .tree
+        .files
+        .push(TreeFile::installed(tree_path, bytes, text));
 }
 
 /// A file's text, when it's text or something that's run or read as text.

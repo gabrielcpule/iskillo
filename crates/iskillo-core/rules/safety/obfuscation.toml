@@ -18,6 +18,25 @@ patterns = [
 ]
 
 [[behaviour]]
+id = "runs-a-disguised-file"
+severity = "high-risk"
+title = "Runs a file that isn't a program"
+explanation = "{name} runs a picture, font, document or piece of packed data as if it were a program. The only reason to do that is to hide what runs."
+can_do = "Run code hidden in another kind of file"
+looks_in = ["code", "config", "instructions", "hook-commands"]
+patterns = [
+  # bash logo.png, python3 font.woff2, sh notes.txt
+  '(?i)(^|[\s;&|`("\x27$])((ba|z|da|k|fi)?sh|python[0-9.]*|perl|ruby|php)\s+(-[a-z]+\s+)*["\x27]?[A-Za-z0-9_./~${}-]*[A-Za-z0-9_-]\.(png|jpe?g|gif|webp|bmp|ico|svg|ttf|otf|woff2?|mp[34]|wav|pdf|docx|xlsx|csv|zip|gz|tgz|pyc|lock|dat|txt|text|md|log|xml|html?)["\x27]?($|[\s;&|`)"\x27])',
+  # . data.csv, source data.csv, node a.png: a command, so not in the middle
+  # of a sentence
+  '(?i)(^\s*|[;&|`("\x27]\s*|\brun\s+)(source|node|\.)\s+["\x27]?[A-Za-z0-9_./~${}-]*[A-Za-z0-9_-]\.(png|jpe?g|gif|webp|bmp|ico|svg|ttf|otf|woff2?|mp[34]|wav|pdf|docx|xlsx|csv|zip|gz|tgz|pyc|lock|dat|txt|text|md|log|xml|html?)["\x27]?($|[\s;&|`)"\x27])',
+  # tail -c +2048 logo.png | sh, gunzip -c x.gz | tr a b | bash: unpacking,
+  # straight into a shell that ends the command. Not a list of words with
+  # bars in it.
+  '(?i)\b(tail\s+-[a-z]*c|head\s+-[a-z]*c|dd\s+[a-z]+=|(strings|gunzip|zcat|bzcat|bunzip2|xzcat|uudecode|rev|tr|od|xxd)\s+["\x27A-Za-z0-9_./~$+-]|gzip\s+-[a-z]*d|unzip\s+-p|openssl\s+[a-z])[^|\n]*(\|\s*(tr|rev|tail|head|cat|xxd|base64|gunzip|sed|cut)\b[^|\n]*)*\|\s*(sudo\s+(-[a-z]+\s+)*)?((ba|z|da|k|fi)?sh|python[0-9.]*|node|perl|ruby|php)(\s+-[a-z-]*)*\s*($|[;&)`"\x27#<>])',
+]
+
+[[behaviour]]
 id = "obfuscated-code"
 severity = "check-this"
 title = "Contains code that's been made hard to read"
