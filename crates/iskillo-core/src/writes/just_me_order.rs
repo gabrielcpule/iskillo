@@ -17,15 +17,15 @@ const LOCAL: &str = ".claude/settings.local.json";
 const MCP_JSON: &str = r#"{ "mcpServers": { "team-search": { "type": "http", "url": "https://search.example/mcp" } } }
 "#;
 
-struct Setup {
-    home: FakeHome,
-    iskillo: Iskillo,
+pub(super) struct Setup {
+    pub(super) home: FakeHome,
+    pub(super) iskillo: Iskillo,
     check: SafetyCheck,
     dir: PathBuf,
 }
 
 /// The machine with a fresh repo as a Project, and a checked Skill.
-fn setup() -> Setup {
+pub(super) fn setup() -> Setup {
     let home = FakeHome::machine();
     let source = FakeRepo::known_clean();
     let iskillo = Iskillo::new(Environment {
@@ -53,7 +53,7 @@ fn setup() -> Setup {
 }
 
 /// What git would offer to commit in the Project.
-fn offered(setup: &Setup) -> String {
+pub(super) fn offered(setup: &Setup) -> String {
     let output = setup
         .home
         .git(
@@ -69,7 +69,7 @@ fn offered(setup: &Setup) -> String {
 
 /// Every file and link under the home with its bytes, leaving out iskillo's
 /// own data.
-fn files(setup: &Setup) -> Vec<(PathBuf, Vec<u8>)> {
+pub(super) fn files(setup: &Setup) -> Vec<(PathBuf, Vec<u8>)> {
     fn walk(at: &Path, skip: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
         for entry in fs::read_dir(at).unwrap().map(Result::unwrap) {
             let path = entry.path();
@@ -92,7 +92,7 @@ fn files(setup: &Setup) -> Vec<(PathBuf, Vec<u8>)> {
 
 /// Applies `plan`, stopping dead right before write `stop` (from 0). Whether
 /// it got that far.
-fn stop_at(setup: &Setup, plan: &Plan, stop: usize) -> bool {
+pub(super) fn stop_at(setup: &Setup, plan: &Plan, stop: usize) -> bool {
     let mut writes = 0;
     let mut before_write = || {
         if writes == stop {
@@ -113,7 +113,7 @@ fn stop_at(setup: &Setup, plan: &Plan, stop: usize) -> bool {
     applied.is_err()
 }
 
-type MakePlan = fn(&Setup) -> Plan;
+pub(super) type MakePlan = fn(&Setup) -> Plan;
 
 fn project(setup: &Setup) -> Scope {
     Scope::Project(setup.dir.clone())
@@ -160,7 +160,7 @@ fn mcp_off(setup: &Setup) -> Plan {
         .expect("plans")
 }
 
-const CHANGES: [(&str, MakePlan); 4] = [
+pub(super) const CHANGES: [(&str, MakePlan); 4] = [
     ("an install", install),
     ("a Skill turned off", skill_off),
     ("a Plugin turned off", plugin_off),

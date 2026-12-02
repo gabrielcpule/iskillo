@@ -6,12 +6,13 @@
 //!    made, and refuses otherwise (another tool or a person changed it);
 //! 2. checks each new text is valid in the file's format;
 //! 3. backs up each file, before and after, in iskillo's data folder;
-//! 4. writes each file atomically (a temporary file in the same folder, then
+//! 4. logs the change in Activity as started (`unfinished`; for an Undo
+//!    plan, marks the entry `undoing`);
+//! 5. writes each file atomically (a temporary file in the same folder, then
 //!    a rename), following a settings file that is a link to its target;
-//! 5. reads each file back and checks it parses and is exactly what was
-//!    planned, putting every file back if not;
-//! 6. records the change in Activity (or, for an Undo plan, marks the entry
-//!    undone).
+//! 6. reads each file back and checks it parses and is exactly what was
+//!    planned, putting every file back (and taking the entry out) if not;
+//! 7. marks the entry finished (or, for an Undo plan, undone).
 //!
 //! A plan's folders and links (see [`crate::folders`]) are checked in step 1
 //! (what it adds isn't there yet; what it removes is exactly what was added);
@@ -22,9 +23,13 @@
 //! taken out last); then a change
 //! that adds folders writes the switches that turn off first, then the
 //! folders and links, then the rest (other switches and the lock); Undo
-//! removes the folders first, then puts the files back. A change that adds
-//! folders is also in Activity, marked unfinished, before it starts, so one
-//! that stopped halfway can be undone.
+//! removes the folders first, then puts the files back.
+//!
+//! Step 4 is there so a change that stopped halfway (iskillo killed, the
+//! computer off) can be undone: its Undo puts back what it got to and leaves
+//! the rest, and clears away a folder copy it left half made or moved aside.
+//! An Undo that stopped can be finished by undoing again. The caller holds
+//! the data folder's lock (`data_lock`) for all of it.
 //!
 //! Undo of an entry restores the exact bytes from its backup when the file
 //! hasn't changed since. When later changes touched the same file, it
@@ -73,6 +78,10 @@ pub enum WriteError {
     AlreadyUndone(u64),
     #[error("couldn't read the Activity log {file}: {reason}")]
     ActivityUnreadable { file: String, reason: String },
+    #[error(
+        "another iskillo window is making a change right now, so nothing was changed. Try again in a moment."
+    )]
+    Busy,
 }
 
 /// Applies `plan` (see the module docs), stamping Activity with `now`.
@@ -93,10 +102,20 @@ fn apply_watched(
     before_write: &mut dyn FnMut(),
 ) -> Result<ActivityEntry, WriteError> {
     let mut log = ActivityLog::load(data_dir)?;
+    // The folders an entry that stopped halfway added, whose leftovers its
+    // Undo clears away.
+    let mut leftovers = Vec::new();
     if let Some(id) = plan.undoes {
         let entry = log.entry(id).ok_or(WriteError::EntryNotFound(id))?;
         if entry.undone_at.is_some() {
             return Err(WriteError::AlreadyUndone(id));
+        }
+        if entry.unfinished || entry.undoing {
+            for folder in &entry.folders {
+                if let FolderWrite::AddFolder { at, hash, .. } = folder {
+                    leftovers.push((at.path.clone(), hash.clone()));
+                }
+            }
         }
     }
 
@@ -138,6 +157,9 @@ fn apply_watched(
             (id, format!("backups/{id}"))
         }
     };
+    // Only a change that stopped before it was logged can have left
+    // anything here (the data folder is locked): none of it is anyone's.
+    let _ = fs::remove_dir_all(log.backup_path(&backup_dir));
     let mut files = Vec::new();
     for (n, write) in plan.files.iter().enumerate() {
         let name = write
@@ -170,14 +192,24 @@ fn apply_watched(
         files,
         folders: plan.folders.clone(),
         unfinished: true,
+        undoing: false,
         undone_at: None,
         notes: plan.notes.clone(),
     };
-    let announced = plan.undoes.is_none() && !plan.folders.is_empty();
-    if announced {
-        log.push(entry.clone());
-        log.save()?;
+    // In Activity before the first write, so a change that stops halfway
+    // can be undone, and an Undo that stops can be finished.
+    match plan.undoes {
+        Some(id) => log.set_undoing(id, true),
+        None => log.push(entry.clone()),
     }
+    log.save()?;
+    let take_back = |log: &mut ActivityLog| {
+        match plan.undoes {
+            Some(id) => log.set_undoing(id, false),
+            None => log.remove(id),
+        }
+        let _ = log.save();
+    };
 
     let mut done = Vec::new();
     for write in in_order(plan) {
@@ -196,10 +228,7 @@ fn apply_watched(
         };
         if let Err(e) = result {
             roll_back(done);
-            if announced {
-                log.remove(id);
-                let _ = log.save();
-            }
+            take_back(&mut log);
             return Err(e);
         }
     }
@@ -224,14 +253,14 @@ fn apply_watched(
                     folders::finish(placed);
                 }
             }
+            for (at, hash) in &leftovers {
+                folders::clear_leftovers(at, hash);
+            }
             Ok(entry)
         }
         Err(e) => {
             roll_back(done);
-            if announced {
-                log.remove(id);
-                let _ = log.save();
-            }
+            take_back(&mut log);
             Err(e)
         }
     }
@@ -278,6 +307,9 @@ pub(crate) fn plan_undo(data_dir: &Path, id: u64) -> Result<Plan, WriteError> {
     if entry.undone_at.is_some() {
         return Err(WriteError::AlreadyUndone(id));
     }
+    // It, or an earlier Undo of it, stopped halfway: what's already as it
+    // was before is left alone.
+    let stopped = entry.unfinished || entry.undoing;
     let mut undo_folders = Vec::new();
     for folder in entry.folders.iter().rev() {
         let changed = || WriteError::ChangedSince {
@@ -291,7 +323,7 @@ pub(crate) fn plan_undo(data_dir: &Path, id: u64) -> Result<Plan, WriteError> {
                 return Err(changed());
             }
         };
-        if entry.unfinished && !folders::exists(&reversed.at().path) {
+        if stopped && !folders::exists(&reversed.at().path) {
             // It stopped before this one.
             continue;
         }
@@ -326,8 +358,8 @@ pub(crate) fn plan_undo(data_dir: &Path, id: u64) -> Result<Plan, WriteError> {
                 .map(|relative| read_backup(&log.backup_path(relative)))
                 .transpose()
         };
-        if entry.unfinished && current == before()? {
-            // It stopped before this one.
+        if stopped && current == before()? {
+            // It (or its Undo) stopped before this one.
             continue;
         }
         let written = file
@@ -558,6 +590,9 @@ fn read_backup(path: &Path) -> Result<String, WriteError> {
 
 #[cfg(test)]
 mod just_me_order;
+
+#[cfg(test)]
+mod stopped;
 
 #[cfg(test)]
 mod tests {

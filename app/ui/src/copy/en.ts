@@ -290,6 +290,10 @@ export const en = {
     undoFailed: (reason: string) => `Couldn't undo that. ${reason}`,
     installed: (item: string, project: string | null) => `Installed ${item}${project ? ` for ${project}` : ""}.`,
     installUnfinished: (item: string) => `Started installing ${item}, but iskillo stopped before it finished. Undo puts everything back.`,
+    // Any other change iskillo stopped partway through (closed, or the computer turned off); `what` is the change in the past tense.
+    unfinished: (what: string) => `Didn't finish: ${what} iskillo stopped partway. Undo puts back what it changed.`,
+    // iskillo stopped partway through undoing this change.
+    undoUnfinished: "The undo stopped partway. Undo again to finish it.",
     installUndone: (item: string) => `Undone: ${item} is uninstalled, and every file is as it was.`,
     // A Just-me change, but the project's settings.local.json is committed to git, so it would reach the team.
     sharedThroughGit: "This project's settings.local.json is shared through git, so it can't hold a Just-me setting.",

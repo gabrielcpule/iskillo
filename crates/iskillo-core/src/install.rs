@@ -316,6 +316,7 @@ impl Iskillo {
         copy: &CheckedCopy,
         shown: &InstallPlan,
     ) -> Result<ActivityEntry, InstallError> {
+        let writing = self.start_writing()?;
         let fresh = self.plan_install_at(copy, &shown.choices, shown.at.clone())?;
         if !fresh.plan.same_change_as(&shown.plan) {
             let file = shown
@@ -327,7 +328,7 @@ impl Iskillo {
                 .unwrap_or_else(|| shown.plan.summary.clone());
             return Err(InstallError::ChangedSincePlanned { file });
         }
-        Ok(self.apply(&fresh.plan)?)
+        Ok(self.apply_holding(&writing, &fresh.plan)?)
     }
 
     fn plan_install_at(

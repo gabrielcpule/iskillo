@@ -404,6 +404,27 @@ pub(crate) fn finish(done: Done) {
     }
 }
 
+/// Deletes what a change that stopped halfway left of the folder it added at
+/// `at` (identified by `hash`): a copy being put together, or the folder
+/// moved aside by an Undo, both beside `at`'s Skills folder under a
+/// `.iskillo-` name. Only folders with exactly that content go; best effort.
+pub(crate) fn clear_leftovers(at: &Path, hash: &str) {
+    let Some(parent) = at.parent() else { return };
+    let Ok(entries) = fs::read_dir(beside(parent)) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let ours = entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with(".iskillo-"));
+        if ours && !is_link(&path) && path.is_dir() && is_unchanged(&path, hash) {
+            let _ = fs::remove_dir_all(path);
+        }
+    }
+}
+
 /// The folder that holds `folder` (really, following links), for putting
 /// things together where no Harness looks, or `folder` itself when renaming
 /// from there couldn't work because it's another file system.

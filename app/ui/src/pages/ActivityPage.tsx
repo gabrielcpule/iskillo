@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { listActivity, type ActivityEntry } from "../bridge/core";
-import { entryWords, useChanges } from "../changes";
+import { entryWords, isInstall, useChanges } from "../changes";
 import { copy } from "../copy";
 import { PageFrame } from "../shell/PageFrame";
 
@@ -45,13 +45,19 @@ export function ActivityPage() {
   );
 }
 
+/** A change iskillo stopped partway through: an install says so its own way. */
+function unfinishedWords(steps: ActivityEntry["steps"]): string {
+  if (isInstall(steps)) return copy.change.installUnfinished(steps[0]?.change.item ?? "");
+  return copy.change.unfinished(entryWords(steps));
+}
+
 function Entry({ entry }: { entry: ActivityEntry }) {
   const { undo } = useChanges();
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const undoneRef = useRef<HTMLSpanElement>(null);
   const focusUndone = useRef(false);
-  const what = entry.unfinished && !entry.undoneAt ? copy.change.installUnfinished(entry.steps[0]?.change.item ?? "") : entryWords(entry.steps);
+  const what = entry.unfinished && !entry.undoneAt ? unfinishedWords(entry.steps) : entryWords(entry.steps);
   const now = new Date();
 
   // After Undo, the button is replaced by "Undone at …": focus moves there.
@@ -100,6 +106,7 @@ function Entry({ entry }: { entry: ActivityEntry }) {
             </ul>
           </details>
         )}
+        {entry.undoing && !entry.undoneAt && <p className="activity-stopped">{copy.change.undoUnfinished}</p>}
         {refused && (
           <p className="activity-refused" role="alert">
             {copy.change.undoFailed(refused)}

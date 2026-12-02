@@ -8,6 +8,7 @@
 //! backups/<id>/<n>-<file>.before      file n as it was before entry <id>
 //! backups/<id>/<n>-<file>.after       file n as entry <id> left it
 //! backups/<id>/undo/<n>-<file>.before file n just before entry <id> was undone
+//! write.lock                          held (OS lock) while a change is made
 //! ```
 //!
 //! Nothing here is needed for a Harness to run: deleting the folder only
@@ -40,9 +41,14 @@ pub struct ActivityEntry {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub folders: Vec<FolderWrite>,
     /// Set while the change is being made, so one that iskillo didn't live to
-    /// finish shows in Activity and can be undone.
+    /// finish shows in Activity and can be undone. Every change is logged
+    /// like this before its first write.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unfinished: bool,
+    /// Set while the change is being undone, so an Undo that iskillo didn't
+    /// live to finish shows in Activity and can be finished by undoing again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub undoing: bool,
     /// When the change was undone, if it was.
     pub undone_at: Option<String>,
     /// What the plan said it could also reach that iskillo can't check.
@@ -127,10 +133,18 @@ impl ActivityLog {
         self.entries.retain(|entry| entry.id != id);
     }
 
+    /// Marks entry `id` as being undone, or not any more.
+    pub(crate) fn set_undoing(&mut self, id: u64, undoing: bool) {
+        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) {
+            entry.undoing = undoing;
+        }
+    }
+
     /// Marks entry `id` undone at `at`, returning it.
     pub(crate) fn mark_undone(&mut self, id: u64, at: String) -> Option<ActivityEntry> {
         let entry = self.entries.iter_mut().find(|entry| entry.id == id)?;
         entry.undone_at = Some(at);
+        entry.undoing = false;
         Some(entry.clone())
     }
 
