@@ -190,7 +190,19 @@ impl Setup {
     fn acme(&self) -> PathBuf {
         self.home.join(names::ACME_WEB)
     }
+
+    /// notes-cli's own Skill [`OURS`], in a folder named like the installed
+    /// one's: Claude Code (and OpenCode) know both by that name there.
+    fn ours(&self) {
+        self.other(
+            &format!("{}/.claude/skills/{FOLDER}", names::NOTES_CLI),
+            OURS,
+        );
+    }
 }
+
+/// The name of a Project's own Skill in the way (see [`Setup::ours`]).
+const OURS: &str = "Ours";
 
 fn off() -> InstallChoices {
     InstallChoices::default()
@@ -227,62 +239,56 @@ fn conflict(harness: Harness, skill: &str, on: bool, project: Option<&str>) -> I
     }
 }
 
-// --- Claude Code: keys under the SKILL.md name and the folder name ----------
+// --- Claude Code: keys are folder names (#55) -----------------------------------
 
 #[test]
-fn a_skill_named_like_the_installed_ones_folder_refuses_an_install_kept_off() {
-    let s = setup();
-    s.other(".claude/skills/other", FOLDER);
+fn skills_that_share_only_a_skill_md_name_with_it_arent_in_the_way() {
+    // Claude Code honours folder names alone, so none of these share a key.
+    for (at, name) in [
+        (".claude/skills/other".to_owned(), FOLDER),
+        (format!(".claude/skills/{NAME}"), "Something Else"),
+        (".claude/skills/other".to_owned(), NAME),
+    ] {
+        let s = setup();
+        s.other(&at, name);
+        s.claude_off(name);
 
-    assert_eq!(s.refused(&off()), [conflict(CLAUDE, FOLDER, false, None)]);
-}
-
-#[test]
-fn a_skill_in_a_folder_named_like_the_installed_skill_refuses_it_too() {
-    let s = setup();
-    s.other(&format!(".claude/skills/{NAME}"), "Something Else");
-
-    assert_eq!(
-        s.refused(&off()),
-        [conflict(CLAUDE, "Something Else", false, None)]
-    );
-}
-
-#[test]
-fn a_skill_of_the_same_name_in_another_folder_refuses_it() {
-    for (name, folder) in [(NAME, FOLDER), ("tidy", "tidy")] {
-        let s = setup_for(name, folder);
-        s.other(".claude/skills/other", name);
-
-        assert_eq!(s.refused(&off()), [conflict(CLAUDE, name, false, None)]);
+        s.installs(&off());
+        s.installs(&on());
     }
 }
 
 #[test]
 fn turning_on_a_skill_that_shares_a_switched_off_key_is_refused() {
     let s = setup();
-    s.other(".claude/skills/other", FOLDER);
+    s.ours();
     s.claude_off(FOLDER);
 
-    assert_eq!(s.refused(&on()), [conflict(CLAUDE, FOLDER, true, None)]);
+    assert_eq!(
+        s.refused(&on()),
+        [conflict(CLAUDE, OURS, true, Some("notes-cli"))]
+    );
 }
 
 #[test]
 fn it_isnt_refused_when_the_other_skill_is_in_that_state_already() {
     let s = setup();
-    s.other(".claude/skills/other", FOLDER);
+    s.ours();
     s.installs(&on());
 
+    // Off in both AI tools that see it, as the install would leave it.
     s.claude_off(FOLDER);
+    s.opencode_deny(FOLDER);
     s.installs(&off());
 }
 
 #[test]
 fn leaving_out_the_ai_tool_in_the_way_installs() {
     let s = setup();
-    s.other(".claude/skills/other", FOLDER);
+    s.ours();
+    s.claude_off(FOLDER);
 
-    s.installs(&picking(&[CODEX, OPENCODE], off()));
+    s.installs(&picking(&[CODEX, OPENCODE], on()));
 }
 
 // --- OpenCode: ids are folder names -----------------------------------------
@@ -337,8 +343,12 @@ fn codexs_path_rules_reach_only_the_installed_skill() {
 #[test]
 fn a_project_key_alone_can_be_the_one_in_the_way() {
     let s = setup();
-    s.other(".claude/skills/other", FOLDER);
+    s.other(
+        &format!("{}/.claude/skills/{FOLDER}", names::ACME_WEB),
+        OURS,
+    );
     s.claude_off(FOLDER);
+    s.opencode_deny(FOLDER);
     let here = |choices| InstallChoices {
         project: Some(s.acme()),
         ..choices
@@ -348,9 +358,14 @@ fn a_project_key_alone_can_be_the_one_in_the_way() {
     for sharing in [Sharing::JustMe, Sharing::SharedViaGit] {
         let mut choices = here(picking(&[CLAUDE], on()));
         choices.harnesses.as_mut().unwrap()[0].sharing = Some(sharing);
-        assert_eq!(
-            s.refused(&choices),
-            [conflict(CLAUDE, FOLDER, true, Some("acme-web"))]
+        let conflicts = s.refused(&choices);
+        assert!(
+            conflicts.contains(&conflict(CLAUDE, OURS, true, Some("acme-web"))),
+            "{conflicts:?}"
+        );
+        assert!(
+            conflicts.iter().all(|c| c.harness == CLAUDE && c.on),
+            "{conflicts:?}"
         );
     }
     s.installs(&here(picking(&[CLAUDE], off())));
@@ -375,35 +390,29 @@ fn opencodes_project_rule_can_be_the_one_in_the_way() {
 
 #[test]
 fn a_projects_own_skill_is_never_changed_by_an_install_everywhere() {
-    for (at, name, harness, shown) in [
-        (".claude/skills/other", FOLDER, CLAUDE, FOLDER),
-        (".opencode/skills/tidy-up", "Mine", OPENCODE, "Mine"),
+    for (at, harnesses) in [
+        (".claude/skills/tidy-up", &[CLAUDE, OPENCODE][..]),
+        (".opencode/skills/tidy-up", &[OPENCODE][..]),
     ] {
         let s = setup();
-        s.other(&format!("{}/{at}", names::NOTES_CLI), name);
+        s.other(&format!("{}/{at}", names::NOTES_CLI), OURS);
 
-        assert_eq!(
-            s.refused(&off()),
-            [conflict(harness, shown, false, Some("notes-cli"))]
-        );
+        let expected: Vec<InstallConflict> = harnesses
+            .iter()
+            .map(|&harness| conflict(harness, OURS, false, Some("notes-cli")))
+            .collect();
+        assert_eq!(s.refused(&off()), expected, "{at}");
         s.installs(&on());
     }
 }
 
 #[test]
-fn a_skill_named_like_a_plugins_skill_is_refused_even_where_only_a_project_has_it() {
+fn a_skill_named_like_a_plugins_skill_is_never_in_its_way() {
+    // `skillOverrides` doesn't reach a Plugin's Skills (#55).
     for plugins_skill in ["commit-helper:write-commit", "release-bot:cut-release"] {
         let s = setup_for(plugins_skill, FOLDER);
-        // release-bot is installed for acme-web alone, which here has no
-        // Skills of its own.
-        for rel in [".claude/skills", ".agents/skills", ".opencode/skills"] {
-            let _ = fs::remove_dir_all(s.acme().join(rel));
-            let _ = fs::remove_dir_all(s.home.join(&format!("{}/{rel}", names::ACME_WEB_WORKTREE)));
-        }
-        let (_, name) = plugins_skill.split_once(':').unwrap();
-        let project = (name == "cut-release").then_some("acme-web");
 
-        assert_eq!(s.refused(&off()), [conflict(CLAUDE, name, false, project)]);
+        s.installs(&off());
         s.installs(&on());
     }
 }
@@ -413,16 +422,16 @@ fn a_skill_named_like_a_plugins_skill_is_refused_even_where_only_a_project_has_i
 #[test]
 fn the_refusal_names_the_skill_in_the_way_and_the_ai_tool() {
     let s = setup();
-    s.other(".claude/skills/other", FOLDER);
-    s.other(&format!(".config/opencode/skills/{FOLDER}"), "Mine");
+    s.ours();
+    s.claude_off(FOLDER);
 
-    let refused = s.plan(&off()).expect_err("refused");
+    let refused = s.plan(&on()).expect_err("refused");
 
     assert_eq!(
         refused.to_string(),
-        "installing Tidy Up would also turn off tidy-up in Claude Code and turn off Mine in OpenCode, \
-         which know them by the same name, so nothing was installed. Pick different AI tools, or \
-         rename one of the skills first"
+        "installing Tidy Up would also turn on Ours in Claude Code in notes-cli, which knows them \
+         by the same name, so nothing was installed. Pick different AI tools, or rename one of the \
+         skills first"
     );
 }
 
@@ -430,7 +439,7 @@ fn the_refusal_names_the_skill_in_the_way_and_the_ai_tool() {
 fn a_skill_that_gets_in_the_way_after_planning_refuses_the_install_and_writes_nothing() {
     let s = setup();
     let plan = s.plan(&off()).expect("plans");
-    s.other(".claude/skills/other", FOLDER);
+    s.ours();
     let before = s.snapshot();
 
     let refused = s.iskillo.install(&s.check.copy, &plan);
@@ -452,9 +461,13 @@ fn undo_of_earlier_changes_still_works_after_a_refusal() {
         .plan_turn("meeting-notes", CLAUDE, Scope::Global, false)
         .expect("plans");
     let earlier = s.iskillo.apply(&earlier).expect("applies");
-    s.other(".claude/skills/other", FOLDER);
+    s.ours();
     s.refused(&off());
-    fs::remove_dir_all(s.home.join(".claude/skills/other")).unwrap();
+    fs::remove_dir_all(
+        s.home
+            .join(&format!("{}/.claude/skills/{FOLDER}", names::NOTES_CLI)),
+    )
+    .unwrap();
 
     s.iskillo.undo(earlier.id).expect("undoes");
 

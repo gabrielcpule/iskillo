@@ -212,7 +212,7 @@ pub(super) fn settle(
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
             let (state, setting) = match entry.harness {
-                Harness::ClaudeCode => claude.setting(&[item.name.as_str(), &folder_name]),
+                Harness::ClaudeCode => claude.setting(&super::claude_code::skill_keys(entry)),
                 Harness::Codex => {
                     let state = codex_rules.state(&item.name, &item.folder.path);
                     if in_project {
@@ -316,16 +316,16 @@ impl ClaudeLayers {
         }
     }
 
-    /// The state for a Skill known by `keys` (its name, then its folder's),
-    /// and its Project setting.
-    fn setting(&self, keys: &[&str]) -> (State, ProjectSetting) {
-        let local = override_in(&self.local, keys);
-        let shared = override_in(&self.shared, keys);
-        let user = override_in(&self.user, keys);
-        let state = state_of(local.or(shared).or(user));
-        let set_here = if local.is_some() {
+    /// The state for a Skill Claude Code honours `keys` for (see
+    /// [`super::claude_code::skill_keys`]), and its Project setting. Claude
+    /// Code loads it under each key, so it's off only when every one is.
+    fn setting(&self, keys: &[String]) -> (State, ProjectSetting) {
+        let state = off_under_all(&[&self.local, &self.shared, &self.user], keys);
+        let everywhere = off_under_all(&[&self.user], keys);
+        let has = |layer: &Map<String, Value>| keys.iter().any(|key| layer.contains_key(key));
+        let set_here = if has(&self.local) {
             Some(Sharing::JustMe)
-        } else if shared.is_some() {
+        } else if has(&self.shared) {
             Some(Sharing::SharedViaGit)
         } else {
             None
@@ -333,7 +333,7 @@ impl ClaudeLayers {
         (
             state,
             ProjectSetting {
-                everywhere: state_of(user),
+                everywhere,
                 set_here,
                 switch: ProjectSwitch::Saves {
                     sharing: Sharing::JustMe,
@@ -344,19 +344,26 @@ impl ClaudeLayers {
     }
 }
 
+/// Off when, for every one of `keys`, the first of `layers` (highest first)
+/// that has it says `"off"`; on otherwise, and with no keys.
+pub(crate) fn off_under_all(layers: &[&Map<String, Value>], keys: &[String]) -> State {
+    let off = |key: &String| {
+        let value = layers.iter().find_map(|layer| layer.get(key));
+        state_of(value.and_then(Value::as_str)) == State::Off
+    };
+    if !keys.is_empty() && keys.iter().all(off) {
+        State::Off
+    } else {
+        State::On
+    }
+}
+
 /// The `skillOverrides` object in a parsed settings file.
 pub(crate) fn skill_overrides(json: Option<&Value>) -> Map<String, Value> {
     json.and_then(|json| json.get("skillOverrides"))
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default()
-}
-
-/// The value `overrides` has for the first of `keys` it has.
-pub(crate) fn override_in<'a>(overrides: &'a Map<String, Value>, keys: &[&str]) -> Option<&'a str> {
-    keys.iter()
-        .find_map(|key| overrides.get(*key))
-        .and_then(Value::as_str)
 }
 
 /// Off only for `"off"`; every other value still lists the Skill.

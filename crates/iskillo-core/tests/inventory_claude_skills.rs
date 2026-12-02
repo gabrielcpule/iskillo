@@ -156,26 +156,33 @@ fn skill_overrides_off_turns_a_skill_off_and_anything_else_leaves_it_on() {
 }
 
 #[test]
-fn skill_overrides_are_keyed_by_the_skills_own_name_not_its_folder() {
-    let home = FakeHome::empty();
-    home.write(
-        ".orchestra/skills/10-optimization/awq/SKILL.md",
-        "---\nname: awq-quantization\ndescription: Shrink a model to 4 bits.\n---\n",
-    );
-    home.link_dir(
-        ".claude/skills/awq",
-        LinkTarget::InHome(".orchestra/skills/10-optimization/awq"),
-    );
-    home.write(
-        ".claude/settings.json",
-        r#"{ "skillOverrides": { "awq-quantization": "off" } }"#,
-    );
+fn skill_overrides_are_keyed_by_the_skills_folder_name_not_its_own() {
+    // Claude Code 2.1.332 looks a Skill up by its folder entry's name (#55).
+    for (key, expected) in [("awq", State::Off), ("awq-quantization", State::On)] {
+        let home = FakeHome::empty();
+        home.write(
+            ".orchestra/skills/10-optimization/awq/SKILL.md",
+            "---\nname: awq-quantization\ndescription: Shrink a model to 4 bits.\n---\n",
+        );
+        home.link_dir(
+            ".claude/skills/awq",
+            LinkTarget::InHome(".orchestra/skills/10-optimization/awq"),
+        );
+        home.write(
+            ".claude/settings.json",
+            &format!("{{ \"skillOverrides\": {{ \"{key}\": \"off\" }} }}"),
+        );
 
-    let inventory = inventory(&home);
+        let inventory = inventory(&home);
 
-    let awq = item(&inventory, "awq-quantization");
-    assert_eq!(awq.id, "orchestra/awq");
-    assert_eq!(claude_state(&inventory, "awq-quantization"), State::Off);
+        let awq = item(&inventory, "awq-quantization");
+        assert_eq!(awq.id, "orchestra/awq");
+        assert_eq!(
+            claude_state(&inventory, "awq-quantization"),
+            expected,
+            "{key}"
+        );
+    }
 }
 
 #[test]

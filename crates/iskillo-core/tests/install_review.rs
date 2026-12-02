@@ -1,6 +1,7 @@
 //! Install, hardened after an independent review of #30: each test reproduces
 //! one of its findings.
 
+use iskillo_core::inventory::State;
 use iskillo_core::stand_in::CannedSources;
 use iskillo_core::{
     Environment, Harness, HarnessChoice, InstallChoices, Iskillo, SafetyCheck, Scope, Sharing,
@@ -279,7 +280,8 @@ fn a_checked_copy_that_changed_after_planning_is_refused_and_nothing_is_written(
 // --- 8 and 9: names ----------------------------------------------------------
 
 #[test]
-fn a_skill_named_differently_from_its_folder_is_off_in_claude_code_under_both_names() {
+fn a_skill_named_differently_from_its_folder_is_off_in_claude_code_under_its_folder_name() {
+    // Claude Code honours the folder name only (#55).
     let repo = FakeRepo::new("acme", "kit").file("skills/foo-bar/SKILL.md", &skill_md("Foo Bar"));
     let home = machine();
     let iskillo = core(&home, &[&repo]);
@@ -287,12 +289,19 @@ fn a_skill_named_differently_from_its_folder_is_off_in_claude_code_under_both_na
     install(&iskillo, &check(&iskillo, &repo.link()), &everywhere(false));
 
     let overrides = &json(&home, ".claude/settings.json")["skillOverrides"];
-    assert_eq!(overrides["Foo Bar"], "off");
     assert_eq!(overrides["foo-bar"], "off");
+    assert_eq!(overrides.get("Foo Bar"), None);
+    let state = iskillo
+        .inventory(Scope::Global)
+        .all_skills()
+        .find(|item| item.name == "Foo Bar")
+        .and_then(|item| item.entry(Harness::ClaudeCode))
+        .map(|entry| entry.state);
+    assert_eq!(state, Some(State::Off));
 }
 
 #[test]
-fn a_skill_named_differently_from_its_folder_is_on_in_its_project_under_both_names() {
+fn a_skill_named_differently_from_its_folder_is_on_in_its_project_under_its_folder_name() {
     for sharing in [Sharing::JustMe, Sharing::SharedViaGit] {
         let repo =
             FakeRepo::new("acme", "kit").file("skills/foo-bar/SKILL.md", &skill_md("Foo Bar"));
@@ -314,8 +323,8 @@ fn a_skill_named_differently_from_its_folder_is_on_in_its_project_under_both_nam
             Sharing::SharedViaGit => "settings.json",
         };
         let project = json(&home, &format!("{}/.claude/{file}", names::ACME_WEB));
-        assert_eq!(project["skillOverrides"]["Foo Bar"], "on");
         assert_eq!(project["skillOverrides"]["foo-bar"], "on");
+        assert_eq!(project["skillOverrides"].get("Foo Bar"), None);
         let user = json(&home, ".claude/settings.json");
         assert_eq!(user["skillOverrides"]["foo-bar"], "off");
     }

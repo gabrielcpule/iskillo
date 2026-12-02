@@ -4,11 +4,14 @@
 //! Skills everywhere (Global scope):
 //!
 //! - Claude Code: `skillOverrides` in `~/.claude/settings.json`. Claude Code
-//!   keys it by the Skill's name; an absent key means on (its docs: "A skill
-//!   that is absent from `skillOverrides` is treated as `"on"`"). So turning
-//!   off writes `"off"` and turning on removes the key rather than writing
-//!   `"on"`, which leaves the file as it was before the Skill was ever
-//!   turned off.
+//!   keys it by the Skill's folder name, never SKILL.md's `name` (evidence in
+//!   [`crate::inventory::claude_code`]); an absent key means on (its docs: "A
+//!   skill that is absent from `skillOverrides` is treated as `"on"`"). So
+//!   turning off writes `"off"` under the folder name and turning on removes
+//!   the key rather than writing `"on"`, which leaves the file as it was
+//!   before the Skill was ever turned off. Turning on also removes an `"off"`
+//!   under SKILL.md's name, which Claude Code ignores but an earlier iskillo
+//!   wrote.
 //! - OpenCode: a `deny` permission rule in `opencode.jsonc` (see
 //!   [`crate::opencode`]), keyed by the Skill's folder name.
 //! - Codex: `[[skills.config]]` entries in `~/.codex/config.toml`, keyed by
@@ -36,7 +39,8 @@
 use crate::config_doc::{ConfigDoc, Format, KeyEdit};
 use crate::detect::{description, join, shown_from_home};
 use crate::git_ignore::KeepOut;
-use crate::inventory::project::{self, override_in, skill_overrides, state_of};
+use crate::inventory::claude_code::skill_keys;
+use crate::inventory::project::{self, off_under_all, skill_overrides};
 use crate::inventory::{
     HarnessEntry, Item, ItemKind, Placement, ProjectSwitch, Scope, State, codex,
 };
@@ -96,6 +100,26 @@ pub enum TurnError {
         harness: Harness,
         skills: Vec<String>,
     },
+    /// The setting `harness` would get for `item` is also how it knows
+    /// `others` (Claude Code: their folder names match), so it can't switch
+    /// `item` alone.
+    #[error(
+        "{harness} knows {} by the same name as {item}, so turning {item} {} would turn {} {} too. Nothing was written. Rename one of the skill folders first.",
+        .others.join(", "),
+        on_off(*.on),
+        if .others.len() == 1 { "it" } else { "them" },
+        on_off(*.on)
+    )]
+    SameNameAsOthers {
+        item: String,
+        harness: Harness,
+        on: bool,
+        others: Vec<String>,
+    },
+}
+
+fn on_off(on: bool) -> &'static str {
+    if on { "on" } else { "off" }
 }
 
 fn sharing_words(sharing: Sharing) -> &'static str {
@@ -198,7 +222,7 @@ impl Iskillo {
 
         let Scope::Project(folder) = &scope else {
             let edited = match harness {
-                Harness::ClaudeCode => self.claude_code_switch(item, on)?,
+                Harness::ClaudeCode => self.claude_code_switch(&ClaudeKeys::of(item, entry), on)?,
                 Harness::OpenCode => self.opencode_switch(item, entry, on)?,
                 Harness::Codex => self.codex_switch(item, on, None)?,
             };
@@ -231,6 +255,9 @@ impl Iskillo {
                 vec![edited],
             );
             plan.steps.extend(also);
+            if harness == Harness::ClaudeCode {
+                self.claude_code_alone(&plan, None, item, on)?;
+            }
             return Ok(plan);
         };
 
@@ -268,7 +295,8 @@ impl Iskillo {
             Sharing::JustMe => "just for you",
             Sharing::SharedViaGit => "shared via git",
         };
-        Ok(plan(
+        let folder = project.path.clone();
+        let plan = plan(
             format!(
                 "Turn {turn} {} in {harness} in {}, {how}.",
                 item.name,
@@ -278,7 +306,61 @@ impl Iskillo {
             change,
             Some(project),
             edited,
-        ))
+        );
+        if harness == Harness::ClaudeCode {
+            self.claude_code_alone(&plan, Some(&folder), item, on)?;
+        }
+        Ok(plan)
+    }
+
+    /// Refuses a Claude Code change to `item` that would also switch another
+    /// Skill, Everywhere or in a Project: Claude Code knows Skills by their
+    /// folder names, so two Skills it loads from folders named alike share a
+    /// key. Worked out like an install's (see [`Iskillo::others_changed`]):
+    /// every state again, with the plan's files as they'll be.
+    fn claude_code_alone(
+        &self,
+        plan: &Plan,
+        project: Option<&Path>,
+        item: &Item,
+        on: bool,
+    ) -> Result<(), TurnError> {
+        let others = self.claude_code_others(&plan.files, project, &[item.folder.path.as_path()]);
+        if others.is_empty() {
+            return Ok(());
+        }
+        Err(TurnError::SameNameAsOthers {
+            item: item.name.clone(),
+            harness: Harness::ClaudeCode,
+            on,
+            others,
+        })
+    }
+
+    /// The names of the Skills besides those in `own` (by folder) whose
+    /// Claude Code state `files` would change.
+    fn claude_code_others(
+        &self,
+        files: &[FileWrite],
+        project: Option<&Path>,
+        own: &[&Path],
+    ) -> Vec<String> {
+        let except: Vec<(Harness, &Path)> = own
+            .iter()
+            .map(|folder| (Harness::ClaudeCode, *folder))
+            .collect();
+        let mut others: Vec<String> = Vec::new();
+        for conflict in self.others_changed(files, project, &except) {
+            if conflict.harness != Harness::ClaudeCode {
+                continue;
+            }
+            for skill in conflict.skills {
+                if !others.contains(&skill) {
+                    others.push(skill);
+                }
+            }
+        }
+        others
     }
 
     /// Plans "Use Everywhere setting": removes the Project's own setting for
@@ -306,7 +388,7 @@ impl Iskillo {
         let project = self.project_folder_of(folder);
         let mut edited = match harness {
             Harness::ClaudeCode => {
-                let keys = claude_keys(item, entry);
+                let keys = ClaudeKeys::of(item, entry).all();
                 let mut files = Vec::new();
                 for (file, sharing) in [
                     (self.claude_local_file(&project.path), Sharing::JustMe),
@@ -346,7 +428,8 @@ impl Iskillo {
         if edited.is_empty() {
             return Err(not_set());
         }
-        Ok(plan(
+        let folder = project.path.clone();
+        let plan = plan(
             format!(
                 "Use the Everywhere setting for {} in {harness} in {}.",
                 item.name,
@@ -358,7 +441,12 @@ impl Iskillo {
             },
             Some(project),
             edited,
-        ))
+        );
+        if harness == Harness::ClaudeCode {
+            let on = entry.project.as_ref().map(|s| s.everywhere) == Some(State::On);
+            self.claude_code_alone(&plan, Some(&folder), item, on)?;
+        }
+        Ok(plan)
     }
 
     pub(crate) fn shown(&self, path: PathBuf) -> ShownPath {
@@ -393,9 +481,13 @@ impl Iskillo {
     }
 
     /// `skillOverrides` in Claude Code's settings.
-    pub(crate) fn claude_code_switch(&self, item: &Item, on: bool) -> Result<Edited, TurnError> {
+    pub(crate) fn claude_code_switch(
+        &self,
+        keys: &ClaudeKeys,
+        on: bool,
+    ) -> Result<Edited, TurnError> {
         let mut edited = self.claude_code_file()?;
-        claude_code_switch_into(&mut edited, item, on)?;
+        claude_code_switch_into(&mut edited, keys, on)?;
         Ok(edited)
     }
 
@@ -416,8 +508,7 @@ impl Iskillo {
         on: bool,
         sharing: Sharing,
     ) -> Result<Vec<Edited>, TurnError> {
-        let keys = claude_keys(item, entry);
-        let key_refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+        let keys = ClaudeKeys::of(item, entry);
         let user_path = join(self.home(), description(Harness::ClaudeCode).skill_switches);
         let user = self.read_overrides(&self.shown(user_path))?;
         let mut local = Edited::open(
@@ -434,9 +525,8 @@ impl Iskillo {
         let wanted = if on { State::On } else { State::Off };
         match sharing {
             Sharing::JustMe => {
-                let below =
-                    override_in(&shared_overrides, &key_refs).or(override_in(&user, &key_refs));
-                set_override(&mut local, &keys, wanted, state_of(below))?;
+                let below = off_under_all(&[&shared_overrides, &user], &keys.honoured);
+                set_override(&mut local, &keys, wanted, below)?;
                 let mut files = Vec::new();
                 if !local.edits.is_empty() {
                     files.extend(self.keep_out_of_git(&local.file)?);
@@ -445,9 +535,9 @@ impl Iskillo {
                 Ok(files)
             }
             Sharing::SharedViaGit => {
-                let below = override_in(&user, &key_refs);
-                set_override(&mut shared, &keys, wanted, state_of(below))?;
-                remove_overrides(&mut local, &keys)?;
+                let below = off_under_all(&[&user], &keys.honoured);
+                set_override(&mut shared, &keys, wanted, below)?;
+                remove_overrides(&mut local, &keys.all())?;
                 Ok([shared, local]
                     .into_iter()
                     .filter(|e| !e.edits.is_empty())
@@ -607,7 +697,9 @@ impl Iskillo {
             };
             let edited = &mut files[at].1;
             match harness {
-                Harness::ClaudeCode => claude_code_switch_into(edited, item, false)?,
+                Harness::ClaudeCode => {
+                    claude_code_switch_into(edited, &ClaudeKeys::of(item, entry), false)?
+                }
                 Harness::Codex => codex_switch_into(edited, item, false)?,
                 Harness::OpenCode => {
                     opencode_rule_into(edited, &opencode_rules, item, entry, false)?
@@ -625,6 +717,9 @@ impl Iskillo {
             });
         }
         for (harness, edited) in &files {
+            if *harness == Harness::ClaudeCode {
+                continue; // Below, once the file is planned.
+            }
             let listed = |item: &Item| turns.iter().any(|(id, h)| *id == item.id && h == harness);
             let skills: Vec<String> = self
                 .reached(inventory, *harness, edited)?
@@ -639,7 +734,8 @@ impl Iskillo {
                 });
             }
         }
-        let files = files
+        let claude_code = files.iter().any(|(h, _)| *h == Harness::ClaudeCode);
+        let files: Vec<FileWrite> = files
             .into_iter()
             .map(|(_, edited)| FileWrite {
                 format: edited.doc.format(),
@@ -649,6 +745,21 @@ impl Iskillo {
                 file: edited.file,
             })
             .collect();
+        if claude_code {
+            let own: Vec<&Path> = turns
+                .iter()
+                .filter(|(_, h)| *h == Harness::ClaudeCode)
+                .filter_map(|(id, _)| inventory.all_skills().find(|item| item.id == *id))
+                .map(|item| item.folder.path.as_path())
+                .collect();
+            let skills = self.claude_code_others(&files, None, &own);
+            if !skills.is_empty() {
+                return Err(TurnError::WouldAlsoTurnOff {
+                    harness: Harness::ClaudeCode,
+                    skills,
+                });
+            }
+        }
         Ok(Plan {
             summary,
             steps,
@@ -659,6 +770,8 @@ impl Iskillo {
 
     /// Every Item in `inventory` (Everywhere) that `harness` would load
     /// differently with `edited`, worked out as the inventory reads states.
+    /// Codex and OpenCode only: a Claude Code change is checked against every
+    /// Skill it could reach by [`Iskillo::claude_code_others`].
     fn reached<'a>(
         &self,
         inventory: &'a Inventory,
@@ -666,10 +779,6 @@ impl Iskillo {
         edited: &Edited,
     ) -> Result<Vec<&'a Item>, TurnError> {
         let unreadable = unreadable(&edited.file);
-        let claude = match harness {
-            Harness::ClaudeCode => skill_overrides(Some(&doc_value(edited)?)),
-            _ => Map::new(),
-        };
         let codex = match harness {
             Harness::Codex => codex::SkillRules::parse(&edited.doc.text()).map_err(&unreadable)?,
             _ => codex::SkillRules::default(),
@@ -691,11 +800,7 @@ impl Iskillo {
                 };
                 let state = match harness {
                     _ if entry.placement == Placement::ManagedElsewhere => entry.state,
-                    Harness::ClaudeCode => {
-                        let keys = claude_keys(item, entry);
-                        let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
-                        state_of(override_in(&claude, &keys))
-                    }
+                    Harness::ClaudeCode => entry.state,
                     Harness::Codex => codex.state(&item.name, &item.folder.path),
                     Harness::OpenCode => opencode::skill_state(&opencode, &opencode_id(entry)),
                 };
@@ -725,28 +830,74 @@ impl Iskillo {
     }
 }
 
-/// `skillOverrides` in Claude Code's settings, added to `edited`.
-fn claude_code_switch_into(edited: &mut Edited, item: &Item, on: bool) -> Result<(), TurnError> {
+/// What a Claude Code switch writes for one Skill in `skillOverrides`.
+#[derive(Debug, Clone)]
+pub(crate) struct ClaudeKeys {
+    /// The keys Claude Code honours for it (see [`skill_keys`]).
+    pub(crate) honoured: Vec<String>,
+    /// Its SKILL.md name, where that differs: Claude Code ignores a key
+    /// under it, but iskillo before #55 (and its installs) wrote one, so
+    /// turning on or using the Everywhere setting removes it.
+    pub(crate) leftover: Vec<String>,
+}
+
+impl ClaudeKeys {
+    pub(crate) fn of(item: &Item, entry: &HarnessEntry) -> ClaudeKeys {
+        ClaudeKeys::new(skill_keys(entry), &item.name)
+    }
+
+    /// For a Skill being installed, which Claude Code will load from a folder
+    /// entry named `folder`: nothing can be left over from it yet.
+    pub(crate) fn folder(folder: &str) -> ClaudeKeys {
+        ClaudeKeys {
+            honoured: vec![folder.to_owned()],
+            leftover: Vec::new(),
+        }
+    }
+
+    fn new(honoured: Vec<String>, name: &str) -> ClaudeKeys {
+        let leftover = if honoured.iter().any(|key| key == name) {
+            Vec::new()
+        } else {
+            vec![name.to_owned()]
+        };
+        ClaudeKeys { honoured, leftover }
+    }
+
+    /// Every key, honoured first.
+    pub(crate) fn all(&self) -> Vec<String> {
+        self.honoured
+            .iter()
+            .chain(&self.leftover)
+            .cloned()
+            .collect()
+    }
+}
+
+/// `skillOverrides` in Claude Code's settings, added to `edited`: `"off"`
+/// under every key Claude Code honours, or every `"off"` removed.
+fn claude_code_switch_into(
+    edited: &mut Edited,
+    keys: &ClaudeKeys,
+    on: bool,
+) -> Result<(), TurnError> {
     let unreadable = unreadable(&edited.file);
-    let key = |name: &str| vec![SKILL_OVERRIDES.to_owned(), name.to_owned()];
+    let path = |name: &str| vec![SKILL_OVERRIDES.to_owned(), name.to_owned()];
     if on {
-        // The inventory also honours a key under the folder's name.
-        let folder = item
-            .id
-            .rsplit_once('/')
-            .map_or(item.id.as_str(), |(_, f)| f);
-        for name in [item.name.as_str(), folder] {
-            if edited.doc.get(&key(name)) == Some(Value::from(OFF)) {
-                let edits = edited.doc.set(&key(name), None).map_err(&unreadable)?;
+        for name in keys.all() {
+            if edited.doc.get(&path(&name)) == Some(Value::from(OFF)) {
+                let edits = edited.doc.set(&path(&name), None).map_err(&unreadable)?;
                 edited.edits.extend(edits);
             }
         }
     } else {
-        let edits = edited
-            .doc
-            .set(&key(&item.name), Some(Value::from(OFF)))
-            .map_err(&unreadable)?;
-        edited.edits.extend(edits);
+        for name in &keys.honoured {
+            let edits = edited
+                .doc
+                .set(&path(name), Some(Value::from(OFF)))
+                .map_err(&unreadable)?;
+            edited.edits.extend(edits);
+        }
     }
     Ok(())
 }
@@ -876,47 +1027,30 @@ fn plan(
     }
 }
 
-/// The keys Claude Code may know a Skill by in `skillOverrides`: its name,
-/// then its folder's name.
-fn claude_keys(item: &Item, entry: &HarnessEntry) -> Vec<String> {
-    let mut keys = vec![item.name.clone()];
-    if let Some(folder) = entry.seen_at.first().and_then(|seen| seen.path.file_name()) {
-        let folder = folder.to_string_lossy().into_owned();
-        if folder != item.name {
-            keys.push(folder);
-        }
-    }
-    keys
-}
-
 /// Makes `edited`'s `skillOverrides` give `wanted`: when the files under it
 /// already give that (`below`), by removing its own keys for the Skill;
-/// otherwise by writing `"on"` or `"off"` under the Skill's name.
+/// otherwise by writing `"on"` or `"off"` under every key Claude Code honours
+/// (and removing a leftover one).
 fn set_override(
     edited: &mut Edited,
-    keys: &[String],
+    keys: &ClaudeKeys,
     wanted: State,
     below: State,
 ) -> Result<(), TurnError> {
     if wanted == below {
-        return remove_overrides(edited, keys);
+        return remove_overrides(edited, &keys.all());
     }
     let unreadable = unreadable(&edited.file);
     let value = if wanted == State::On { ON } else { OFF };
-    let path = vec![SKILL_OVERRIDES.to_owned(), keys[0].clone()];
-    let edits = edited
-        .doc
-        .set(&path, Some(Value::from(value)))
-        .map_err(&unreadable)?;
-    edited.edits.extend(edits);
-    for key in &keys[1..] {
+    for key in &keys.honoured {
         let path = vec![SKILL_OVERRIDES.to_owned(), key.clone()];
-        if edited.doc.get(&path).is_some() {
-            let edits = edited.doc.set(&path, None).map_err(&unreadable)?;
-            edited.edits.extend(edits);
-        }
+        let edits = edited
+            .doc
+            .set(&path, Some(Value::from(value)))
+            .map_err(&unreadable)?;
+        edited.edits.extend(edits);
     }
-    Ok(())
+    remove_overrides(edited, &keys.leftover)
 }
 
 /// Removes every key `edited`'s `skillOverrides` has for the Skill.

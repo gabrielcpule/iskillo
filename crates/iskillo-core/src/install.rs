@@ -31,7 +31,7 @@ use crate::library::{self, LockWrite};
 use crate::opencode;
 use crate::plan::{Change, FileWrite, FolderWrite, Plan, Sharing, Step};
 use crate::safety::{CheckedCopy, Severity, SkillEntry};
-use crate::turn::{Edited, remove_overrides, unreadable};
+use crate::turn::{ClaudeKeys, Edited, remove_overrides, unreadable};
 use crate::writes::{WriteError, read_optional};
 use crate::{ActivityEntry, Harness, Iskillo, ShownPath, TurnError};
 use serde::{Deserialize, Serialize};
@@ -541,7 +541,7 @@ impl Iskillo {
                 (Some(_), Some(_)) => harness == Harness::Codex && turn_on,
             };
             let global = match harness {
-                Harness::ClaudeCode => self.claude_everywhere(&item, &name, everywhere_on)?,
+                Harness::ClaudeCode => self.claude_everywhere(&name, everywhere_on)?,
                 Harness::Codex => self.codex_switch(&item, everywhere_on, None)?,
                 Harness::OpenCode => self.opencode_switch(&item, &entry, everywhere_on)?,
             };
@@ -556,7 +556,7 @@ impl Iskillo {
             match harness {
                 Harness::ClaudeCode => {
                     let sharing = choice.sharing.unwrap_or(Sharing::JustMe);
-                    for edited in self.claude_project_on(&item, &name, &project.path, sharing)? {
+                    for edited in self.claude_project_on(&name, &project.path, sharing)? {
                         planned.edited(self, harness, true, Some(project.clone()), edited)?;
                     }
                 }
@@ -580,7 +580,7 @@ impl Iskillo {
             .collect::<std::collections::BTreeSet<_>>()
             .len();
         let mut plan = planned.finish()?;
-        let conflicts = self.others_changed(&plan.files, project.as_ref().map(|p| &*p.path));
+        let conflicts = self.others_changed(&plan.files, project.as_ref().map(|p| &*p.path), &[]);
         if !conflicts.is_empty() {
             return Err(InstallError::WouldChangeOthers {
                 skill: display,
@@ -610,8 +610,15 @@ impl Iskillo {
     /// The Skills already here that `files`, written, would change the state
     /// of: every state worked out again as the inventory reads it, Everywhere,
     /// in `project`, and in each Project where it could differ from
-    /// Everywhere (the installed Skill itself isn't there yet).
-    fn others_changed(&self, files: &[FileWrite], project: Option<&Path>) -> Vec<InstallConflict> {
+    /// Everywhere. The Skills in `except` (an AI tool and the Skill's folder)
+    /// are the change's own: an install's isn't there yet, and a switch's
+    /// own Skill is meant to change.
+    pub(crate) fn others_changed(
+        &self,
+        files: &[FileWrite],
+        project: Option<&Path>,
+        except: &[(Harness, &Path)],
+    ) -> Vec<InstallConflict> {
         let mut conflicts: Vec<InstallConflict> = Vec::new();
         // Each Skill is named once per AI tool, where it comes first:
         // Everywhere, or the first Project (before its worktrees).
@@ -619,6 +626,9 @@ impl Iskillo {
         let mut compare = |scope: Scope, name: Option<String>| {
             let after = self.skill_states(scope.clone(), files);
             for was in self.skill_states(scope, &[]) {
+                if except.contains(&(was.harness, was.folder.as_path())) {
+                    continue;
+                }
                 let now = after
                     .iter()
                     .find(|now| now.harness == was.harness && now.folder == was.folder);
@@ -665,12 +675,6 @@ impl Iskillo {
             .iter()
             .map(|p| &p.folder.path)
             .chain(worktrees.map(|w| &w.folder.path));
-        // Claude Code keys a Plugin's Skills `<plugin>:<skill>`, and a Plugin can
-        // be installed for one Project.
-        let plugin_key = files
-            .iter()
-            .flat_map(|write| &write.edits)
-            .any(|edit| edit.path.last().is_some_and(|key| key.contains(':')));
         let mut folders: Vec<PathBuf> = project.map(Path::to_path_buf).into_iter().collect();
         for folder in all {
             let own_skills = HARNESSES
@@ -687,7 +691,7 @@ impl Iskillo {
                         .any(|write| folders::same_place(&write.file.path, file))
                 })
             };
-            if (own_skills || plugin_key || reads_one()) && !folders.contains(folder) {
+            if (own_skills || reads_one()) && !folders.contains(folder) {
                 folders.push(folder.clone());
             }
         }
@@ -730,27 +734,10 @@ impl Iskillo {
                 .any(|rel| folders::same_place(&join(self.home(), rel), &library))
     }
 
-    /// Claude Code's Everywhere switch, off under every name it may know the
-    /// Skill by (see [`claude_names`]).
-    fn claude_everywhere(
-        &self,
-        item: &Item,
-        folder: &str,
-        on: bool,
-    ) -> Result<Edited, InstallError> {
-        let mut edited = self.claude_code_switch(item, on)?;
-        if !on {
-            let unreadable = unreadable(&edited.file);
-            for name in claude_names(item, folder) {
-                let path = vec!["skillOverrides".to_owned(), name.to_owned()];
-                let edits = edited
-                    .doc
-                    .set(&path, Some(Value::from("off")))
-                    .map_err(&unreadable)?;
-                edited.edits.extend(edits);
-            }
-        }
-        Ok(edited)
+    /// Claude Code's Everywhere switch, under the folder name Claude Code
+    /// will know the Skill by (see [`crate::inventory::claude_code`]).
+    fn claude_everywhere(&self, folder: &str, on: bool) -> Result<Edited, InstallError> {
+        Ok(self.claude_code_switch(&ClaudeKeys::folder(folder), on)?)
     }
 
     /// `"on"` for the Skill in the Project's Just-me or shared Claude Code
@@ -758,7 +745,6 @@ impl Iskillo {
     /// it is removed too, since it would win.
     fn claude_project_on(
         &self,
-        item: &Item,
         folder: &str,
         project: &Path,
         sharing: Sharing,
@@ -769,9 +755,9 @@ impl Iskillo {
         };
         let mut edited = Edited::open(file, Format::Json, Some(sharing))?;
         let unreadable = unreadable(&edited.file);
-        let names = claude_names(item, folder);
-        for name in &names {
-            let path = vec!["skillOverrides".to_owned(), (*name).to_owned()];
+        let keys = ClaudeKeys::folder(folder);
+        for key in &keys.honoured {
+            let path = vec!["skillOverrides".to_owned(), key.clone()];
             let edits = edited
                 .doc
                 .set(&path, Some(Value::from("on")))
@@ -785,8 +771,7 @@ impl Iskillo {
                 Format::Json,
                 Some(Sharing::JustMe),
             )?;
-            let names: Vec<String> = names.into_iter().map(str::to_owned).collect();
-            remove_overrides(&mut local, &names)?;
+            remove_overrides(&mut local, &keys.honoured)?;
             files.push(local);
         }
         Ok(files)
@@ -951,18 +936,6 @@ impl Planned {
         self.plan.folders = self.folders;
         Ok(self.plan)
     }
-}
-
-/// The names Claude Code may look the Skill up by in `skillOverrides`, each
-/// once. Its docs say "skill name", and that SKILL.md's `name` replaces the
-/// folder's; Claude Code 2.1.332 itself looks up the folder's name (and only
-/// displays SKILL.md's). So a setting goes under both where they differ.
-fn claude_names<'a>(item: &'a Item, folder: &'a str) -> Vec<&'a str> {
-    let mut names = vec![item.name.as_str()];
-    if folder != item.name {
-        names.push(folder);
-    }
-    names
 }
 
 /// The Skill to install: the one at path `asked`, the only one named `asked`,

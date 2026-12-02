@@ -1,5 +1,44 @@
 //! Claude Code's Global Skills: what `~/.claude/skills` holds, which installer
 //! put each one there, and whether `skillOverrides` turns it off.
+//!
+//! # Which `skillOverrides` key Claude Code honours
+//!
+//! Read in Claude Code 2.1.332's own program (`/opt/claude-code/bin/claude`,
+//! the bundled JavaScript; minified names as they are in that build), without
+//! running it, on 2026-12-01:
+//!
+//! - The Skills folder loader reads each entry of `~/.claude/skills` and of a
+//!   Project's `.claude/skills` and builds the Skill with
+//!   `Sbs({..., skillName: _e.name, ...})`, `_e` being the folder entry (a
+//!   link counts as an entry, under its own name). `yzt` then sets the
+//!   Skill's `name` to that `skillName`; SKILL.md's `name` becomes only
+//!   `displayName` (`BQe`: `displayName: Lyn(e.name, ...)`), which
+//!   `userFacingName()` returns for the `/` menu.
+//! - Every lookup of a Skill's state goes through `A$e` → `w` → `W` → `K`,
+//!   which tries `[e.name, ...rRr(e)]` in the merged settings (user, then
+//!   Project shared, then Project local, then flags and policy, the later
+//!   winning) with `Object.hasOwn`: exact and case-sensitive. `rRr` adds
+//!   `unqualifiedName` only for Skills synced from claude.ai and for nested
+//!   `<subdir>/.claude/skills` Skills (named `<subdir>:<folder>`, see `YXs`).
+//!   `displayName` is never looked up.
+//! - Claude Code's own `/skills` menu writes `{[cmdName]: state}` to
+//!   `.claude/settings.local.json` (`nd`), with `cmdName: bt.name`: the
+//!   folder name again.
+//! - A Plugin's Skills (`source === "plugin"`) go through `VKt` and `ae`,
+//!   whose keys (`j`) are empty unless the Plugin is Anthropic's converted
+//!   `anthropic-skills` one: `skillOverrides` never reaches another Plugin's
+//!   Skills. Its docs agree: "Plugin skills are not affected by
+//!   `skillOverrides`. Manage those through `/plugin` instead."
+//! - Only `"off"` hides a Skill from both Claude and the `/` menu; `"on"`,
+//!   `"name-only"` and `"user-invocable-only"` keep it loadable.
+//!
+//! Its docs (code.claude.com/docs/en/skills) say "Each key is a skill name"
+//! and "In user, project, and local settings, Claude Code matches entries
+//! against skill names only", without saying which name. So iskillo reads and
+//! writes the folder entry's name only (see [`skill_keys`]). Not settled: other
+//! Claude Code versions (only 2.1.332 was read), and what Claude Code does
+//! when two Skills it loads share a folder name (iskillo refuses to switch
+//! either alone).
 
 use super::folder::{self, Read};
 use super::sources::{self, Origin, Stores};
@@ -49,7 +88,6 @@ pub(crate) fn global_skills(
         home,
         paths.claude_code_system,
         project,
-        &settings,
         problems,
     ));
     found
@@ -74,9 +112,9 @@ fn from_folder(
         .name
         .clone()
         .unwrap_or_else(|| entry.folder_name.clone());
-    // Claude Code keys `skillOverrides` by the Skill's own name, which can
-    // differ from its folder's (Orchestra's `awq` folder is `awq-quantization`).
-    let state = settings.skill_state(&[name.as_str(), entry.folder_name.as_str()]);
+    // Claude Code keys `skillOverrides` by the folder entry's name, not
+    // SKILL.md's (Orchestra's `awq` folder is `awq-quantization`).
+    let state = settings.skill_state(&entry.folder_name);
     let placement = if entry.linked {
         Placement::Linked
     } else {
@@ -107,14 +145,13 @@ fn from_folder(
 
 /// Skills that come with a Plugin installed for the user, or in a Project
 /// for that Project. They follow the Plugin's own switch (`enabledPlugins`,
-/// in a Project the highest settings file that has it), so they're managed
-/// elsewhere. A Plugin's Skills are wherever its manifest puts them, nested
-/// folders included (see [`plugins::skill_folders`]).
+/// in a Project the highest settings file that has it), and only that, so
+/// they're managed elsewhere. A Plugin's Skills are wherever its manifest puts
+/// them, nested folders included (see [`plugins::skill_folders`]).
 fn plugin_skills(
     home: &Path,
     system: &Path,
     project: Option<&Path>,
-    settings: &Settings,
     problems: &mut Vec<Problem>,
 ) -> Vec<Found> {
     let records = plugins::applying(plugins::records(home, problems), project);
@@ -143,11 +180,8 @@ fn plugin_skills(
             };
             let folder_name = file_name(&skill_folder);
             let name = skill.name.unwrap_or_else(|| folder_name.clone());
-            let state = if plugin_on {
-                settings.skill_state(&[&format!("{plugin}:{name}")])
-            } else {
-                State::Off
-            };
+            // `skillOverrides` doesn't reach a Plugin's Skills (module docs).
+            let state = if plugin_on { State::On } else { State::Off };
             found.push(Found {
                 group_id: group_id.clone(),
                 source: Source::Plugin {
@@ -213,17 +247,25 @@ impl Settings {
         }
     }
 
-    /// Off when `skillOverrides` says "off" under the first of `keys` it has;
-    /// on otherwise.
-    fn skill_state(&self, keys: &[&str]) -> State {
-        let value = keys
-            .iter()
-            .find_map(|key| self.skill_overrides.get(*key))
-            .and_then(Value::as_str);
-        if value == Some("off") {
-            State::Off
-        } else {
-            State::On
+    /// Off when `skillOverrides` says "off" under `key`; on otherwise.
+    fn skill_state(&self, key: &str) -> State {
+        super::project::state_of(self.skill_overrides.get(key).and_then(Value::as_str))
+    }
+}
+
+/// The keys Claude Code honours for the Skill in `entry` in `skillOverrides`:
+/// the name of each folder entry it loads it from (see the module docs), each
+/// once. Usually one; two when a Project links the same Skill in under another
+/// name.
+pub(crate) fn skill_keys(entry: &HarnessEntry) -> Vec<String> {
+    let mut keys: Vec<String> = Vec::new();
+    for seen in &entry.seen_at {
+        if let Some(name) = seen.path.file_name() {
+            let name = name.to_string_lossy().into_owned();
+            if !keys.contains(&name) {
+                keys.push(name);
+            }
         }
     }
+    keys
 }
