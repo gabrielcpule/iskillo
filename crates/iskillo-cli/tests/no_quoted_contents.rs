@@ -139,21 +139,19 @@ fn list_says_which_file_and_where_it_breaks() {
     let output = iskillo(&home, &["list"]);
 
     assert!(
-        output.contains(
+        output.contains(&native(
             "couldn't read ~/.codex/config.toml: it isn't valid TOML (line 2, column 35)"
-        ),
+        )),
         "{output}"
     );
     assert!(
-        output.contains(
+        output.contains(&native(
             "couldn't read ~/.claude/settings.json: it isn't valid JSON (line 2, column 37)"
-        ),
+        )),
         "{output}"
     );
     assert!(
-        output.contains(
-            "couldn't read ~/.config/opencode/opencode.jsonc: it isn't valid JSONC (line 3, column 37)"
-        ),
+        output.contains(&native("couldn't read ~/.config/opencode/opencode.jsonc: it isn't valid JSONC (line 3, column 37)")),
         "{output}"
     );
 }
@@ -165,9 +163,9 @@ fn list_mcp_says_which_settings_files_it_couldnt_read() {
     let output = iskillo(&home, &["list", "--mcp"]);
 
     assert!(
-        output.contains(
+        output.contains(&native(
             "couldn't read ~/.codex/config.toml: it isn't valid TOML (line 2, column 35)"
-        ),
+        )),
         "{output}"
     );
 }
@@ -179,7 +177,15 @@ fn a_refused_switch_says_which_file_and_where_it_breaks() {
     let output = iskillo(&home, &["off", "commit-style", "--tool", "codex"]);
 
     assert!(
-        output.contains("~/.codex/config.toml: it isn't valid TOML (line 2, column 35)"),
+        output.contains(&native(
+            "~/.codex/config.toml: it isn't valid TOML (line 2, column 35)"
+        )),
         "{output}"
     );
+}
+
+/// A message as iskillo prints it on this system: it shows paths with the
+/// platform's own separator (`~\.codex\config.toml` on Windows).
+fn native(message: &str) -> String {
+    message.replace('/', std::path::MAIN_SEPARATOR_STR)
 }

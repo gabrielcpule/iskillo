@@ -366,7 +366,8 @@ fn a_codex_switch_says_where_its_broken_settings_file_is() {
 
     assert_eq!(
         error.to_string(),
-        format!("couldn't read ~/.codex/config.toml: {TOML}"),
+        format!("couldn't read ~/.codex/config.toml: {TOML}")
+            .replace('/', std::path::MAIN_SEPARATOR_STR),
     );
 }
 
