@@ -34,9 +34,19 @@ fn plan(
     harness: Harness,
     on: bool,
 ) -> Plan {
-    iskillo
-        .plan_turn(skill, harness, project(home, rel), on)
-        .unwrap_or_else(|e| panic!("planning {skill} in {harness}: {e}"))
+    // OpenCode saves a Project setting only Shared via git, which the user
+    // chooses (ADR 0006).
+    let planned = match harness {
+        Harness::OpenCode => iskillo.plan_turn_as(
+            skill,
+            harness,
+            project(home, rel),
+            on,
+            Sharing::SharedViaGit,
+        ),
+        _ => iskillo.plan_turn(skill, harness, project(home, rel), on),
+    };
+    planned.unwrap_or_else(|e| panic!("planning {skill} in {harness}: {e}"))
 }
 
 fn turn(

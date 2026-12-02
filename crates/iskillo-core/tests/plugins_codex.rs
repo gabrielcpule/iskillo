@@ -191,7 +191,13 @@ fn in_a_trusted_project_it_saves_in_the_projects_shared_codex_config() {
 
     let original = read(&home, ACME_CODEX);
     let plan = iskillo
-        .plan_turn_plugin("lint-pack@acme-tools", Harness::Codex, scope(), false)
+        .plan_turn_plugin_as(
+            "lint-pack@acme-tools",
+            Harness::Codex,
+            scope(),
+            false,
+            Sharing::SharedViaGit,
+        )
         .expect("plans");
     assert_eq!(plan.steps[0].sharing, Some(Sharing::SharedViaGit));
     let id = iskillo.apply(&plan).expect("applies").id;
@@ -273,7 +279,13 @@ fn a_projects_default_applies_only_where_no_setting_is_explicit() {
 
     // Turning it on there has to outweigh the Project's default.
     let on = iskillo
-        .plan_turn_plugin("notes-sync@acme-tools", Harness::Codex, scope(), true)
+        .plan_turn_plugin_as(
+            "notes-sync@acme-tools",
+            Harness::Codex,
+            scope(),
+            true,
+            Sharing::SharedViaGit,
+        )
         .unwrap();
     iskillo.apply(&on).unwrap();
     assert_eq!(

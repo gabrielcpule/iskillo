@@ -143,3 +143,6 @@
 
 /* Plugins: a hook runs commands, so its note stands out (words carry it; colour only helps). */
 .pill-note.pill-warn { color: var(--amber); font-weight: 600; }
+
+/* The file the "Save it for the whole team?" dialog names (dialogs/ShareDialog.tsx). */
+.share-file { overflow-wrap: anywhere; }

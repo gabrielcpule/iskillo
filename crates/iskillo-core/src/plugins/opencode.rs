@@ -40,7 +40,7 @@
 //! - OpenCode 1.x has no per-Plugin switch; iskillo targets 2.x, like its
 //!   Skill switches (see [`crate::opencode`]).
 
-use super::turn::{Edited, PluginTurnError, cant_edit};
+use super::turn::{Edited, PluginTurnError, cant_edit_for};
 use super::{Contents, Found, Installed, NoSwitch, Plugin, masked, read};
 use crate::config_doc::{ConfigDoc, Format, KeyEdit};
 use crate::detect::join;
@@ -641,7 +641,8 @@ pub(crate) fn switch(
     let mut edited = Edited::open(target(iskillo.home(), project), Format::Jsonc, sharing)?;
     let list = vec![PLUGINS.to_owned()];
     if on {
-        let edits = drop_off(&edited.doc, &plugin.name).map_err(|_| cant_edit(&edited.file))?;
+        let edits = drop_off(&edited.doc, &plugin.name)
+            .map_err(|reason| cant_edit_for(&edited.file, &reason))?;
         edited.edits.extend(edits);
         if edited.doc.get(&list) == Some(Value::Array(Vec::new())) {
             edited.set(&list, None)?;
@@ -651,7 +652,7 @@ pub(crate) fn switch(
         let edit = edited
             .doc
             .push_element(&list, off)
-            .map_err(|_| cant_edit(&edited.file))?;
+            .map_err(|reason| cant_edit_for(&edited.file, &reason))?;
         edited.edits.push(edit);
     }
     Ok(edited)

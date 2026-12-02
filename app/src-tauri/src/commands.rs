@@ -255,6 +255,11 @@ pub enum TurnFailure {
     /// by git, so it reaches the team. The UI says so and offers to save the
     /// change Shared via git instead.
     SharedThroughGit { file: String },
+    /// In a Project, `harness` can save the change only in `file`, which the
+    /// team shares through git, and the user hasn't chosen Shared via git
+    /// (ADR 0006). Nothing was written; the UI asks, naming the file, and
+    /// asks again with Shared via git.
+    ChooseShared { harness: Harness, file: String },
     /// `harness` knows `others` by the same name as `skill` (Claude Code:
     /// their folder names), so switching `skill` would switch them too.
     SameName {
@@ -295,6 +300,9 @@ impl TurnFailure {
     fn not_planned(error: TurnError) -> TurnFailure {
         match error {
             TurnError::SharedThroughGit { file } => TurnFailure::SharedThroughGit { file },
+            TurnError::SharedNotChosen { harness, file } => {
+                TurnFailure::ChooseShared { harness, file }
+            }
             TurnError::SameNameAsOthers {
                 item,
                 harness,
@@ -1061,6 +1069,36 @@ mod tests {
             })
         );
         assert_eq!(sent["missing"].as_array().map(Vec::len), Some(1));
+    }
+
+    #[test]
+    fn an_opencode_project_change_reaches_the_ui_as_choose_shared_until_it_is_chosen() {
+        let home = FakeHome::machine();
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+        let notes = home.join("code/notes-cli").display().to_string();
+        let turn_off = |sharing| {
+            turn_in(
+                &iskillo,
+                "chart-maker",
+                Harness::OpenCode,
+                false,
+                Some(&notes),
+                sharing,
+            )
+        };
+
+        let refused = serde_json::to_value(turn_off(None).expect_err("refused")).unwrap();
+
+        assert_eq!(refused["kind"], "choose-shared");
+        assert_eq!(refused["harness"], "opencode");
+        assert!(
+            refused["file"]
+                .as_str()
+                .unwrap()
+                .ends_with("opencode.jsonc")
+        );
+        let entry = turn_off(Some(Sharing::SharedViaGit)).expect("saves shared via git");
+        assert_eq!(entry.steps[0].sharing, Some(Sharing::SharedViaGit));
     }
 
     #[test]

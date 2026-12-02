@@ -272,6 +272,13 @@ impl ConfigDoc {
     pub(crate) fn push_element(&self, path: &[String], value: Value) -> Result<KeyEdit, String> {
         self.plain_path(path)?;
         self.untouched(Some(&value))?;
+        // A list OpenCode fills in from `{env:…}` isn't one iskillo can add
+        // to (an `{env:…}` element in a real list stays as it is).
+        if let Some(value) = self.get_as_parsed(path)
+            && !value.is_array()
+        {
+            self.untouched(Some(&value))?;
+        }
         let (key, parents) = path.split_last().ok_or("an empty key path")?;
         let (object, mut created) = self.object_at_or_create(parents)?;
         if object.get(key).is_none() {

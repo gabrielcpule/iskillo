@@ -28,9 +28,15 @@ fn turn(
     scope: Scope,
     on: bool,
 ) -> ActivityEntry {
-    let plan = iskillo
-        .plan_mcp_turn(server, harness, scope, on)
-        .unwrap_or_else(|e| panic!("planning {server}: {e}"));
+    // In a Project, Codex and OpenCode save only Shared via git, which the
+    // user chooses (ADR 0006).
+    let planned = match scope {
+        Scope::Project(_) if harness != Harness::ClaudeCode => {
+            iskillo.plan_mcp_turn_as(server, harness, scope, on, Sharing::SharedViaGit)
+        }
+        _ => iskillo.plan_mcp_turn(server, harness, scope, on),
+    };
+    let plan = planned.unwrap_or_else(|e| panic!("planning {server}: {e}"));
     iskillo
         .apply(&plan)
         .unwrap_or_else(|e| panic!("applying {server}: {e}"))

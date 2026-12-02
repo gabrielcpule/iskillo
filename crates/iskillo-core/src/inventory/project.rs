@@ -22,6 +22,9 @@
 //!   own `.agents/skills` (https://learn.chatgpt.com/docs/build-skills, REPO
 //!   scope) can be: a path rule for its `SKILL.md` in the user's
 //!   `config.toml` reaches only that Project, and only that user (Just me).
+//!   That holds only while Codex sees it nowhere else: a path rule is keyed
+//!   by the real `SKILL.md`, so for a Skill whose files sit in the Project
+//!   but which `~/.agents/skills` links to, it would reach every Project.
 //! - OpenCode merges the Project's `opencode.json(c)` (and
 //!   `.opencode/opencode.json(c)`) over the global settings and applies their
 //!   `permissions` rules after the global ones (see
@@ -59,13 +62,20 @@ pub(crate) fn claude_shared_settings(project: &Path) -> PathBuf {
     join(project, ".claude/settings.json")
 }
 
+/// The Just-me settings file beside `project`'s `.claude/settings.json`:
+/// where an older Claude Code kept it, and where it keeps it when the
+/// Project isn't in a git repository (see [`claude_local_settings`]).
+pub(crate) fn claude_beside_settings(project: &Path) -> PathBuf {
+    join(project, ".claude/settings.local.json")
+}
+
 /// Claude Code's Just-me settings file for `project`: at the root of its git
 /// repository (the main checkout's root for a worktree), unless the Project
 /// isn't in one, the root is the home folder, or this is Windows; then next
 /// to `.claude/settings.json` (https://code.claude.com/docs/en/settings,
 /// "Where Claude Code keeps the local file in a git repository").
 pub(crate) fn claude_local_settings(home: &Path, project: &Path, platform: Platform) -> PathBuf {
-    let beside = join(project, ".claude/settings.local.json");
+    let beside = claude_beside_settings(project);
     if platform == Platform::Windows {
         return beside;
     }
@@ -211,9 +221,9 @@ pub(super) fn settle(
     let codex_rules = read_codex_rules(paths, &home);
     let opencode_global = super::opencode::read_rules(paths, &home, &mut Vec::new());
     let opencode_project = read_opencode_project_rules(paths, &home, project, problems);
+    let codex_folder = join(project, ".agents/skills");
     for found in found.iter_mut() {
         let item = &mut found.item;
-        let in_project = item.folder.path.starts_with(project);
         for entry in &mut item.harnesses {
             if entry.placement == Placement::ManagedElsewhere {
                 continue;
@@ -233,7 +243,15 @@ pub(super) fn settle(
                 }
                 Harness::Codex => {
                     let state = codex_rules.state(&item.name, &item.folder.path);
-                    if in_project {
+                    // A path rule reaches every place Codex loads the Skill
+                    // from, wherever its real files are: it's for this
+                    // Project only when Codex sees it nowhere else.
+                    let only_here = !entry.seen_at.is_empty()
+                        && entry
+                            .seen_at
+                            .iter()
+                            .all(|seen| seen.path.starts_with(&codex_folder));
+                    if only_here {
                         let set_here = codex_rules
                             .has_path_rule(&item.folder.path)
                             .then_some(Sharing::JustMe);

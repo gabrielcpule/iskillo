@@ -465,7 +465,10 @@ export interface ActivityFile {
 
 /** One change iskillo made. */
 /** Something a change could also reach that iskillo can't check (worded by copy.change.planNote). */
-export type PlanNote = { kind: "mayReachUnseen"; harness: HarnessId; key: string };
+export type PlanNote =
+  | { kind: "mayReachUnseen"; harness: HarnessId; key: string }
+  /** It wrote the AI tool's one Just-me file for the whole git repository `repository` (its folder's name), not one only this project reads. */
+  | { kind: "appliesToRepository"; harness: HarnessId; repository: string; file: ShownPath };
 
 export interface ActivityEntry {
   /** What the change could also reach that iskillo can't check; absent when nothing. */
@@ -498,6 +501,8 @@ export interface ActivityEntry {
 export type TurnFailure =
   | { kind: "changed-outside"; harness: HarnessId | null; file: string }
   | { kind: "shared-through-git"; file: string }
+  /** In a project, the AI tool can save this only in `file`, which the team shares through git; nothing is written until the user chooses Shared via git. */
+  | { kind: "choose-shared"; harness: HarnessId; file: string }
   | { kind: "same-name"; harness: HarnessId; skill: string; others: string[]; on: boolean }
   | { kind: "set-in-claude-code"; skill: string; listing: Listing; file: string }
   | { kind: "set-by-organization"; harness: HarnessId; skill: string }

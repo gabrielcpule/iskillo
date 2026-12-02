@@ -304,6 +304,18 @@ export const en = {
       `${skill} is set to “${listing}” in ${file}, a Claude Code setting iskillo leaves as it is. Change it with /skills in Claude Code.`,
     setByOrganization: (skill: string, tool: string) => `Your organization's settings decide whether ${skill} is on in ${tool}, so it can't be changed here.`,
     saveShared: "Save shared via git instead",
+    // A Just-me change written to the one file the whole repository reads (a subfolder project, or a worktree).
+    appliesToRepository: (tool: string, repository: string) => `${tool} keeps one Just-me file for all of ${repository}, so this applies to all of ${repository}: its other folders and worktrees too.`,
+  },
+
+  // Asked before the first change saved in a project file the team shares through git.
+  share: {
+    title: "Save it for the whole team?",
+    where: (tool: string) => `${tool} can only keep this project setting in the project's own file:`,
+    teammates: "That file is shared through git, so teammates get this change too once it's committed.",
+    once: "iskillo won't ask again about this file while it's open.",
+    confirm: "Save for the team",
+    cancel: "Don't change it",
   },
 
   // Check my setup: results on Home, and each finding in words.
