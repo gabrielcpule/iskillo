@@ -333,7 +333,7 @@ impl Layers {
 }
 
 /// The organization's settings files that exist, in the order they merge.
-fn managed_files(system: &Path) -> Vec<PathBuf> {
+pub(crate) fn managed_files(system: &Path) -> Vec<PathBuf> {
     let mut dropped_in: Vec<PathBuf> = fs::read_dir(system.join("managed-settings.d"))
         .into_iter()
         .flatten()

@@ -39,10 +39,12 @@
 use crate::config_doc::{ConfigDoc, Format, KeyEdit};
 use crate::detect::{description, join, shown_from_home};
 use crate::git_ignore::KeepOut;
+use crate::inventory::claude_code::listing_of;
 use crate::inventory::claude_code::skill_keys;
 use crate::inventory::project::{self, off_under_all, skill_overrides};
 use crate::inventory::{
-    HarnessEntry, Item, ItemKind, Placement, ProjectSwitch, Scope, State, codex,
+    HarnessEntry, Item, ItemKind, Listing, NotPossible, Placement, ProjectSwitch, Scope, State,
+    codex,
 };
 use crate::opencode;
 use crate::plan::{Change, FileWrite, Plan, Sharing, Step};
@@ -116,6 +118,23 @@ pub enum TurnError {
         on: bool,
         others: Vec<String>,
     },
+    /// `file` lists `item` a way iskillo never writes (Claude Code's
+    /// `"name-only"` or `"user-invocable-only"`), and the switch would
+    /// overwrite or remove that.
+    #[error(
+        "{item} is set to \u{201c}{}\u{201d} in {file}, a Claude Code setting iskillo doesn't change, so it was left as it is. Change it with /skills in Claude Code.",
+        .listing.words()
+    )]
+    SetInClaudeCode {
+        item: String,
+        listing: Listing,
+        file: String,
+    },
+    /// The organization's managed settings decide, over every other file.
+    #[error(
+        "your organization's settings decide whether {item} is on in {harness}, so it can't be changed here"
+    )]
+    SetByOrganization { item: String, harness: Harness },
 }
 
 fn on_off(on: bool) -> &'static str {
@@ -267,6 +286,10 @@ impl Iskillo {
             .as_ref()
             .expect("every switchable entry has a project setting in a project");
         let sharing = match &setting.switch {
+            // Planned all the same, for the refusal that names the file.
+            ProjectSwitch::NotPossible {
+                reason: NotPossible::ClaudeCodeListing,
+            } => sharing.unwrap_or(Sharing::JustMe),
             ProjectSwitch::NotPossible { .. } => {
                 return Err(TurnError::NotForOneProject {
                     item: item.name.clone(),
@@ -279,6 +302,11 @@ impl Iskillo {
             } => {
                 let sharing = sharing.unwrap_or(*default);
                 if !choices.contains(&sharing) {
+                    if harness == Harness::ClaudeCode {
+                        // Claude Code offers both but for a value iskillo
+                        // never overwrites: say which.
+                        self.claude_code_project_switch(item, entry, &project, on, sharing)?;
+                    }
                     return Err(TurnError::SharingNotPossible { harness, sharing });
                 }
                 sharing
@@ -537,6 +565,7 @@ impl Iskillo {
             Sharing::SharedViaGit => {
                 let below = off_under_all(&[&user], &keys.honoured);
                 set_override(&mut shared, &keys, wanted, below)?;
+                keep_listing(&local, &keys)?;
                 remove_overrides(&mut local, &keys.all())?;
                 Ok([shared, local]
                     .into_iter()
@@ -833,6 +862,8 @@ impl Iskillo {
 /// What a Claude Code switch writes for one Skill in `skillOverrides`.
 #[derive(Debug, Clone)]
 pub(crate) struct ClaudeKeys {
+    /// Its name, for a refusal.
+    pub(crate) name: String,
     /// The keys Claude Code honours for it (see [`skill_keys`]).
     pub(crate) honoured: Vec<String>,
     /// Its SKILL.md name, where that differs: Claude Code ignores a key
@@ -850,6 +881,7 @@ impl ClaudeKeys {
     /// entry named `folder`: nothing can be left over from it yet.
     pub(crate) fn folder(folder: &str) -> ClaudeKeys {
         ClaudeKeys {
+            name: folder.to_owned(),
             honoured: vec![folder.to_owned()],
             leftover: Vec::new(),
         }
@@ -861,7 +893,11 @@ impl ClaudeKeys {
         } else {
             vec![name.to_owned()]
         };
-        ClaudeKeys { honoured, leftover }
+        ClaudeKeys {
+            name: name.to_owned(),
+            honoured,
+            leftover,
+        }
     }
 
     /// Every key, honoured first.
@@ -881,6 +917,7 @@ fn claude_code_switch_into(
     keys: &ClaudeKeys,
     on: bool,
 ) -> Result<(), TurnError> {
+    keep_listing(edited, keys)?;
     let unreadable = unreadable(&edited.file);
     let path = |name: &str| vec![SKILL_OVERRIDES.to_owned(), name.to_owned()];
     if on {
@@ -987,6 +1024,12 @@ fn find<'a>(
             item: item.name.clone(),
         });
     }
+    if entry.no_switch == Some(NotPossible::Organization) {
+        return Err(TurnError::SetByOrganization {
+            item: item.name.clone(),
+            harness,
+        });
+    }
     Ok((item, entry))
 }
 
@@ -1037,8 +1080,11 @@ fn set_override(
     wanted: State,
     below: State,
 ) -> Result<(), TurnError> {
+    keep_listing(edited, keys)?;
+    let mut ours = keys.honoured.clone();
+    ours.extend(leftovers_written(edited, keys));
     if wanted == below {
-        return remove_overrides(edited, &keys.all());
+        return remove_overrides(edited, &ours);
     }
     let unreadable = unreadable(&edited.file);
     let value = if wanted == State::On { ON } else { OFF };
@@ -1050,7 +1096,39 @@ fn set_override(
             .map_err(&unreadable)?;
         edited.edits.extend(edits);
     }
-    remove_overrides(edited, &keys.leftover)
+    let leftovers = leftovers_written(edited, keys);
+    remove_overrides(edited, &leftovers)
+}
+
+/// The leftover keys (see [`ClaudeKeys::leftover`]) in `edited` holding a
+/// value iskillo writes, `"on"` or `"off"`: any other is the user's own.
+fn leftovers_written(edited: &Edited, keys: &ClaudeKeys) -> Vec<String> {
+    keys.leftover
+        .iter()
+        .filter(|key| {
+            let value = edited
+                .doc
+                .get(&[SKILL_OVERRIDES.to_owned(), (*key).clone()]);
+            matches!(value.as_ref().and_then(Value::as_str), Some(ON | OFF))
+        })
+        .cloned()
+        .collect()
+}
+
+/// Refuses a switch that would overwrite or remove a value iskillo never
+/// writes (a [`Listing`]) under a key Claude Code honours in `edited`.
+fn keep_listing(edited: &Edited, keys: &ClaudeKeys) -> Result<(), TurnError> {
+    for key in &keys.honoured {
+        let value = edited.doc.get(&[SKILL_OVERRIDES.to_owned(), key.clone()]);
+        if let Some(listing) = listing_of(value.as_ref().and_then(Value::as_str)) {
+            return Err(TurnError::SetInClaudeCode {
+                item: keys.name.clone(),
+                listing,
+                file: edited.file.shown.clone(),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Removes every key `edited`'s `skillOverrides` has for the Skill.
@@ -1174,6 +1252,8 @@ mod tests {
                 placement: Placement::Native,
                 seen_at: vec![seen],
                 project: None,
+                listing: None,
+                no_switch: None,
             };
 
             let id = opencode_switch_id(&item, &entry);

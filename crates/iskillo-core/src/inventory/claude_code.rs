@@ -42,12 +42,15 @@
 
 use super::folder::{self, Read};
 use super::sources::{self, Origin, Stores};
-use super::{Found, HarnessEntry, Item, ItemKind, Paths, Placement, Problem, Source, State};
+use super::{
+    Found, HarnessEntry, Item, ItemKind, Listing, NotPossible, Paths, Placement, Problem, Source,
+    State,
+};
 use crate::detect::{description, join};
 use crate::library::SkillLock;
 use crate::plugins::claude_code as plugins;
 use crate::{Harness, Platform};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::path::Path;
 
 const HARNESS: Harness = Harness::ClaudeCode;
@@ -114,7 +117,7 @@ fn from_folder(
         .unwrap_or_else(|| entry.folder_name.clone());
     // Claude Code keys `skillOverrides` by the folder entry's name, not
     // SKILL.md's (Orchestra's `awq` folder is `awq-quantization`).
-    let state = settings.skill_state(&entry.folder_name);
+    let (state, listing, no_switch) = settings.skill_state(&entry.folder_name);
     let placement = if entry.linked {
         Placement::Linked
     } else {
@@ -134,6 +137,8 @@ fn from_folder(
                 placement,
                 seen_at: vec![folder::shown(home, &entry.seen_at)],
                 project: None,
+                listing,
+                no_switch,
             }],
             unseen: Vec::new(),
         },
@@ -202,6 +207,8 @@ fn plugin_skills(
                         placement: Placement::ManagedElsewhere,
                         seen_at: vec![folder::shown(home, &skill_folder)],
                         project: None,
+                        listing: None,
+                        no_switch: None,
                     }],
                     unseen: Vec::new(),
                 },
@@ -220,7 +227,8 @@ fn file_name(path: &Path) -> String {
 /// The parts of `~/.claude/settings.json` the inventory reads.
 #[derive(Default)]
 struct Settings {
-    skill_overrides: serde_json::Map<String, Value>,
+    skill_overrides: Map<String, Value>,
+    managed: Map<String, Value>,
 }
 
 impl Settings {
@@ -236,21 +244,69 @@ impl Settings {
                 Value::Null
             }
         };
-        let object = |key: &str| {
-            json.get(key)
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default()
-        };
         Settings {
-            skill_overrides: object("skillOverrides"),
+            skill_overrides: super::project::skill_overrides(Some(&json)),
+            managed: managed_overrides(paths, home, problems),
         }
     }
 
-    /// Off when `skillOverrides` says "off" under `key`; on otherwise.
-    fn skill_state(&self, key: &str) -> State {
-        super::project::state_of(self.skill_overrides.get(key).and_then(Value::as_str))
+    /// What Claude Code makes of the Skill it knows by `key`, and why it
+    /// can't be switched Everywhere, if it can't.
+    fn skill_state(&self, key: &str) -> (State, Option<Listing>, Option<NotPossible>) {
+        if let Some(value) = self.managed.get(key) {
+            let (state, listing) = meaning(Some(value));
+            return (state, listing, Some(NotPossible::Organization));
+        }
+        let (state, listing) = meaning(self.skill_overrides.get(key));
+        (
+            state,
+            listing,
+            listing.map(|_| NotPossible::ClaudeCodeListing),
+        )
     }
+}
+
+/// What one `skillOverrides` value means (module docs): off only for
+/// `"off"`; on otherwise, with how it's listed when that's not in full.
+pub(crate) fn meaning(value: Option<&Value>) -> (State, Option<Listing>) {
+    match value.and_then(Value::as_str) {
+        Some("off") => (State::Off, None),
+        other => (State::On, listing_of(other)),
+    }
+}
+
+/// The [`Listing`] a `skillOverrides` value is, if it's one iskillo never
+/// writes.
+pub(crate) fn listing_of(value: Option<&str>) -> Option<Listing> {
+    match value {
+        Some("name-only") => Some(Listing::NameOnly),
+        Some("user-invocable-only") => Some(Listing::UserInvocableOnly),
+        _ => None,
+    }
+}
+
+/// The organization's `skillOverrides`: `managed-settings.json` in Claude
+/// Code's system folder with `managed-settings.d/*.json` merged over it, as
+/// for Plugins (see [`crate::plugins::claude_code`]). Claude Code 2.1.332
+/// reads these as `policySettings`, which `B` and `VKt` treat as fixed: the
+/// value applies over every other file and its `/skills` menu can't change
+/// it. Settings delivered from claude.ai or by MDM can't be read here.
+pub(crate) fn managed_overrides(
+    paths: &Paths<'_>,
+    home: &Path,
+    problems: &mut Vec<Problem>,
+) -> Map<String, Value> {
+    let mut managed = Map::new();
+    for file in plugins::managed_files(paths.claude_code_system) {
+        match paths.json(&file) {
+            Ok(json) => managed.extend(super::project::skill_overrides(json.as_ref())),
+            Err(reason) => problems.push(Problem::UnreadableFile {
+                file: folder::shown(home, &file),
+                reason,
+            }),
+        }
+    }
+    managed
 }
 
 /// The keys Claude Code honours for the Skill in `entry` in `skillOverrides`:

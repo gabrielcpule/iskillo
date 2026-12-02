@@ -425,6 +425,9 @@ fn mismatched<'a>(
                 item.harnesses
                     .iter()
                     .filter(|e| e.placement != Placement::ManagedElsewhere)
+                    // The organization's, or a Claude Code value iskillo
+                    // never overwrites.
+                    .filter(|e| e.no_switch.is_none())
                     .filter(|e| known.contains(&e.harness))
             };
             let off: Vec<Harness> = switchable()

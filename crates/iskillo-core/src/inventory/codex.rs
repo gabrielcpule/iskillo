@@ -109,6 +109,8 @@ pub(super) fn add_global_skills(
                         placement,
                         seen_at: vec![seen_at],
                         project: None,
+                        listing: None,
+                        no_switch: None,
                     }),
                 }
                 continue;
@@ -138,6 +140,8 @@ pub(super) fn add_global_skills(
                         placement,
                         seen_at: vec![seen_at],
                         project: None,
+                        listing: None,
+                        no_switch: None,
                     }],
                     unseen: Vec::new(),
                 },
@@ -278,6 +282,8 @@ pub(super) fn add_plugin_skills(paths: &Paths<'_>, project: Option<&Path>, found
                         placement: Placement::ManagedElsewhere,
                         seen_at: vec![folder::shown(&home, &skill_folder)],
                         project: None,
+                        listing: None,
+                        no_switch: None,
                     }],
                     unseen: Vec::new(),
                 },

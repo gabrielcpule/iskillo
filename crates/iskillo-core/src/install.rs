@@ -400,6 +400,8 @@ impl Iskillo {
             placement: Placement::Native,
             seen_at: vec![library.clone()],
             project: None,
+            listing: None,
+            no_switch: None,
         };
 
         let mut planned = Planned::new(display.clone());
