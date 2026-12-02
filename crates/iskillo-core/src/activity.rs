@@ -14,7 +14,7 @@
 //! loses the history and the ability to undo.
 
 use crate::config_doc::{Format, KeyEdit};
-use crate::plan::{FolderWrite, Step};
+use crate::plan::{FolderWrite, PlanNote, Step};
 use crate::{ShownPath, WriteError};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -45,6 +45,9 @@ pub struct ActivityEntry {
     pub unfinished: bool,
     /// When the change was undone, if it was.
     pub undone_at: Option<String>,
+    /// What the plan said it could also reach that iskillo can't check.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<PlanNote>,
 }
 
 /// One file an Activity entry wrote.

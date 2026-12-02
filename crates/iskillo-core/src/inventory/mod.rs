@@ -100,6 +100,10 @@ pub enum NotPossible {
     CodexPluginsOff,
     /// The organization's settings decide, over every other file.
     Organization,
+    /// Claude Code's own setting in the file a switch would write lists it a
+    /// way iskillo doesn't write ([`Listing`]); changing it there is left to
+    /// Claude Code's `/skills`.
+    ClaudeCodeListing,
 }
 
 /// What the Harnesses load in one Scope.
@@ -246,12 +250,44 @@ pub struct HarnessEntry {
     /// for Items managed elsewhere.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<ProjectSetting>,
+    /// Claude Code only: how its `skillOverrides` lists a Skill that's on
+    /// but not in full. `None` when listed in full, and when off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub listing: Option<Listing>,
+    /// Why it can't be switched here in this Scope, though the Harness has a
+    /// switch for it (in a Project, its [`ProjectSetting`] says so too).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_switch: Option<NotPossible>,
+}
+
+/// How Claude Code lists a Skill that's on, besides in full (`"on"`), per its
+/// `skillOverrides` values. iskillo shows these and never writes them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Listing {
+    /// `"name-only"`: Claude sees its name, not its description; it's in the
+    /// `/` menu.
+    NameOnly,
+    /// `"user-invocable-only"`: hidden from Claude, still in the `/` menu.
+    UserInvocableOnly,
+}
+
+impl Listing {
+    /// The words the UI and refusals use for it.
+    pub fn words(self) -> &'static str {
+        match self {
+            Listing::NameOnly => "name only",
+            Listing::UserInvocableOnly => "only when you ask for it",
+        }
+    }
 }
 
 impl HarnessEntry {
-    /// Whether the Harness loads it, and through more than one path.
+    /// Whether the Harness loads it, and through more than one path. Never
+    /// for Claude Code, which loads each SKILL.md once (see
+    /// [`claude_code`]'s module docs).
     pub(crate) fn seen_twice(&self) -> bool {
-        self.state == State::On && self.seen_at.len() > 1
+        self.harness != Harness::ClaudeCode && self.state == State::On && self.seen_at.len() > 1
     }
 }
 

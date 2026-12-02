@@ -78,7 +78,14 @@ export type ItemState = "on" | "off";
 export type Placement = "native" | "linked" | "ownFolder" | "managedElsewhere";
 
 /** Why an AI tool can't turn an item on or off for one project (worded by copy.setup.notPossible). */
-export type NotPossible = "codexSwitchesAreEverywhere" | "codexProjectNotTrusted" | "codexRemotePlugin" | "openCodeIdUnknown" | "openCodeOffElsewhere" | "codexPluginsOff" | "organization";
+export type NotPossible = "codexSwitchesAreEverywhere" | "codexProjectNotTrusted" | "codexRemotePlugin" | "openCodeIdUnknown" | "openCodeOffElsewhere" | "codexPluginsOff" | "organization" | "claudeCodeListing";
+
+/**
+ * How Claude Code lists a skill that's on but not in full (its skillOverrides
+ * "name-only" and "user-invocable-only"). iskillo shows these and never
+ * writes them. Worded by copy.setup.listing.
+ */
+export type Listing = "nameOnly" | "userInvocableOnly";
 
 /** How a switch in a project saves for one AI tool, or why there's none. */
 export type ProjectSwitch = { kind: "saves"; sharing: Sharing; choices: Sharing[] } | { kind: "notPossible"; reason: NotPossible };
@@ -101,6 +108,10 @@ export interface HarnessEntry {
   seenAt: ShownPath[];
   /** Only in a project's inventory, and not for items managed elsewhere. */
   project?: ProjectSetting;
+  /** Claude Code only: how it's listed when that's not in full. */
+  listing?: Listing;
+  /** Why it can't be switched here (the organization's setting, or a Claude Code value iskillo never overwrites). */
+  noSwitch?: NotPossible;
 }
 
 export interface InventoryItem {
@@ -453,7 +464,12 @@ export interface ActivityFile {
 }
 
 /** One change iskillo made. */
+/** Something a change could also reach that iskillo can't check (worded by copy.change.planNote). */
+export type PlanNote = { kind: "mayReachUnseen"; harness: HarnessId; key: string };
+
 export interface ActivityEntry {
+  /** What the change could also reach that iskillo can't check; absent when nothing. */
+  notes?: PlanNote[];
   /** Counts up from 1. */
   id: number;
   /** When it was made (RFC 3339, UTC). */
@@ -482,6 +498,9 @@ export interface ActivityEntry {
 export type TurnFailure =
   | { kind: "changed-outside"; harness: HarnessId | null; file: string }
   | { kind: "shared-through-git"; file: string }
+  | { kind: "same-name"; harness: HarnessId; skill: string; others: string[]; on: boolean }
+  | { kind: "set-in-claude-code"; skill: string; listing: Listing; file: string }
+  | { kind: "set-by-organization"; harness: HarnessId; skill: string }
   | { kind: "other"; message: string }
   | { kind: "desktop-only" };
 

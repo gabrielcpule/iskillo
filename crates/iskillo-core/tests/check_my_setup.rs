@@ -278,9 +278,10 @@ fn fix_twins(home: &FakeHome, title: &str) {
 #[test]
 fn two_copies_of_a_skill_count_as_in_my_setup_and_the_fix_switches_both() {
     let home = home_with_twins();
+    // Claude Code knows each copy by its folder's name (#55).
     home.write(
         ".claude/settings.json",
-        "{\n  \"skillOverrides\": {\n    \"twin\": \"off\"\n  }\n}\n",
+        "{\n  \"skillOverrides\": {\n    \"twin-a\": \"off\",\n    \"twin-b\": \"off\"\n  }\n}\n",
     );
 
     fix_twins(

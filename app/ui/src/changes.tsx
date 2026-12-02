@@ -5,7 +5,7 @@
 // it again, and a toast says what happened, with Undo. `version` also moves
 // on when the app's file watcher notices an outside edit.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { fixSetupFinding, followEverywhere as followEverywhereSetting, onSetupChanged, setMcpState, setPluginState, setSkillState, undoActivity, type ActivityEntry, type Sharing, type Step, type TurnFailure } from "./bridge/core";
+import { fixSetupFinding, followEverywhere as followEverywhereSetting, onSetupChanged, setMcpState, setPluginState, setSkillState, undoActivity, type ActivityEntry, type PlanNote, type Sharing, type Step, type TurnFailure } from "./bridge/core";
 import { copy } from "./copy";
 import type { HarnessId } from "./harness";
 
@@ -270,6 +270,14 @@ export function changeWords(steps: Step[]): string {
     .join(" ");
 }
 
+/** What a change could also reach that iskillo can't check, in plain words. */
+export function planNoteWords(note: PlanNote): string {
+  switch (note.kind) {
+    case "mayReachUnseen":
+      return copy.change.mayReachUnseen(copy.harness[note.harness], note.key);
+  }
+}
+
 /** Who a project change reaches, for the toast: Just me, or Shared via git (with OpenCode's reason). */
 export function sharingNotes(steps: Step[]): string[] {
   const notes: string[] = [];
@@ -301,6 +309,12 @@ function turnFailureWords(failure: TurnFailure): string {
       return copy.change.changedOutside(failure.harness ? copy.harness[failure.harness] : null, failure.file);
     case "shared-through-git":
       return copy.change.failed(copy.change.sharedThroughGit);
+    case "same-name":
+      return copy.change.failed(copy.change.sameName(copy.harness[failure.harness], failure.skill, copy.check.list(failure.others), failure.others.length, failure.on));
+    case "set-in-claude-code":
+      return copy.change.failed(copy.change.setInClaudeCode(failure.skill, copy.setup.listing[failure.listing].toLowerCase(), failure.file));
+    case "set-by-organization":
+      return copy.change.failed(copy.change.setByOrganization(failure.skill, copy.harness[failure.harness]));
     case "other":
       return copy.change.failed(failure.message);
     case "desktop-only":

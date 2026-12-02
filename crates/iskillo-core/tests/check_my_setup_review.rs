@@ -72,6 +72,8 @@ fn library_skill(home: &FakeHome, folder: &str, name: &str) {
     );
 }
 
+/// Turns off in Claude Code everywhere the Skills in the folders `names`
+/// (Claude Code keys them by folder name).
 fn off_in_claude_code(home: &FakeHome, names: &[&str]) {
     let overrides: Vec<String> = names.iter().map(|n| format!("\"{n}\": \"off\"")).collect();
     home.write(
@@ -233,7 +235,7 @@ fn blocked(home: &FakeHome, reason: &str) -> Value {
 fn no_fix_where_opencode_would_turn_off_another_skill_with_the_same_folder_name() {
     let home = three_tools();
     library_skill(&home, "dup", "library-dup");
-    off_in_claude_code(&home, &["library-dup"]);
+    off_in_claude_code(&home, &["dup"]);
     home.write(
         ".config/opencode/skills/dup/SKILL.md",
         "---\nname: my-own-dup\n---\n",
@@ -261,10 +263,19 @@ fn no_fix_where_opencode_would_turn_off_a_skill_inside_another_folder() {
 }
 
 #[test]
-fn no_fix_where_claude_code_would_turn_off_another_skill_with_the_same_name() {
-    let home = three_tools();
+fn no_fix_where_claude_code_would_turn_off_another_skill_with_the_same_folder_name() {
+    // Claude Code keys Skills by folder name (#55): a Project's own `one`
+    // shares the key of the `one` everywhere.
+    let home = FakeHome::builder().claude_code().codex().build();
     library_skill(&home, "one", "twin");
-    library_skill(&home, "two", "twin");
+    home.write(
+        "code/app/.claude/skills/one/SKILL.md",
+        "---\nname: ours\n---\n",
+    );
+    home.write_template(
+        ".claude.json",
+        "{ \"projects\": { \"{{path:code/app}}\": {} } }\n",
+    );
     home.write(".claude/settings.json", "{}\n");
     home.write_template(
         ".codex/config.toml",
@@ -274,7 +285,7 @@ fn no_fix_where_claude_code_would_turn_off_another_skill_with_the_same_name() {
     let reason = blocked(&home, "wouldAlsoTurnOff");
 
     assert_eq!(reason["harness"], "claude");
-    assert_eq!(reason["skills"], json!(["twin"]));
+    assert_eq!(reason["skills"], json!(["ours"]));
 }
 
 #[test]
@@ -315,7 +326,7 @@ fn a_folder_name_opencode_would_read_as_a_pattern_is_refused_by_the_fix_and_the_
         let home = three_tools();
         library_skill(&home, folder, "pattern");
         library_skill(&home, "tool", "tool");
-        off_in_claude_code(&home, &["pattern"]);
+        off_in_claude_code(&home, &[folder]);
         let before = fs::read_to_string(home.join(".config/opencode/opencode.jsonc")).unwrap();
 
         let reason = blocked(&home, "nameIsAPattern");

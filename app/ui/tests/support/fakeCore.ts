@@ -26,6 +26,8 @@ export type FakeCoreOptions = {
   refuseUndo?: string;
   /** set_skill_state waits this long before answering. */
   delayMs?: number;
+  /** The plan notes set_skill_state's entry carries (see PlanNote in bridge/core.ts). */
+  turnNotes?: unknown[];
   /** What detect_tools answers, for Home. */
   detection?: unknown;
   /** What list_projects answers; none by default. */
@@ -249,7 +251,8 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
                 h.project.setHere = (on ? "on" : "off") === h.project.everywhere ? null : sharing;
               }
               setState(found.group, found.item, harness, on);
-              return record(harness, on ? "turnOn" : "turnOff", found.item.name, where, sharing, restore);
+              const made = record(harness, on ? "turnOn" : "turnOff", found.item.name, where, sharing, restore);
+              return options.turnNotes ? { ...made, notes: structuredClone(options.turnNotes) } : made;
             }, options.delayMs ?? 0);
           }
           if (cmd === "set_mcp_state") {

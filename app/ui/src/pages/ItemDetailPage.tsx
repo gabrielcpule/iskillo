@@ -3,7 +3,7 @@ import { itemDetail, type Compatibility, type DetailCell, type DetailFailure, ty
 import type { PageProps } from "../App";
 import { useChanges } from "../changes";
 import { HarnessShape } from "../components/HarnessShape";
-import { SharingIcon, sourceWords } from "../components/InventoryTable";
+import { ListingNote, SharingIcon, sourceWords } from "../components/InventoryTable";
 import { copy } from "../copy";
 import type { HarnessId } from "../harness";
 import { hrefFor } from "../routes";
@@ -294,6 +294,7 @@ function GridCell({ detail, cell, place, focus, busy, onTurn, onFollowEverywhere
   const tool = copy.harness[cell.harness];
   const where = place.kind === "everywhere" ? words.everywhereWhere : place.name;
   const whyId = useId();
+  const listingId = useId();
   const entry = cell.entry;
   if (!entry) {
     const why = unseenWords(cell.unseen, cell.harness);
@@ -317,8 +318,11 @@ function GridCell({ detail, cell, place, focus, busy, onTurn, onFollowEverywhere
   }
   const setting = entry.project;
   const inherited = setting !== undefined && setting.setHere === null;
-  const notPossible = setting?.switch.kind === "notPossible" ? words.codexEverywhereOnly : null;
+  const reason = entry.noSwitch ?? (setting?.switch.kind === "notPossible" ? setting.switch.reason : null);
+  const notPossible = reason === null ? null : reason === "codexSwitchesAreEverywhere" ? words.codexEverywhereOnly : copy.setup.notPossible[reason](tool);
   const managed = entry.placement === "managedElsewhere";
+  const listing = entry.listing ? <ListingNote listing={entry.listing} tool={tool} id={listingId} /> : null;
+  const describedBy = [notPossible ? whyId : null, listing ? listingId : null].filter(Boolean).join(" ") || undefined;
   if (notPossible || managed) {
     return (
       <td role="gridcell" className={`detail-cell${inherited ? " is-inherited" : ""}`}>
@@ -328,13 +332,14 @@ function GridCell({ detail, cell, place, focus, busy, onTurn, onFollowEverywhere
           role="switch"
           aria-checked={on}
           aria-disabled="true"
-          aria-label={managed ? words.cellManaged(tool, where) : words.cellInherited(tool, where)}
-          aria-describedby={notPossible ? whyId : undefined}
+          aria-label={managed ? words.cellManaged(tool, where) : inherited ? words.cellInherited(tool, where) : words.cellLabel(tool, where)}
+          aria-describedby={describedBy}
           title={notPossible ?? undefined}
           className={`switch switch-sm is-readonly${inherited ? " is-inherited" : ""}`}
         >
           <SwitchFace on={on} showText={!inherited} />
         </button>
+        {listing}
         {notPossible && (
           <span id={whyId} className="sr-only">
             {notPossible}
@@ -354,6 +359,7 @@ function GridCell({ detail, cell, place, focus, busy, onTurn, onFollowEverywhere
           aria-checked={on}
           aria-busy={busy || undefined}
           aria-label={inherited ? words.cellInherited(tool, where) : words.cellLabel(tool, where)}
+          aria-describedby={describedBy}
           className={`switch switch-sm${busy ? " is-busy" : ""}${inherited ? " is-inherited" : ""}`}
           onClick={(event) => {
             if (!busy) onTurn(cell, place, event.currentTarget);
@@ -361,6 +367,7 @@ function GridCell({ detail, cell, place, focus, busy, onTurn, onFollowEverywhere
         >
           <SwitchFace on={on} showText={!inherited} />
         </button>
+        {listing}
         {sharing && (
           <span className="setup-override">
             <span className={`storage storage-${sharing}`} title={copy.setup.sharingTitle[sharing]}>
@@ -399,7 +406,7 @@ function Note({ detail, harness, codexEverywhereOnly }: { detail: ItemDetail; ha
   const reach = detail.reach.find((r) => r.harness === harness)?.reach;
   const everywhere = detail.rows.find((row) => row.place.kind === "everywhere") ?? detail.rows[0];
   const entry = everywhere?.cells.find((c) => c.harness === harness)?.entry ?? null;
-  const switchable = entry !== null && entry.placement !== "managedElsewhere";
+  const switchable = entry !== null && entry.placement !== "managedElsewhere" && !entry.noSwitch;
   return (
     <div className="detail-note">
       <h3 className="htoken detail-note-h">

@@ -96,6 +96,8 @@ pub(crate) fn global_skills(
                         placement,
                         seen_at: vec![seen],
                         project: None,
+                        listing: None,
+                        no_switch: None,
                     });
                     item.harnesses.sort_by_key(|e| e.harness);
                 }

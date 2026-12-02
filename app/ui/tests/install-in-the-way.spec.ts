@@ -40,6 +40,16 @@ test("the dialog names the skill in the way and the AI tool, with every AI tool 
   expect(await textUnder12px(page)).toEqual([]);
 });
 
+test("a Claude Code value already under the new folder's name is said plainly, with Claude Code to untick", async ({ page }) => {
+  await openDialog(page, { kind: "claude-code-lists-the-name", name: "web-design-guidelines", listing: "nameOnly", file: "~/.claude/settings.json" });
+
+  await expect(dialog(page).getByRole("alert")).toHaveText(
+    "Claude Code's settings already list a skill called web-design-guidelines as “name only” (~/.claude/settings.json), a setting iskillo leaves as it is. Nothing was installed. Remove that entry with /skills in Claude Code, or untick Claude Code.",
+  );
+  await expect(installButton(page)).toBeDisabled();
+  await expectNoAxeViolations(page);
+});
+
 test("unticking that AI tool plans the rest, with focus where it was", async ({ page }) => {
   await openDialog(page);
 

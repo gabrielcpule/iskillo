@@ -2,7 +2,7 @@
 // (crates/iskillo-core/src/install.rs, app/src-tauri/src/install.rs). The
 // commands themselves are in ./core.ts with the others.
 import type { HarnessId } from "../harness";
-import type { ActivityFile, ShownPath, Sharing, Step } from "./core";
+import type { ActivityFile, Listing, ShownPath, Sharing, Step } from "./core";
 
 /** One picked AI tool, with its sharing choice in a project (null for its default). */
 export interface HarnessChoice {
@@ -110,5 +110,6 @@ export type InstallFailure =
   | { kind: "sharing-not-possible"; harness: HarnessId; sharing: Sharing }
   | { kind: "shared-through-git"; file: string }
   | { kind: "would-change-others"; skill: string; conflicts: InstallConflict[]; targets: InstallTarget[] }
+  | { kind: "claude-code-lists-the-name"; name: string; listing: Listing; file: string }
   | { kind: "other"; message: string }
   | { kind: "desktop-only" };

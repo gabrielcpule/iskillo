@@ -36,8 +36,8 @@
 
 use super::folder::{self, Read};
 use super::{
-    Found, HarnessEntry, Item, ItemKind, NotPossible, Paths, Placement, Problem, ProjectSetting,
-    ProjectSwitch, Source, State, codex,
+    Found, HarnessEntry, Item, ItemKind, Listing, NotPossible, Paths, Placement, Problem,
+    ProjectSetting, ProjectSwitch, Source, State, codex,
 };
 use crate::detect::join;
 use crate::opencode::{self, Rule};
@@ -111,7 +111,18 @@ pub(super) fn add_skills(
     for &harness in harnesses {
         for rel in skill_folders(harness) {
             let place = join(project, rel);
-            for read in folder::read(&place) {
+            let mut reads = folder::read(&place);
+            if harness == Harness::ClaudeCode {
+                // After the user's own folder, in the order Claude Code loads
+                // them, so a Skill's first path is the one it loads it from.
+                reads.sort_by(|a, b| {
+                    super::claude_code::load_order(
+                        super::claude_code::read_name(a),
+                        super::claude_code::read_name(b),
+                    )
+                });
+            }
+            for read in reads {
                 let entry = match read {
                     Read::Skill(entry) => entry,
                     Read::Dangling { link, target } => {
@@ -177,6 +188,8 @@ pub(super) fn add_skills(
                             },
                             seen_at: vec![seen],
                             project: None,
+                            listing: None,
+                            no_switch: None,
                         });
                         item.harnesses.sort_by_key(|e| e.harness);
                     }
@@ -212,7 +225,12 @@ pub(super) fn settle(
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
             let (state, setting) = match entry.harness {
-                Harness::ClaudeCode => claude.setting(&[item.name.as_str(), &folder_name]),
+                Harness::ClaudeCode => {
+                    let said = claude.setting(&super::claude_code::skill_keys(entry));
+                    entry.listing = said.listing;
+                    entry.no_switch = said.no_switch;
+                    (said.state, said.setting)
+                }
                 Harness::Codex => {
                     let state = codex_rules.state(&item.name, &item.folder.path);
                     if in_project {
@@ -267,12 +285,22 @@ pub(super) fn settle(
     }
 }
 
-/// Claude Code's `skillOverrides` in the three files that apply in a
-/// Project, lowest first.
+/// Claude Code's `skillOverrides` in the files that apply in a Project:
+/// the user's, the Project's shared and Just-me files, and the
+/// organization's, which wins over all of them.
 struct ClaudeLayers {
     user: Map<String, Value>,
     shared: Map<String, Value>,
     local: Map<String, Value>,
+    managed: Map<String, Value>,
+}
+
+/// What Claude Code's settings give one Skill in a Project.
+struct ClaudeSaid {
+    state: State,
+    listing: Option<Listing>,
+    no_switch: Option<NotPossible>,
+    setting: ProjectSetting,
 }
 
 impl ClaudeLayers {
@@ -313,34 +341,84 @@ impl ClaudeLayers {
             user,
             shared,
             local,
+            managed: super::claude_code::managed_overrides(paths, home, problems),
         }
     }
 
-    /// The state for a Skill known by `keys` (its name, then its folder's),
-    /// and its Project setting.
-    fn setting(&self, keys: &[&str]) -> (State, ProjectSetting) {
-        let local = override_in(&self.local, keys);
-        let shared = override_in(&self.shared, keys);
-        let user = override_in(&self.user, keys);
-        let state = state_of(local.or(shared).or(user));
-        let set_here = if local.is_some() {
+    /// What Claude Code makes of a Skill it honours `keys` for (see
+    /// [`super::claude_code::skill_keys`]) in the Project. It loads it under
+    /// each key, so it's off only when every one is. The organization's
+    /// value can't be switched from here; nor can a [`Listing`] in the file a
+    /// switch would write, which iskillo never overwrites (a Just-me one
+    /// rules out both ways of saving: saving shared removes it).
+    fn setting(&self, keys: &[String]) -> ClaudeSaid {
+        let all = [&self.managed, &self.local, &self.shared, &self.user];
+        let state = off_under_all(&all, keys);
+        let everywhere = off_under_all(&[&self.managed, &self.user], keys);
+        let listing = match state {
+            State::On => keys.iter().find_map(|key| {
+                let value = all.iter().find_map(|layer| layer.get(key));
+                super::claude_code::listing_of(value.and_then(Value::as_str))
+            }),
+            State::Off => None,
+        };
+        let has = |layer: &Map<String, Value>| keys.iter().any(|key| layer.contains_key(key));
+        let lists = |layer: &Map<String, Value>| {
+            keys.iter().any(|key| {
+                super::claude_code::listing_of(layer.get(key).and_then(Value::as_str)).is_some()
+            })
+        };
+        let no_switch = if has(&self.managed) {
+            Some(NotPossible::Organization)
+        } else if lists(&self.local) {
+            Some(NotPossible::ClaudeCodeListing)
+        } else {
+            None
+        };
+        let set_here = if no_switch == Some(NotPossible::Organization) {
+            None
+        } else if has(&self.local) {
             Some(Sharing::JustMe)
-        } else if shared.is_some() {
+        } else if has(&self.shared) {
             Some(Sharing::SharedViaGit)
         } else {
             None
         };
-        (
-            state,
-            ProjectSetting {
-                everywhere: state_of(user),
-                set_here,
-                switch: ProjectSwitch::Saves {
-                    sharing: Sharing::JustMe,
-                    choices: vec![Sharing::JustMe, Sharing::SharedViaGit],
-                },
+        let switch = match no_switch {
+            Some(reason) => ProjectSwitch::NotPossible { reason },
+            None if lists(&self.shared) => ProjectSwitch::Saves {
+                sharing: Sharing::JustMe,
+                choices: vec![Sharing::JustMe],
             },
-        )
+            None => ProjectSwitch::Saves {
+                sharing: Sharing::JustMe,
+                choices: vec![Sharing::JustMe, Sharing::SharedViaGit],
+            },
+        };
+        ClaudeSaid {
+            state,
+            listing,
+            no_switch,
+            setting: ProjectSetting {
+                everywhere,
+                set_here,
+                switch,
+            },
+        }
+    }
+}
+
+/// Off when, for every one of `keys`, the first of `layers` (highest first)
+/// that has it says `"off"`; on otherwise, and with no keys.
+pub(crate) fn off_under_all(layers: &[&Map<String, Value>], keys: &[String]) -> State {
+    let off = |key: &String| {
+        let value = layers.iter().find_map(|layer| layer.get(key));
+        state_of(value.and_then(Value::as_str)) == State::Off
+    };
+    if !keys.is_empty() && keys.iter().all(off) {
+        State::Off
+    } else {
+        State::On
     }
 }
 
@@ -350,13 +428,6 @@ pub(crate) fn skill_overrides(json: Option<&Value>) -> Map<String, Value> {
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default()
-}
-
-/// The value `overrides` has for the first of `keys` it has.
-pub(crate) fn override_in<'a>(overrides: &'a Map<String, Value>, keys: &[&str]) -> Option<&'a str> {
-    keys.iter()
-        .find_map(|key| overrides.get(*key))
-        .and_then(Value::as_str)
 }
 
 /// Off only for `"off"`; every other value still lists the Skill.

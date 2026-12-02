@@ -6,6 +6,7 @@ use crate::checks::{CheckFailure, CheckResult, Checks, ReadFailure};
 use crate::explain::{self, ExplainFailure};
 use crate::install::{self, InstallFailure};
 use crate::updates::{UpdateStatus, Updates};
+use iskillo_core::inventory::Listing;
 use iskillo_core::safety::FileContents;
 use iskillo_core::{ActivityEntry, Explanation, Harness, ItemDetail};
 use iskillo_core::{Detection, Environment, Inventory, Iskillo, Projects, Scope, Sharing};
@@ -254,6 +255,23 @@ pub enum TurnFailure {
     /// by git, so it reaches the team. The UI says so and offers to save the
     /// change Shared via git instead.
     SharedThroughGit { file: String },
+    /// `harness` knows `others` by the same name as `skill` (Claude Code:
+    /// their folder names), so switching `skill` would switch them too.
+    SameName {
+        harness: Harness,
+        skill: String,
+        others: Vec<String>,
+        on: bool,
+    },
+    /// `file` lists `skill` a way iskillo never writes (Claude Code's
+    /// "name only" or "only when you ask for it"); it's left to `/skills`.
+    SetInClaudeCode {
+        skill: String,
+        listing: Listing,
+        file: String,
+    },
+    /// The organization's settings decide whether `skill` is on.
+    SetByOrganization { harness: Harness, skill: String },
     /// Anything else, in the core's words.
     Other { message: String },
 }
@@ -277,6 +295,30 @@ impl TurnFailure {
     fn not_planned(error: TurnError) -> TurnFailure {
         match error {
             TurnError::SharedThroughGit { file } => TurnFailure::SharedThroughGit { file },
+            TurnError::SameNameAsOthers {
+                item,
+                harness,
+                on,
+                others,
+            } => TurnFailure::SameName {
+                harness,
+                skill: item,
+                others,
+                on,
+            },
+            TurnError::SetInClaudeCode {
+                item,
+                listing,
+                file,
+            } => TurnFailure::SetInClaudeCode {
+                skill: item,
+                listing,
+                file,
+            },
+            TurnError::SetByOrganization { item, harness } => TurnFailure::SetByOrganization {
+                harness,
+                skill: item,
+            },
             other => TurnFailure::other(other),
         }
     }
@@ -370,7 +412,7 @@ fn use_everywhere_in(
 ) -> Result<ActivityEntry, TurnFailure> {
     let plan_it =
         |iskillo: &Iskillo| iskillo.plan_use_everywhere(item_id, harness, scope_of(Some(project)));
-    let plan = plan_it(iskillo).map_err(TurnFailure::other)?;
+    let plan = plan_it(iskillo).map_err(TurnFailure::not_planned)?;
     iskillo
         .apply_replanning(&plan, plan_it)
         .map_err(|error| TurnFailure::of(&plan, error))
@@ -802,6 +844,74 @@ mod tests {
         assert_eq!(
             serde_json::to_value(refused.expect_err("refused")).unwrap(),
             json!({ "kind": "other", "message": "there's no skill folder/no-such" })
+        );
+    }
+
+    #[test]
+    fn a_claude_code_switch_iskillo_wont_make_reaches_the_ui_as_a_kind_it_can_word() {
+        let skill = |home: &FakeHome, folder: &str, name: &str| {
+            home.write(
+                &format!(".claude/skills/{folder}/SKILL.md"),
+                &format!("---\nname: {name}\n---\n"),
+            );
+        };
+        let failure = |home: &FakeHome, on: bool| {
+            let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+            let refused = turn(&iskillo, "folder/awq", Harness::ClaudeCode, on);
+            serde_json::to_value(refused.expect_err("refused")).unwrap()
+        };
+        let sep = std::path::MAIN_SEPARATOR;
+
+        // Another Skill's folder name is this one's leftover key.
+        let home = FakeHome::empty();
+        skill(&home, "awq", "awq-quantization");
+        skill(&home, "awq-quantization", "quantize-helper");
+        home.write(
+            ".claude/settings.json",
+            r#"{ "skillOverrides": { "awq": "off", "awq-quantization": "off" } }"#,
+        );
+        assert_eq!(
+            failure(&home, true),
+            json!({
+                "kind": "same-name",
+                "harness": "claude",
+                "skill": "awq-quantization",
+                "others": ["quantize-helper"],
+                "on": true,
+            })
+        );
+
+        // A value iskillo never writes.
+        let home = FakeHome::empty();
+        skill(&home, "awq", "awq-quantization");
+        home.write(
+            ".claude/settings.json",
+            r#"{ "skillOverrides": { "awq": "name-only" } }"#,
+        );
+        assert_eq!(
+            failure(&home, false),
+            json!({
+                "kind": "set-in-claude-code",
+                "skill": "awq-quantization",
+                "listing": "nameOnly",
+                "file": format!("~{sep}.claude{sep}settings.json"),
+            })
+        );
+
+        // The organization's.
+        let home = FakeHome::empty();
+        skill(&home, "awq", "awq-quantization");
+        home.write(
+            "etc/claude-code/managed-settings.json",
+            r#"{ "skillOverrides": { "awq": "off" } }"#,
+        );
+        assert_eq!(
+            failure(&home, true),
+            json!({
+                "kind": "set-by-organization",
+                "harness": "claude",
+                "skill": "awq-quantization",
+            })
         );
     }
 

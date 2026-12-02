@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
-import type { GroupCount, HarnessEntry, Inventory, InventoryItem, InventoryProblem, Source, SourceGroup } from "../bridge/core";
+import type { GroupCount, HarnessEntry, Inventory, InventoryItem, InventoryProblem, Listing, Source, SourceGroup } from "../bridge/core";
 import { copy } from "../copy";
 import type { HarnessId } from "../harness";
 import { HarnessShape } from "./HarnessShape";
@@ -234,6 +234,7 @@ function unseenWords(item: InventoryItem, harness: HarnessId): string {
 function Cell({ item, harness, entry, onTurn, onFollowEverywhere, busy }: { item: InventoryItem; harness: HarnessId; entry: HarnessEntry | undefined; onTurn?: OnTurn; onFollowEverywhere?: OnFollowEverywhere; busy: boolean }) {
   const tool = copy.harness[harness];
   const whyId = useId();
+  const listingId = useId();
   if (!entry) {
     const why = unseenWords(item, harness);
     return (
@@ -249,7 +250,10 @@ function Cell({ item, harness, entry, onTurn, onFollowEverywhere, busy }: { item
   const setting = entry.project;
   const inherited = setting !== undefined && setting.setHere === null;
   const label = inherited ? copy.setup.inheritedLabel(item.name, tool) : copy.setup.switchLabel(item.name, tool);
-  const notPossible = setting?.switch.kind === "notPossible" ? copy.setup.notPossible[setting.switch.reason](tool) : null;
+  const reason = entry.noSwitch ?? (setting?.switch.kind === "notPossible" ? setting.switch.reason : null);
+  const notPossible = reason ? copy.setup.notPossible[reason](tool) : null;
+  const listing = entry.listing ? <ListingNote listing={entry.listing} tool={tool} id={listingId} /> : null;
+  const describedBy = [notPossible ? whyId : null, listing ? listingId : null].filter(Boolean).join(" ") || undefined;
   if (!onTurn || entry.placement === "managedElsewhere" || notPossible) {
     return (
       <>
@@ -259,12 +263,13 @@ function Cell({ item, harness, entry, onTurn, onFollowEverywhere, busy }: { item
           aria-checked={on}
           aria-disabled="true"
           aria-label={label}
-          aria-describedby={notPossible ? whyId : undefined}
+          aria-describedby={describedBy}
           title={notPossible ?? undefined}
           className={`switch switch-sm is-readonly${inherited ? " is-inherited" : ""}`}
         >
           <SwitchFace on={on} />
         </button>
+        {listing}
         {notPossible && (
           <span id={whyId} className="sr-only">
             {notPossible}
@@ -280,6 +285,7 @@ function Cell({ item, harness, entry, onTurn, onFollowEverywhere, busy }: { item
       aria-checked={on}
       aria-busy={busy || undefined}
       aria-label={label}
+      aria-describedby={describedBy}
       className={`switch switch-sm${busy ? " is-busy" : ""}${inherited ? " is-inherited" : ""}`}
       onClick={(event) => {
         if (!busy) onTurn(item, harness, !on, event.currentTarget);
@@ -288,13 +294,22 @@ function Cell({ item, harness, entry, onTurn, onFollowEverywhere, busy }: { item
       <SwitchFace on={on} />
     </button>
   );
-  if (!setting) return control;
+  if (!setting)
+    return listing ? (
+      <span className="setup-cell">
+        {control}
+        {listing}
+      </span>
+    ) : (
+      control
+    );
   const sharing = setting.setHere;
   // The same wrapper either way, so the switch keeps focus when its exception
   // comes or goes.
   return (
     <span className="setup-cell">
       {control}
+      {listing}
       {sharing && (
       <span className="setup-override">
         <span className={`storage storage-${sharing}`} title={copy.setup.sharingTitle[sharing]}>
@@ -308,6 +323,17 @@ function Cell({ item, harness, entry, onTurn, onFollowEverywhere, busy }: { item
         )}
       </span>
       )}
+    </span>
+  );
+}
+
+/** How Claude Code lists a skill that's on but not in full, in plain words beside its switch. */
+export function ListingNote({ listing, tool, id }: { listing: Listing; tool: string; id: string }) {
+  const detail = copy.setup.listingDetail[listing](tool);
+  return (
+    <span id={id} className="pill-note setup-listing" title={detail}>
+      <span aria-hidden="true">{copy.setup.listing[listing]}</span>
+      <span className="sr-only">{`${copy.setup.listing[listing]}: ${detail}`}</span>
     </span>
   );
 }
