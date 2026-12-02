@@ -177,7 +177,7 @@ impl SkillRules {
     /// Reads the rules from a `config.toml`'s text. Entries Codex would
     /// ignore (no selector, both selectors, no `enabled`) are skipped.
     pub(crate) fn parse(text: &str) -> Result<SkillRules, String> {
-        let table: toml::Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
+        let table = crate::parse::toml_table(text)?;
         let entries = table
             .get("skills")
             .and_then(|skills| skills.get("config"))

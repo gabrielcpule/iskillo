@@ -37,7 +37,9 @@ use std::path::{Path, PathBuf};
 /// OpenCode's settings folder, relative to the home.
 pub(crate) const FOLDER: &str = ".config/opencode";
 
-/// Its settings files, in the order OpenCode reads them.
+/// Its settings files, in the order OpenCode reads them. Not `config.json`:
+/// in OpenCode 2.4.1's binary only the command line's update check reads it
+/// (for `autoupdate`); the settings use `["opencode.json", "opencode.jsonc"]`.
 const FILES: [&str; 2] = ["opencode.json", "opencode.jsonc"];
 
 /// The file created when there's none.
@@ -159,7 +161,7 @@ pub(crate) fn parse(text: &str) -> Result<Value, String> {
     if text.trim().is_empty() {
         return Ok(Value::Object(Default::default()));
     }
-    match jsonc_parser::parse_to_serde_value::<Value>(text, &Default::default()) {
+    match crate::parse::jsonc::<Value>(text) {
         Ok(value @ Value::Object(_)) => Ok(value),
         Ok(_) => Err("its top level isn't an object".to_owned()),
         Err(e) => Err(e.to_string()),

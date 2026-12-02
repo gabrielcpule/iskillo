@@ -7,6 +7,8 @@
 use std::sync::Mutex;
 use tauri::{Emitter, Manager};
 
+#[cfg(test)]
+mod broken_settings;
 pub mod checks;
 pub mod commands;
 pub mod explain;

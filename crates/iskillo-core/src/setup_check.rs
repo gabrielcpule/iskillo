@@ -760,7 +760,7 @@ fn unreadable_file(file: &ShownPath, reason: &str) -> SetupFinding {
 fn line_in(reason: &str) -> Option<usize> {
     let after = reason.split("line ").nth(1)?;
     let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
-    digits.parse().ok()
+    digits.parse::<usize>().ok()
 }
 
 impl Iskillo {

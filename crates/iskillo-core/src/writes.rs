@@ -118,6 +118,15 @@ fn apply_watched(
                 file: write.file.shown.clone(),
                 reason,
             })?;
+            if write.format == Format::Jsonc
+                && crate::parse::adds_stand_in(write.before.as_deref(), after)
+            {
+                return Err(WriteError::Invalid {
+                    file: write.file.shown.clone(),
+                    reason: "it would hold a stand-in iskillo reads an {env:…} value through"
+                        .to_owned(),
+                });
+            }
         }
     }
     git_ignore::check(plan)?;

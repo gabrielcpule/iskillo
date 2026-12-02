@@ -274,7 +274,7 @@ fn transport(def: &Table) -> Transport {
 
 pub(crate) fn read_toml(home: &Path, path: &Path, problems: &mut Vec<Problem>) -> Option<Table> {
     let text = read_text(home, path, problems)?;
-    match text.parse::<Table>() {
+    match crate::parse::toml_table(&text) {
         Ok(table) => Some(table),
         Err(e) => {
             problems.push(unreadable(home, path, e.to_string()));

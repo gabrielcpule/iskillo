@@ -107,14 +107,7 @@ impl Edited {
     ) -> Result<Edited, PluginTurnError> {
         let unreadable = unreadable(&file);
         let before = read::text(&file.path).map_err(&unreadable)?;
-        // The parser's own words can quote the file, which may hold keys.
-        let doc = ConfigDoc::parse(format, before.as_deref()).map_err(|_| {
-            unreadable(match format {
-                Format::Toml => "it isn't valid TOML".to_owned(),
-                Format::Json | Format::Jsonc => "it isn't a valid JSON object".to_owned(),
-                Format::Lines => "it isn't text".to_owned(),
-            })
-        })?;
+        let doc = ConfigDoc::parse(format, before.as_deref()).map_err(&unreadable)?;
         Ok(Edited {
             file,
             before,

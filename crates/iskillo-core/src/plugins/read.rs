@@ -40,9 +40,7 @@ pub(crate) fn json(path: &Path) -> Result<Option<Value>, String> {
     let Some(text) = text(path)? else {
         return Ok(None);
     };
-    serde_json::from_str(&text)
-        .map(Some)
-        .map_err(|e| format!("it isn't valid JSON (line {})", e.line()))
+    crate::parse::json(&text).map(Some).map_err(String::from)
 }
 
 /// A JSON file inside the Plugin in `root`, like [`json`]. One that leads out

@@ -207,4 +207,26 @@ mod tests {
             original
         );
     }
+
+    #[test]
+    fn no_plugin_list_or_switch_the_ui_is_sent_quotes_a_broken_settings_file() {
+        use crate::broken_settings::{assert_clean, home, projects};
+        let home = home();
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+
+        for project in projects(&home) {
+            let project = project.as_deref();
+            let plugins = plugins_in(&iskillo, project);
+            assert_clean("list_plugins", &plugins);
+            for plugin in plugins.all() {
+                for sharing in [None, Some(Sharing::JustMe), Some(Sharing::SharedViaGit)] {
+                    for on in [true, false] {
+                        let turned =
+                            turn_in(&iskillo, &plugin.id, plugin.harness, on, project, sharing);
+                        assert_clean("set_plugin_state", &turned);
+                    }
+                }
+            }
+        }
+    }
 }

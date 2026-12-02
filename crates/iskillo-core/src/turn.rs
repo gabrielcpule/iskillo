@@ -664,7 +664,7 @@ impl Iskillo {
             .into_iter()
             .filter(|other| *other != file.path)
             .collect();
-        let rules = rules_in_files(&file, &others)?;
+        let rules = rules_in_files(home, &others)?;
         Ok((Edited::open(file, Format::Jsonc, None)?, rules))
     }
 
@@ -696,7 +696,7 @@ impl Iskillo {
         on: bool,
     ) -> Result<Edited, TurnError> {
         // Rules in the other settings files count too: OpenCode reads them all.
-        let rules = rules_in_files(&file, others)?;
+        let rules = rules_in_files(self.home(), others)?;
         let mut edited = Edited::open(file, Format::Jsonc, Some(Sharing::SharedViaGit))?;
         opencode_rule_into(&mut edited, &rules, item, entry, on)?;
         Ok(edited)
@@ -975,12 +975,16 @@ fn claude_code_switch_into(
     Ok(())
 }
 
-/// The OpenCode permission rules in `others`, read to plan a change to
-/// `file`.
-fn rules_in_files(file: &ShownPath, others: &[PathBuf]) -> Result<Vec<opencode::Rule>, TurnError> {
-    let unreadable = unreadable(file);
+/// The OpenCode permission rules in `others` (`home`'s files are shown
+/// from it), read to plan a change to another settings file.
+fn rules_in_files(home: &Path, others: &[PathBuf]) -> Result<Vec<opencode::Rule>, TurnError> {
     let mut rules = Vec::new();
     for other in others {
+        // Named by the file that can't be read, not the one being written.
+        let unreadable = unreadable(&ShownPath {
+            shown: shown_from_home(home, other),
+            path: other.clone(),
+        });
         let text = read_optional(other)
             .map_err(|e| unreadable(e.to_string()))?
             .unwrap_or_default();
@@ -1243,7 +1247,7 @@ fn doc_value(edited: &Edited) -> Result<Value, TurnError> {
     if text.trim().is_empty() {
         return Ok(Value::Object(Map::new()));
     }
-    serde_json::from_str(&text).map_err(|e| unreadable(&edited.file)(e.to_string()))
+    crate::parse::json(&text).map_err(|e| unreadable(&edited.file)(e.to_string()))
 }
 
 fn project_name(folder: &Path) -> String {

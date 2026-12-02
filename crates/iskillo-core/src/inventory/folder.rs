@@ -121,9 +121,7 @@ pub(crate) fn shown(home: &Path, path: &Path) -> ShownPath {
 /// exist, `Err` with the reason when it isn't valid JSON.
 pub(crate) fn json_of(text: std::io::Result<String>) -> Result<Option<Value>, String> {
     match text {
-        Ok(text) => serde_json::from_str(&text)
-            .map(Some)
-            .map_err(|e| e.to_string()),
+        Ok(text) => crate::parse::json(&text).map(Some).map_err(String::from),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.to_string()),
     }

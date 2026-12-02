@@ -27,6 +27,7 @@ pub mod inventory;
 mod library;
 pub mod mcp;
 mod opencode;
+mod parse;
 mod plan;
 pub mod plugins;
 mod process_runner;

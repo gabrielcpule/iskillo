@@ -183,7 +183,7 @@ impl Iskillo {
 fn read_kept(data_dir: &Path) -> Kept {
     std::fs::read_to_string(data_dir.join(PROJECTS_FILE))
         .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
+        .and_then(|text| crate::parse::json(&text).ok())
         .unwrap_or_default()
 }
 
@@ -307,7 +307,7 @@ fn merge<'a>(
 fn claude_code(home: &Path) -> Vec<Listed> {
     let Some(state) = std::fs::read_to_string(join(home, ".claude.json"))
         .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|text| crate::parse::json::<serde_json::Value>(&text).ok())
     else {
         return Vec::new();
     };
@@ -327,7 +327,7 @@ fn claude_code(home: &Path) -> Vec<Listed> {
 fn codex(home: &Path) -> Vec<Listed> {
     let Some(config) = std::fs::read_to_string(join(home, ".codex/config.toml"))
         .ok()
-        .and_then(|text| text.parse::<toml::Table>().ok())
+        .and_then(|text| crate::parse::toml_table(&text).ok())
     else {
         return Vec::new();
     };

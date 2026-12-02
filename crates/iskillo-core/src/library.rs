@@ -6,6 +6,7 @@
 
 use crate::ShownPath;
 use crate::config_doc::{ConfigDoc, Format, KeyEdit};
+use crate::parse::{self, ParseFailure};
 use crate::plan::FileWrite;
 use crate::writes::read_optional;
 use serde::{Deserialize, Serialize};
@@ -59,8 +60,8 @@ pub(crate) struct LockEntry {
 impl SkillLock {
     /// Parses a lock file's text. A lock older than version 3 reads as empty,
     /// as it does for `npx skills`.
-    pub(crate) fn parse(text: &str) -> Result<SkillLock, serde_json::Error> {
-        let lock: SkillLock = serde_json::from_str(text)?;
+    pub(crate) fn parse(text: &str) -> Result<SkillLock, ParseFailure> {
+        let lock: SkillLock = parse::json(text)?;
         if lock.version < LOCK_VERSION {
             return Ok(SkillLock {
                 skills: Map::new(),
@@ -75,7 +76,7 @@ impl SkillLock {
     pub(crate) fn entry(&self, name: &str) -> Option<LockEntry> {
         self.skills
             .get(name)
-            .and_then(|value| serde_json::from_value(value.clone()).ok())
+            .and_then(|value| parse::json_value(value.clone()).ok())
     }
 }
 
@@ -108,7 +109,7 @@ impl LockWrite {
     pub(crate) fn read(file: ShownPath) -> Result<LockWrite, String> {
         let before = read_optional(&file.path).map_err(|e| e.to_string())?;
         if let Some(text) = &before {
-            let lock: SkillLock = serde_json::from_str(text).map_err(|e| e.to_string())?;
+            let lock: SkillLock = parse::json(text)?;
             if lock.version < LOCK_VERSION {
                 return Err(format!(
                     "the lock is version {}, older than {LOCK_VERSION}",

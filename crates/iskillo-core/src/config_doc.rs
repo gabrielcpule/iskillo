@@ -11,12 +11,12 @@
 //! and after, and enough about where it sat to put it back exactly, so Undo
 //! can reverse one change even after later changes to the same file.
 
-use jsonc_parser::ParseOptions;
 use jsonc_parser::cst::{CstArray, CstInputValue, CstObject, CstObjectProp, CstRootNode};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cell::RefCell;
 
+use crate::parse;
 use crate::toml_doc::TomlDoc;
 
 /// A config file's syntax.
@@ -72,6 +72,9 @@ pub(crate) struct ConfigDoc {
     toml: Option<TomlDoc>,
     /// The text when `format` is [`Format::Lines`].
     lines: Option<RefCell<String>>,
+    /// What `text` puts back when `format` is JSONC: what OpenCode reads but
+    /// the tree can't hold (see [`parse::as_opencode_reads`]).
+    restore: parse::Restore,
 }
 
 impl ConfigDoc {
@@ -82,26 +85,29 @@ impl ConfigDoc {
         if format == Format::Toml {
             return Ok(ConfigDoc {
                 format,
-                root: CstRootNode::parse("", &ParseOptions::default())
-                    .map_err(|e| e.to_string())?,
+                root: parse::jsonc_tree("")?,
                 toml: Some(TomlDoc::parse(text)?),
                 lines: None,
+                restore: parse::Restore::default(),
             });
         }
         if format == Format::Lines {
             return Ok(ConfigDoc {
                 format,
-                root: CstRootNode::parse("", &ParseOptions::default())
-                    .map_err(|e| e.to_string())?,
+                root: parse::jsonc_tree("")?,
                 toml: None,
                 lines: Some(RefCell::new(text.unwrap_or("").to_owned())),
+                restore: parse::Restore::default(),
             });
         }
         let text = text.unwrap_or("");
         if !text.trim().is_empty() {
             validate(format, text)?;
         }
-        let root = CstRootNode::parse(text, &ParseOptions::default()).map_err(|e| e.to_string())?;
+        let (root, restore) = match format {
+            Format::Jsonc => parse::opencode_tree(text)?,
+            _ => (parse::jsonc_tree(text)?, parse::Restore::default()),
+        };
         if root.value().is_some() && root.object_value().is_none() {
             return Err("its top level isn't an object".to_owned());
         }
@@ -110,6 +116,7 @@ impl ConfigDoc {
             root,
             toml: None,
             lines: None,
+            restore,
         })
     }
 
@@ -159,9 +166,40 @@ impl ConfigDoc {
         if let Some(toml) = &self.toml {
             return toml.get(path);
         }
+        self.get_as_parsed(path)
+            .map(|value| self.restore.readable(value))
+    }
+
+    /// The value at `path` as the tree holds it, stand-ins and all.
+    fn get_as_parsed(&self, path: &[String]) -> Option<Value> {
         let (key, parents) = path.split_last()?;
         let object = self.object_at(parents)?;
         object.get(key)?.value()?.to_serde_value()
+    }
+
+    /// Refuses an edit along a path with an `{env:…}` key (OpenCode fills
+    /// those in, inside a string too, so iskillo can't know which key it
+    /// would change or whether a new one would clash) or a key read through
+    /// any other stand-in (a lone surrogate reads as U+FFFD).
+    fn plain_path(&self, path: &[String]) -> Result<(), String> {
+        let read_through = |key: &String| {
+            key.contains("{env:")
+                || key.contains('\u{fffd}')
+                || self.restore.holds_stand_in(&Value::String(key.clone()))
+        };
+        if self.format == Format::Jsonc && path.iter().any(read_through) {
+            return Err(parse::ENV_VALUE.to_owned());
+        }
+        Ok(())
+    }
+
+    /// Refuses an edit that would change, remove or copy a value read
+    /// through a stand-in (an `{env:…}` OpenCode fills in).
+    fn untouched(&self, value: Option<&Value>) -> Result<(), String> {
+        match value {
+            Some(value) if self.restore.holds_stand_in(value) => Err(parse::ENV_VALUE.to_owned()),
+            _ => Ok(()),
+        }
     }
 
     /// Sets the key at `path` to `value`, or removes it when `value` is
@@ -178,6 +216,9 @@ impl ConfigDoc {
         if self.lines.is_some() {
             return Err("a file of lines has no keys".to_owned());
         }
+        self.plain_path(path)?;
+        self.untouched(self.get_as_parsed(path).as_ref())?;
+        self.untouched(value.as_ref())?;
         let before = self.get(path);
         if before == value {
             return Ok(None);
@@ -220,6 +261,7 @@ impl ConfigDoc {
                     .elements()
                     .iter()
                     .filter_map(|element| element.to_serde_value())
+                    .map(|value| self.restore.readable(value))
                     .collect()
             })
             .unwrap_or_default()
@@ -228,6 +270,8 @@ impl ConfigDoc {
     /// Appends `value` to the array at `path`, creating the array (and its
     /// parent objects) when missing.
     pub(crate) fn push_element(&self, path: &[String], value: Value) -> Result<KeyEdit, String> {
+        self.plain_path(path)?;
+        self.untouched(Some(&value))?;
         let (key, parents) = path.split_last().ok_or("an empty key path")?;
         let (object, mut created) = self.object_at_or_create(parents)?;
         if object.get(key).is_none() {
@@ -250,6 +294,7 @@ impl ConfigDoc {
 
     /// Removes element `index` of the array at `path`.
     pub(crate) fn remove_element(&self, path: &[String], index: usize) -> Result<KeyEdit, String> {
+        self.plain_path(path)?;
         let array = self.array_at(path).ok_or("the list isn't there")?;
         let element = array
             .elements()
@@ -257,6 +302,7 @@ impl ConfigDoc {
             .nth(index)
             .ok_or("the element isn't there")?;
         let before = element.to_serde_value();
+        self.untouched(before.as_ref())?;
         element.remove();
         Ok(KeyEdit {
             path: path.to_vec(),
@@ -336,6 +382,9 @@ impl ConfigDoc {
         if let Some(text) = &self.lines {
             return self.reverse_line(text, edit);
         }
+        self.plain_path(&edit.path)?;
+        self.untouched(edit.before.as_ref())?;
+        self.untouched(edit.after.as_ref())?;
         if let Some(at) = edit.element {
             return self.reverse_element(edit, at);
         }
@@ -377,7 +426,7 @@ impl ConfigDoc {
         if let Some(text) = &self.lines {
             return text.borrow().clone();
         }
-        self.root.to_string()
+        self.restore.apply(self.root.to_string())
     }
 
     /// The TOML document, for its entry edits, when `format` is TOML.
@@ -421,17 +470,13 @@ impl ConfigDoc {
 /// Checks `text` is valid in `format`, as the Harness reads it.
 pub(crate) fn validate(format: Format, text: &str) -> Result<(), String> {
     match format {
-        Format::Json => serde_json::from_str::<Value>(text)
-            .map(drop)
-            .map_err(|e| e.to_string()),
-        Format::Jsonc => {
-            jsonc_parser::parse_to_serde_value::<Value>(text, &ParseOptions::default())
-                .map_err(|e| e.to_string())
-                .and_then(|value| match value {
-                    Value::Object(_) | Value::Null => Ok(()),
-                    _ => Err("its top level isn't an object".to_owned()),
-                })
-        }
+        Format::Json => parse::json::<Value>(text).map(drop).map_err(String::from),
+        Format::Jsonc => parse::jsonc::<Value>(text)
+            .map_err(String::from)
+            .and_then(|value| match value {
+                Value::Object(_) | Value::Null => Ok(()),
+                _ => Err("its top level isn't an object".to_owned()),
+            }),
         Format::Toml => crate::toml_doc::validate(text),
         Format::Lines => Ok(()),
     }

@@ -224,7 +224,7 @@ fn read_file(path: &Path, real: &Path, name: String, tree_path: String, reading:
             .push((path.to_path_buf(), SkipReason::OnlyTheStart)),
         Some(text) => {
             let understood = !UNDERSTOOD.contains(&name.as_str())
-                || serde_json::from_str::<serde_json::Value>(text).is_ok();
+                || crate::parse::json::<serde_json::Value>(text).is_ok();
             if !understood {
                 reading
                     .skipped

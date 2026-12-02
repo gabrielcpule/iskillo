@@ -76,11 +76,8 @@ pub(crate) fn project_config(project: &Path) -> PathBuf {
 /// A `config.toml` read as a table; empty when it's missing, reported (never
 /// quoted: it may hold keys) when it can't be read or isn't valid TOML.
 fn read_toml(home: &Path, file: &Path, problems: &mut Vec<Problem>) -> toml::Table {
-    let parsed = read::text(file).and_then(|text| {
-        text.unwrap_or_default()
-            .parse::<toml::Table>()
-            .map_err(|_| "it isn't valid TOML".to_owned())
-    });
+    let parsed = read::text(file)
+        .and_then(|text| crate::parse::toml_table(&text.unwrap_or_default()).map_err(String::from));
     parsed.unwrap_or_else(|reason| {
         problems.push(Problem::UnreadableFile {
             file: folder::shown(home, file),
@@ -361,7 +358,7 @@ fn active_version(plugin_dir: &Path) -> Option<PathBuf> {
         let parts = |p: &Path| -> Vec<u64> {
             file_name(p)
                 .split(['.', '-', '+'])
-                .map(|part| part.parse().unwrap_or(0))
+                .map(|part| part.parse::<u64>().unwrap_or(0))
                 .collect()
         };
         parts(a)

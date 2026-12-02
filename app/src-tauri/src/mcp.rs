@@ -287,4 +287,31 @@ mod tests {
             })
         );
     }
+
+    #[test]
+    fn no_mcp_switch_the_ui_is_sent_quotes_a_broken_settings_file() {
+        use crate::broken_settings::{assert_clean, home, projects};
+        let home = home();
+        let iskillo = open(&home);
+
+        for project in projects(&home) {
+            let project = project.as_deref();
+            let scope = match project {
+                None => Scope::Global,
+                Some(folder) => Scope::Project(PathBuf::from(folder)),
+            };
+            let inventory = iskillo.inventory(scope);
+            for server in inventory.all_mcp_servers() {
+                for harness in [Harness::ClaudeCode, Harness::Codex, Harness::OpenCode] {
+                    for sharing in [None, Some(Sharing::JustMe), Some(Sharing::SharedViaGit)] {
+                        for on in [true, false] {
+                            let turned =
+                                turn_in(&iskillo, &server.id, harness, on, project, sharing);
+                            assert_clean("set_mcp_state", &turned);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
