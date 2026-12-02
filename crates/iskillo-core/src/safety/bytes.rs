@@ -207,11 +207,6 @@ pub(crate) fn extension(name: &str) -> Option<String> {
         .map(|(_, ext)| ext.to_ascii_lowercase())
 }
 
-/// Whether bytes start the way a compiled program does.
-pub(crate) fn is_program(bytes: &[u8]) -> bool {
-    starts(PROGRAM_MAGIC, bytes)
-}
-
 /// Whether a path's name says it's an image, font or the like.
 pub(crate) fn is_media_name(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);

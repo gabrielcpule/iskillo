@@ -14,7 +14,7 @@ pub(crate) fn render(out: &mut dyn Write, check: &SetupCheck) -> io::Result<()> 
     let count = check.findings.len();
     writeln!(
         out,
-        "Check my setup: {}. {} installed skills, plugins and folders checked whole{}. Read only; nothing changed.",
+        "Check my setup: {}. {} installed skills, plugins, MCP servers and folders checked whole{}. Read only; nothing changed.",
         match count {
             0 => "nothing to look at in what was checked".to_owned(),
             1 => "1 finding".to_owned(),
@@ -40,20 +40,21 @@ pub(crate) fn render(out: &mut dyn Write, check: &SetupCheck) -> io::Result<()> 
 fn covered(covered: Covered) -> &'static str {
     match covered {
         Covered::SkillsEverywhere => "skills loaded everywhere",
-        Covered::PluginsWithSkills => "Claude Code and Codex plugins that come with skills",
+        Covered::Plugins => "every plugin, with its hooks, in Claude Code, Codex and OpenCode",
+        Covered::McpServers => "how each MCP server runs, with secret values hidden",
+        Covered::Projects => "projects' own skills, plugins and MCP servers",
         Covered::Setup => "switches, links and leftovers",
     }
 }
 
 fn not_covered(not: NotCovered) -> &'static str {
     match not {
-        NotCovered::PluginsWithoutSkills => "plugins without skills",
-        NotCovered::PluginHooksElsewhere => "hooks plugins set up outside hooks.json",
-        NotCovered::OpenCodePlugins => "OpenCode plugins",
-        NotCovered::McpServers => "MCP servers",
+        NotCovered::McpValues => "the values MCP servers are given (environment and headers)",
+        NotCovered::OpenCodePackages => "OpenCode plugins installed as packages",
+        NotCovered::AccountConnectors => "claude.ai connectors",
         NotCovered::SettingsHooks => "hooks in settings",
         NotCovered::CommandsAndAgents => "commands, agents and instruction files",
-        NotCovered::Projects => "projects",
+        NotCovered::Worktrees => "worktrees of a project",
     }
 }
 
@@ -61,13 +62,12 @@ fn why(reason: SkipReason) -> &'static str {
     match reason {
         SkipReason::Unreadable => "couldn't be read",
         SkipReason::LinkLeavesItem => "a link to something outside the folder",
-        SkipReason::OnlyTheStart => "too large, only its start was scanned",
         SkipReason::NotUnderstood => "sets up hooks or servers, but isn't valid JSON",
         SkipReason::TooMuch => "too many files, reading stopped here",
         SkipReason::Special => "not a file",
-        SkipReason::NotText => "not text",
         SkipReason::GitFolder => "git history",
         SkipReason::BrokenLink => "a link to something that's gone",
+        SkipReason::Package => "a package OpenCode installs itself, which iskillo doesn't open",
     }
 }
 

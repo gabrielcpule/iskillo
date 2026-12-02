@@ -76,6 +76,7 @@ fn says_what_was_and_wasnt_checked_and_why_a_fix_isnt_offered() {
         ".claude/skills/meeting-notes/big.sh",
         &"# padding\n".repeat(200_000),
     );
+    home.write(".claude/skills/meeting-notes/hooks/hooks.json", "{ nope");
     // chart-maker is off in Claude Code, and OpenCode has another one.
     home.write(
         ".agents/skills/group/chart-maker/SKILL.md",
@@ -85,11 +86,14 @@ fn says_what_was_and_wasnt_checked_and_why_a_fix_isnt_offered() {
     let stdout = check_setup(&home, &[]).replace('\\', "/");
 
     for expected in [
-        "installed skills, plugins and folders checked whole, 1 checked in part. Read only; nothing changed.",
-        "Checked: skills loaded everywhere; Claude Code and Codex plugins that come with skills; switches, links and leftovers.",
-        "Not checked: plugins without skills; hooks plugins set up outside hooks.json; OpenCode plugins; MCP servers; hooks in settings; commands, agents and instruction files; projects.",
+        "installed skills, plugins, MCP servers and folders checked whole, 1 checked in part. Read only; nothing changed.",
+        "Checked: skills loaded everywhere; every plugin, with its hooks, in Claude Code, Codex and OpenCode; how each MCP server runs, with secret values hidden; projects' own skills, plugins and MCP servers; switches, links and leftovers.",
+        "Not checked: the values MCP servers are given (environment and headers); OpenCode plugins installed as packages; claude.ai connectors; hooks in settings; commands, agents and instruction files; worktrees of a project.",
+        "[High risk]  Too big to check in full",
         "[Check this] meeting-notes couldn't be fully checked",
-        "~/.claude/skills/meeting-notes/big.sh: too large, only its start was scanned",
+        "~/.claude/skills/meeting-notes/hooks/hooks.json: sets up hooks or servers, but isn't valid JSON",
+        "[Check this] opencode-wakatime couldn't be fully checked",
+        "~/.config/opencode/opencode.jsonc: a package OpenCode installs itself, which iskillo doesn't open",
         "No fix offered: it would also turn off chart-maker in OpenCode, which has the same switch",
     ] {
         assert!(stdout.contains(expected), "{expected}\n---\n{stdout}");

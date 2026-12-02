@@ -35,6 +35,7 @@ mod projects;
 pub mod safety;
 mod settings;
 mod setup_check;
+mod setup_scan;
 mod source;
 pub mod stand_in;
 mod toml_doc;

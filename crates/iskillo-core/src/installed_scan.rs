@@ -4,24 +4,29 @@
 //! The Safety Check reads a fresh copy of a Source (`safety/tree.rs`). What's
 //! installed is different: folders link elsewhere, anyone may have edited
 //! them, and "checked" must mean checked. So this reads an installed folder
-//! into the same [`Tree`] the rules scan, and reports every file it didn't
-//! (fully) read:
+//! into the same [`Tree`] the rules scan, each file read the way the Safety
+//! Check reads it ([`TreeFile::read`]: text whatever its encoding, other
+//! readings without invisible characters and escapes, archives, programs and
+//! unknown files told apart), and reports everything it didn't read:
 //!
-//! - text is read whatever its encoding: a stray byte doesn't hide the rest,
-//!   UTF-16 is decoded, and NUL bytes in scripts, instructions and settings
-//!   are dropped, as shells do;
-//! - only the first [`MAX_BYTES`] of a file are scanned;
-//! - links are followed only inside the folder;
+//! - only the first [`MAX_BYTES`] of a file are read; the rest is cut, as past
+//!   the Safety Check's limit, and the rules report it;
+//! - only regular files are opened (never a device or a named pipe), and
+//!   links are followed only inside the folder;
 //! - a settings file the rules look for hooks in must parse.
+//!
+//! It's the bounded reader for Project files too (a Project's own Skills and
+//! Plugin files): nothing is read through a link that leaves the folder being
+//! read, and no file past its first [`MAX_BYTES`].
 
-use crate::safety::tree::{Tree, TreeFile};
+use crate::safety::tree::{self, Tree, TreeFile};
 use serde::Serialize;
 use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
-/// How much of one file is scanned.
+/// How much of one file is read.
 const MAX_BYTES: u64 = 1024 * 1024;
 
 /// How many files of one folder are read. Links inside it can make it look
@@ -35,14 +40,6 @@ const MAX_DEPTH: usize = 32;
 /// `SKILL.md`.
 const SKILL_SEARCH_DEPTH: usize = 6;
 
-/// Text the rules read whatever bytes are in it: scripts, instructions and
-/// settings.
-const TEXT_EXTENSIONS: &[&str] = &[
-    "sh", "bash", "zsh", "fish", "ps1", "psm1", "bat", "cmd", "py", "js", "mjs", "cjs", "ts",
-    "mts", "cts", "rb", "pl", "php", "lua", "md", "mdc", "markdown", "txt", "json", "jsonc",
-    "toml", "yaml", "yml", "ini",
-];
-
 /// Settings the rules look for hooks and servers in.
 const UNDERSTOOD: &[&str] = &[
     "plugin.json",
@@ -52,16 +49,14 @@ const UNDERSTOOD: &[&str] = &[
     "settings.local.json",
 ];
 
-/// Why a file wasn't (fully) read. The UI words each one.
+/// Why something wasn't read. The UI words each one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SkipReason {
-    /// The system wouldn't let iskillo read it.
+    /// The system wouldn't let iskillo read it, or it isn't there.
     Unreadable,
     /// It's a link to something outside the folder.
     LinkLeavesItem,
-    /// Only its start was scanned: it's too large.
-    OnlyTheStart,
     /// It's where hooks or servers are set up, but it doesn't parse.
     NotUnderstood,
     /// The folder has too many files, or too many folders inside folders, to
@@ -69,61 +64,74 @@ pub enum SkipReason {
     TooMuch,
     /// Not a file or a folder (a device, a socket).
     Special,
-    /// A picture, an archive or another file that isn't text.
-    NotText,
     /// A repository's own `.git` folder.
     GitFolder,
     /// A link to something that's gone.
     BrokenLink,
+    /// An OpenCode Plugin that OpenCode installs as a package itself: its code
+    /// isn't in a folder iskillo reads.
+    Package,
 }
 
 impl SkipReason {
-    /// Whether a file skipped for this can be expected, rather than a sign
-    /// something should be looked at.
+    /// Whether something skipped for this can be expected, rather than a sign
+    /// it should be looked at.
     pub(crate) fn ordinary(self) -> bool {
-        matches!(
-            self,
-            SkipReason::NotText | SkipReason::GitFolder | SkipReason::BrokenLink
-        )
+        matches!(self, SkipReason::GitFolder | SkipReason::BrokenLink)
     }
 }
 
-/// An installed folder, read for the rules.
+/// An installed folder (or file), read for the rules.
 pub(crate) struct Reading {
     pub(crate) tree: Tree,
-    /// What wasn't (fully) read, in order.
+    /// What wasn't read, in order. Files that were read but can't be checked
+    /// (a program, an archive, a file cut short) aren't here: the rules
+    /// report them, as the Safety Check does.
     pub(crate) skipped: Vec<(PathBuf, SkipReason)>,
-    /// Files with no text that rules can read, by their path in `tree`:
-    /// skipped too, unless the rules report them as programs.
-    not_text: Vec<(String, PathBuf)>,
 }
 
 impl Reading {
-    /// Adds the files that weren't text to [`Reading::skipped`], apart from
-    /// `programs`, which the rules report on their own.
-    pub(crate) fn settle(&mut self, programs: &[String]) {
-        for (path, file) in std::mem::take(&mut self.not_text) {
-            if !programs.contains(&path) {
-                self.skipped.push((file, SkipReason::NotText));
-            }
+    fn new() -> Reading {
+        Reading {
+            tree: Tree::new(Vec::new()),
+            skipped: Vec::new(),
         }
+    }
+
+    fn finish(mut self) -> Reading {
+        self.tree.files.sort_by(|a, b| a.path.cmp(&b.path));
+        tree::mark_python_caches(&mut self.tree.files);
         self.skipped.sort();
         self.skipped.dedup();
+        self
     }
 }
 
 /// Reads everything in `root` (canonical). Paths in the tree start with
 /// `prefix`.
 pub(crate) fn read(root: &Path, prefix: &str) -> Reading {
-    let mut reading = Reading {
-        tree: Tree::new(Vec::new()),
-        skipped: Vec::new(),
-        not_text: Vec::new(),
-    };
+    let mut reading = Reading::new();
     let mut above = vec![root.to_path_buf()];
     read_folder(root, root, prefix, &mut above, &mut reading);
-    reading.tree.files.sort_by(|a, b| a.path.cmp(&b.path));
-    reading
+    reading.finish()
+}
+
+/// Reads the one file `file` (canonical; an OpenCode Plugin that's a file)
+/// as `name`. It's opened only when it's a regular file.
+pub(crate) fn read_one(file: &Path, name: &str) -> Reading {
+    let mut reading = Reading::new();
+    match fs::metadata(file) {
+        Ok(meta) if meta.is_file() => {
+            read_file(file, file, name.to_owned(), name.to_owned(), &mut reading);
+        }
+        Ok(_) => reading
+            .skipped
+            .push((file.to_path_buf(), SkipReason::Special)),
+        Err(_) => reading
+            .skipped
+            .push((file.to_path_buf(), SkipReason::Unreadable)),
+    }
+    reading.finish()
 }
 
 /// Reads `folder`, reached as `prefix`; `above` holds the real folders on the
@@ -203,6 +211,9 @@ fn read_folder(
     }
 }
 
+/// Reads the regular file `real` (reached as `path`) into the tree the way
+/// the Safety Check reads a file. Past [`MAX_BYTES`] it's cut, which the
+/// rules report.
 fn read_file(path: &Path, real: &Path, name: String, tree_path: String, reading: &mut Reading) {
     let mut bytes = Vec::new();
     let read = File::open(real).and_then(|f| f.take(MAX_BYTES + 1).read_to_end(&mut bytes));
@@ -212,64 +223,21 @@ fn read_file(path: &Path, real: &Path, name: String, tree_path: String, reading:
             .push((path.to_path_buf(), SkipReason::Unreadable));
         return;
     }
-    let whole = bytes.len() as u64 <= MAX_BYTES;
+    let cut = bytes.len() as u64 > MAX_BYTES;
     bytes.truncate(MAX_BYTES as usize);
-    let text = text_of(&name, &bytes);
-    match &text {
-        None => reading
-            .not_text
-            .push((tree_path.clone(), path.to_path_buf())),
-        Some(_) if !whole => reading
+    let file = TreeFile::read(tree_path, &bytes, cut);
+    let parses = || {
+        file.text
+            .as_deref()
+            .is_some_and(|text| crate::parse::json::<serde_json::Value>(text).is_ok())
+    };
+    // A cut file is reported by the rules already.
+    if UNDERSTOOD.contains(&name.as_str()) && !cut && !parses() {
+        reading
             .skipped
-            .push((path.to_path_buf(), SkipReason::OnlyTheStart)),
-        Some(text) => {
-            let understood = !UNDERSTOOD.contains(&name.as_str())
-                || crate::parse::json::<serde_json::Value>(text).is_ok();
-            if !understood {
-                reading
-                    .skipped
-                    .push((path.to_path_buf(), SkipReason::NotUnderstood));
-            }
-        }
+            .push((path.to_path_buf(), SkipReason::NotUnderstood));
     }
-    bytes.truncate(8192);
-    reading
-        .tree
-        .files
-        .push(TreeFile::installed(tree_path, bytes, text));
-}
-
-/// A file's text, when it's text or something that's run or read as text.
-fn text_of(name: &str, bytes: &[u8]) -> Option<String> {
-    if let Some(rest) = bytes.strip_prefix(b"\xef\xbb\xbf") {
-        return text_of(name, rest);
-    }
-    for (mark, unit) in [
-        ([0xff, 0xfe], u16::from_le_bytes as fn([u8; 2]) -> u16),
-        ([0xfe, 0xff], u16::from_be_bytes),
-    ] {
-        if let Some(rest) = bytes.strip_prefix(&mark) {
-            let units: Vec<u16> = rest
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|pair| unit(*pair))
-                .collect();
-            return Some(String::from_utf16_lossy(&units));
-        }
-    }
-    if !bytes.contains(&0) {
-        return Some(String::from_utf8_lossy(bytes).into_owned());
-    }
-    let extension = name
-        .rsplit_once('.')
-        .map(|(_, ext)| ext.to_ascii_lowercase())
-        .unwrap_or_default();
-    if bytes.starts_with(b"#!") || TEXT_EXTENSIONS.contains(&extension.as_str()) {
-        let kept: Vec<u8> = bytes.iter().copied().filter(|b| *b != 0).collect();
-        return Some(String::from_utf8_lossy(&kept).into_owned());
-    }
-    None
+    reading.tree.files.push(file);
 }
 
 /// Whether an AI tool may load something from `folder`: a `SKILL.md` as deep

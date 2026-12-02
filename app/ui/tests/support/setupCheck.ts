@@ -15,7 +15,7 @@ export const RISKY = {
   title: "Downloads and runs a program from get.fastship.dev",
   explanation: "SKILL.md fetches a program from get.fastship.dev and runs it straight away. Nobody can check what that program does, and it can change at any time.",
   harnesses: ["claude", "opencode"],
-  item: { id: "folder/meeting-notes", name: "quick-setup" },
+  item: { id: "folder/meeting-notes", name: "quick-setup", kind: "skill", project: null },
   location: { file: shown(".claude/skills/quick-setup/SKILL.md"), line: 10 },
   kind: { kind: "rule", behaviour: "download-and-run" },
 };
@@ -60,8 +60,8 @@ export const MISMATCH = {
 
 /** What Check my setup covers, as the core says it. */
 export const COVERAGE = {
-  checked: ["skillsEverywhere", "pluginsWithSkills", "setup"],
-  notChecked: ["pluginsWithoutSkills", "pluginHooksElsewhere", "openCodePlugins", "mcpServers", "settingsHooks", "commandsAndAgents", "projects"],
+  checked: ["skillsEverywhere", "plugins", "mcpServers", "projects", "setup"],
+  notChecked: ["mcpValues", "openCodePackages", "accountConnectors", "settingsHooks", "commandsAndAgents", "worktrees"],
 };
 
 export const PARTLY = {
@@ -71,7 +71,7 @@ export const PARTLY = {
   title: "meeting-notes couldn't be fully checked",
   explanation: "",
   harnesses: ["claude"],
-  item: { id: "folder/meeting-notes", name: "meeting-notes" },
+  item: { id: "folder/meeting-notes", name: "meeting-notes", kind: "skill", project: null },
   kind: {
     kind: "notChecked",
     items: [
@@ -79,7 +79,7 @@ export const PARTLY = {
         name: "meeting-notes",
         folder: shown(".claude/skills/meeting-notes"),
         skipped: [
-          { file: shown(".claude/skills/meeting-notes/big.sh"), reason: "onlyTheStart" },
+          { file: shown(".claude/skills/meeting-notes/locked.sh"), reason: "unreadable" },
           { file: shown(".claude/skills/meeting-notes/out.sh"), reason: "linkLeavesItem" },
         ],
         more: 3,
@@ -88,16 +88,16 @@ export const PARTLY = {
   },
 };
 
-export const NOT_TEXT = {
+export const ORDINARY = {
   ...none,
-  id: "not-checked:not-text",
+  id: "not-checked:ordinary",
   severity: "info",
-  title: "Pictures and other files that aren't text weren't read in 2 skills",
+  title: "Git history and broken links weren't read in 2 items",
   explanation: "",
   harnesses: [],
   kind: {
     kind: "notChecked",
-    items: ["chart-maker", "release-notes"].map((name) => ({ name, folder: shown(`.agents/skills/${name}`), skipped: [{ file: shown(`.agents/skills/${name}/logo.png`), reason: "notText" }], more: 0 })),
+    items: ["chart-maker", "release-notes"].map((name) => ({ name, folder: shown(`.agents/skills/${name}`), skipped: [{ file: shown(`.agents/skills/${name}/.git`), reason: "gitFolder" }], more: 0 })),
   },
 };
 
