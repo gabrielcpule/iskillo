@@ -1003,6 +1003,7 @@ fn hook_vars(hook: &HookEntry) -> BTreeMap<&'static str, String> {
         "headersHelper" => "before connecting to an MCP server".to_string(),
         "apiKeyHelper" => "to get an API key".to_string(),
         "load" => "whenever your AI tool loads it".to_string(),
+        "environment" => "with every command it starts".to_string(),
         "monitors" => "in the background while your AI tool runs".to_string(),
         other => format!("on {other}"),
     };

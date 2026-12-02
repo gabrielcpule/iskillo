@@ -100,12 +100,18 @@ fn split(text: &str) -> Vec<Paragraph> {
 fn words(line: &str) -> String {
     static TAG: OnceLock<Regex> = OnceLock::new();
     static LINK: OnceLock<Regex> = OnceLock::new();
-    // A link, or a picture, is its text.
+    // A link, or a picture, is its text: with brackets in it, and a title in
+    // quotes with anything in it. What brackets are left mean nothing.
     let line = LINK
         .get_or_init(|| {
-            Regex::new(r"!?\[([^\[\]\n]*)\](\([^()\n]*\)|\[[^\[\]\n]*\])").expect("valid")
+            Regex::new(concat!(
+                r#"!?\[((?:[^\[\]\n]|\[[^\[\]\n]*\])*)\]"#,
+                r#"(\((?:[^()\n"']|"[^"\n]*"|'[^'\n]*'|\([^()\n]*\))*\)|\[[^\[\]\n]*\])"#,
+            ))
+            .expect("valid")
         })
         .replace_all(line, "$1");
+    let line = line.replace(['[', ']'], "");
     let line = TAG
         .get_or_init(|| Regex::new(r"</?[A-Za-z][^<>]{0,200}>").expect("valid"))
         .replace_all(&line, "");

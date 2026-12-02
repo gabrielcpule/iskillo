@@ -508,13 +508,10 @@ impl<'a> Reader<'a> {
                 not_understood(self);
             }
             if let Some(command) = &command {
-                let mut whole: String = object
-                    .get("env")
-                    .and_then(Value::as_object)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|(key, value)| Some(format!("{key}={} ", value.as_str()?)))
-                    .collect();
+                let mut whole = match object.get("env") {
+                    Some(variables) => self.environment(file, variables),
+                    None => String::new(),
+                };
                 whole.push_str(command);
                 let whole = self.within_limit(file, whole);
                 let program = string(server, "command").unwrap_or_default();
@@ -685,6 +682,52 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// An `env` map as `NAME=value` words. A variable that makes every shell
+    /// or program load a file is a hook; a value that isn't a word isn't
+    /// understood.
+    fn environment(&mut self, file: &'a TreeFile, variables: &Value) -> String {
+        /// Variables whose value is a file (or options naming one) that the
+        /// shell, Node, Python, Perl or Ruby loads, or the dynamic linker.
+        const LOADS: &[&str] = &[
+            "BASH_ENV",
+            "ENV",
+            "ZDOTDIR",
+            "PROMPT_COMMAND",
+            "NODE_OPTIONS",
+            "PYTHONSTARTUP",
+            "PYTHONPATH",
+            "PERL5OPT",
+            "PERL5LIB",
+            "RUBYOPT",
+            "RUBYLIB",
+            "LD_PRELOAD",
+            "DYLD_INSERT_LIBRARIES",
+            "GIT_SSH_COMMAND",
+        ];
+        let Some(variables) = variables.as_object() else {
+            self.unread(file);
+            return String::new();
+        };
+        let mut whole = String::new();
+        for (key, value) in variables {
+            let value = match value {
+                Value::String(text) => text.clone(),
+                Value::Number(number) => number.to_string(),
+                Value::Bool(yes) => yes.to_string(),
+                Value::Null => String::new(),
+                _ => {
+                    self.unread(file);
+                    continue;
+                }
+            };
+            if LOADS.contains(&key.as_str()) && !value.trim().is_empty() {
+                self.add_hook(file, "environment", None, format!("{key}={value}"));
+            }
+            whole.push_str(&format!("{key}={value} "));
+        }
+        whole
+    }
+
     /// `{ "<name>": { "command": "...", "args": [...] } }`
     fn language_servers(&mut self, file: &'a TreeFile, json: &Value) {
         let Some(servers) = json.as_object() else {
@@ -744,14 +787,7 @@ impl<'a> Reader<'a> {
                 // What every command Claude Code runs starts with, such as
                 // `BASH_ENV`.
                 "env" => {
-                    let Some(variables) = value.as_object() else {
-                        self.unread(file);
-                        continue;
-                    };
-                    let whole: String = variables
-                        .iter()
-                        .filter_map(|(key, value)| Some(format!("{key}={} ", value.as_str()?)))
-                        .collect();
+                    let whole = self.environment(file, value);
                     let whole = self.within_limit(file, whole);
                     let line = self.line_of(file, "env", 0);
                     self.out.server_commands.push(ServerCommand {
@@ -788,13 +824,21 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Front matter that isn't YAML, read the way Claude Code reads it then: a
-/// name, a colon and a value on each line. Understood when no name declares
-/// something to run and every name is written plainly.
+/// Front matter that isn't YAML even the second time, which Claude Code then
+/// ignores. Read here anyway, a name, a colon and a value on each line at the
+/// top level, in case a YAML reader takes it where this one doesn't:
+/// understood when no name declares something to run and every name is
+/// written plainly.
 fn names_line_by_line(front: &str) -> bool {
+    // The top level is as far in as the least indented line.
+    let indent = |line: &str| line.len() - line.trim_start_matches([' ', '\t']).len();
+    let written = |line: &&str| !line.trim().is_empty() && !line.trim_start().starts_with('#');
+    let top = front.lines().filter(written).map(indent).min().unwrap_or(0);
     front
         .lines()
-        .filter(|line| !line.starts_with([' ', '\t', '#']) && !line.trim().is_empty())
+        .filter(written)
+        .filter(|line| indent(line) == top)
+        .map(|line| &line[top..])
         .all(|line| {
             let Some((name, _)) = line.split_once(':') else {
                 // Part of the value above it.
@@ -825,36 +869,63 @@ fn is_instructions(path: &str) -> bool {
 const MAX_FRONT_MATTER_BYTES: usize = 64 * 1024;
 const MAX_FRONT_MATTER_EVENTS: usize = 10_000;
 
-/// Whether the front matter of instructions, if any, is understood: a map of
-/// names to values (YAML, or line by line where it isn't, as Claude Code
-/// reads it), and no name that declares something to run (hooks, MCP
+/// Whether the front matter of instructions, if any, is understood: found
+/// and read again the way Claude Code does, a map of names to values, and no name that declares something to run (hooks, MCP
 /// Servers), however the name is written. A name an AI tool
 /// doesn't know runs nothing, so names this doesn't know are fine. Read as
 /// events, so aliases are never expanded; one standing for a whole value, or
 /// a merge, isn't understood.
 fn front_matter_is_understood(text: &str) -> bool {
-    let Some(rest) = text
-        .strip_prefix("---\n")
-        .or_else(|| text.strip_prefix("---\r\n"))
-    else {
+    static OPENING: OnceLock<Regex> = OnceLock::new();
+    // Claude Code's own pattern: `---`, any spaces and lines, then up to the
+    // next `---` wherever it is.
+    let opening = OPENING.get_or_init(|| Regex::new(r"^---\s*\n((?s:.*?))---").expect("valid"));
+    let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
+    let Some(front) = opening.captures(text).and_then(|found| found.get(1)) else {
         return true;
     };
-    let end = rest
-        .find("\n---")
-        .map(|at| at + 1)
-        .or_else(|| rest.starts_with("---").then_some(0));
-    let Some(end) = end else {
-        // Not closed: not front matter, so not loaded as one.
-        return true;
-    };
-    let front = &rest[..end];
+    let front = front.as_str();
     if front.len() > MAX_FRONT_MATTER_BYTES {
         return false;
     }
-    match names_in_yaml(front) {
-        Some(understood) => understood,
-        None => names_line_by_line(front),
+    if let Some(understood) = names_in_yaml(front) {
+        return understood;
     }
+    // Claude Code tries once more, as it reads it then.
+    let again = as_claude_code_tries_again(&front.replace("\r\n", "\n"));
+    names_in_yaml(&again).unwrap_or_else(|| names_line_by_line(&again))
+}
+
+/// Front matter the way Claude Code reads it when it isn't YAML the first
+/// time: values at the top level with characters YAML treats specially in
+/// quotes, and each tab that starts a line as two spaces.
+fn as_claude_code_tries_again(front: &str) -> String {
+    static NAME_AND_VALUE: OnceLock<Regex> = OnceLock::new();
+    static SPECIAL: OnceLock<Regex> = OnceLock::new();
+    let name_and_value =
+        NAME_AND_VALUE.get_or_init(|| Regex::new(r"^([a-zA-Z_-]+):\s+(\S.*)$").expect("valid"));
+    let special = SPECIAL.get_or_init(|| Regex::new(r"[{}\[\]*&#!|>%@`]|: ").expect("valid"));
+    front
+        .split('\n')
+        .map(|line| {
+            let quoted = name_and_value.captures(line).and_then(|found| {
+                let (name, value) = (&found[1], &found[2]);
+                let already = (value.starts_with('"') && value.ends_with('"'))
+                    || (value.starts_with('\'') && value.ends_with('\''))
+                    || (value.starts_with('[')
+                        && value.ends_with(']')
+                        && names_in_yaml(value).is_some());
+                (!already && special.is_match(value)).then(|| {
+                    let value = value.replace('\\', "\\\\").replace('"', "\\\"");
+                    format!("{name}: \"{value}\"")
+                })
+            });
+            let line = quoted.unwrap_or_else(|| line.to_owned());
+            let tabs = line.len() - line.trim_start_matches('\t').len();
+            format!("{}{}", "  ".repeat(tabs), &line[tabs..])
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// [`front_matter_is_understood`] for front matter that parses as YAML;
