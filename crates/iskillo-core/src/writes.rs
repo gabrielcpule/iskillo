@@ -162,6 +162,7 @@ fn apply_watched(
         folders: plan.folders.clone(),
         unfinished: true,
         undone_at: None,
+        notes: plan.notes.clone(),
     };
     let announced = plan.undoes.is_none() && !plan.folders.is_empty();
     if announced {
@@ -372,6 +373,7 @@ pub(crate) fn plan_undo(data_dir: &Path, id: u64) -> Result<Plan, WriteError> {
         files,
         folders: undo_folders,
         undoes: Some(id),
+        notes: Vec::new(),
     })
 }
 

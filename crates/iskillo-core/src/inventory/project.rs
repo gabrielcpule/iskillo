@@ -111,7 +111,18 @@ pub(super) fn add_skills(
     for &harness in harnesses {
         for rel in skill_folders(harness) {
             let place = join(project, rel);
-            for read in folder::read(&place) {
+            let mut reads = folder::read(&place);
+            if harness == Harness::ClaudeCode {
+                // After the user's own folder, in the order Claude Code loads
+                // them, so a Skill's first path is the one it loads it from.
+                reads.sort_by(|a, b| {
+                    super::claude_code::load_order(
+                        super::claude_code::read_name(a),
+                        super::claude_code::read_name(b),
+                    )
+                });
+            }
+            for read in reads {
                 let entry = match read {
                     Read::Skill(entry) => entry,
                     Read::Dangling { link, target } => {

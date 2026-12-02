@@ -5,7 +5,8 @@
 //!
 //! Read in Claude Code 2.1.332's own program (`/opt/claude-code/bin/claude`,
 //! the bundled JavaScript; minified names as they are in that build), without
-//! running it, on 2026-12-01:
+//! running it, on 2026-12-01, and again in 2.1.333 (its package version) on
+//! 2026-12-02, where the same holds:
 //!
 //! - The Skills folder loader reads each entry of `~/.claude/skills` and of a
 //!   Project's `.claude/skills` and builds the Skill with
@@ -31,14 +32,24 @@
 //!   `skillOverrides`. Manage those through `/plugin` instead."
 //! - Only `"off"` hides a Skill from both Claude and the `/` menu; `"on"`,
 //!   `"name-only"` and `"user-invocable-only"` keep it loadable.
+//! - Each SKILL.md loads once (2.1.333): the loader puts the organization's
+//!   Skills first, then `~/.claude/skills`, then synced ones, then the
+//!   Project's folders, then added folders (`ln = [...policy, ...user,
+//!   ...synced, ...project, ...added, ...]`), each folder's entries sorted by
+//!   `skill.name.localeCompare`, and skips an entry whose `SKILL.md` has the
+//!   same `realpath` as one already loaded ("Skipping duplicate skill ...
+//!   same file already loaded"). So only the first entry's name is the
+//!   Skill's key (see [`skill_keys`] and [`load_order`]).
 //!
 //! Its docs (code.claude.com/docs/en/skills) say "Each key is a skill name"
 //! and "In user, project, and local settings, Claude Code matches entries
 //! against skill names only", without saying which name. So iskillo reads and
 //! writes the folder entry's name only (see [`skill_keys`]). Not settled: other
-//! Claude Code versions (only 2.1.332 was read), and what Claude Code does
-//! when two Skills it loads share a folder name (iskillo refuses to switch
-//! either alone).
+//! Claude Code versions (2.1.332 and 2.1.333 were read); what Claude Code does
+//! when two different Skills it loads share a folder name (iskillo refuses to
+//! switch either alone); the organization's own Skills folder, which iskillo
+//! doesn't read; and `localeCompare`'s order, which [`load_order`] follows for
+//! plain names (letters, digits, `-`, `_`, `.`) but not for every script.
 
 use super::folder::{self, Read};
 use super::sources::{self, Origin, Stores};
@@ -72,12 +83,24 @@ pub(crate) fn global_skills(
     let lock = sources::read_lock(home, paths.xdg_state_home, problems);
     let stores = Stores::in_home(home);
 
-    let mut found = Vec::new();
+    let mut found: Vec<Found> = Vec::new();
+    // Each SKILL.md once, from the entry Claude Code loads it from first; the
+    // others are more paths to the same Skill (module docs).
+    let mut loaded: Vec<(std::path::PathBuf, usize)> = Vec::new();
     for rel in description.skill_folders {
-        for read in folder::read(&join(home, rel)) {
+        let mut reads = folder::read(&join(home, rel));
+        reads.sort_by(|a, b| load_order(read_name(a), read_name(b)));
+        for read in reads {
             match read {
                 Read::Skill(entry) => {
-                    found.push(from_folder(home, &stores, lock.as_ref(), &settings, entry))
+                    let file = skill_file(&entry.resolved);
+                    if let Some((_, at)) = loaded.iter().find(|(f, _)| *f == file) {
+                        let seen = folder::shown(home, &entry.seen_at);
+                        found[*at].item.harnesses[0].seen_at.push(seen);
+                        continue;
+                    }
+                    loaded.push((file, found.len()));
+                    found.push(from_folder(home, &stores, lock.as_ref(), &settings, entry));
                 }
                 Read::Dangling { link, target } => problems.push(Problem::DanglingLink {
                     harness: HARNESS,
@@ -310,18 +333,57 @@ pub(crate) fn managed_overrides(
 }
 
 /// The keys Claude Code honours for the Skill in `entry` in `skillOverrides`:
-/// the name of each folder entry it loads it from (see the module docs), each
-/// once. Usually one; two when a Project links the same Skill in under another
-/// name.
+/// the name of the folder entry it loads it from, the first of `seen_at`,
+/// which the inventory keeps in Claude Code's load order (module docs). Its
+/// other entries for the same SKILL.md are skipped, so their names aren't
+/// keys for it.
 pub(crate) fn skill_keys(entry: &HarnessEntry) -> Vec<String> {
-    let mut keys: Vec<String> = Vec::new();
-    for seen in &entry.seen_at {
-        if let Some(name) = seen.path.file_name() {
-            let name = name.to_string_lossy().into_owned();
-            if !keys.contains(&name) {
-                keys.push(name);
-            }
-        }
+    entry
+        .seen_at
+        .first()
+        .and_then(|seen| seen.path.file_name())
+        .map(|name| vec![name.to_string_lossy().into_owned()])
+        .unwrap_or_default()
+}
+
+/// The order Claude Code loads one Skills folder's entries in: by name, as
+/// JavaScript's `localeCompare` sorts them (ICU's root collation): letters by
+/// letter whatever their case, punctuation before digits before letters, then
+/// lower case before upper case.
+pub(crate) fn load_order(a: &str, b: &str) -> std::cmp::Ordering {
+    let primary = |s: &str| -> Vec<(u8, char)> {
+        s.chars()
+            .map(|c| {
+                let class = if c.is_alphabetic() {
+                    2
+                } else if c.is_numeric() {
+                    1
+                } else {
+                    0
+                };
+                (class, c.to_lowercase().next().unwrap_or(c))
+            })
+            .collect()
+    };
+    let case = |s: &str| -> Vec<bool> { s.chars().map(char::is_uppercase).collect() };
+    primary(a)
+        .cmp(&primary(b))
+        .then_with(|| case(a).cmp(&case(b)))
+        .then_with(|| a.cmp(b))
+}
+
+/// The real path of a Skill's `SKILL.md`, which Claude Code loads once.
+pub(crate) fn skill_file(folder: &Path) -> std::path::PathBuf {
+    let file = folder.join("SKILL.md");
+    folder::canonical(&file).unwrap_or(file)
+}
+
+pub(crate) fn read_name(read: &Read) -> &str {
+    match read {
+        Read::Skill(entry) => &entry.folder_name,
+        Read::Dangling { link, .. } => link
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default(),
     }
-    keys
 }

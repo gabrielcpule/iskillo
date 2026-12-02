@@ -4,10 +4,14 @@
 //! - `"on"`, `"name-only"` (Claude sees the name, not the description),
 //!   `"user-invocable-only"` (hidden from Claude, still in the `/` menu) and
 //!   `"off"` (hidden from both). iskillo writes only `"off"`, and `"on"` in a
-//!   Project. It shows the two in between as on, in plain words, and never
-//!   overwrites or deletes one: a switch that would is refused (iskillo can't
-//!   know the earlier value after turning it off without keeping its own
-//!   record, which ADR 0004 rules out; Undo already restores exact bytes).
+//!   Project. It shows the two in between as on, in plain words, and a
+//!   switch never overwrites or removes one: a switch that would is refused
+//!   (iskillo can't know the earlier value after turning it off without
+//!   keeping its own record, which ADR 0004 rules out; Undo already restores
+//!   exact bytes). "Use Everywhere setting", which asks by name to drop a
+//!   Project's own setting for the Skill, removes the Skill's own value in
+//!   the Project's files like any other (Undo puts it back); it never removes
+//!   another Skill's.
 //! - A key in `managed-settings.json` (or `managed-settings.d/*.json`) wins
 //!   over every other file and can't be changed from them, so iskillo shows
 //!   that value and offers no switch.
@@ -208,6 +212,26 @@ fn in_a_project_a_value_in_the_file_a_switch_would_write_blocks_that_way_of_savi
         "{error:?}"
     );
     assert_eq!(read(&home, SHARED), Some(overrides("name-only")));
+}
+
+#[test]
+fn use_everywhere_drops_the_projects_own_listing_and_undo_puts_it_back() {
+    let home = home();
+    home.write(LOCAL, &overrides("name-only"));
+    let iskillo = open(&home);
+
+    let plan = iskillo
+        .plan_use_everywhere(NAME, Harness::ClaudeCode, project(&home))
+        .expect("plans");
+    let made = iskillo.apply(&plan).expect("applies");
+
+    assert_eq!(
+        read(&home, LOCAL),
+        Some("{\n  \"skillOverrides\": {}\n}\n".to_owned())
+    );
+    assert_eq!(entry(&iskillo, project(&home)).listing, None);
+    iskillo.undo(made.id).expect("undoes");
+    assert_eq!(read(&home, LOCAL), Some(overrides("name-only")));
 }
 
 #[test]

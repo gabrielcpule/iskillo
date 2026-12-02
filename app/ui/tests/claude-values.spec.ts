@@ -74,6 +74,21 @@ test("these notes have no WCAG A/AA violations and no text under 12px", async ({
   expect(await textUnder12px(page)).toEqual([]);
 });
 
+test("a change that removed a key other skills could share says so in its toast", async ({ page }) => {
+  await fakeCore(page, { turnNotes: [{ kind: "mayReachUnseen", harness: "claude", key: "chart" }] });
+  await page.goto("/#/setup");
+  const chart = sw(page, "chart-maker");
+
+  await chart.click();
+
+  await expect(page.locator(".toast")).toContainText(
+    "Claude Code also reads \u201cchart\u201d for skills in folders iskillo doesn't look in (a project it doesn't know, or a subfolder's .claude/skills); removing it reaches those too.",
+  );
+  await expect(chart).toBeFocused();
+  await expectNoAxeViolations(page);
+  expect(await textUnder12px(page)).toEqual([]);
+});
+
 test("an item's page says the same in its Everywhere cell", async ({ page }) => {
   const inventory = structuredClone(DETAIL_CORE.inventory) as unknown as Inv;
   for (const group of inventory.skills)

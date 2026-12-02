@@ -5,7 +5,7 @@
 // it again, and a toast says what happened, with Undo. `version` also moves
 // on when the app's file watcher notices an outside edit.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { fixSetupFinding, followEverywhere as followEverywhereSetting, onSetupChanged, setMcpState, setPluginState, setSkillState, undoActivity, type ActivityEntry, type Sharing, type Step, type TurnFailure } from "./bridge/core";
+import { fixSetupFinding, followEverywhere as followEverywhereSetting, onSetupChanged, setMcpState, setPluginState, setSkillState, undoActivity, type ActivityEntry, type PlanNote, type Sharing, type Step, type TurnFailure } from "./bridge/core";
 import { copy } from "./copy";
 import type { HarnessId } from "./harness";
 
@@ -268,6 +268,14 @@ export function changeWords(steps: Step[]): string {
   return distinct(steps)
     .map((step) => stepWords(step, false))
     .join(" ");
+}
+
+/** What a change could also reach that iskillo can't check, in plain words. */
+export function planNoteWords(note: PlanNote): string {
+  switch (note.kind) {
+    case "mayReachUnseen":
+      return copy.change.mayReachUnseen(copy.harness[note.harness], note.key);
+  }
 }
 
 /** Who a project change reaches, for the toast: Just me, or Shared via git (with OpenCode's reason). */

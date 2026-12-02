@@ -283,9 +283,11 @@ impl Listing {
 }
 
 impl HarnessEntry {
-    /// Whether the Harness loads it, and through more than one path.
+    /// Whether the Harness loads it, and through more than one path. Never
+    /// for Claude Code, which loads each SKILL.md once (see
+    /// [`claude_code`]'s module docs).
     pub(crate) fn seen_twice(&self) -> bool {
-        self.state == State::On && self.seen_at.len() > 1
+        self.harness != Harness::ClaudeCode && self.state == State::On && self.seen_at.len() > 1
     }
 }
 

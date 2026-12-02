@@ -464,7 +464,12 @@ export interface ActivityFile {
 }
 
 /** One change iskillo made. */
+/** Something a change could also reach that iskillo can't check (worded by copy.change.planNote). */
+export type PlanNote = { kind: "mayReachUnseen"; harness: HarnessId; key: string };
+
 export interface ActivityEntry {
+  /** What the change could also reach that iskillo can't check; absent when nothing. */
+  notes?: PlanNote[];
   /** Counts up from 1. */
   id: number;
   /** When it was made (RFC 3339, UTC). */

@@ -26,7 +26,9 @@ use crate::config_doc::Format;
 use crate::detect::{description, join};
 use crate::folders;
 use crate::inventory::project as inventory_project;
-use crate::inventory::{self, HarnessEntry, Item, ItemKind, Placement, Scope, State, folder};
+use crate::inventory::{
+    self, HarnessEntry, Item, ItemKind, Listing, Placement, Scope, State, folder,
+};
 use crate::library::{self, LockWrite};
 use crate::opencode;
 use crate::plan::{Change, FileWrite, FolderWrite, Plan, Sharing, Step};
@@ -192,6 +194,18 @@ pub enum InstallError {
         harness: Harness,
         at: ShownPath,
     },
+    /// Claude Code's settings already list a Skill under the new folder's
+    /// name a way iskillo never overwrites (`"name-only"` or
+    /// `"user-invocable-only"`), and the install's switch would.
+    #[error(
+        "Claude Code's settings already list a skill called {name} as \u{201c}{}\u{201d} ({file}), a setting iskillo leaves as it is, so nothing was installed. Remove that entry with /skills in Claude Code, or install without Claude Code",
+        .listing.words()
+    )]
+    ClaudeCodeListsTheName {
+        name: String,
+        listing: Listing,
+        file: String,
+    },
     #[error("there's no project folder {0}")]
     ProjectNotFound(String),
     #[error("{0} isn't on this computer")]
@@ -263,6 +277,15 @@ impl From<TurnError> for InstallError {
                 InstallError::Unreadable { file, reason }
             }
             TurnError::SharedThroughGit { file } => InstallError::SharedThroughGit { file },
+            TurnError::SetInClaudeCode {
+                item,
+                listing,
+                file,
+            } => InstallError::ClaudeCodeListsTheName {
+                name: item,
+                listing,
+                file,
+            },
             other => InstallError::Unreadable {
                 file: String::new(),
                 reason: other.to_string(),
@@ -634,7 +657,11 @@ impl Iskillo {
                 let now = after
                     .iter()
                     .find(|now| now.harness == was.harness && now.folder == was.folder);
-                let Some(now) = now.filter(|now| now.state != was.state) else {
+                // How Claude Code lists it counts too: iskillo never changes
+                // that for a Skill it isn't switching.
+                let Some(now) =
+                    now.filter(|now| now.state != was.state || now.listing != was.listing)
+                else {
                     continue;
                 };
                 let on = now.state == State::On;
@@ -711,6 +738,7 @@ impl Iskillo {
                 folder: item.folder.path.clone(),
                 name: item.name.clone(),
                 state: entry.state,
+                listing: entry.listing,
             })
         });
         let deeper = inventory::opencode_deeper(&paths, &inventory)
@@ -720,6 +748,7 @@ impl Iskillo {
                 folder,
                 name,
                 state,
+                listing: None,
             });
         listed.chain(deeper).collect()
     }
@@ -823,6 +852,7 @@ struct SkillState {
     folder: PathBuf,
     name: String,
     state: State,
+    listing: Option<Listing>,
 }
 
 /// The plan being put together.

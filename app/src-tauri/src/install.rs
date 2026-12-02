@@ -3,6 +3,7 @@
 //! installed is exactly what was checked (ADR 0005).
 
 use crate::checks::Checks;
+use iskillo_core::inventory::Listing;
 use iskillo_core::{
     ActivityEntry, Harness, InstallChoices, InstallConflict, InstallError, InstallPlan,
     InstallTarget, Iskillo, Sharing, WriteError,
@@ -58,6 +59,13 @@ pub enum InstallFailure {
         conflicts: Vec<InstallConflict>,
         targets: Vec<InstallTarget>,
     },
+    /// Claude Code's settings already list a Skill under the new folder's
+    /// name a way iskillo never overwrites (`file`); it's left to `/skills`.
+    ClaudeCodeListsTheName {
+        name: String,
+        listing: Listing,
+        file: String,
+    },
     /// Anything else, in the core's words.
     Other { message: String },
 }
@@ -111,6 +119,15 @@ impl InstallFailure {
             | InstallError::Write(WriteError::SharedThroughGit { file }) => {
                 InstallFailure::SharedThroughGit { file }
             }
+            InstallError::ClaudeCodeListsTheName {
+                name,
+                listing,
+                file,
+            } => InstallFailure::ClaudeCodeListsTheName {
+                name,
+                listing,
+                file,
+            },
             other => InstallFailure::Other {
                 message: other.to_string(),
             },

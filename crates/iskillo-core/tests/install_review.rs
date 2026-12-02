@@ -4,7 +4,8 @@
 use iskillo_core::inventory::State;
 use iskillo_core::stand_in::CannedSources;
 use iskillo_core::{
-    Environment, Harness, HarnessChoice, InstallChoices, Iskillo, SafetyCheck, Scope, Sharing,
+    Environment, Harness, HarnessChoice, InstallChoices, InstallError, Iskillo, SafetyCheck, Scope,
+    Sharing,
 };
 use iskillo_testkit::github::FakeRepo;
 use iskillo_testkit::{FakeHome, LinkTarget, is_link, names};
@@ -328,6 +329,39 @@ fn a_skill_named_differently_from_its_folder_is_on_in_its_project_under_its_fold
         let user = json(&home, ".claude/settings.json");
         assert_eq!(user["skillOverrides"]["foo-bar"], "off");
     }
+}
+
+#[test]
+fn a_claude_code_value_already_under_the_new_folders_name_is_refused_in_plain_words() {
+    // A "name only" left under `foo-bar` (from a Skill since removed) would
+    // be overwritten by the install's own switch.
+    let repo = FakeRepo::new("acme", "kit").file("skills/foo-bar/SKILL.md", &skill_md("Foo Bar"));
+    let home = machine();
+    let settings = "{\n  \"skillOverrides\": {\n    \"foo-bar\": \"name-only\"\n  }\n}\n";
+    home.write(".claude/settings.json", settings);
+    let iskillo = core(&home, &[&repo]);
+
+    let refused = iskillo
+        .plan_install(&check(&iskillo, &repo.link()).copy, &everywhere(false))
+        .expect_err("refused");
+
+    assert!(
+        matches!(&refused, InstallError::ClaudeCodeListsTheName { name, .. } if name == "foo-bar"),
+        "{refused:?}"
+    );
+    let sep = std::path::MAIN_SEPARATOR;
+    assert_eq!(
+        refused.to_string(),
+        format!(
+            "Claude Code's settings already list a skill called foo-bar as \u{201c}name only\u{201d} \
+             (~{sep}.claude{sep}settings.json), a setting iskillo leaves as it is, so nothing was \
+             installed. Remove that entry with /skills in Claude Code, or install without Claude Code"
+        )
+    );
+    assert_eq!(
+        std::fs::read_to_string(home.join(".claude/settings.json")).unwrap(),
+        settings
+    );
 }
 
 #[test]

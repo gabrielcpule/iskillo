@@ -33,6 +33,33 @@ pub struct Plan {
     /// marks the entry undone instead of adding a new one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub undoes: Option<u64>,
+    /// What the change could also reach that iskillo can't check.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<PlanNote>,
+}
+
+/// Something a plan could also do that iskillo can't see. The UI words each
+/// one; [`std::fmt::Display`] gives the command line's words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum PlanNote {
+    /// It removes `key`, which `harness` would also read for Skills in
+    /// folders iskillo doesn't look in: a Project it doesn't know, or a
+    /// subfolder's `.claude/skills` (Claude Code reads those as files there
+    /// are touched).
+    #[serde(rename_all = "camelCase")]
+    MayReachUnseen { harness: Harness, key: String },
+}
+
+impl std::fmt::Display for PlanNote {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PlanNote::MayReachUnseen { harness, key } => write!(
+                f,
+                "{harness} also reads \u{201c}{key}\u{201d} for skills in folders iskillo doesn't look in (a project it doesn't know, or a subfolder's .claude/skills); removing it reaches those too."
+            ),
+        }
+    }
 }
 
 impl Plan {

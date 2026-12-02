@@ -65,7 +65,7 @@ pub use install::{
 };
 pub use installed_scan::SkipReason;
 pub use inventory::{Inventory, Scope};
-pub use plan::{Change, FileWrite, FolderWrite, Plan, Sharing, Step};
+pub use plan::{Change, FileWrite, FolderWrite, Plan, PlanNote, Sharing, Step};
 pub use process_runner::ProcessHarnessRunner;
 pub use projects::{FoundIn, PROJECTS_FILE, Project, ProjectError, Projects, Worktree};
 pub use safety::{CheckError, CheckedCopy, SafetyCheck, SafetyReport};

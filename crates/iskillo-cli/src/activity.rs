@@ -80,6 +80,9 @@ pub(crate) fn plan(out: &mut dyn Write, plan: &Plan) -> io::Result<()> {
         let who = step.harness.map_or("Library".to_owned(), |h| h.to_string());
         writeln!(out, "  {who}: writes {}", step.file.shown)?;
     }
+    for note in &plan.notes {
+        writeln!(out, "Note: {note}")?;
+    }
     writeln!(out, "Nothing was changed.")
 }
 
@@ -87,6 +90,9 @@ pub(crate) fn plan(out: &mut dyn Write, plan: &Plan) -> io::Result<()> {
 pub(crate) fn applied(out: &mut dyn Write, entry: &ActivityEntry) -> io::Result<()> {
     for step in &entry.steps {
         writeln!(out, "{}", done(step))?;
+    }
+    for note in &entry.notes {
+        writeln!(out, "Note: {note}")?;
     }
     for file in &entry.files {
         writeln!(out, "  Changed {} (backed up first)", file.file.shown)?;

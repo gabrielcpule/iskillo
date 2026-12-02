@@ -47,7 +47,7 @@ use crate::inventory::{
     codex,
 };
 use crate::opencode;
-use crate::plan::{Change, FileWrite, Plan, Sharing, Step};
+use crate::plan::{Change, FileWrite, Plan, PlanNote, Sharing, Step};
 use crate::writes::read_optional;
 use crate::{Harness, Inventory, Iskillo, ShownPath};
 use serde_json::{Map, Value};
@@ -275,7 +275,7 @@ impl Iskillo {
             );
             plan.steps.extend(also);
             if harness == Harness::ClaudeCode {
-                self.claude_code_alone(&plan, None, item, on)?;
+                self.claude_code_alone(&mut plan, None, item, entry, on)?;
             }
             return Ok(plan);
         };
@@ -319,12 +319,18 @@ impl Iskillo {
             Harness::Codex => vec![self.codex_switch(item, on, Some(Sharing::JustMe))?],
             Harness::OpenCode => vec![self.opencode_project_switch(item, entry, &project, on)?],
         };
-        let how = match sharing {
-            Sharing::JustMe => "just for you",
-            Sharing::SharedViaGit => "shared via git",
+        // Where it was saved, from the files it writes: saving shared can
+        // come down to removing a Just-me value alone.
+        let shared = edited
+            .iter()
+            .any(|e| !e.quiet && !e.edits.is_empty() && e.sharing == Some(Sharing::SharedViaGit));
+        let how = if shared || sharing == Sharing::SharedViaGit && harness != Harness::ClaudeCode {
+            "shared via git"
+        } else {
+            "just for you"
         };
         let folder = project.path.clone();
-        let plan = plan(
+        let mut plan = plan(
             format!(
                 "Turn {turn} {} in {harness} in {}, {how}.",
                 item.name,
@@ -336,7 +342,7 @@ impl Iskillo {
             edited,
         );
         if harness == Harness::ClaudeCode {
-            self.claude_code_alone(&plan, Some(&folder), item, on)?;
+            self.claude_code_alone(&mut plan, Some(&folder), item, entry, on)?;
         }
         Ok(plan)
     }
@@ -346,23 +352,43 @@ impl Iskillo {
     /// folder names, so two Skills it loads from folders named alike share a
     /// key. Worked out like an install's (see [`Iskillo::others_changed`]):
     /// every state again, with the plan's files as they'll be.
+    /// Also notes each leftover key it removes (see [`ClaudeKeys::leftover`]):
+    /// Claude Code would read it for Skills iskillo doesn't see too.
     fn claude_code_alone(
         &self,
-        plan: &Plan,
+        plan: &mut Plan,
         project: Option<&Path>,
         item: &Item,
+        entry: &HarnessEntry,
         on: bool,
     ) -> Result<(), TurnError> {
         let others = self.claude_code_others(&plan.files, project, &[item.folder.path.as_path()]);
-        if others.is_empty() {
-            return Ok(());
+        if !others.is_empty() {
+            return Err(TurnError::SameNameAsOthers {
+                item: item.name.clone(),
+                harness: Harness::ClaudeCode,
+                on,
+                others,
+            });
         }
-        Err(TurnError::SameNameAsOthers {
-            item: item.name.clone(),
-            harness: Harness::ClaudeCode,
-            on,
-            others,
-        })
+        let keys = ClaudeKeys::of(item, entry);
+        let mut removed: Vec<String> = Vec::new();
+        for edit in plan.files.iter().flat_map(|file| &file.edits) {
+            if let [top, key] = edit.path.as_slice()
+                && top == SKILL_OVERRIDES
+                && edit.after.is_none()
+                && keys.leftover.contains(key)
+                && !removed.contains(key)
+            {
+                removed.push(key.clone());
+            }
+        }
+        plan.notes
+            .extend(removed.into_iter().map(|key| PlanNote::MayReachUnseen {
+                harness: Harness::ClaudeCode,
+                key,
+            }));
+        Ok(())
     }
 
     /// The names of the Skills besides those in `own` (by folder) whose
@@ -416,7 +442,10 @@ impl Iskillo {
         let project = self.project_folder_of(folder);
         let mut edited = match harness {
             Harness::ClaudeCode => {
-                let keys = ClaudeKeys::of(item, entry).all();
+                // The Skill's own keys, whatever they hold (the user asked
+                // to drop the Project's own setting, a listing included), and
+                // leftover ones only where iskillo wrote them.
+                let keys = ClaudeKeys::of(item, entry);
                 let mut files = Vec::new();
                 for (file, sharing) in [
                     (self.claude_local_file(&project.path), Sharing::JustMe),
@@ -426,7 +455,9 @@ impl Iskillo {
                     ),
                 ] {
                     let mut edited = Edited::open(file, Format::Json, Some(sharing))?;
-                    remove_overrides(&mut edited, &keys)?;
+                    let mut ours = keys.honoured.clone();
+                    ours.extend(leftovers_written(&edited, &keys));
+                    remove_overrides(&mut edited, &ours)?;
                     files.push(edited);
                 }
                 files
@@ -457,7 +488,7 @@ impl Iskillo {
             return Err(not_set());
         }
         let folder = project.path.clone();
-        let plan = plan(
+        let mut plan = plan(
             format!(
                 "Use the Everywhere setting for {} in {harness} in {}.",
                 item.name,
@@ -472,7 +503,7 @@ impl Iskillo {
         );
         if harness == Harness::ClaudeCode {
             let on = entry.project.as_ref().map(|s| s.everywhere) == Some(State::On);
-            self.claude_code_alone(&plan, Some(&folder), item, on)?;
+            self.claude_code_alone(&mut plan, Some(&folder), item, entry, on)?;
         }
         Ok(plan)
     }
@@ -566,7 +597,9 @@ impl Iskillo {
                 let below = off_under_all(&[&user], &keys.honoured);
                 set_override(&mut shared, &keys, wanted, below)?;
                 keep_listing(&local, &keys)?;
-                remove_overrides(&mut local, &keys.all())?;
+                let mut ours = keys.honoured.clone();
+                ours.extend(leftovers_written(&local, &keys));
+                remove_overrides(&mut local, &ours)?;
                 Ok([shared, local]
                     .into_iter()
                     .filter(|e| !e.edits.is_empty())
@@ -868,7 +901,10 @@ pub(crate) struct ClaudeKeys {
     pub(crate) honoured: Vec<String>,
     /// Its SKILL.md name, where that differs: Claude Code ignores a key
     /// under it, but iskillo before #55 (and its installs) wrote one, so
-    /// turning on or using the Everywhere setting removes it.
+    /// turning on or using the Everywhere setting removes it, but only while
+    /// it holds `"on"` or `"off"`: any other value is someone's own (see
+    /// [`leftovers_written`]), possibly another Skill's whose folder has
+    /// that name.
     pub(crate) leftover: Vec<String>,
 }
 

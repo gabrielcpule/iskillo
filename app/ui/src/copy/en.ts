@@ -293,6 +293,9 @@ export const en = {
     installUndone: (item: string) => `Undone: ${item} is uninstalled, and every file is as it was.`,
     // A Just-me change, but the project's settings.local.json is committed to git, so it would reach the team.
     sharedThroughGit: "This project's settings.local.json is shared through git, so it can't hold a Just-me setting.",
+    // It removed a key the AI tool also reads for skills in folders iskillo doesn't look in.
+    mayReachUnseen: (tool: string, key: string) =>
+      `${tool} also reads “${key}” for skills in folders iskillo doesn't look in (a project it doesn't know, or a subfolder's .claude/skills); removing it reaches those too.`,
     // A switch that would also switch other skills the AI tool knows by the same name.
     sameName: (tool: string, skill: string, others: string, count: number, on: boolean) =>
       `${tool} knows ${others} by the same name as ${skill}, so turning ${skill} ${on ? "on" : "off"} would turn ${count === 1 ? "it" : "them"} ${on ? "on" : "off"} too. Nothing was written. Rename one of the skill folders first.`,
@@ -688,6 +691,9 @@ export const en = {
         `Installing ${skill} would also ${listOf(changes)}, which ${tools === 1 ? "knows" : "know"} them by the same name. Nothing was installed. ${
           canLeaveOut ? `Untick ${tools === 1 ? "that AI tool" : "those AI tools"}` : "Choose differently"
         }, or rename one of the skills first.`,
+      // Claude Code's own "name only" / "only when you ask" under the new folder's name, which iskillo never overwrites.
+      claudeCodeListsTheName: (name: string, listing: string, file: string) =>
+        `Claude Code's settings already list a skill called ${name} as “${listing}” (${file}), a setting iskillo leaves as it is. Nothing was installed. Remove that entry with /skills in Claude Code, or untick Claude Code.`,
       other: (message: string) => `Couldn't install it. ${message}`,
       desktopOnly: "Installing works in the iskillo desktop app.",
     },

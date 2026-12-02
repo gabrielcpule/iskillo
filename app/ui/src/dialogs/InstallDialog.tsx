@@ -46,6 +46,8 @@ export function installFailureWords(failure: InstallFailure): string {
       const canLeaveOut = failure.conflicts.every((c) => failure.targets.some((t) => t.harness === c.harness && t.ticked && (c.on || !t.readsLibrary)));
       return f.wouldChangeOthers(failure.skill, changes, tools.length, canLeaveOut);
     }
+    case "claude-code-lists-the-name":
+      return f.claudeCodeListsTheName(failure.name, copy.setup.listing[failure.listing].toLowerCase(), failure.file);
     case "desktop-only":
       return f.desktopOnly;
     case "other":
