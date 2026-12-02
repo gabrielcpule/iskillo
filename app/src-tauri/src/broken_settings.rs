@@ -36,13 +36,16 @@ pub(crate) fn home() -> FakeHome {
     home
 }
 
-/// Panics if `sent`, as the UI gets it, carries any broken file's text.
-pub(crate) fn assert_clean(what: &str, sent: &impl Serialize) {
-    let sent = serde_json::to_string(sent).expect("serializes");
-    assert!(
-        !sent.contains(SECRET) && !sent.contains("oops"),
-        "{what} quotes a broken settings file: {sent}"
-    );
+/// Panics if `sent`, as the UI gets it or as it would be logged (`{:?}`),
+/// carries any broken file's text.
+pub(crate) fn assert_clean(what: &str, sent: &(impl Serialize + std::fmt::Debug)) {
+    let serialized = serde_json::to_string(sent).expect("serializes");
+    for words in [serialized, format!("{sent:?}")] {
+        assert!(
+            !words.contains(SECRET) && !words.contains("oops"),
+            "{what} quotes a broken settings file: {words}"
+        );
+    }
 }
 
 /// Everywhere, and each Project in the fixture, as the UI names them.

@@ -576,26 +576,6 @@ fn iskillos_own_broken_files_are_never_quoted_either() {
 /// it is, whatever error type or message it ends up in.
 #[test]
 fn only_one_module_hands_a_files_text_to_a_parser() {
-    use regex::Regex;
-
-    let forbidden = [
-        // serde_json's parsers and its error (whose Display can quote a value).
-        r"\bserde_json::(from_str|from_slice|from_reader|from_value|Deserializer|Error)\b",
-        r"\buse serde_json::[^;]*\b(from_str|from_slice|from_reader|from_value|Deserializer|Error)\b",
-        // toml and toml_edit: their parse errors quote the faulty line.
-        r"\btoml::(from_str|from_slice|de|Deserializer)\b",
-        r"\buse toml::[^;]*\b(from_str|from_slice|de)\b",
-        r"\btoml_edit::(de|TomlError)\b|\bTomlError\b",
-        // jsonc-parser (OpenCode's JSONC, and every JSON file edited in place).
-        r"\bjsonc_parser::(parse_to_serde_value|parse_to_value|parse_to_ast|errors|ParseOptions)\b",
-        r"\bCstRootNode::parse\b",
-        // `str::parse` into anything but a number.
-        r"\.parse::<\s*[^>]*[A-Z][^>]*>",
-    ];
-    let forbidden: Vec<Regex> = forbidden.iter().map(|r| Regex::new(r).unwrap()).collect();
-    // A bare `.parse()` must say on its line that it reads a number.
-    let bare_parse = Regex::new(r"\.parse\(\)").unwrap();
-    let number = Regex::new(r"\b(i|u)(8|16|32|64|128|size)\b|\bf(32|64)\b").unwrap();
     // Files that may, and why.
     let allowed = [
         // The one module.
@@ -625,14 +605,11 @@ fn only_one_module_hands_a_files_text_to_a_parser() {
             }
             files += 1;
             let text = std::fs::read_to_string(&file).unwrap();
-            for (n, line) in shipped_lines(&text) {
-                let code = line.split("//").next().unwrap_or("");
-                let parses = forbidden.iter().any(|r| r.is_match(code))
-                    || (bare_parse.is_match(code) && !number.is_match(code));
-                if parses {
-                    found.push(format!("{rel}:{n}: {}", line.trim()));
-                }
-            }
+            found.extend(
+                parser_calls(&text)
+                    .into_iter()
+                    .map(|line| format!("{rel}:{line}")),
+            );
         }
     }
 
@@ -642,6 +619,205 @@ fn only_one_module_hands_a_files_text_to_a_parser() {
         "parse through crate::parse (its ParseFailure never quotes the file), not here:\n{}",
         found.join("\n")
     );
+}
+
+/// Each way past the guard a review found, planted in shipped code: every one
+/// must be caught.
+#[test]
+fn the_guard_sees_through_every_way_around_it_found_so_far() {
+    let planted = [
+        // Shipped code after a bodiless test module (`mod x;`).
+        "#[cfg(test)]\nmod helpers;\nfn run(t: &str) -> String {\n    serde_json::from_str::<u8>(t).unwrap_err().to_string()\n}\n",
+        // `FromStr` called by name.
+        "use std::str::FromStr;\nfn f(t: &str) { let _ = toml::Table::from_str(t); }\n",
+        "fn f(t: &str) { let _ = Table::from_str(t); }\n",
+        // Deserializing a value read from a file.
+        "fn f(v: Value) -> Option<Lock> { Lock::deserialize(v).ok() }\n",
+        // A parser crate under another name, or all of it imported.
+        "use serde_json as sj;\n",
+        "use toml as t;\n",
+        "use serde_json::*;\n",
+        // A string holding `//` before the call.
+        "fn f(t: &str) { let _ = (\"a//b\", serde_json::from_str::<u8>(t)); }\n",
+        // A block comment's end before the call, on one line.
+        "fn f(t: &str) { /* note */ let _ = serde_json::from_str::<u8>(t); }\n",
+        // Shipped code after a test module with a body.
+        "#[cfg(test)]\nmod tests {\n    fn x() { let _ = \"}\"; }\n}\nfn f(t: &str) { let _ = toml::from_str::<u8>(t); }\n",
+    ];
+    for source in planted {
+        assert!(!parser_calls(source).is_empty(), "missed:\n{source}");
+    }
+    let clean = [
+        "// serde_json::from_str in a comment\nfn f() {}\n",
+        "fn f() { let _ = \"serde_json::from_str(x)\"; }\n",
+        "fn f(b: &mut Vec<u8>) { b.extend_from_slice(b\"x\"); }\n",
+        "#[cfg(test)]\nmod tests {\n    fn x(t: &str) { let _ = serde_json::from_str::<u8>(t); }\n}\n",
+        "fn f(t: &str) -> Option<u8> { t.parse::<u8>().ok() }\n",
+    ];
+    for source in clean {
+        assert_eq!(parser_calls(source), Vec::<String>::new(), "{source}");
+    }
+}
+
+/// The lines of `text` that call a parser or handle a parser's error, as
+/// `<line number>: <line>`. Comments, the insides of string and character
+/// literals, and test modules (`#[cfg(test)]` on a `mod` with a body) aren't
+/// code that ships, so they're left out; everything else is read.
+fn parser_calls(text: &str) -> Vec<String> {
+    use regex::Regex;
+
+    let forbidden = [
+        // serde_json's parsers and its error (whose Display can quote a value).
+        r"\bserde_json::(from_str|from_slice|from_reader|from_value|Deserializer|Error)\b",
+        r"\buse serde_json::[^;]*\b(from_str|from_slice|from_reader|from_value|Deserializer|Error)\b",
+        // toml and toml_edit: their parse errors quote the faulty line.
+        r"\btoml::(from_str|from_slice|de|Deserializer)\b",
+        r"\buse toml::[^;]*\b(from_str|from_slice|de)\b",
+        r"\btoml_edit::(de|TomlError)\b|\bTomlError\b",
+        // jsonc-parser (OpenCode's JSONC, and every JSON file edited in place).
+        r"\bjsonc_parser::(parse_to_serde_value|parse_to_value|parse_to_ast|errors|ParseOptions)\b",
+        r"\bCstRootNode::parse\b",
+        // The same reached another way: `FromStr` or serde called by name, a
+        // parser crate renamed or imported whole.
+        r"\b(from_str|from_slice|from_reader|from_value)\s*(::\s*<[^(]*>)?\s*\(",
+        r"\bdeserialize\s*\(",
+        r"\b(serde_json|toml|toml_edit|jsonc_parser)\s+as\b",
+        r"\buse\s+(serde_json|toml|toml_edit|jsonc_parser)\s*::\s*(\*|\{[^}]*\*)",
+        // `str::parse` into anything but a number.
+        r"\.parse::<\s*[^>]*[A-Z][^>]*>",
+    ];
+    let forbidden: Vec<Regex> = forbidden.iter().map(|r| Regex::new(r).unwrap()).collect();
+    // A bare `.parse()` must say on its line that it reads a number.
+    let bare_parse = Regex::new(r"\.parse\(\)").unwrap();
+    let number = Regex::new(r"\b(i|u)(8|16|32|64|128|size)\b|\bf(32|64)\b").unwrap();
+    let originals: Vec<&str> = text.lines().collect();
+    let mut found = Vec::new();
+    for (n, code) in shipped_code(text) {
+        let parses = forbidden.iter().any(|r| r.is_match(&code))
+            || (bare_parse.is_match(&code) && !number.is_match(&code));
+        if parses {
+            let line = originals.get(n - 1).copied().unwrap_or_default();
+            found.push(format!("{n}: {}", line.trim()));
+        }
+    }
+    found
+}
+
+/// `text`'s code lines with their numbers: comments removed, string and
+/// character literals emptied (their quotes kept), test modules left out.
+fn shipped_code(text: &str) -> Vec<(usize, String)> {
+    let lines: Vec<String> = without_comments_or_literals(text)
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    let test_module = regex::Regex::new(r"^\s*(pub(\([^)]*\))?\s+)?mod\s+\w+\s*\{").unwrap();
+    let mut shipped = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let is_test = lines[i].trim() == "#[cfg(test)]"
+            && lines
+                .get(i + 1)
+                .is_some_and(|next| test_module.is_match(next));
+        if !is_test {
+            shipped.push((i + 1, lines[i].clone()));
+            i += 1;
+            continue;
+        }
+        // Skip to the brace that closes the module.
+        let mut depth = 0i64;
+        i += 1;
+        while i < lines.len() {
+            depth += lines[i].matches('{').count() as i64 - lines[i].matches('}').count() as i64;
+            i += 1;
+            if depth <= 0 {
+                break;
+            }
+        }
+    }
+    shipped
+}
+
+/// `text` with comments removed and the insides of string, raw string and
+/// character literals emptied, line breaks kept.
+fn without_comments_or_literals(text: &str) -> String {
+    let c: Vec<char> = text.chars().collect();
+    let ident = |ch: char| ch.is_alphanumeric() || ch == '_';
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    let keep_breaks = |out: &mut String, from: &[char]| {
+        out.extend(from.iter().filter(|&&ch| ch == '\n'));
+    };
+    while i < c.len() {
+        let next = c.get(i + 1).copied();
+        if c[i] == '/' && next == Some('/') {
+            while i < c.len() && c[i] != '\n' {
+                i += 1;
+            }
+        } else if c[i] == '/' && next == Some('*') {
+            let (start, mut depth) = (i, 0);
+            while i < c.len() {
+                if c[i] == '/' && c.get(i + 1) == Some(&'*') {
+                    depth += 1;
+                    i += 2;
+                } else if c[i] == '*' && c.get(i + 1) == Some(&'/') {
+                    depth -= 1;
+                    i += 2;
+                    if depth == 0 {
+                        break;
+                    }
+                } else {
+                    i += 1;
+                }
+            }
+            keep_breaks(&mut out, &c[start..i.min(c.len())]);
+        } else if c[i] == 'r'
+            && (i == 0 || !ident(c[i - 1]) || (c[i - 1] == 'b' && (i < 2 || !ident(c[i - 2]))))
+            && matches!(next, Some('"' | '#'))
+        {
+            let hashes = c[i + 1..].iter().take_while(|&&ch| ch == '#').count();
+            if c.get(i + 1 + hashes) != Some(&'"') {
+                out.push(c[i]);
+                i += 1;
+                continue;
+            }
+            let start = i;
+            i += hashes + 2;
+            let end: String = std::iter::once('"')
+                .chain(std::iter::repeat_n('#', hashes))
+                .collect();
+            let end: Vec<char> = end.chars().collect();
+            while i < c.len() && !c[i..].starts_with(&end) {
+                i += 1;
+            }
+            i = (i + end.len()).min(c.len());
+            keep_breaks(&mut out, &c[start..i]);
+            out.push_str("r\"\"");
+        } else if c[i] == '"' {
+            let start = i;
+            i += 1;
+            while i < c.len() && c[i] != '"' {
+                i += if c[i] == '\\' { 2 } else { 1 };
+            }
+            i = (i + 1).min(c.len());
+            keep_breaks(&mut out, &c[start..i]);
+            out.push_str("\"\"");
+        } else if c[i] == '\'' && next == Some('\\') {
+            // An escaped character literal: up to its closing quote.
+            i += 3;
+            while i < c.len() && c[i] != '\'' {
+                i += 1;
+            }
+            i += 1;
+            out.push_str("' '");
+        } else if c[i] == '\'' && c.get(i + 2) == Some(&'\'') {
+            i += 3;
+            out.push_str("' '");
+        } else {
+            out.push(c[i]);
+            i += 1;
+        }
+    }
+    out
 }
 
 /// Every `.rs` file under `dir`.
@@ -656,20 +832,4 @@ fn rust_files(dir: &Path) -> Vec<std::path::PathBuf> {
         }
     }
     files
-}
-
-/// `text`'s lines with their numbers, up to its test module: a
-/// `#[cfg(test)]` followed by `mod`, which sits at the end of a file
-/// throughout the workspace.
-fn shipped_lines(text: &str) -> Vec<(usize, &str)> {
-    let lines: Vec<&str> = text.lines().collect();
-    let end = (0..lines.len())
-        .find(|&i| {
-            lines[i].trim() == "#[cfg(test)]"
-                && lines
-                    .get(i + 1)
-                    .is_some_and(|next| next.trim_start().starts_with("mod "))
-        })
-        .unwrap_or(lines.len());
-    (1..).zip(lines[..end].iter().copied()).collect()
 }

@@ -63,7 +63,8 @@ impl From<ParseFailure> for String {
 /// nothing looser. It rejects a whole file with any other error (`sl(text,
 /// errors, { allowTrailingComma: true })` and `if (errors.length)` in
 /// OpenCode 2.4.1's `Config.parseInfo`), so iskillo reports such a file as
-/// unreadable rather than reading what OpenCode doesn't.
+/// unreadable rather than reading what OpenCode doesn't. What these options
+/// can't say is in [`as_opencode_reads`].
 fn jsonc_options() -> ParseOptions {
     ParseOptions {
         allow_comments: true,
@@ -112,14 +113,227 @@ pub(crate) fn json_value<T: DeserializeOwned>(value: Value) -> Result<T, ParseFa
     serde_json::from_value(value).map_err(|e| json_failure(&e))
 }
 
-/// A JSONC file (JSON with comments and trailing commas), as `T`.
+/// An OpenCode JSONC file (JSON with comments and trailing commas), as `T`,
+/// read as OpenCode reads it (see [`as_opencode_reads`]).
 pub(crate) fn jsonc<T: DeserializeOwned>(text: &str) -> Result<T, ParseFailure> {
-    jsonc_parser::parse_to_serde_value::<T>(text, &jsonc_options()).map_err(|e| jsonc_failure(&e))
+    let (text, _) = as_opencode_reads(text)?;
+    jsonc_parser::parse_to_serde_value::<T>(&text, &jsonc_options()).map_err(|e| jsonc_failure(&e))
 }
 
-/// A JSON or JSONC file as an editable tree, comments and layout kept.
+/// A JSON file as an editable tree, comments and layout kept.
 pub(crate) fn jsonc_tree(text: &str) -> Result<CstRootNode, ParseFailure> {
     CstRootNode::parse(text, &jsonc_options()).map_err(|e| jsonc_failure(&e))
+}
+
+/// An OpenCode JSONC file as an editable tree, read as [`jsonc`] reads it,
+/// with what puts back the bytes the tree was given in place of others.
+pub(crate) fn opencode_tree(text: &str) -> Result<(CstRootNode, Restore), ParseFailure> {
+    let (prepared, restore) = as_opencode_reads(text)?;
+    let root = CstRootNode::parse(&prepared, &jsonc_options()).map_err(|e| jsonc_failure(&e))?;
+    Ok((root, restore))
+}
+
+/// Puts back what [`as_opencode_reads`] swapped out, so an edited file keeps
+/// every byte iskillo didn't edit.
+#[derive(Debug, Default)]
+pub(crate) struct Restore {
+    bom: bool,
+    /// (stand-in, original), each stand-in found once in the text.
+    swaps: Vec<(String, String)>,
+}
+
+impl Restore {
+    pub(crate) fn apply(&self, text: String) -> String {
+        let mut text = self.swaps.iter().fold(text, |text, (stand_in, original)| {
+            text.replacen(stand_in, original, 1)
+        });
+        if self.bom {
+            text.insert(0, BOM);
+        }
+        text
+    }
+}
+
+const BOM: char = '\u{feff}';
+/// Marks a stand-in; a file that already holds it gets none.
+const MARK: char = '\u{e000}';
+
+/// `text` as OpenCode's parser sees it, for jsonc-parser, where their rules
+/// differ. Every swap keeps each character's line and column, so a failure
+/// still points at the right place. From OpenCode 2.4.1's binary (not run):
+///
+/// - Files are decoded with `new TextDecoder()`, which drops a leading BOM.
+/// - `{env:NAME}` and `{file:path}` are put in before parsing
+///   (`ConfigVariable.substitute`). Their values aren't known here and are
+///   never looked up: one outside a string reads as a string of the same
+///   length (put back by [`Restore`]); inside a string or a comment it's
+///   text already.
+/// - Its scanner takes only space and tab as whitespace and CR and LF as
+///   line breaks, and refuses any character 0-31 inside a string.
+/// - It takes any `\uXXXX` escape. A lone surrogate, which a Rust string
+///   can't hold, is swapped for an unused private-use escape of the same
+///   length (put back by [`Restore`]).
+pub(crate) fn as_opencode_reads(text: &str) -> Result<(String, Restore), ParseFailure> {
+    let mut restore = Restore::default();
+    let text = match text.strip_prefix(BOM) {
+        Some(rest) => {
+            restore.bom = true;
+            rest
+        }
+        None => text,
+    };
+    let chars: Vec<char> = text.chars().collect();
+    let can_mark = !chars.contains(&MARK);
+    let mut out = String::with_capacity(text.len());
+    let (mut line, mut column) = (1, 1);
+    let fail = |line, column| ParseFailure {
+        kind: Kind::Jsonc,
+        at: Some((line, column)),
+    };
+    let mut state = State::Code;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let next = chars.get(i + 1).copied();
+        let mut taken = 1;
+        match state {
+            State::Code => match c {
+                ' ' | '\t' | '\r' | '\n' => out.push(c),
+                c if c.is_whitespace() || c == BOM => return Err(fail(line, column)),
+                '"' => {
+                    state = State::Str;
+                    out.push(c);
+                }
+                '/' if next == Some('/') => {
+                    state = State::LineComment;
+                    out.push_str("//");
+                    taken = 2;
+                }
+                '/' if next == Some('*') => {
+                    state = State::BlockComment;
+                    out.push_str("/*");
+                    taken = 2;
+                }
+                '{' if can_mark => match token_at(&chars[i..]) {
+                    Some(len) => {
+                        let original: String = chars[i..i + len].iter().collect();
+                        let stand_in = stand_in(restore.swaps.len(), len);
+                        out.push_str(&stand_in);
+                        restore.swaps.push((stand_in, original));
+                        taken = len;
+                    }
+                    None => out.push(c),
+                },
+                _ => out.push(c),
+            },
+            State::Str => match c {
+                '"' => {
+                    state = State::Code;
+                    out.push(c);
+                }
+                '\\' if next == Some('u') => {
+                    let escape: String = chars[i..chars.len().min(i + 6)].iter().collect();
+                    taken = escape.chars().count();
+                    match lone_surrogate(&chars, i) {
+                        true if can_mark => {
+                            let unused = (0xe000..=0xf8ff_u32)
+                                .map(|n| format!("\\u{n:04x}"))
+                                .find(|escape| {
+                                    !text.to_lowercase().contains(escape.as_str())
+                                        && restore.swaps.iter().all(|(s, _)| s != escape)
+                                })
+                                .ok_or_else(|| fail(line, column))?;
+                            out.push_str(&unused);
+                            restore.swaps.push((unused, escape));
+                        }
+                        _ => out.push_str(&escape),
+                    }
+                }
+                '\\' => {
+                    out.push(c);
+                    if let Some(escaped) = next {
+                        if (escaped as u32) < 0x20 {
+                            return Err(fail(line, column + 1));
+                        }
+                        out.push(escaped);
+                        taken = 2;
+                    }
+                }
+                c if (c as u32) < 0x20 => return Err(fail(line, column)),
+                _ => out.push(c),
+            },
+            State::LineComment => {
+                if c == '\r' || c == '\n' {
+                    state = State::Code;
+                }
+                out.push(c);
+            }
+            State::BlockComment => {
+                if c == '*' && next == Some('/') {
+                    state = State::Code;
+                    out.push_str("*/");
+                    taken = 2;
+                } else {
+                    out.push(c);
+                }
+            }
+        }
+        for j in i..i + taken {
+            let c = chars[j];
+            if c == '\n' || (c == '\r' && chars.get(j + 1) != Some(&'\n')) {
+                (line, column) = (line + 1, 1);
+            } else {
+                column += 1;
+            }
+        }
+        i += taken;
+    }
+    Ok((out, restore))
+}
+
+#[derive(Clone, Copy)]
+enum State {
+    Code,
+    Str,
+    LineComment,
+    BlockComment,
+}
+
+/// The length of the `{env:…}` or `{file:…}` at the start of `chars`, as
+/// OpenCode finds them (`/\{env:([^}]+)\}/`), when it's on one line.
+fn token_at(chars: &[char]) -> Option<usize> {
+    let starts = |prefix: &str| chars.iter().copied().take(prefix.len()).eq(prefix.chars());
+    let prefix = ["{env:", "{file:"].into_iter().find(|p| starts(p))?.len();
+    let end = chars.iter().skip(prefix).position(|&c| c == '}')? + prefix;
+    let name = &chars[prefix..end];
+    let one_line = !name.is_empty() && !name.iter().any(|&c| c == '\n' || c == '\r');
+    one_line.then_some(end + 1)
+}
+
+/// A JSON string of exactly `len` characters, marked as iskillo's.
+fn stand_in(n: usize, len: usize) -> String {
+    let inside = format!("{MARK}{n}");
+    let fill = len.saturating_sub(2 + inside.chars().count());
+    format!("\"{inside}{}\"", "_".repeat(fill))
+}
+
+/// Whether the `\uXXXX` at `chars[i]` is half a surrogate pair without its
+/// other half.
+fn lone_surrogate(chars: &[char], i: usize) -> bool {
+    let unit = |at: usize| -> Option<u32> {
+        if chars.get(at) != Some(&'\\') || chars.get(at + 1) != Some(&'u') {
+            return None;
+        }
+        let hex: String = chars.get(at + 2..at + 6)?.iter().collect();
+        u32::from_str_radix(&hex, 16).ok()
+    };
+    let high = |u: u32| (0xd800..0xdc00).contains(&u);
+    let low = |u: u32| (0xdc00..0xe000).contains(&u);
+    match unit(i) {
+        Some(u) if high(u) => !unit(i + 6).is_some_and(low),
+        Some(u) if low(u) => !(i >= 6 && unit(i - 6).is_some_and(high)),
+        _ => false,
+    }
 }
 
 fn toml_failure(text: &str, span: Option<Range<usize>>) -> ParseFailure {
@@ -201,16 +415,82 @@ mod tests {
         assert_eq!(line_and_column("a\r\nbc", 4), (2, 2));
     }
 
+    /// What OpenCode 2.4.1 accepts, read from its binary (not run): its
+    /// files are decoded with `new TextDecoder()` (which drops a leading
+    /// BOM), `{env:…}` and `{file:…}` are put in, then Microsoft's
+    /// jsonc-parser runs with `{ allowTrailingComma: true }` and any error
+    /// rejects the file. Its scanner takes only space and tab as whitespace
+    /// and CR and LF as line breaks, any `\uXXXX` escape (a lone surrogate
+    /// too), and no character 0–31 inside a string.
     #[test]
     fn jsonc_is_read_as_opencode_reads_it() {
-        assert!(jsonc::<Value>("{ // note\n \"a\": [1, 2,],\n}").is_ok());
-        for looser in [
+        let accepted = [
+            "{ // note\n \"a\": [1, 2,],\n}",
+            "{ /* block */ \"a\": 1 }",
+            "\r\n{\t\"a\":\t1\r\n}\r\n",
+            "{ \"a\": \"\\ud800\" }",
+            "{ \"a\": \"\\udfff and \\ud83d\\ude00\" }",
+            "\u{feff}{ \"a\": 1 }",
+            // Put in by OpenCode before it parses: never resolved here.
+            "{ \"port\": {env:PORT} }",
+            "{ \"key\": \"{env:API_KEY}\", \"prompt\": {file:./prompt.txt} }",
+            "{ {env:NAME}: 1 }",
+            // OpenCode rejects a file with no value, which comes to the same
+            // as an empty object (nothing in it applies); iskillo reads it
+            // as one, so it can write the first setting there.
+            "",
+            "// only a comment\n",
+        ];
+        for text in accepted {
+            assert!(jsonc::<Value>(text).is_ok(), "rejected {text:?}");
+        }
+        let rejected = [
             "{ a: 1 }",
             "{ \"a\": 'x' }",
             "{ \"a\": 1 \"b\": 2 }",
             "{ \"a\": 0x10 }",
-        ] {
-            assert!(jsonc::<Value>(looser).is_err(), "{looser}");
+            "{ \"a\": +1 }",
+            "{ \"a\": .5 }",
+            "{ \"a\": NaN }",
+            "{ \"a\": \"\\x41\" }",
+            // Whitespace OpenCode doesn't take.
+            "{\u{a0}\"a\": 1 }",
+            "{\u{b}\"a\": 1 }",
+            "{\u{c}\"a\": 1 }",
+            "{\u{3000}\"a\": 1 }",
+            "{\u{2028}\"a\": 1 }",
+            "{ \"a\": 1 }\u{feff}",
+            // Raw characters 0–31 inside a string.
+            "{ \"a\": \"tab\there\" }",
+            "{ \"a\": \"two\nlines\" }",
+            "{ \"a\": \"nul\u{0}\" }",
+            "{ \"a\": 1 /* open",
+            "{ \"a\": {env:PORT }",
+        ];
+        for text in rejected {
+            assert!(jsonc::<Value>(text).is_err(), "accepted {text:?}");
         }
+    }
+
+    #[test]
+    fn a_jsonc_failure_points_at_the_character_opencode_stops_at() {
+        let failure = jsonc::<Value>("{\n  \"a\": \"x\ty\"\n}").unwrap_err();
+        assert_eq!(
+            failure.to_string(),
+            "it isn't valid JSONC (line 2, column 10)"
+        );
+
+        let failure = jsonc::<Value>("{\n \u{a0}\"a\": 1\n}").unwrap_err();
+        assert_eq!(
+            failure.to_string(),
+            "it isn't valid JSONC (line 2, column 2)"
+        );
+
+        // Line 1 counts from after the BOM, as OpenCode's decoder drops it.
+        let failure = jsonc::<Value>("\u{feff}{ \"a\" 1 }").unwrap_err();
+        assert_eq!(
+            failure.to_string(),
+            "it isn't valid JSONC (line 1, column 7)"
+        );
     }
 }

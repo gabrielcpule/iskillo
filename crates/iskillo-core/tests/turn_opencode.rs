@@ -340,3 +340,43 @@ fn undoing_an_older_change_keeps_the_later_ones() {
     assert!(text.contains("\"remote\" talks to a URL. */"), "{text}");
     assert_eq!(opencode_state(&iskillo, "legacy-deploy"), State::Off);
 }
+
+/// What OpenCode reads but jsonc-parser alone wouldn't (a BOM, a lone
+/// surrogate escape, `{env:…}` and `{file:…}` put in before parsing): a
+/// switch writes its rule and keeps every other byte, Undo puts the file
+/// back exactly, and the file stays one OpenCode reads.
+#[test]
+fn a_switch_keeps_what_only_opencode_reads_and_undo_puts_it_back() {
+    let original = "\u{feff}{\n  // {env:IN_A_COMMENT}\n  \"port\": {env:PORT},\n  \"prompt\": {file:./prompt.txt},\n  \"key\": \"{env:API_KEY}\",\n  \"odd\": \"\\ud800\",\n}\n";
+    let home = home_with(&["chart-maker"], JSONC, original);
+    let iskillo = open(&home);
+    assert!(
+        iskillo.inventory(Scope::Global).problems.is_empty(),
+        "{:?}",
+        iskillo.inventory(Scope::Global).problems
+    );
+
+    let id = turn(&iskillo, "chart-maker", false);
+
+    let written = read(&home, JSONC);
+    assert_eq!(opencode_state(&iskillo, "chart-maker"), State::Off);
+    for kept in [
+        "\u{feff}{\n",
+        "// {env:IN_A_COMMENT}",
+        "\"port\": {env:PORT},",
+        "\"prompt\": {file:./prompt.txt},",
+        "\"key\": \"{env:API_KEY}\",",
+        "\"odd\": \"\\ud800\",",
+    ] {
+        assert!(written.contains(kept), "lost {kept:?}:\n{written}");
+    }
+    assert!(!written.contains('\u{e000}'), "{written}");
+    assert!(written.matches('\u{feff}').count() == 1, "{written}");
+    assert!(
+        iskillo.inventory(Scope::Global).problems.is_empty(),
+        "the written file still reads"
+    );
+
+    iskillo.undo(id).expect("undoes");
+    assert_eq!(read(&home, JSONC), original);
+}

@@ -72,6 +72,9 @@ pub(crate) struct ConfigDoc {
     toml: Option<TomlDoc>,
     /// The text when `format` is [`Format::Lines`].
     lines: Option<RefCell<String>>,
+    /// What `text` puts back when `format` is JSONC: what OpenCode reads but
+    /// the tree can't hold (see [`parse::as_opencode_reads`]).
+    restore: parse::Restore,
 }
 
 impl ConfigDoc {
@@ -85,6 +88,7 @@ impl ConfigDoc {
                 root: parse::jsonc_tree("")?,
                 toml: Some(TomlDoc::parse(text)?),
                 lines: None,
+                restore: parse::Restore::default(),
             });
         }
         if format == Format::Lines {
@@ -93,13 +97,17 @@ impl ConfigDoc {
                 root: parse::jsonc_tree("")?,
                 toml: None,
                 lines: Some(RefCell::new(text.unwrap_or("").to_owned())),
+                restore: parse::Restore::default(),
             });
         }
         let text = text.unwrap_or("");
         if !text.trim().is_empty() {
             validate(format, text)?;
         }
-        let root = parse::jsonc_tree(text)?;
+        let (root, restore) = match format {
+            Format::Jsonc => parse::opencode_tree(text)?,
+            _ => (parse::jsonc_tree(text)?, parse::Restore::default()),
+        };
         if root.value().is_some() && root.object_value().is_none() {
             return Err("its top level isn't an object".to_owned());
         }
@@ -108,6 +116,7 @@ impl ConfigDoc {
             root,
             toml: None,
             lines: None,
+            restore,
         })
     }
 
@@ -375,7 +384,7 @@ impl ConfigDoc {
         if let Some(text) = &self.lines {
             return text.borrow().clone();
         }
-        self.root.to_string()
+        self.restore.apply(self.root.to_string())
     }
 
     /// The TOML document, for its entry edits, when `format` is TOML.
