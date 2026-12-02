@@ -96,22 +96,51 @@ fn split(text: &str) -> Vec<Paragraph> {
     out
 }
 
+/// A line with each Markdown link as its text: `[...]` at any depth, and the
+/// `(...)` or `[...]` right after it, balanced at any depth, left out. One
+/// pass to pair the brackets, one to write it out.
+fn links_as_text(line: &str) -> String {
+    let chars: Vec<char> = line.chars().collect();
+    let mut closes: Vec<Option<usize>> = vec![None; chars.len()];
+    let (mut squares, mut rounds) = (Vec::new(), Vec::new());
+    for (at, c) in chars.iter().enumerate() {
+        let (opens, open, close) = match c {
+            '[' | ']' => (&mut squares, '[', ']'),
+            '(' | ')' => (&mut rounds, '(', ')'),
+            _ => continue,
+        };
+        if *c == open {
+            opens.push(at);
+        } else if *c == close
+            && let Some(start) = opens.pop()
+        {
+            closes[start] = Some(at);
+        }
+    }
+    let mut out = String::with_capacity(line.len());
+    let mut at = 0;
+    while at < chars.len() {
+        if chars[at] == '['
+            && let Some(end) = closes[at]
+            && chars.get(end + 1).is_some_and(|c| matches!(c, '(' | '['))
+            && let Some(target_end) = closes[end + 1]
+        {
+            out.extend(&chars[at + 1..end]);
+            at = target_end + 1;
+            continue;
+        }
+        out.push(chars[at]);
+        at += 1;
+    }
+    out
+}
+
 /// A line without HTML tags, emphasis or escapes.
 fn words(line: &str) -> String {
     static TAG: OnceLock<Regex> = OnceLock::new();
-    static LINK: OnceLock<Regex> = OnceLock::new();
-    // A link, or a picture, is its text: with brackets in it, and a title in
-    // quotes with anything in it. What brackets are left mean nothing.
-    let line = LINK
-        .get_or_init(|| {
-            Regex::new(concat!(
-                r#"!?\[((?:[^\[\]\n]|\[[^\[\]\n]*\])*)\]"#,
-                r#"(\((?:[^()\n"']|"[^"\n]*"|'[^'\n]*'|\([^()\n]*\))*\)|\[[^\[\]\n]*\])"#,
-            ))
-            .expect("valid")
-        })
-        .replace_all(line, "$1");
-    let line = line.replace(['[', ']'], "");
+    // A link, or a picture, is its text. What brackets are left mean
+    // nothing.
+    let line = links_as_text(line).replace(['[', ']'], "");
     let line = TAG
         .get_or_init(|| Regex::new(r"</?[A-Za-z][^<>]{0,200}>").expect("valid"))
         .replace_all(&line, "");

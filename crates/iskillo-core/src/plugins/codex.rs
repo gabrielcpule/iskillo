@@ -32,7 +32,8 @@
 //! - The manifest is `.codex-plugin/plugin.json` (Codex also reads a
 //!   Claude Code one, `find_plugin_manifest_path`). `skills` (a path or
 //!   paths) replaces the default `skills/`; `mcpServers` (a path or an
-//!   inline object) and `hooks` default to `.mcp.json` and `hooks/hooks.json`
+//!   inline object) and `hooks` (paths, or hooks files written in) default
+//!   to `.mcp.json` and `hooks/hooks.json`
 //!   (`codex-rs/core-plugins/src/manifest.rs`, `loader.rs`). Codex has no
 //!   agents in Plugins; commands become Skills when installed.
 //! - Marketplaces are `[marketplaces.<name>]` with `source` in `config.toml`

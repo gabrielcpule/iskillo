@@ -621,10 +621,7 @@ impl<'a> Reader<'a> {
         };
         for (key, value) in object {
             match key.as_str() {
-                // Codex reads a Plugin's hooks from a file only
-                // (`plugins/codex.rs`): hooks written into its manifest run
-                // nowhere.
-                "hooks" if value.is_object() && is_codex_manifest(&file.path) => {}
+                "hooks" if is_codex_manifest(&file.path) => self.codex_hooks(file, value, root),
                 "hooks" | "mcpServers" | "lspServers" => {
                     self.component(file, key, value, root, true);
                 }
@@ -649,6 +646,39 @@ impl<'a> Reader<'a> {
                     _ => self.unread(file),
                 },
             }
+        }
+    }
+
+    /// A Codex manifest's `hooks`: a path, a list of paths, a hooks file
+    /// written in (`{ "hooks": { ... } }`), or a list of those
+    /// (`RawPluginManifestHooks` in `codex-rs/core-plugins/src/manifest.rs`).
+    /// Anything else Codex ignores, with a warning, and so runs nothing.
+    fn codex_hooks(&mut self, file: &'a TreeFile, value: &Value, root: &str) {
+        let is_hooks_file = |value: &Value| {
+            value.as_object().is_some_and(|object| {
+                object
+                    .keys()
+                    .all(|key| matches!(key.as_str(), "hooks" | "description"))
+            })
+        };
+        match value {
+            Value::String(_) => self.component(file, "hooks", value, root, true),
+            Value::Array(items) if items.iter().all(Value::is_string) => {
+                self.component(file, "hooks", value, root, true);
+            }
+            Value::Array(items) if items.iter().all(is_hooks_file) => {
+                for item in items {
+                    if let Some(events) = item.get("hooks") {
+                        self.events(file, events);
+                    }
+                }
+            }
+            value if is_hooks_file(value) => {
+                if let Some(events) = value.get("hooks") {
+                    self.events(file, events);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -888,20 +918,23 @@ fn front_matter_is_understood(text: &str) -> bool {
     static OPENING: OnceLock<Regex> = OnceLock::new();
     // Claude Code's own pattern: `---`, any spaces and lines, then up to the
     // next `---` wherever it is.
-    let opening = OPENING.get_or_init(|| Regex::new(r"^---\s*\n((?s:.*?))---").expect("valid"));
+    let opening = OPENING
+        .get_or_init(|| Regex::new(&format!(r"^---[{JS_SPACE}]*\n((?s:.*?))---")).expect("valid"));
     let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
     let Some(front) = opening.captures(text).and_then(|found| found.get(1)) else {
         return true;
     };
-    let front = front.as_str();
     if front.len() > MAX_FRONT_MATTER_BYTES {
         return false;
     }
-    if let Some(understood) = names_in_yaml(front) {
+    // A carriage return alone breaks a line too, for YAML and for
+    // JavaScript's `^`.
+    let front = front.as_str().replace("\r\n", "\n").replace('\r', "\n");
+    if let Some(understood) = names_in_yaml(&front) {
         return understood;
     }
     // Claude Code tries once more, as it reads it then.
-    let again = as_claude_code_tries_again(&front.replace("\r\n", "\n"));
+    let again = as_claude_code_tries_again(&front);
     names_in_yaml(&again).unwrap_or_else(|| names_line_by_line(&again))
 }
 
@@ -911,8 +944,13 @@ fn front_matter_is_understood(text: &str) -> bool {
 fn as_claude_code_tries_again(front: &str) -> String {
     static NAME_AND_VALUE: OnceLock<Regex> = OnceLock::new();
     static SPECIAL: OnceLock<Regex> = OnceLock::new();
-    let name_and_value =
-        NAME_AND_VALUE.get_or_init(|| Regex::new(r"^([a-zA-Z_-]+):\s+(\S.*)$").expect("valid"));
+    // JavaScript's `\s`, `\S` and `.`.
+    let name_and_value = NAME_AND_VALUE.get_or_init(|| {
+        Regex::new(&format!(
+            r"^([a-zA-Z_-]+):[{JS_SPACE}]+([^{JS_SPACE}][^\n\r\u{{2028}}\u{{2029}}]*)$"
+        ))
+        .expect("valid")
+    });
     let special = SPECIAL.get_or_init(|| Regex::new(r"[{}\[\]*&#!|>%@`]|: ").expect("valid"));
     front
         .split('\n')
@@ -929,13 +967,21 @@ fn as_claude_code_tries_again(front: &str) -> String {
                     format!("{name}: \"{value}\"")
                 })
             });
-            let line = quoted.unwrap_or_else(|| line.to_owned());
-            let tabs = line.len() - line.trim_start_matches('\t').len();
-            format!("{}{}", "  ".repeat(tabs), &line[tabs..])
+            quoted.unwrap_or_else(|| line.to_owned())
         })
         .collect::<Vec<_>>()
         .join("\n")
+        // Tabs at the start of a line, where JavaScript's `^` starts one.
+        .split_inclusive(['\n', '\u{2028}', '\u{2029}'])
+        .map(|line| {
+            let tabs = line.len() - line.trim_start_matches('\t').len();
+            format!("{}{}", "  ".repeat(tabs), &line[tabs..])
+        })
+        .collect()
 }
+
+/// What JavaScript's `\s` matches, for a character class.
+const JS_SPACE: &str = r"\t\n\x0B\x0C\r \u{A0}\u{1680}\u{2000}-\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}";
 
 /// [`front_matter_is_understood`] for front matter that parses as YAML;
 /// `None` when it doesn't.
