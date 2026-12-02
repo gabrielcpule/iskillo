@@ -177,11 +177,17 @@ impl ConfigDoc {
         object.get(key)?.value()?.to_serde_value()
     }
 
-    /// Refuses an edit along a path with an `{env:…}` key: OpenCode fills
-    /// those in (inside a string too), so iskillo can't know which key it
-    /// would change or whether a new one would clash.
+    /// Refuses an edit along a path with an `{env:…}` key (OpenCode fills
+    /// those in, inside a string too, so iskillo can't know which key it
+    /// would change or whether a new one would clash) or a key read through
+    /// any other stand-in (a lone surrogate reads as U+FFFD).
     fn plain_path(&self, path: &[String]) -> Result<(), String> {
-        if self.format == Format::Jsonc && path.iter().any(|key| key.contains("{env:")) {
+        let read_through = |key: &String| {
+            key.contains("{env:")
+                || key.contains('\u{fffd}')
+                || self.restore.holds_stand_in(&Value::String(key.clone()))
+        };
+        if self.format == Format::Jsonc && path.iter().any(read_through) {
             return Err(parse::ENV_VALUE.to_owned());
         }
         Ok(())

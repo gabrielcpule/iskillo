@@ -480,7 +480,7 @@ fn a_write_holding_iskillos_stand_in_is_refused() {
 /// left byte for byte; switches elsewhere in the file still work.
 #[test]
 fn a_server_named_by_env_is_never_switched_and_the_rest_still_works() {
-    let original = "{\n  \"mcp\": {\n    \"servers\": {\n      {env:DOCS_NAME}: { \"type\": \"local\", \"command\": [\"docs-mcp\"] },\n      \"{env:WIKI_NAME}\": { \"type\": \"local\", \"command\": [\"wiki-mcp\"] },\n    },\n  },\n}\n";
+    let original = "{\n  \"mcp\": {\n    \"servers\": {\n      {env:DOCS_NAME}: { \"type\": \"local\", \"command\": [\"docs-mcp\"] },\n      \"{env:WIKI_NAME}\": { \"type\": \"local\", \"command\": [\"wiki-mcp\"] },\n      \"s\\ud800\": { \"type\": \"local\", \"command\": [\"s-mcp\"] },\n    },\n  },\n}\n";
     let home = home_with(&["chart-maker"], JSONC, original);
     let iskillo = open(&home);
     let names: Vec<String> = iskillo
@@ -488,7 +488,8 @@ fn a_server_named_by_env_is_never_switched_and_the_rest_still_works() {
         .all_mcp_servers()
         .map(|server| server.name.clone())
         .collect();
-    assert_eq!(names, ["{env:DOCS_NAME}", "{env:WIKI_NAME}"]);
+    // A lone surrogate, which no Rust string holds, reads as U+FFFD.
+    assert_eq!(names, ["s\u{fffd}", "{env:DOCS_NAME}", "{env:WIKI_NAME}"]);
 
     for name in &names {
         for on in [false, true] {
