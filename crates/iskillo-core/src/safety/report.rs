@@ -35,6 +35,8 @@ pub struct Coverage {
     pub searched: usize,
     /// Files that will be installed and weren't checked, or not in full.
     pub not_checked: Vec<NotChecked>,
+    /// Files past the limit on how many are listed, besides those.
+    pub unlisted: usize,
     /// Files in the download that aren't in the checked copy, so they won't
     /// be installed: links, mostly.
     pub left_out: Vec<String>,
@@ -64,10 +66,10 @@ pub enum Reason {
     Unknown,
     /// There was more to check than the limit.
     OverLimit,
-    /// The same, for an image, font, sound or video.
-    MediaOverLimit,
-    /// Settings that declare hooks or servers and couldn't be made sense of.
+    /// Settings that declare hooks, servers or the like, not understood.
     Settings,
+    /// A hook or server names it, and it can't be read as a program.
+    Run,
     /// A link that leads outside the folder, or nowhere.
     Link,
     /// Neither a file, a folder nor a link.

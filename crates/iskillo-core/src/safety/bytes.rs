@@ -6,6 +6,9 @@
 //! is never skipped for being odd: every way its bytes could be read as text
 //! is kept, to be scanned too.
 
+use regex::bytes::Regex;
+use std::sync::OnceLock;
+
 /// What a file holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -18,7 +21,7 @@ pub(crate) enum Kind {
     /// A compiled program or library.
     Program,
     /// Python's cache of a script beside it, which Python makes again when
-    /// it isn't what the script says.
+    /// the script looks changed.
     PythonCache,
     /// A packed file, such as a ZIP, which isn't opened.
     Archive,
@@ -55,44 +58,89 @@ pub(crate) struct Decoded {
 /// Where a kind of file has its magic bytes, and those bytes.
 type Magic = (usize, &'static [u8]);
 
-const MEDIA_MAGIC: &[Magic] = &[
-    (0, b"\x89PNG\r\n\x1a\n"),
-    (0, b"\xff\xd8\xff"),
-    (0, b"GIF87a"),
-    (0, b"GIF89a"),
-    (0, b"RIFF"),
-    (0, b"BM"),
-    (0, b"\0\0\x01\0"),
-    (0, b"\0\0\x02\0"),
-    (0, b"II*\0"),
-    (0, b"MM\0*"),
-    (4, b"ftyp"),
-    (0, b"8BPS"),
-    (0, b"icns"),
-    (0, b"\0\x01\0\0"),
-    (0, b"OTTO"),
-    (0, b"ttcf"),
-    (0, b"true"),
-    (0, b"wOFF"),
-    (0, b"wOF2"),
-    (34, b"LP"),
-    (0, b"ID3"),
-    (0, b"\xff\xfb"),
-    (0, b"\xff\xf3"),
-    (0, b"\xff\xf2"),
-    (0, b"OggS"),
-    (0, b"fLaC"),
-    (0, b"\x1a\x45\xdf\xa3"),
+/// A family of media: the names its files have, and how their bytes start. A
+/// PNG called `.jpg` is an ordinary mistake and is shown as the PNG it is; a
+/// font called `.png` isn't. Where a format isn't known by its first bytes,
+/// enough of what comes after has to fit that nothing else could be run as it.
+struct Family {
+    extensions: &'static [&'static str],
+    fits: fn(&[u8]) -> bool,
+}
+
+const MEDIA: &[Family] = &[
+    Family {
+        extensions: &[
+            "png", "apng", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "cur", "tif", "tiff",
+            "avif", "heic", "heif", "psd", "icns",
+        ],
+        fits: is_image,
+    },
+    Family {
+        extensions: &["ttf", "otf", "ttc", "woff", "woff2", "eot"],
+        fits: is_font,
+    },
+    Family {
+        extensions: &[
+            "mp3", "m4a", "wav", "ogg", "oga", "ogv", "flac", "mp4", "m4v", "mov", "avi", "webm",
+            "mkv",
+        ],
+        fits: is_sound_or_video,
+    },
 ];
 
-const MEDIA_EXTENSIONS: &[&str] = &[
-    "png", "apng", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "cur", "tif", "tiff", "avif",
-    "heic", "heif", "psd", "icns", "ttf", "otf", "ttc", "woff", "woff2", "eot", "mp3", "m4a",
-    "wav", "ogg", "oga", "ogv", "flac", "mp4", "m4v", "mov", "avi", "webm", "mkv",
-];
+fn is_image(bytes: &[u8]) -> bool {
+    let at = |from: usize, magic: &[u8]| has_at(bytes, from, magic);
+    at(0, b"\x89PNG\r\n\x1a\n")
+        || at(0, b"\xff\xd8\xff")
+        || at(0, b"GIF87a")
+        || at(0, b"GIF89a")
+        || (at(0, b"RIFF") && at(8, b"WEBP"))
+        // A BMP's size, then four zeros.
+        || (at(0, b"BM") && at(6, &[0; 4]))
+        // An icon or cursor, with a few pictures in it.
+        || ((at(0, b"\0\0\x01\0") || at(0, b"\0\0\x02\0")) && at(5, b"\0"))
+        || at(0, b"II*\0")
+        || at(0, b"MM\0*")
+        || at(0, b"8BPS\0")
+        || at(0, b"icns")
+        || is_boxed(bytes)
+}
+
+fn is_font(bytes: &[u8]) -> bool {
+    let at = |from: usize, magic: &[u8]| has_at(bytes, from, magic);
+    let outline = at(0, b"\0\x01\0\0") || at(0, b"OTTO") || at(0, b"true");
+    // Fewer than 256 tables, the first with a name.
+    let tables = at(4, b"\0")
+        && bytes
+            .get(12..16)
+            .is_some_and(|name| name.iter().all(|b| b.is_ascii_graphic() || *b == b' '));
+    let embedded = bytes.len() >= 36
+        && at(34, b"LP")
+        && u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize == bytes.len();
+    (outline && tables) || at(0, b"ttcf\0") || at(0, b"wOFF") || at(0, b"wOF2") || embedded
+}
+
+fn is_sound_or_video(bytes: &[u8]) -> bool {
+    let at = |from: usize, magic: &[u8]| has_at(bytes, from, magic);
+    at(0, b"ID3")
+        || at(0, b"\xff\xfb")
+        || at(0, b"\xff\xf3")
+        || at(0, b"\xff\xf2")
+        || at(0, b"OggS\0")
+        || at(0, b"fLaC")
+        || at(0, b"\x1a\x45\xdf\xa3")
+        || (at(0, b"RIFF") && (at(8, b"WAVE") || at(8, b"AVI ")))
+        || is_boxed(bytes)
+}
+
+/// MP4, HEIC and the like: a first box called `ftyp`, with its (small) size
+/// before it.
+fn is_boxed(bytes: &[u8]) -> bool {
+    has_at(bytes, 0, b"\0\0") && has_at(bytes, 4, b"ftyp")
+}
 
 /// The first bytes of compiled programs: ELF, Windows PE, Mach-O (both byte
-/// orders, 32 and 64 bit, and universal) and WebAssembly.
+/// orders, 32 and 64 bit, and universal), WebAssembly, and bytecode.
 const PROGRAM_MAGIC: &[Magic] = &[
     (0, b"\x7fELF"),
     (0, b"MZ"),
@@ -101,7 +149,11 @@ const PROGRAM_MAGIC: &[Magic] = &[
     (0, b"\xce\xfa\xed\xfe"),
     (0, b"\xcf\xfa\xed\xfe"),
     (0, b"\xca\xfe\xba\xbe"),
+    (0, b"\xca\xfe\xba\xbf"),
     (0, b"\0asm"),
+    (0, b"dex\n0"),
+    (0, b"BC\xc0\xde"),
+    (0, b"\x1bLua"),
 ];
 
 /// File extensions of compiled programs and libraries.
@@ -144,6 +196,9 @@ const MOSTLY_TEXT_SHARE: f64 = 0.9;
 /// Shorter runs of plain characters in a file that isn't text are noise.
 const SHORTEST_RUN: usize = 4;
 
+/// An archive's end record can have this much after it.
+const END_OF_ARCHIVE_BYTES: usize = 70_000;
+
 /// The lower-case extension of a file name: `None` for `Makefile` and
 /// `.hidden`.
 pub(crate) fn extension(name: &str) -> Option<String> {
@@ -154,29 +209,51 @@ pub(crate) fn extension(name: &str) -> Option<String> {
 
 /// Whether a path's name says it's an image, font or the like.
 pub(crate) fn is_media_name(path: &str) -> bool {
-    has(MEDIA_EXTENSIONS, path.rsplit('/').next().unwrap_or(path))
+    let name = path.rsplit('/').next().unwrap_or(path);
+    MEDIA.iter().any(|family| has(family.extensions, name))
 }
 
-/// Whether `bytes` (the first few are enough) are an image, font or the like,
-/// with a name that says so.
+/// Whether `bytes` are an image, font or the like, with a name that says so.
 fn is_media(name: &str, bytes: &[u8]) -> bool {
-    (has(MEDIA_EXTENSIONS, name) && starts(MEDIA_MAGIC, bytes))
+    MEDIA
+        .iter()
+        .any(|family| has(family.extensions, name) && (family.fits)(bytes))
         || (name == ".DS_Store" && bytes.starts_with(b"\0\0\0\x01Bud1"))
         || (name == "bun.lockb" && bytes.starts_with(b"#!/usr/bin/env bun\nbun-lockfile-format-v"))
+}
+
+/// Whether there's an archive in `bytes` that isn't at their start. Python,
+/// Java and unpackers find one after anything else.
+fn holds_archive(bytes: &[u8]) -> bool {
+    static INSIDE: OnceLock<Regex> = OnceLock::new();
+    ends_as_archive(bytes)
+        || INSIDE
+            .get_or_init(|| {
+                Regex::new(concat!(
+                    r"(?s-u)7z\xbc\xaf\x27\x1c|Rar!\x1a\x07|\xfd7zXZ\x00",
+                    // A ZIP entry: the version it needs, flags, a method.
+                    r"|PK\x03\x04[\x0a-\x3f]\x00..[\x00\x08\x09\x0c\x0e\x5d\x5f\x63]\x00",
+                ))
+                .expect("valid")
+            })
+            .is_match(bytes)
+}
+
+/// Whether `bytes` end the way a ZIP does.
+fn ends_as_archive(bytes: &[u8]) -> bool {
+    bytes[bytes.len().saturating_sub(END_OF_ARCHIVE_BYTES)..]
+        .windows(4)
+        .any(|four| four == b"PK\x05\x06")
 }
 
 /// Works out what the file called `name` (no folders) holds. `cut` is whether
 /// `bytes` are only its start.
 pub(crate) fn decode(name: &str, bytes: &[u8], cut: bool) -> Decoded {
     let body = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
-    let named_for_other = [
-        MEDIA_EXTENSIONS,
-        PROGRAM_EXTENSIONS,
-        ARCHIVE_EXTENSIONS,
-        DOCUMENT_EXTENSIONS,
-    ]
-    .iter()
-    .any(|extensions| has(extensions, name));
+    let named_for_other = is_media_name(name)
+        || [PROGRAM_EXTENSIONS, ARCHIVE_EXTENSIONS, DOCUMENT_EXTENSIONS]
+            .iter()
+            .any(|extensions| has(extensions, name));
     let mislabelled = named_for_other && !bytes.is_empty() && !is_lfs_pointer(bytes);
 
     if !bytes.contains(&0)
@@ -185,16 +262,21 @@ pub(crate) fn decode(name: &str, bytes: &[u8], cut: bool) -> Decoded {
         // A PDF, or an archive of plain text, can be written without a
         // single odd byte and still encode what it holds.
         // (A program can't; "MZ" starts ordinary words too.)
-        let packed = by_magic(bytes).filter(|kind| *kind != Kind::Program);
+        let packed = by_magic(name, bytes).filter(|kind| *kind != Kind::Program);
         return Decoded {
             kind: packed.unwrap_or(Kind::Text),
             mislabelled: mislabelled && packed.is_none(),
-            also: without_invisible(text).into_iter().collect(),
+            also: other_readings(text),
             text: Some(text.to_owned()),
             odd: (!is_textual(body)).then_some(Odd::Control),
         };
     }
 
+    // A program or archive is one whatever it's called and whatever else its
+    // bytes also are.
+    if let Some(kind) = by_magic(name, bytes).filter(|kind| *kind != Kind::Document) {
+        return not_text(kind, bytes);
+    }
     if let Some(text) = utf16(bytes).filter(|t| is_textual(t.as_bytes())) {
         // The mark can also be a lie: the bytes after it, read plainly.
         let also = readings(bytes);
@@ -202,11 +284,16 @@ pub(crate) fn decode(name: &str, bytes: &[u8], cut: bool) -> Decoded {
     }
 
     let without_nul: Vec<u8> = bytes.iter().copied().filter(|b| *b != 0).collect();
-    if is_media(name, bytes) && plain_share(&without_nul) < MOSTLY_TEXT_SHARE {
-        return not_text(Kind::Media, bytes);
-    }
-    if let Some(kind) = by_magic(bytes) {
-        return not_text(kind, bytes);
+    let plain = plain_share(&without_nul);
+    if is_media(name, bytes) && plain < MOSTLY_TEXT_SHARE {
+        return not_text(
+            if holds_archive(bytes) {
+                Kind::Archive
+            } else {
+                Kind::Media
+            },
+            bytes,
+        );
     }
     let textual = is_textual(&without_nul);
     if has(PROGRAM_EXTENSIONS, name) && !(textual && plain_share(bytes) >= MOSTLY_TEXT_SHARE) {
@@ -219,21 +306,17 @@ pub(crate) fn decode(name: &str, bytes: &[u8], cut: bool) -> Decoded {
         let odd = if nul { Odd::Control } else { Odd::Encoding };
         return odd_text(text, readings.collect(), odd, mislabelled);
     }
-    if has(ARCHIVE_EXTENSIONS, name) {
+    if has(ARCHIVE_EXTENSIONS, name) || holds_archive(bytes) {
         return not_text(Kind::Archive, bytes);
     }
-    not_text(Kind::Unknown, bytes)
+    not_text(by_magic(name, bytes).unwrap_or(Kind::Unknown), bytes)
 }
 
-/// Whether a `.pyc` is one Python checks against the script it was made from
-/// before using it. (One marked "unchecked" is used whatever the script says.)
-pub(crate) fn is_checked_python_cache(bytes: &[u8]) -> bool {
-    bytes.len() >= 16
-        && bytes[2..4] == *b"\r\n"
-        && matches!(
-            u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]),
-            0 | 3
-        )
+/// Whether a `.pyc` is one Python only uses while the script it was made from
+/// has the date and size it names. (The other kinds carry a hash of their own,
+/// so whoever wrote them decides what they go with.)
+pub(crate) fn is_dated_python_cache(bytes: &[u8]) -> bool {
+    bytes.len() >= 16 && bytes[2..4] == *b"\r\n" && bytes[4..8] == [0; 4]
 }
 
 /// Git's own packed data in an installed copy's `.git` folder.
@@ -253,7 +336,7 @@ pub(crate) fn is_git_data(path: &str, head: &[u8]) -> bool {
 }
 
 fn odd_text(text: String, mut also: Vec<String>, odd: Odd, mislabelled: bool) -> Decoded {
-    also.extend(without_invisible(&text));
+    also.extend(other_readings(&text));
     Decoded {
         kind: Kind::Text,
         text: Some(text),
@@ -273,21 +356,27 @@ fn not_text(kind: Kind, bytes: &[u8]) -> Decoded {
     }
 }
 
-fn by_magic(bytes: &[u8]) -> Option<Kind> {
-    [
-        (PROGRAM_MAGIC, Kind::Program),
-        (ARCHIVE_MAGIC, Kind::Archive),
-        (DOCUMENT_MAGIC, Kind::Document),
-    ]
-    .into_iter()
-    .find(|(magic, _)| starts(magic, bytes))
-    .map(|(_, kind)| kind)
+fn by_magic(name: &str, bytes: &[u8]) -> Option<Kind> {
+    if starts(PROGRAM_MAGIC, bytes) {
+        Some(Kind::Program)
+    } else if starts(ARCHIVE_MAGIC, bytes) || ends_as_archive(bytes) {
+        Some(Kind::Archive)
+    } else if has(DOCUMENT_EXTENSIONS, name)
+        && starts(DOCUMENT_MAGIC, bytes)
+        && !holds_archive(bytes)
+    {
+        Some(Kind::Document)
+    } else {
+        None
+    }
 }
 
 fn starts(magic: &[Magic], bytes: &[u8]) -> bool {
-    magic
-        .iter()
-        .any(|(at, magic)| bytes.get(*at..).is_some_and(|b| b.starts_with(magic)))
+    magic.iter().any(|(at, magic)| has_at(bytes, *at, magic))
+}
+
+fn has_at(bytes: &[u8], at: usize, magic: &[u8]) -> bool {
+    bytes.get(at..).is_some_and(|rest| rest.starts_with(magic))
 }
 
 fn has(extensions: &[&str], name: &str) -> bool {
@@ -407,6 +496,52 @@ fn is_invisible(c: char) -> bool {
         | '\u{180B}'..='\u{180F}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
         | '\u{2060}'..='\u{206F}' | '\u{3164}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}'
         | '\u{FFA0}' | '\u{E0000}'..='\u{E0FFF}')
+}
+
+/// The same text with escapes such as `\u0063` and `\x63` as the characters
+/// they stand for, when it has any: settings and scripts can spell a word
+/// with them.
+fn unescaped(text: &str) -> Option<String> {
+    static ESCAPE: OnceLock<regex::Regex> = OnceLock::new();
+    if !text.contains("\\u") && !text.contains("\\x") && !text.contains("\\U") {
+        return None;
+    }
+    let escape = ESCAPE.get_or_init(|| {
+        regex::Regex::new(
+            r"\\(?:u\{([0-9A-Fa-f]{1,6})\}|u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|x([0-9A-Fa-f]{2})|(/))",
+        )
+        .expect("valid")
+    });
+    let mut changed = false;
+    let out = escape.replace_all(text, |found: &regex::Captures| {
+        if found.get(5).is_some() {
+            return "/".to_owned();
+        }
+        let code = (1..=4).find_map(|n| found.get(n));
+        match code
+            .and_then(|code| u32::from_str_radix(code.as_str(), 16).ok())
+            .and_then(char::from_u32)
+            // Words are what's looked for. Lines stay where they are, and
+            // code that writes out an invisible character isn't hiding one.
+            .filter(|c| c.is_ascii_graphic() || *c == ' ')
+        {
+            Some(c) => {
+                changed = true;
+                c.to_string()
+            }
+            None => found[0].to_owned(),
+        }
+    });
+    let out = out.into_owned();
+    changed.then_some(out)
+}
+
+/// Other ways the AI tool, a shell or a parser may read the same text.
+fn other_readings(text: &str) -> Vec<String> {
+    without_invisible(text)
+        .into_iter()
+        .chain(unescaped(text))
+        .collect()
 }
 
 /// Whether bytes read as text: hardly any control characters in them.

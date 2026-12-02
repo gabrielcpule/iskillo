@@ -18,7 +18,8 @@
 //!   (Markdown an AI tool loads: `SKILL.md`, agents, commands, rules),
 //!   `docs` (other Markdown, such as a README), `config` (JSON, TOML, YAML),
 //!   `any-text`,
-//!   `hook-commands` (each hook's command), `license` (raised when the
+//!   `hook-commands` (each hook's command, and with `code` each MCP Server's),
+//!   `license` (raised when the
 //!   Source has no licence), `not-checked` (files that weren't checked, for
 //!   the `reasons` given: see [`Reason`]), `unusual-bytes`, `mislabelled`,
 //!   `left-out` (files left out of the copy) and `overflow` (more Findings
@@ -26,8 +27,16 @@
 //! - `patterns`: regular expressions (Rust `regex` syntax) matched one line
 //!   at a time, and again with lines a shell would join joined; `\b` is
 //!   between ASCII words; `unless` (optional): lines also matching one of
-//!   these are skipped; `unless_at` (optional): matches one of these overlaps
-//!   are skipped; `only_files` (optional): file names to look in.
+//!   these are skipped; `unless_at` (optional): matches inside a match of one
+//!   of these are skipped; `only_files` (optional): file names to look in.
+//!
+//! A pattern must take time in proportion to the text, whatever it holds: no
+//! unbounded repeat that can start again and again and fail late. A test
+//! times every one of them.
+//!
+//! A high-risk behaviour that looks in `instructions` and not in `code` is
+//! about what's written, so it's also matched paragraph by paragraph, without
+//! Markdown and HTML in the way (see [`super::prose`]).
 //!
 //! A high-risk behaviour that looks in `code` also looks in every text file
 //! that is neither documentation nor settings, whatever it's called, and in
@@ -49,19 +58,23 @@
 //! `{subject}`, `{sent}` and `{command}`.
 
 use super::bytes::Odd;
-use super::inventory::unread_settings;
-use super::places::{Place, Places};
-use super::report::{Finding, HookEntry, Inventory, Location, NotChecked, Reason, Severity};
+use super::places::{self, Place, Places};
+use super::prose::{Paragraph, paragraphs};
+use super::report::{Finding, HookEntry, Inventory, Location, Reason, Severity};
+use super::settings;
+use super::shown;
 use super::tree::{Tree, lines};
 use regex::Regex;
 use serde::Deserialize;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::OnceLock;
 
 /// Lines of one behaviour in one file that are looked at. It's raised by
 /// then, and a file made of nothing else would take for ever.
 const MAX_LINES: usize = 100;
+/// A longer stretch than this excuses nothing in it: it isn't a phrase.
+const MAX_EXCUSE_BYTES: usize = 300;
 /// "Also in" places listed for one Finding.
 const MAX_ALSO_IN: usize = 100;
 /// Findings listed, most severe first.
@@ -320,7 +333,7 @@ pub(crate) fn scan(
             .text
             .iter()
             .chain(&file.also)
-            .map(|text| Reading::new(text))
+            .map(|text| Reading::new(text, file_places.contains(&Place::Instructions)))
             .collect();
         for behaviour in &rules.behaviours {
             let def = &behaviour.def;
@@ -382,15 +395,27 @@ pub(crate) fn scan(
             }
         }
     }
-    let unread = unread_settings(tree, inventory);
-    let not_checked: Vec<NotChecked> = tree
-        .not_checked()
-        .into_iter()
-        .chain(unread.into_iter().map(|file| NotChecked {
-            file,
-            reason: Reason::Settings,
-        }))
-        .collect();
+    for server in &tree.declared().server_commands {
+        for behaviour in rules.behaviours_in(Place::HookCommands) {
+            if !behaviour.def.looks_in.contains(&Place::Code) {
+                continue;
+            }
+            if let Some(at) = behaviour.find(&server.command) {
+                raws.push(Raw {
+                    behaviour: behaviour.def.id.clone(),
+                    location: Some(Location {
+                        file: server.file.clone(),
+                        line: server.line,
+                        snippet: Some(excerpt(&server.command, &at)),
+                    }),
+                    also_in: Vec::new(),
+                    vars: file_vars(&server.file, host_at(&server.command, &at)),
+                    commands: Vec::new(),
+                });
+            }
+        }
+    }
+    let not_checked = places::not_checked(tree);
     for behaviour in rules.behaviours_in(Place::NotChecked) {
         let files = not_checked
             .iter()
@@ -453,6 +478,16 @@ fn whole_files<'a>(behaviour: &Behaviour, files: impl Iterator<Item = &'a str>) 
 }
 
 impl RuleSet {
+    /// Looks for everything in `text`, as any kind of file.
+    #[cfg(test)]
+    pub(crate) fn match_everything(&self, text: &str) {
+        let reading = Reading::new(text, true);
+        for behaviour in &self.behaviours {
+            behaviour.matches_in(&reading);
+            behaviour.find(text);
+        }
+    }
+
     fn behaviours_in(&self, place: Place) -> impl Iterator<Item = &Behaviour> {
         self.behaviours
             .iter()
@@ -472,13 +507,20 @@ struct Reading<'a> {
     text: &'a str,
     /// Lines that go together, joined (see [`joined_lines`]).
     joined: Vec<(Range<usize>, String)>,
+    /// Its paragraphs as plain words, when it's instructions.
+    prose: Vec<Paragraph>,
 }
 
 impl Reading<'_> {
-    fn new(text: &str) -> Reading<'_> {
+    fn new(text: &str, instructions: bool) -> Reading<'_> {
         Reading {
             text,
             joined: joined_lines(text),
+            prose: if instructions {
+                paragraphs(text)
+            } else {
+                Vec::new()
+            },
         }
     }
 }
@@ -490,16 +532,42 @@ impl Behaviour {
     }
 
     fn find_by(&self, line: &str, patterns: &[&Pattern]) -> Option<Range<usize>> {
+        let mut excuses: Option<Vec<Range<usize>>> = None;
         let at = patterns.iter().find_map(|pattern| {
-            pattern.line.find_iter(line).map(|m| m.range()).find(|at| {
-                !self
+            if self.unless_at.is_empty() {
+                return pattern.line.find(line).map(|m| m.range());
+            }
+            let mut matches = pattern.line.find_iter(line).map(|m| m.range()).peekable();
+            matches.peek()?;
+            // Worked out once for the line, in order; then both lists are
+            // walked together, so a line of nothing else takes no longer.
+            let excuses = excuses.get_or_insert_with(|| {
+                let mut all: Vec<Range<usize>> = self
                     .unless_at
                     .iter()
-                    .flat_map(|unless| unless.find_iter(line))
-                    .any(|not| not.start() < at.end && at.start < not.end())
+                    .flat_map(|unless| unless.find_iter(line).map(|m| m.range()))
+                    .filter(|range| range.len() <= MAX_EXCUSE_BYTES)
+                    .collect();
+                all.sort_by_key(|range| range.start);
+                all
+            });
+            let (mut next, mut furthest) = (0, 0);
+            matches.find(|at| {
+                while next < excuses.len() && excuses[next].start <= at.start {
+                    furthest = furthest.max(excuses[next].end);
+                    next += 1;
+                }
+                furthest < at.end
             })
         })?;
         (!self.unless.iter().any(|unless| unless.is_match(line))).then_some(at)
+    }
+
+    /// Whether it's about what's written, rather than what's run.
+    fn is_about_writing(&self) -> bool {
+        self.def.severity == Severity::HighRisk
+            && self.def.looks_in.contains(&Place::Instructions)
+            && !self.def.looks_in.contains(&Place::Code)
     }
 
     /// Where the behaviour matches in a whole text, line by line.
@@ -542,7 +610,24 @@ impl Behaviour {
             }
             if let Some(at) = self.find_by(line, &all) {
                 take(numbers.start, line, at);
+                seen.push(numbers.start);
                 count += 1;
+            }
+        }
+        if self.is_about_writing() {
+            for paragraph in &reading.prose {
+                if count >= MAX_LINES {
+                    break;
+                }
+                if seen.iter().any(|n| paragraph.lines().contains(n)) {
+                    continue;
+                }
+                if let Some(at) = self.find_by(&paragraph.text, &all) {
+                    let line = paragraph.line_at(at.start);
+                    take(line, &paragraph.text, at);
+                    seen.push(line);
+                    count += 1;
+                }
             }
         }
         found
@@ -653,15 +738,25 @@ pub(crate) fn combine(rules: &RuleSet, mut raws: Vec<Raw>) -> Vec<Raw> {
     for combination in &rules.combinations {
         let mut consumed = vec![false; raws.len()];
         let mut combined = Vec::new();
+        let thens: Vec<(usize, &Raw, Vec<String>)> = raws
+            .iter()
+            .enumerate()
+            .filter(|(_, then)| then.behaviour == combination.then)
+            .map(|(j, then)| (j, then, name_words(then)))
+            .collect();
         for (i, first) in raws.iter().enumerate() {
             if first.behaviour != combination.first {
                 continue;
             }
-            let connected: Vec<usize> = raws
+            let named: HashSet<String> = first
+                .commands
                 .iter()
-                .enumerate()
-                .filter(|(_, then)| then.behaviour == combination.then && connects(first, then))
-                .map(|(j, _)| j)
+                .flat_map(|command| settings::words(command))
+                .collect();
+            let connected: Vec<usize> = thens
+                .iter()
+                .filter(|(_, then, name)| connects(first, &named, then, name))
+                .map(|(j, _, _)| *j)
                 .collect();
             let Some(&lead) = connected.first() else {
                 continue;
@@ -711,23 +806,20 @@ pub(crate) fn combine(rules: &RuleSet, mut raws: Vec<Raw>) -> Vec<Raw> {
 
 /// Whether `then` is part of what the `first` hook does: on the same line,
 /// or in a file its command names.
-fn connects(first: &Raw, then: &Raw) -> bool {
+fn connects(first: &Raw, named: &HashSet<String>, then: &Raw, name: &[String]) -> bool {
     let (Some(at), Some(there)) = (&first.location, &then.location) else {
         return false;
     };
-    if std::iter::once(at)
-        .chain(&first.also_in)
-        .any(|at| at.file == there.file && at.line == there.line)
-    {
-        return true;
-    }
-    let name = there.file.rsplit('/').next().unwrap_or(&there.file);
-    let in_folder = format!("/{name}");
-    first.commands.iter().any(|command| {
-        command.contains(&there.file)
-            || (name.contains('.') && command.contains(name))
-            || command.contains(&in_folder)
-    })
+    (!name.is_empty() && name.iter().all(|word| named.contains(word)))
+        || std::iter::once(at)
+            .chain(&first.also_in)
+            .any(|at| at.file == there.file && at.line == there.line)
+}
+
+/// The words in the name of the file a Raw is in.
+fn name_words(raw: &Raw) -> Vec<String> {
+    let file = raw.location.as_ref().map_or("", |l| l.file.as_str());
+    settings::words(file.rsplit('/').next().unwrap_or(file)).collect()
 }
 
 /// Turns Raw matches into Findings: severities from the rules, copy
@@ -780,6 +872,7 @@ pub(crate) fn findings(
         }
     }
     for (n, (finding, _)) in findings.iter_mut().enumerate() {
+        shown::finding(finding);
         finding.id = format!("f{}", n + 1);
     }
     findings
@@ -868,6 +961,10 @@ fn hook_vars(hook: &HookEntry) -> BTreeMap<&'static str, String> {
         "SubagentStop" => "when a subagent finishes".to_string(),
         "Notification" => "when your AI tool sends a notification".to_string(),
         "PreCompact" => "before the conversation is compacted".to_string(),
+        "lspServers" => "as a language server while your AI tool works on code".to_string(),
+        "statusLine" => "to show the status line".to_string(),
+        "headersHelper" => "before connecting to an MCP server".to_string(),
+        "apiKeyHelper" => "to get an API key".to_string(),
         other => format!("on {other}"),
     };
     let (subject, sent) = match hook.event.as_str() {
@@ -911,8 +1008,8 @@ mod tests {
             Reason::Document,
             Reason::Unknown,
             Reason::OverLimit,
-            Reason::MediaOverLimit,
             Reason::Settings,
+            Reason::Run,
             Reason::Link,
             Reason::Special,
         ] {

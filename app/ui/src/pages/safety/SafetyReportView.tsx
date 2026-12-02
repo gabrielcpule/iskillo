@@ -108,9 +108,9 @@ export function SafetyReportView({ result, crumbs, onCheckAgain }: { result: Che
 
 function Verdict({ report }: { report: SafetyReport }) {
   const worst = worstSeverity(report.findings.map((f) => f.severity));
-  const { read, searched, not_checked } = report.coverage;
-  const done = read + searched;
-  const tone = worst === "high-risk" ? "risky" : worst === "check-this" || not_checked.length > 0 ? "mixed" : "clean";
+  const { read, searched, not_checked, unlisted, left_out } = report.coverage;
+  const unread = not_checked.length + unlisted;
+  const tone = worst === "high-risk" ? "risky" : worst === "check-this" || unread > 0 ? "mixed" : "clean";
   const id = useId();
   return (
     <section className={`verdict verdict-${tone}`} aria-labelledby={id}>
@@ -128,11 +128,12 @@ function Verdict({ report }: { report: SafetyReport }) {
         <h2 id={id}>{report.verdict.headline}</h2>
         {tone !== "risky" && (
           <p className="verdict-checked">
-            {not_checked.length > 0 ? copy.safety.checkedPart(done, done + not_checked.length, report.checked) : copy.safety.checked(report.checked)}
+            {unread > 0 ? copy.safety.checkedPart(read, read + searched + unread, report.checked) : copy.safety.checked(report.checked)}
             {searched > 0 && ` ${copy.safety.searched(searched)}`}
           </p>
         )}
-        {not_checked.length > 0 && <p className="verdict-checked">{copy.safety.notChecked(not_checked.map((n) => n.file))}</p>}
+        {unread > 0 && <p className="verdict-checked">{copy.safety.notChecked(not_checked.map((n) => n.file), unread)}</p>}
+        {left_out.length > 0 && <p className="verdict-checked">{copy.safety.leftOut(left_out)}</p>}
         <p className="verdict-promise">
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
             <path d="M8 1.5 13.5 3.5v4c0 3.3-2.3 5.9-5.5 7-3.2-1.1-5.5-3.7-5.5-7v-4Z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />

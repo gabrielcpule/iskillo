@@ -1,7 +1,7 @@
 //! Looking inside a checked copy, read-only, for "View all files". Only
 //! paths inside the copy can be read; nothing in it is ever run.
 
-use super::CheckedCopy;
+use super::{CheckedCopy, shown};
 use serde::Serialize;
 use std::fs;
 use std::io;
@@ -14,7 +14,7 @@ const MAX_SHOWN_BYTES: u64 = 1024 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum FileContents {
-    /// A UTF-8 text file.
+    /// A UTF-8 text file, with characters that can't be seen made visible.
     Text { text: String },
     /// A compiled program or other file that isn't text.
     Binary { bytes: u64 },
@@ -77,7 +77,9 @@ impl CheckedCopy {
             return Ok(FileContents::Binary { bytes });
         }
         match String::from_utf8(contents) {
-            Ok(text) => Ok(FileContents::Text { text }),
+            Ok(text) => Ok(FileContents::Text {
+                text: shown::visible(text),
+            }),
             Err(_) => Ok(FileContents::Binary { bytes }),
         }
     }

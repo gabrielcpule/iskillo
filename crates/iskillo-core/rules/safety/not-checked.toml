@@ -4,7 +4,7 @@
 # What could hold a program is high risk when it can't be read. Otherwise
 # hiding a script (packing it, compiling it, padding it past the limit) would
 # rate better than showing it, and would skip the risk confirmation. What
-# can't be run as it is (a PDF, an image) is something to check at most.
+# isn't run as it is (a PDF) is something to check, unless something runs it.
 
 [[behaviour]]
 id = "unreadable-program"
@@ -45,11 +45,20 @@ reasons = ["over-limit"]
 [[behaviour]]
 id = "unreadable-settings"
 severity = "high-risk"
-title = "Has settings that couldn't be read"
-explanation = "{file} is where an AI tool looks for hooks or servers to run, but iskillo couldn't make sense of it. An AI tool might, and run commands from it."
-can_do = "Run commands from settings that couldn't be checked"
+title = "Has settings iskillo doesn't understand"
+explanation = "{file} is where an AI tool looks for things to run by itself, such as hooks and servers. It has something in it that iskillo doesn't understand, so what it runs wasn't checked."
+can_do = "Run commands from settings that weren't understood"
 looks_in = ["not-checked"]
 reasons = ["settings"]
+
+[[behaviour]]
+id = "runs-unreadable-file"
+severity = "high-risk"
+title = "Runs something with a file that can't be checked"
+explanation = "A hook or server names {file}, which isn't a script iskillo can read. What it does when it's run that way can't be checked."
+can_do = "Run something from a file that can't be checked"
+looks_in = ["not-checked"]
+reasons = ["run"]
 
 [[behaviour]]
 id = "unread-document"
@@ -59,14 +68,6 @@ explanation = "iskillo can't read the text in {file}, but your AI tool may. Open
 can_do = "Show your AI tool a document that wasn't checked"
 looks_in = ["not-checked"]
 reasons = ["document"]
-
-[[behaviour]]
-id = "media-not-searched"
-severity = "check-this"
-title = "Contains images or media too big to search"
-explanation = "{file} and what comes after it is past how much iskillo reads, so it wasn't searched for commands hidden in it. It looks like an ordinary image, font, sound or video."
-looks_in = ["not-checked"]
-reasons = ["media-over-limit"]
 
 [[behaviour]]
 id = "link-not-followed"
@@ -79,9 +80,9 @@ reasons = ["link", "special"]
 
 [[behaviour]]
 id = "python-cache"
-severity = "info"
-title = "Contains files Python made"
-explanation = "{file} is a copy Python keeps of a script to start it faster. iskillo can't read it, but Python makes it again when it doesn't go with the script, which was checked."
+severity = "check-this"
+title = "Contains compiled copies of Python scripts"
+explanation = "{file} is a copy Python keeps of a script to start it faster. iskillo can't read it. Python uses it instead of the script for as long as the script has the date and size the copy was made with. It's safe to delete."
 looks_in = ["not-checked"]
 reasons = ["python-cache"]
 

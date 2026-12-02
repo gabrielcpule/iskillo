@@ -7,9 +7,11 @@
 
 use super::bytes::{self, Kind, Odd};
 use super::report::{NotChecked, Reason};
+use super::settings::{self, Declared};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 /// Read at most this much in all. The rest is reported as not checked.
 const MAX_READ_BYTES: u64 = 32 * 1024 * 1024;
@@ -18,6 +20,8 @@ const MAX_READ_BYTES: u64 = 32 * 1024 * 1024;
 const MEDIA_SHARE: u64 = 2;
 /// List at most this many files. A folder with more is reported.
 const MAX_FILES: usize = 50_000;
+/// Count at most this many more.
+const MAX_COUNTED: usize = 1_000_000;
 /// How much of each file is kept to tell what it is, read even past the limit.
 const HEAD_BYTES: usize = 512;
 
@@ -50,20 +54,15 @@ impl TreeFile {
         bytes::extension(self.name())
     }
 
-    pub fn lines(&self) -> impl Iterator<Item = (usize, &str)> {
-        lines(self.text.as_deref().unwrap_or_default())
-    }
-
     /// Why this file wasn't checked, if it wasn't.
     fn not_checked(&self) -> Option<Reason> {
         match self.kind {
             Kind::Program => Some(Reason::Program),
             Kind::PythonCache => Some(Reason::PythonCache),
             Kind::Archive => Some(Reason::Archive),
-            Kind::Document => Some(Reason::Document),
             Kind::Unknown => Some(Reason::Unknown),
-            Kind::Media if self.cut => Some(Reason::MediaOverLimit),
-            Kind::Text if self.cut => Some(Reason::OverLimit),
+            Kind::Media | Kind::Text | Kind::Document if self.cut => Some(Reason::OverLimit),
+            Kind::Document => Some(Reason::Document),
             Kind::Media | Kind::Text => None,
         }
     }
@@ -82,8 +81,12 @@ pub(crate) struct Tree {
     pub files: Vec<TreeFile>,
     /// Files in the download that aren't in the folder: links, mostly.
     pub left_out: Vec<String>,
+    /// Files past the limit on how many are listed. One of them is in
+    /// [`Tree::not_checked`].
+    pub unlisted: usize,
     /// What's in the folder but isn't a plain file that was read.
     others: Vec<NotChecked>,
+    declared: OnceLock<Declared>,
 }
 
 impl Tree {
@@ -95,7 +98,8 @@ impl Tree {
 
     fn read_within(root: &Path, max_bytes: u64, max_files: usize) -> io::Result<Tree> {
         let mut others = Vec::new();
-        let mut found = list(root, max_files, &mut others)?;
+        let mut unlisted = 0;
+        let mut found = list(root, max_files, &mut others, &mut unlisted)?;
         found.sort_by(|a, b| (a.size, &a.path).cmp(&(b.size, &b.path)));
         let (mut left_to_read, mut left_to_search) = (max_bytes, max_bytes * MEDIA_SHARE);
         let mut files = Vec::with_capacity(found.len());
@@ -122,8 +126,15 @@ impl Tree {
         Ok(Tree {
             files,
             left_out: Vec::new(),
+            unlisted,
             others,
+            declared: OnceLock::new(),
         })
+    }
+
+    /// What the settings files in the folder declare, read once.
+    pub fn declared(&self) -> &Declared {
+        self.declared.get_or_init(|| settings::read(self))
     }
 
     /// Everything in the folder that wasn't checked, and why.
@@ -160,7 +171,7 @@ fn read_file(path: String, contents: &[u8], cut: bool) -> TreeFile {
 }
 
 /// `__pycache__/run.cpython-312.pyc` beside `run.py` is Python's own cache,
-/// when Python would check it against `run.py` before using it.
+/// when Python only uses it while `run.py` looks unchanged.
 fn mark_python_caches(files: &mut [TreeFile]) {
     let caches: Vec<usize> = (0..files.len())
         .filter(|&i| {
@@ -180,7 +191,7 @@ fn mark_python_caches(files: &mut [TreeFile]) {
             };
             let source = format!("{parent}{}.py", stem.0);
             file.kind == Kind::Program
-                && bytes::is_checked_python_cache(&file.head)
+                && bytes::is_dated_python_cache(&file.head)
                 && files
                     .binary_search_by(|f| f.path.as_str().cmp(&source))
                     .is_ok()
@@ -199,8 +210,14 @@ struct Entry {
     media: bool,
 }
 
-/// Every file in `root`, and in `others` what else is in it.
-fn list(root: &Path, max_files: usize, others: &mut Vec<NotChecked>) -> io::Result<Vec<Entry>> {
+/// Every file in `root`, in `others` what else is in it, and how many files
+/// more than `max_files` there are.
+fn list(
+    root: &Path,
+    max_files: usize,
+    others: &mut Vec<NotChecked>,
+    unlisted: &mut usize,
+) -> io::Result<Vec<Entry>> {
     let real_root = dunce::canonicalize(root)?;
     let mut out: Vec<Entry> = Vec::new();
     let mut folders = vec![(root.to_path_buf(), String::new())];
@@ -219,11 +236,19 @@ fn list(root: &Path, max_files: usize, others: &mut Vec<NotChecked>) -> io::Resu
                 continue;
             }
             if out.len() + others.len() >= max_files {
-                others.push(NotChecked {
-                    file: path,
-                    reason: Reason::OverLimit,
-                });
-                return Ok(out);
+                // The first stands for the rest, which are only counted.
+                if *unlisted == 0 && out.len() + others.len() == max_files {
+                    others.push(NotChecked {
+                        file: path,
+                        reason: Reason::OverLimit,
+                    });
+                } else {
+                    *unlisted += 1;
+                    if *unlisted >= MAX_COUNTED {
+                        return Ok(out);
+                    }
+                }
+                continue;
             }
             let mut skip = |path: String, reason: Reason| {
                 others.push(NotChecked { file: path, reason });
@@ -277,7 +302,7 @@ mod tests {
         let tree = Tree::read_within(dir.path(), 1000, 3).unwrap();
 
         assert_eq!(tree.files.len(), 3);
-        assert_eq!(reasons(&tree).len(), 1);
+        assert_eq!((reasons(&tree).len(), tree.unlisted), (1, 1));
         assert_eq!(reasons(&tree)[0].1, Reason::OverLimit);
     }
 
@@ -295,7 +320,7 @@ mod tests {
         assert_eq!(
             reasons(&tree),
             [
-                ("b.png".to_owned(), Reason::MediaOverLimit),
+                ("b.png".to_owned(), Reason::OverLimit),
                 ("d.txt".to_owned(), Reason::OverLimit)
             ]
         );

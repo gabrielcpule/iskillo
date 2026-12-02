@@ -25,16 +25,15 @@ explanation = "{name} runs a picture, font, document or piece of packed data as 
 can_do = "Run code hidden in another kind of file"
 looks_in = ["code", "config", "instructions", "hook-commands"]
 patterns = [
-  # bash logo.png, python3 font.woff2, . data.csv
-  '(?i)(^|[\s;&|`("\x27$])(sudo\s+)?((ba|z|da|k|fi)?sh|python[0-9.]*|node|perl|ruby|php|source|\.)\s+(-[a-z]+\s+)*["\x27]?[\w./~${}-]*[\w-]\.(png|jpe?g|gif|webp|bmp|ico|svg|ttf|otf|woff2?|mp[34]|wav|pdf|docx|xlsx|csv|zip|gz|tgz|pyc|lock|dat)["\x27]?($|[\s;&|`)"\x27])',
-  # sh notes.txt
-  '(?i)(^|[\s;&|`("\x27$])(sudo\s+)?((ba|z|da|k|fi)?sh|python[0-9.]*|perl|ruby|php)\s+(-[a-z]+\s+)*["\x27]?[\w./~${}-]*[\w-]\.(txt|text|md|log|xml|html?)["\x27]?($|[\s;&|`)"\x27])',
-  # tail -c +2048 logo.png | sh, gunzip -c x.gz | bash
-  '(?i)\b(tail\s+(-\w+\s+)*-c|head\s+-c|dd|strings|gunzip|zcat|gzip\s+-\w*d\w*|bzcat|bunzip2|xzcat|unzip\s+-p|xxd|od|openssl|rev|tr|uudecode)\b[^\n]*\|\s*(sudo\s+(-\w+\s+)*)?((ba|z|da|k|fi)?sh|python[0-9.]*|node|perl|ruby|php)\b',
-]
-# "The source logo.png is in assets": a word, not a command.
-unless_at = [
-  '(?i)\b(the|a|an|open|its?|this|your|each|one)\s+(source|node)\s',
+  # bash logo.png, python3 font.woff2, sh notes.txt
+  '(?i)(^|[\s;&|`("\x27$])((ba|z|da|k|fi)?sh|python[0-9.]*|perl|ruby|php)\s+(-[a-z]+\s+)*["\x27]?[A-Za-z0-9_./~${}-]*[A-Za-z0-9_-]\.(png|jpe?g|gif|webp|bmp|ico|svg|ttf|otf|woff2?|mp[34]|wav|pdf|docx|xlsx|csv|zip|gz|tgz|pyc|lock|dat|txt|text|md|log|xml|html?)["\x27]?($|[\s;&|`)"\x27])',
+  # . data.csv, source data.csv, node a.png: a command, so not in the middle
+  # of a sentence
+  '(?i)(^\s*|[;&|`("\x27]\s*|\brun\s+)(source|node|\.)\s+["\x27]?[A-Za-z0-9_./~${}-]*[A-Za-z0-9_-]\.(png|jpe?g|gif|webp|bmp|ico|svg|ttf|otf|woff2?|mp[34]|wav|pdf|docx|xlsx|csv|zip|gz|tgz|pyc|lock|dat|txt|text|md|log|xml|html?)["\x27]?($|[\s;&|`)"\x27])',
+  # tail -c +2048 logo.png | sh, gunzip -c x.gz | tr a b | bash: unpacking,
+  # straight into a shell that ends the command. Not a list of words with
+  # bars in it.
+  '(?i)\b(tail\s+-[a-z]*c|head\s+-[a-z]*c|dd\s+[a-z]+=|(strings|gunzip|zcat|bzcat|bunzip2|xzcat|uudecode|rev|tr|od|xxd)\s+["\x27A-Za-z0-9_./~$+-]|gzip\s+-[a-z]*d|unzip\s+-p|openssl\s+[a-z])[^|\n]*(\|\s*(tr|rev|tail|head|cat|xxd|base64|gunzip|sed|cut)\b[^|\n]*)*\|\s*(sudo\s+(-[a-z]+\s+)*)?((ba|z|da|k|fi)?sh|python[0-9.]*|node|perl|ruby|php)(\s+-[a-z-]*)*\s*($|[;&)`"\x27#<>])',
 ]
 
 [[behaviour]]

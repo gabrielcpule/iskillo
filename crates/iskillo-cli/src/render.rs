@@ -130,13 +130,13 @@ pub(crate) fn report(out: &mut dyn Write, report: &SafetyReport) -> io::Result<(
 fn checked(out: &mut dyn Write, report: &SafetyReport) -> io::Result<()> {
     let coverage = &report.coverage;
     let things = report.checked.join(", ");
-    let done = coverage.read + coverage.searched;
-    let not_checked = coverage.not_checked.len();
+    // Images and media were only searched, so they aren't counted as read.
+    let not_checked = coverage.not_checked.len() + coverage.unlisted;
     if not_checked == 0 {
         writeln!(out, "Checked: {things}")?;
     } else {
-        let all = done + not_checked;
-        writeln!(out, "Checked in {done} of {all} files: {things}")?;
+        let all = coverage.read + coverage.searched + not_checked;
+        writeln!(out, "Checked in {} of {all} files: {things}", coverage.read)?;
     }
     match coverage.searched {
         0 => {}

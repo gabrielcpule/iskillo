@@ -8,6 +8,7 @@
 
 use super::CheckError;
 use super::link::GitHubLink;
+use super::shown;
 use crate::{SourceClient, SourceError};
 use flate2::read::GzDecoder;
 use serde::Deserialize;
@@ -43,6 +44,9 @@ impl CheckedCopy {
         &self.commit
     }
 }
+
+/// Files in more folders than this, one in another, aren't copied.
+const MAX_DEPTH: usize = 64;
 
 /// What GitHub says about the repository itself.
 #[derive(Debug, Clone, Deserialize)]
@@ -225,15 +229,16 @@ fn unpack(tarball: &[u8], top: &str, into: &Path) -> Result<Vec<String>, String>
             continue;
         }
         let path = entry.path().map_err(describe)?.into_owned();
+        let shown = || shown::one_line(&path.to_string_lossy(), 200);
         let mut parts = path.components();
         let first = match parts.next() {
             Some(Component::Normal(first)) => first.to_string_lossy().into_owned(),
-            _ => return Err(format!("unexpected path {}", path.display())),
+            _ => return Err(format!("unexpected path {}", shown())),
         };
         if !first.eq_ignore_ascii_case(top) {
             return Err(format!(
                 "expected everything under {top}/, found {}",
-                path.display()
+                shown()
             ));
         }
         saw_top = true;
@@ -242,9 +247,10 @@ fn unpack(tarball: &[u8], top: &str, into: &Path) -> Result<Vec<String>, String>
             continue;
         }
         if !rest.components().all(|c| matches!(c, Component::Normal(_))) {
-            return Err(format!("unsafe path {}", path.display()));
+            return Err(format!("unsafe path {}", shown()));
         }
-        let plain_name = rest.components().all(|c| is_plain_name(c.as_os_str()));
+        let plain_name = rest.components().count() <= MAX_DEPTH
+            && rest.components().all(|c| is_plain_name(c.as_os_str()));
         let target = into.join(&rest);
         if !plain_name {
             if !kind.is_dir() {
@@ -278,14 +284,17 @@ fn unpack(tarball: &[u8], top: &str, into: &Path) -> Result<Vec<String>, String>
 }
 
 /// Whether a file or folder by this name is copied. A `.git` folder never
-/// ships with a commit and would hold settings git acts on. On Windows, some
-/// names write to somewhere other than they say (`a:b` is a hidden part of
-/// `a`, and `a.` is `a`), where the check wouldn't see them.
+/// ships with a commit and would hold settings git acts on. A name with
+/// characters that change how it's shown can't be told from another. On
+/// Windows, some names write to somewhere other than they say (`a:b` is a
+/// hidden part of `a`, and `a.` is `a`), where the check wouldn't see them.
 fn is_plain_name(name: &std::ffi::OsStr) -> bool {
     let name = name.to_string_lossy();
     let odd_on_windows =
         name.contains([':', '<', '>', '"', '|', '?', '*']) || name.ends_with(['.', ' ']);
-    let refused = name.eq_ignore_ascii_case(".git") || (cfg!(windows) && odd_on_windows);
+    let refused = name.eq_ignore_ascii_case(".git")
+        || !shown::is_plain(&name)
+        || (cfg!(windows) && odd_on_windows);
     !refused
 }
 

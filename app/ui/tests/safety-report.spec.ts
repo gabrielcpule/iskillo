@@ -210,14 +210,17 @@ test.describe("the known-clean skill", () => {
     const report = unread.result.report as unknown as Pick<SafetyReport, "verdict" | "coverage">;
     report.verdict.headline = "Nothing worrying in what was checked. 4 files weren't checked.";
     report.coverage.searched = 2;
-    report.coverage.not_checked = ["a.pyc", "b.pyc", "c.pyc", "d.pyc"].map((file) => ({ file, reason: "python-cache" }));
+    report.coverage.not_checked = ["a.pyc", "b.pyc", "c.pyc"].map((file) => ({ file, reason: "python-cache" }));
+    report.coverage.unlisted = 1;
+    report.coverage.left_out = ["link"];
     await fakeBridge(page, { [CLEAN_LINK]: { fixture: unread } });
     await page.goto(checkPath(CLEAN_LINK));
 
     const verdict = page.getByRole("region", { name: "Nothing worrying in what was checked. 4 files weren't checked." });
     await expect(verdict).toHaveClass(/verdict-mixed/);
-    await expect(verdict).toContainText("Checked in 7 of 11 files: scripts, hooks, network calls, hidden instructions, source. 2 images, fonts or media files were only searched for hidden commands.");
+    await expect(verdict).toContainText("Checked in 5 of 11 files: scripts, hooks, network calls, hidden instructions, source. 2 images, fonts or media files were only searched for hidden commands.");
     await expect(verdict).toContainText("4 files weren't checked: a.pyc, b.pyc, c.pyc and 1 more.");
+    await expect(verdict).toContainText("1 file won't be installed: link.");
     await expect(verdict).not.toContainText("Checked: ");
   });
 

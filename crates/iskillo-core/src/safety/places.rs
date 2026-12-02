@@ -6,11 +6,12 @@
 //! so those count as instructions too.
 
 use super::bytes::Kind;
-use super::report::Inventory;
+use super::report::{Inventory, NotChecked, Reason};
+use super::settings;
 use super::tree::{Tree, TreeFile};
 use regex::Regex;
 use serde::Deserialize;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::OnceLock;
 
 /// Where a behaviour looks.
@@ -74,52 +75,41 @@ impl<'a> Places<'a> {
                 .map(|f| folder(&f.path))
                 .collect(),
             pointed_to: HashSet::new(),
-            run: inventory
-                .hooks
-                .iter()
-                .map(|hook| hook.command.as_str())
-                .chain(
-                    inventory
-                        .mcp_servers
-                        .iter()
-                        .filter_map(|server| server.command.as_deref()),
-                )
-                .flat_map(|command| {
-                    command.split(|c: char| c.is_whitespace() || "\"'`;|&()<>=/\\".contains(c))
-                })
-                .filter(|name| !name.is_empty())
-                .map(str::to_lowercase)
-                .collect(),
+            run: run_names(tree.declared()),
         };
         places.pointed_to = places.follow(tree);
         places
     }
 
     pub fn of(&self, file: &TreeFile) -> Vec<Place> {
+        let is_run = is_run(&self.run, file);
         if file.text.is_none() {
-            return vec![Place::Strings];
+            // What a hook or server runs is a script, whatever it is.
+            let run = is_run.then_some(Place::Code);
+            return [Place::Strings].into_iter().chain(run).collect();
         }
         let mut places = vec![Place::AnyText];
         let extension = file.extension().unwrap_or_default();
-        let is_script = self.scripts.contains(file.path.as_str())
-            || file.mislabelled
-            || self.run.contains(&file.name().to_lowercase());
+        let is_script = self.scripts.contains(file.path.as_str()) || file.mislabelled || is_run;
         let instructions = self.is_instructions(file);
         if instructions {
             places.push(Place::Instructions);
         }
         if is_script {
             places.push(Place::Code);
-        } else if is_config(&extension) {
+        }
+        if is_config(&extension) {
             places.push(Place::Config);
         } else if is_document(&extension) {
+            // Documentation stays that whatever its first line says.
             if !instructions {
                 places.push(Place::Docs);
             }
-        } else {
+        } else if !is_script {
             places.push(Place::Loose);
         }
-        // Its text is a document's, so nobody meant it to be read as it is.
+        // Its text is a document's or an archive's, so nobody meant it to be
+        // read as it is.
         if file.kind != Kind::Text {
             places.push(Place::Strings);
         }
@@ -134,9 +124,7 @@ impl<'a> Places<'a> {
         let written_for_ai = is_instruction_path(path)
             || (self.in_a_skill_folder(path) && !is_for_people(file.name()));
         let extension = file.extension();
-        written_for_ai
-            && !self.scripts.contains(path)
-            && extension.is_none_or(|ext| is_document(&ext))
+        written_for_ai && extension.is_none_or(|ext| is_document(&ext))
     }
 
     fn in_a_skill_folder(&self, path: &str) -> bool {
@@ -155,15 +143,18 @@ impl<'a> Places<'a> {
     /// Every file that instructions point to, the ones those point to, and so
     /// on: "Read references/steps.md" makes `references/steps.md` one.
     fn follow(&self, tree: &'a Tree) -> HashSet<&'a str> {
-        // Files by name, as that's how they're pointed to.
-        let mut named: std::collections::HashMap<String, Vec<&'a TreeFile>> =
-            std::collections::HashMap::new();
+        // Files by name, as that's how they're pointed to. Ones written for
+        // people are mentioned all the time, so they only count when they're
+        // part of what's installed: in the same folder, or one in it.
+        let mut named: HashMap<String, Vec<&'a TreeFile>> = HashMap::new();
+        let mut for_people: HashMap<String, BTreeMap<&'a str, &'a TreeFile>> = HashMap::new();
         for file in tree.files.iter().filter(|f| f.text.is_some()) {
-            if !self.scripts.contains(file.path.as_str()) {
-                named
-                    .entry(file.name().to_lowercase())
-                    .or_default()
-                    .push(file);
+            let name = file.name().to_lowercase();
+            if is_for_people(&name) {
+                let by_path = for_people.entry(name).or_default();
+                by_path.insert(file.path.as_str(), file);
+            } else {
+                named.entry(name).or_default().push(file);
             }
         }
         let mut pointed_to = HashSet::new();
@@ -173,22 +164,21 @@ impl<'a> Places<'a> {
             .filter(|f| f.text.is_some() && self.is_instructions(f))
             .collect();
         while let Some(from) = queue.pop() {
+            let near = match folder(&from.path) {
+                "" => String::new(),
+                folder => format!("{folder}/"),
+            };
             for name in names_in(from.text.as_deref().unwrap_or_default()) {
-                // Taken out once found, so this ends.
-                let Some(files) = named.remove(&name) else {
-                    continue;
-                };
-                let (found, rest): (Vec<&TreeFile>, Vec<&TreeFile>) =
-                    files.into_iter().partition(|file| {
-                        // A README or licence is mentioned all the time. It
-                        // counts when it's part of what's installed.
-                        let near = folder(&from.path);
-                        !is_for_people(file.name())
-                            || near.is_empty()
-                            || file.path.starts_with(&format!("{near}/"))
-                    });
-                if !rest.is_empty() {
-                    named.insert(name, rest);
+                // Taken out once found, so this ends, and takes no longer
+                // than there are files.
+                let mut found = named.remove(&name).unwrap_or_default();
+                if let Some(by_path) = for_people.get_mut(&name) {
+                    let paths: Vec<&str> = by_path
+                        .range(near.as_str()..)
+                        .take_while(|(path, _)| path.starts_with(&near))
+                        .map(|(path, _)| *path)
+                        .collect();
+                    found.extend(paths.into_iter().filter_map(|path| by_path.remove(path)));
                 }
                 for file in found {
                     if pointed_to.insert(file.path.as_str()) {
@@ -201,8 +191,60 @@ impl<'a> Places<'a> {
     }
 }
 
+/// Names in the commands hooks and MCP Servers run, lower case.
+fn run_names(declared: &settings::Declared) -> HashSet<String> {
+    declared.commands().flat_map(settings::words).collect()
+}
+
+/// Whether one of those commands names this file.
+fn is_run(run: &HashSet<String>, file: &TreeFile) -> bool {
+    let name = file.name();
+    let mut words = settings::words(name).peekable();
+    words.peek().is_some() && words.all(|word| run.contains(&word))
+}
+
+/// Everything in `tree` that wasn't checked, or not for what it does, and
+/// why: the files the tree couldn't read, settings that weren't understood,
+/// and files that aren't programs and are run as one. Each file once.
+pub(crate) fn not_checked(tree: &Tree) -> Vec<NotChecked> {
+    let declared = tree.declared();
+    let run = run_names(declared);
+    let mut reasons: BTreeMap<String, Reason> = tree
+        .not_checked()
+        .into_iter()
+        .map(|n| (n.file, n.reason))
+        .collect();
+    for file in &tree.files {
+        if matches!(file.kind, Kind::Media | Kind::Document | Kind::PythonCache)
+            && is_run(&run, file)
+        {
+            reasons.insert(file.path.clone(), Reason::Run);
+        }
+    }
+    for file in &declared.unread {
+        // A file that couldn't be read at all says so already.
+        reasons.entry(file.clone()).or_insert(Reason::Settings);
+    }
+    reasons
+        .into_iter()
+        .map(|(file, reason)| NotChecked { file, reason })
+        .collect()
+}
+
+/// Whether a file is writing for people or an AI tool, with nothing in it
+/// that runs when it's loaded.
+pub(crate) fn is_plain_writing(file: &TreeFile) -> bool {
+    let is_writing = match file.extension() {
+        Some(ext) => matches!(ext.as_str(), "md" | "mdc" | "markdown" | "txt"),
+        None => is_for_people(file.name()),
+    };
+    // Claude Code runs !`command` when it loads a Skill or command.
+    let runs = |text: &str| text.contains("!`") || text.contains("```!");
+    is_writing && file.kind == Kind::Text && file.text.as_deref().is_some_and(|t| !runs(t))
+}
+
 /// Words in `text` that could be file names, lower case, once each.
-fn names_in(text: &str) -> HashSet<String> {
+pub(crate) fn names_in(text: &str) -> HashSet<String> {
     static NAME: OnceLock<Regex> = OnceLock::new();
     NAME.get_or_init(|| Regex::new(r"[\w.-]*\.[\w-]+|\b[A-Z][A-Z_-]{2,}\b").expect("valid"))
         .find_iter(text)

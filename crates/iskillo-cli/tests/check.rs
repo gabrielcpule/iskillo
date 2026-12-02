@@ -103,7 +103,7 @@ fn check_says_which_files_were_not_checked() {
     assert_eq!(out.code, 0, "{}", out.stderr);
     for expected in [
         "1 high-risk finding. Contains a packed file that wasn't opened. 6 files weren't checked.",
-        "Checked in 6 of 12 files: scripts, hooks, network calls, hidden instructions, source",
+        "Checked in 5 of 12 files: scripts, hooks, network calls, hidden instructions, source",
         "1 image, font or media file was only searched for hidden commands",
         "6 files weren't checked: pack-1.zip, pack-2.zip, pack-3.zip, pack-4.zip, pack-5.zip and 1 more",
         "1 file won't be installed: skills/more",

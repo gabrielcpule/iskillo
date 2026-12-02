@@ -36,6 +36,8 @@ export type SafetyReport = {
     /** Images, fonts and media: only searched for commands hidden in them. */
     searched: number;
     not_checked: { file: string; reason: string }[];
+    /** Files past the limit on how many are listed, besides those. */
+    unlisted: number;
     /** In the download, but not installed (links, mostly). */
     left_out: string[];
   };

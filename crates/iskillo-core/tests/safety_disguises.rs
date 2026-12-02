@@ -597,9 +597,12 @@ fn ordinary_images_fonts_and_lockfiles_raise_nothing() {
         .bytes("skills/x/photo.jpg", &packed(b"\xff\xd8\xff\xe0", 9000))
         .bytes("skills/x/a.gif", &packed(b"GIF89a", 900))
         .bytes("skills/x/a.webp", &packed(b"RIFF\x10\0\0\0WEBPVP8 ", 900))
-        .bytes("skills/x/favicon.ico", &packed(b"\0\0\x01\0", 900))
+        .bytes("skills/x/favicon.ico", &packed(b"\0\0\x01\0\x01\0", 900))
         .bytes("skills/x/inter.woff2", &packed(b"wOF2", 900))
-        .bytes("skills/x/inter.ttf", &packed(b"\0\x01\0\0\0", 900))
+        .bytes(
+            "skills/x/inter.ttf",
+            &packed(b"\0\x01\0\0\0\x0c\0\x80\0\x03\0\x40GSUB", 900),
+        )
         .bytes("skills/x/demo.mp4", &packed(b"\0\0\0\x18ftypmp42", 900))
         .bytes(".DS_Store", &packed(b"\0\0\0\x01Bud1", 900))
         .bytes(
@@ -683,17 +686,13 @@ fn a_document_is_to_check_and_the_headline_says_what_was_checked() {
 }
 
 #[test]
-fn python_caches_next_to_their_source_are_info_and_others_high_risk() {
+fn python_caches_next_to_their_source_are_to_check_and_others_high_risk() {
     let cache = |flags: u8| packed(&[0xcb, 0x0d, 0x0d, 0x0a, flags, 0, 0, 0], 900);
     let path = "skills/x/__pycache__/run.cpython-312.pyc";
     let beside = repo().file("skills/x/run.py", "print('hi')\n");
 
     let ordinary = report_for(&beside.clone().bytes(path, &cache(0)));
-    assert_eq!(found(&ordinary), [("python-cache", Severity::Info)]);
-    assert_eq!(
-        ordinary.verdict.headline,
-        "Nothing worrying in what was checked. 1 file wasn't checked."
-    );
+    assert_eq!(found(&ordinary), [("python-cache", Severity::CheckThis)]);
 
     // Python runs this one even when it isn't what the source says.
     let unchecked = report_for(&beside.bytes(path, &cache(1)));
@@ -713,8 +712,8 @@ fn reaching_the_size_limit_is_high_risk_and_says_what_was_not_checked() {
     // are read first, so the script still is; the padding isn't all read.
     let padding = vec![b'x'; 20 * 1024 * 1024];
     let repo = repo()
-        .bytes("skills/x/a.txt", &padding)
-        .bytes("skills/x/b.txt", &padding)
+        .bytes("data/a.csv", &padding)
+        .bytes("data/b.csv", &padding)
         .file("skills/x/run.sh", SCRIPT);
 
     let report = report_for(&repo);
@@ -731,7 +730,7 @@ fn reaching_the_size_limit_is_high_risk_and_says_what_was_not_checked() {
         .iter()
         .map(|n| n.file.as_str())
         .collect();
-    assert_eq!(cut, ["skills/x/b.txt"]);
+    assert_eq!(cut, ["data/b.csv"]);
 }
 
 #[test]

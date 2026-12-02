@@ -124,6 +124,7 @@
         "read": 6,
         "searched": 0,
         "not_checked": [],
+        "unlisted": 0,
         "left_out": []
       },
       "inventory": {

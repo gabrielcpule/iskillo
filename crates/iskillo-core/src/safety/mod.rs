@@ -9,10 +9,15 @@ mod files;
 pub(crate) mod inventory;
 mod link;
 mod places;
+mod prose;
 mod reading;
 mod report;
 mod rules;
+mod settings;
+mod shown;
 mod signals;
+#[cfg(test)]
+mod timing;
 pub(crate) mod tree;
 
 pub use fetch::CheckedCopy;
@@ -74,8 +79,9 @@ impl Iskillo {
         let rules = rules::RuleSet::builtin();
         let raws = rules::combine(rules, rules::scan(rules, &tree, &inventory, has_license));
         let findings = rules::findings(rules, raws);
-        let coverage = reading::coverage(&tree, &inventory);
-        let can_do = reading::can_do(rules, &findings, &inventory, &coverage);
+        let coverage = reading::coverage(&tree);
+        let nothing_runs = reading::nothing_runs(&tree, &inventory, &coverage);
+        let can_do = reading::can_do(rules, &findings, &inventory, nothing_runs);
         let findings: Vec<Finding> = findings.into_iter().map(|(f, _)| f).collect();
         let signals = signals::read(
             self.environment.sources.as_ref(),
@@ -85,11 +91,11 @@ impl Iskillo {
             license_file,
             unix_seconds(self.environment.clock.now()),
         );
-        let report = SafetyReport {
+        let mut report = SafetyReport {
             verdict: reading::verdict(&findings, &inventory, &coverage),
             can_do,
             findings,
-            checked: reading::checked(),
+            checked: reading::checked(&coverage),
             coverage,
             source: CheckedSource {
                 link: format!("https://github.com/{}", fetched.meta.full_name),
@@ -101,6 +107,7 @@ impl Iskillo {
             inventory,
             signals,
         };
+        shown::report(&mut report);
         Ok(SafetyCheck {
             report,
             copy: fetched.copy,
