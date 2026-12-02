@@ -117,13 +117,35 @@ fn links_as_text(line: &str) -> String {
             closes[start] = Some(at);
         }
     }
+    // A link's target can have a title in quotes, with any brackets in it:
+    // paired again in a second pass that skips what's quoted inside a target.
+    // A quote that's never closed pairs nothing, and the first pairing holds.
+    let mut quoted_closes: Vec<Option<usize>> = vec![None; chars.len()];
+    let mut opens: Vec<usize> = Vec::new();
+    let mut quote: Option<char> = None;
+    for (at, c) in chars.iter().enumerate() {
+        match (quote, c) {
+            (Some(open), c) if *c == open => quote = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') if !opens.is_empty() => quote = Some(*c),
+            (None, '(') if !opens.is_empty() || (at > 0 && chars[at - 1] == ']') => {
+                opens.push(at);
+            }
+            (None, ')') => {
+                if let Some(start) = opens.pop() {
+                    quoted_closes[start] = Some(at);
+                }
+            }
+            _ => {}
+        }
+    }
     let mut out = String::with_capacity(line.len());
     let mut at = 0;
     while at < chars.len() {
         if chars[at] == '['
             && let Some(end) = closes[at]
             && chars.get(end + 1).is_some_and(|c| matches!(c, '(' | '['))
-            && let Some(target_end) = closes[end + 1]
+            && let Some(target_end) = quoted_closes[end + 1].or(closes[end + 1])
         {
             out.extend(&chars[at + 1..end]);
             at = target_end + 1;
