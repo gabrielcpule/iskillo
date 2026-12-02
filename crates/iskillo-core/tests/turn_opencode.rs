@@ -474,3 +474,56 @@ fn a_write_holding_iskillos_stand_in_is_refused() {
 
     assert_eq!(read(&home, JSONC), "{}\n");
 }
+
+/// An `{env:…}` used as a key is OpenCode's to fill in too, inside a string
+/// or not: no edit goes through such a key or makes one, and the file is
+/// left byte for byte; switches elsewhere in the file still work.
+#[test]
+fn a_server_named_by_env_is_never_switched_and_the_rest_still_works() {
+    let original = "{\n  \"mcp\": {\n    \"servers\": {\n      {env:DOCS_NAME}: { \"type\": \"local\", \"command\": [\"docs-mcp\"] },\n      \"{env:WIKI_NAME}\": { \"type\": \"local\", \"command\": [\"wiki-mcp\"] },\n    },\n  },\n}\n";
+    let home = home_with(&["chart-maker"], JSONC, original);
+    let iskillo = open(&home);
+    let names: Vec<String> = iskillo
+        .inventory(Scope::Global)
+        .all_mcp_servers()
+        .map(|server| server.name.clone())
+        .collect();
+    assert_eq!(names, ["{env:DOCS_NAME}", "{env:WIKI_NAME}"]);
+
+    for name in &names {
+        for on in [false, true] {
+            if let Ok(plan) = iskillo.plan_mcp_turn(name, Harness::OpenCode, Scope::Global, on) {
+                let applied = iskillo.apply(&plan);
+                assert!(applied.is_err(), "{name} on={on} was written");
+            }
+            assert_eq!(read(&home, JSONC), original, "{name} on={on}");
+        }
+    }
+
+    let id = turn(&iskillo, "chart-maker", false);
+    let written = read(&home, JSONC);
+    assert!(
+        written.contains(
+            "      {env:DOCS_NAME}: { \"type\": \"local\", \"command\": [\"docs-mcp\"] },"
+        ),
+        "{written}"
+    );
+    assert!(!written.contains('\u{e000}'), "{written}");
+    iskillo.undo(id).expect("undoes");
+    assert_eq!(read(&home, JSONC), original);
+}
+
+/// The safety net looks for iskillo's own stand-in, not every private-use
+/// character: a Nerd Font icon in a name is switched and undone as usual.
+#[test]
+fn a_private_use_icon_is_written_and_undone_as_usual() {
+    let name = "notes-\u{e0a0}";
+    let home = home_with(&[name], JSONC, "{\n  \"theme\": \"\u{f179}\",\n}\n");
+    let iskillo = open(&home);
+
+    let id = turn(&iskillo, name, false);
+
+    assert_eq!(opencode_state(&iskillo, name), State::Off);
+    iskillo.undo(id).expect("undoes");
+    assert_eq!(read(&home, JSONC), "{\n  \"theme\": \"\u{f179}\",\n}\n");
+}

@@ -204,25 +204,11 @@ const BOM: char = '\u{feff}';
 /// Marks a stand-in; a file that already holds it gets none.
 const MARK: char = '\u{e000}';
 
-/// Whether `after` holds more of iskillo's stand-ins (or the private-use
-/// characters and escapes they're made of) than `before`: a write that
-/// would leave one in a file. A last check; edits never copy one.
+/// Whether `after` holds more of the mark iskillo's `{env:…}` stand-ins
+/// carry than `before`: a write that would leave one in a file. A last
+/// check; edits never copy one.
 pub(crate) fn adds_stand_in(before: Option<&str>, after: &str) -> bool {
-    let count = |text: &str| {
-        let chars = text
-            .chars()
-            .filter(|&c| ('\u{e000}'..='\u{f8ff}').contains(&c))
-            .count();
-        let lower = text.to_lowercase();
-        let escapes = lower
-            .match_indices("\\u")
-            .filter(|(at, _)| {
-                u32::from_str_radix(lower.get(at + 2..at + 6).unwrap_or(""), 16)
-                    .is_ok_and(|u| (0xe000..=0xf8ff).contains(&u))
-            })
-            .count();
-        chars + escapes
-    };
+    let count = |text: &str| text.matches(MARK).count();
     count(after) > before.map_or(0, count)
 }
 

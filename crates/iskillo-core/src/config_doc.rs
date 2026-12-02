@@ -177,6 +177,16 @@ impl ConfigDoc {
         object.get(key)?.value()?.to_serde_value()
     }
 
+    /// Refuses an edit along a path with an `{env:…}` key: OpenCode fills
+    /// those in (inside a string too), so iskillo can't know which key it
+    /// would change or whether a new one would clash.
+    fn plain_path(&self, path: &[String]) -> Result<(), String> {
+        if self.format == Format::Jsonc && path.iter().any(|key| key.contains("{env:")) {
+            return Err(parse::ENV_VALUE.to_owned());
+        }
+        Ok(())
+    }
+
     /// Refuses an edit that would change, remove or copy a value read
     /// through a stand-in (an `{env:…}` OpenCode fills in).
     fn untouched(&self, value: Option<&Value>) -> Result<(), String> {
@@ -200,6 +210,7 @@ impl ConfigDoc {
         if self.lines.is_some() {
             return Err("a file of lines has no keys".to_owned());
         }
+        self.plain_path(path)?;
         self.untouched(self.get_as_parsed(path).as_ref())?;
         self.untouched(value.as_ref())?;
         let before = self.get(path);
@@ -253,6 +264,7 @@ impl ConfigDoc {
     /// Appends `value` to the array at `path`, creating the array (and its
     /// parent objects) when missing.
     pub(crate) fn push_element(&self, path: &[String], value: Value) -> Result<KeyEdit, String> {
+        self.plain_path(path)?;
         self.untouched(Some(&value))?;
         let (key, parents) = path.split_last().ok_or("an empty key path")?;
         let (object, mut created) = self.object_at_or_create(parents)?;
@@ -276,6 +288,7 @@ impl ConfigDoc {
 
     /// Removes element `index` of the array at `path`.
     pub(crate) fn remove_element(&self, path: &[String], index: usize) -> Result<KeyEdit, String> {
+        self.plain_path(path)?;
         let array = self.array_at(path).ok_or("the list isn't there")?;
         let element = array
             .elements()
@@ -363,6 +376,7 @@ impl ConfigDoc {
         if let Some(text) = &self.lines {
             return self.reverse_line(text, edit);
         }
+        self.plain_path(&edit.path)?;
         self.untouched(edit.before.as_ref())?;
         self.untouched(edit.after.as_ref())?;
         if let Some(at) = edit.element {
