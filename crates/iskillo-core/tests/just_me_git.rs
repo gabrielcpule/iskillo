@@ -305,9 +305,37 @@ fn a_file_in_a_merge_conflict_is_tracked() {
 // --- Where the bytes land: links lead into another repo. --------------------
 
 const OTHER: &str = "code/dotfiles";
+/// A repo of its own inside the Project (not a submodule).
+const NESTED: &str = "code/team-app/vendor/dotfiles";
 
 #[test]
-fn a_claude_folder_linked_into_another_repo_is_kept_out_of_that_repo() {
+fn a_claude_folder_linked_into_a_repo_inside_the_project_is_kept_out_of_that_repo() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    let nested = repo(&home, NESTED);
+    fs::create_dir_all(nested.join("claude")).unwrap();
+    home.link_dir(
+        &format!("{PROJECT}/.claude"),
+        LinkTarget::InHome(&format!("{NESTED}/claude")),
+    );
+    let iskillo = open(&home);
+    let before = read(&exclude_of(&nested));
+
+    let plan = turn_off(&iskillo, &dir).expect("plans");
+    let entry = iskillo.apply(&plan).expect("applies");
+
+    assert!(nested.join("claude/settings.local.json").is_file());
+    let status = untracked(&home, &nested);
+    assert!(!status.contains("settings.local.json"), "{status}");
+    iskillo.undo(entry.id).expect("undoes");
+    assert_eq!(read(&exclude_of(&nested)), before);
+    assert!(!nested.join("claude/settings.local.json").exists());
+}
+
+// A Project's files must stay in the Project (#58): a link out of it is
+// never written through, whatever git would do there.
+#[test]
+fn a_claude_folder_linked_into_a_repo_outside_the_project_is_refused() {
     let home = FakeHome::machine();
     let dir = repo(&home, PROJECT);
     let other = repo(&home, OTHER);
@@ -320,14 +348,14 @@ fn a_claude_folder_linked_into_another_repo_is_kept_out_of_that_repo() {
     let before = read(&exclude_of(&other));
 
     let plan = turn_off(&iskillo, &dir).expect("plans");
-    let entry = iskillo.apply(&plan).expect("applies");
+    let refused = iskillo.apply(&plan).expect_err("refused");
 
-    assert!(other.join("claude/settings.local.json").is_file());
-    let status = untracked(&home, &other);
-    assert!(!status.contains("settings.local.json"), "{status}");
-    iskillo.undo(entry.id).expect("undoes");
-    assert_eq!(read(&exclude_of(&other)), before);
+    assert!(
+        matches!(&refused, WriteError::OutsideProject { file } if file.ends_with("settings.local.json")),
+        "{refused:?}"
+    );
     assert!(!other.join("claude/settings.local.json").exists());
+    assert_eq!(read(&exclude_of(&other)), before);
 }
 
 #[test]
@@ -355,11 +383,11 @@ fn a_claude_folder_linked_to_where_another_repo_tracks_the_file_is_refused() {
 // linked folder, above, runs on every OS.
 #[cfg(unix)]
 #[test]
-fn a_local_file_linked_into_another_repo_is_kept_out_of_that_repo() {
+fn a_local_file_linked_into_a_repo_inside_the_project_is_kept_out_of_that_repo() {
     let home = FakeHome::machine();
     let dir = repo(&home, PROJECT);
-    let other = repo(&home, OTHER);
-    let target = home.write("code/dotfiles/local.json", "{}\n");
+    let nested = repo(&home, NESTED);
+    let target = home.write(&format!("{NESTED}/local.json"), "{}\n");
     fs::create_dir_all(dir.join(".claude")).unwrap();
     std::os::unix::fs::symlink(&target, dir.join(LOCAL)).unwrap();
     let iskillo = open(&home);
@@ -368,8 +396,31 @@ fn a_local_file_linked_into_another_repo_is_kept_out_of_that_repo() {
     iskillo.apply(&plan).expect("applies");
 
     assert!(read(&target).unwrap().contains(SKILL));
-    let status = untracked(&home, &other);
+    let status = untracked(&home, &nested);
     assert!(!status.contains("local.json"), "{status}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_local_file_linked_into_a_repo_outside_the_project_is_refused() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    repo(&home, OTHER);
+    let target = home.write("code/dotfiles/local.json", "{}\n");
+    fs::create_dir_all(dir.join(".claude")).unwrap();
+    std::os::unix::fs::symlink(&target, dir.join(LOCAL)).unwrap();
+    let iskillo = open(&home);
+
+    let refused = match turn_off(&iskillo, &dir) {
+        Ok(plan) => iskillo.apply(&plan).map(|_| ()).map_err(|e| e.to_string()),
+        Err(e) => Err(e.to_string()),
+    };
+
+    assert!(
+        refused.as_ref().is_err_and(|e| e.contains("outside")),
+        "{refused:?}"
+    );
+    assert_eq!(read(&target).as_deref(), Some("{}\n"));
 }
 
 // --- Between planning and writing, and at Undo. -----------------------------

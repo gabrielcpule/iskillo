@@ -5,7 +5,7 @@
 
 use iskillo_app_lib::watch::Watching;
 use iskillo_core::{Environment, Iskillo};
-use iskillo_testkit::FakeHome;
+use iskillo_testkit::{FakeHome, LinkTarget, names};
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
@@ -124,4 +124,69 @@ fn nothing_is_noticed_after_watching_stops() {
     home.write(".claude/settings.json", "{}");
 
     assert!(quiet(&rx));
+}
+
+// --- A Project's links (#58) -----------------------------------------------------
+
+/// Starts watching what the core lists for `home` and the Project in `rel`,
+/// as the app does for every Project it knows.
+fn watch_with_project(home: &FakeHome, rel: &str) -> (Watching, Receiver<()>) {
+    let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+    let mut paths = iskillo.watched_paths();
+    paths.extend(iskillo.watched_paths_in(&home.join(rel)));
+    let (tx, rx) = mpsc::channel();
+    let watching = Watching::start(paths, QUIET, move || {
+        let _ = tx.send(());
+    })
+    .expect("starts");
+    std::thread::sleep(Duration::from_millis(300));
+    while rx.try_recv().is_ok() {}
+    (watching, rx)
+}
+
+#[test]
+fn a_folder_a_project_skill_links_to_is_not_walked() {
+    let home = FakeHome::machine();
+    home.write("outside/deep/a/b/old.txt", "x\n");
+    home.link_dir(
+        "code/acme-web/.claude/skills/far",
+        LinkTarget::InHome("outside"),
+    );
+    let (_watching, rx) = watch_with_project(&home, names::ACME_WEB);
+
+    home.write("outside/deep/a/b/new.txt", "x\n");
+
+    assert!(
+        quiet(&rx),
+        "a link isn't followed into everything behind it"
+    );
+}
+
+#[test]
+fn a_project_skills_folder_linking_outside_the_project_is_not_walked() {
+    let home = FakeHome::machine();
+    home.write("outside/deep/a/old.txt", "x\n");
+    home.link_dir(
+        "code/notes-cli/.claude/skills",
+        LinkTarget::InHome("outside"),
+    );
+    let (_watching, rx) = watch_with_project(&home, names::NOTES_CLI);
+
+    home.write("outside/deep/a/new.txt", "x\n");
+
+    assert!(quiet(&rx));
+}
+
+#[test]
+fn an_edit_to_a_linked_skill_is_still_noticed() {
+    // Orchestra links its Skills into ~/.claude/skills from its own store.
+    let home = FakeHome::machine();
+    let (_watching, rx) = watch(&home);
+
+    home.write(
+        ".orchestra/skills/01-data-tools/csv-wrangler/SKILL.md",
+        "---\nname: csv-wrangler\ndescription: Changed.\n---\n",
+    );
+
+    assert!(notified(&rx));
 }

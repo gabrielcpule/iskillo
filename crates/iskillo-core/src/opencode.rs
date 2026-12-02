@@ -68,7 +68,7 @@ pub(crate) fn every_settings_file(home: &Path) -> Vec<PathBuf> {
 pub(crate) fn settings_files(home: &Path) -> Vec<PathBuf> {
     every_settings_file(home)
         .into_iter()
-        .filter(|path| path.is_file())
+        .filter(|path| crate::read::exists(path))
         .collect()
 }
 
@@ -107,7 +107,7 @@ const NEW_PROJECT_FILE: &str = "opencode.json";
 pub(crate) fn project_settings_files(project: &Path) -> Vec<PathBuf> {
     every_project_settings_file(project)
         .into_iter()
-        .filter(|path| path.is_file())
+        .filter(|path| crate::read::exists(path))
         .collect()
 }
 

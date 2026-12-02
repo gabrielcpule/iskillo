@@ -4,7 +4,11 @@
 //!
 //! - A file is watched through its folder (editors and installers replace
 //!   files by renaming a new one over them, which a watch on the file itself
-//!   would lose). A Skills folder is watched with everything inside it.
+//!   would lose). A Skills folder is watched with everything inside it,
+//!   but links in it aren't followed into everything behind them (a link a
+//!   cloned Project commits may lead to `/`): the folder each link leads to
+//!   is watched on its own, without its subfolders, where a Skill's
+//!   `SKILL.md` is.
 //! - A path that doesn't exist yet is watched through the nearest folder
 //!   above it that does, without its contents; when the missing folders
 //!   appear, the watches move down to them. The home folder is never watched
@@ -29,6 +33,9 @@ pub const SETUP_CHANGED: &str = "setup-changed";
 /// setup changed: an installer writes several files in a row.
 pub const QUIET: Duration = Duration::from_millis(300);
 
+/// The most links in one watched folder whose folders are watched too.
+const MOST_LINKED: usize = 512;
+
 /// A running watcher. Stops when stopped or dropped.
 pub struct Watching {
     stop: Sender<Message>,
@@ -52,12 +59,14 @@ impl Watching {
     ) -> Result<Watching, String> {
         let (tx, rx) = mpsc::channel();
         let events = tx.clone();
-        let config = Config::default().with_event_kinds(
-            EventKindMask::CREATE
-                | EventKindMask::REMOVE
-                | EventKindMask::MODIFY_DATA
-                | EventKindMask::MODIFY_NAME,
-        );
+        let config = Config::default()
+            .with_event_kinds(
+                EventKindMask::CREATE
+                    | EventKindMask::REMOVE
+                    | EventKindMask::MODIFY_DATA
+                    | EventKindMask::MODIFY_NAME,
+            )
+            .with_follow_symlinks(false);
         let watcher = RecommendedWatcher::new(
             move |event| {
                 let _ = events.send(Message::Event(event));
@@ -66,6 +75,7 @@ impl Watching {
         )
         .map_err(|e| e.to_string())?;
         let mut state = State {
+            listed: paths.len(),
             targets: paths.iter().map(Target::new).collect(),
             watcher,
             watched: BTreeMap::new(),
@@ -126,6 +136,9 @@ struct Target {
     path: PathBuf,
     real: PathBuf,
     folder: bool,
+    /// A folder a link in a listed folder leads to: watched on its own,
+    /// without its subfolders.
+    linked: bool,
 }
 
 impl Target {
@@ -135,7 +148,33 @@ impl Target {
             real: real(&path),
             path,
             folder: watched.kind == WatchedKind::Folder,
+            linked: false,
         }
+    }
+
+    /// The folders the links in this listed folder lead to.
+    fn linked_folders(&self) -> Vec<Target> {
+        if !self.folder {
+            return Vec::new();
+        }
+        let Ok(listing) = std::fs::read_dir(&self.path) else {
+            return Vec::new();
+        };
+        listing
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| std::fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink()))
+            .filter_map(|path| {
+                let real = dunce::canonicalize(&path).ok().filter(|r| r.is_dir())?;
+                Some(Target {
+                    path,
+                    real,
+                    folder: true,
+                    linked: true,
+                })
+            })
+            .take(MOST_LINKED)
+            .collect()
     }
 
     /// Whether a change at `changed` concerns this path: the path itself,
@@ -153,6 +192,9 @@ impl Target {
 
     /// Where to watch it from now.
     fn watches(&self) -> Vec<(PathBuf, RecursiveMode)> {
+        if self.linked {
+            return vec![(self.real.clone(), RecursiveMode::NonRecursive)];
+        }
         let mut watches = Vec::new();
         if self.folder && self.path.is_dir() {
             watches.push((self.path.clone(), RecursiveMode::Recursive));
@@ -167,7 +209,10 @@ impl Target {
 }
 
 struct State {
+    /// The listed paths, then the folders links in them lead to.
     targets: Vec<Target>,
+    /// How many of `targets` are listed.
+    listed: usize,
     watcher: RecommendedWatcher,
     watched: BTreeMap<PathBuf, RecursiveMode>,
     /// The folders watched only for the listed paths in them, as given and
@@ -209,6 +254,14 @@ impl State {
     /// Watches where each listed path can be watched from now, and stops
     /// watching where none needs to be.
     fn arm(&mut self) {
+        // Links in the listed folders may have come or gone.
+        self.targets.truncate(self.listed);
+        let linked: Vec<Target> = self
+            .targets
+            .iter()
+            .flat_map(Target::linked_folders)
+            .collect();
+        self.targets.extend(linked);
         let mut wanted: BTreeMap<PathBuf, RecursiveMode> = BTreeMap::new();
         for (path, mode) in self.targets.iter().flat_map(Target::watches) {
             let entry = wanted.entry(path).or_insert(mode);

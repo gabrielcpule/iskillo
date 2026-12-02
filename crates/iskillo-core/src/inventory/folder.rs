@@ -6,8 +6,10 @@
 //! links everywhere. Every entry is resolved by the OS and compared as a
 //! canonical path, so all of these land in the same place.
 
+use super::Problem;
 use crate::ShownPath;
 use crate::detect::shown_from_home;
+use crate::read::{self, Fence, Refused};
 use crate::safety::inventory::frontmatter;
 use serde_json::Value;
 use std::fs;
@@ -34,6 +36,11 @@ pub(crate) enum Read {
         link: PathBuf,
         target: String,
     },
+    /// A `SKILL.md` that isn't read (see [`crate::read`]), and why.
+    Unreadable {
+        file: PathBuf,
+        reason: String,
+    },
 }
 
 /// The `SKILL.md` fields the inventory shows.
@@ -43,8 +50,16 @@ pub(crate) struct SkillMd {
 }
 
 /// The Skills in `folder`, sorted by entry name. Entries that aren't folders
-/// with a `SKILL.md` are skipped; links to folders that are gone are reported.
+/// with a `SKILL.md` are skipped; links to folders that are gone, and a
+/// `SKILL.md` that can't be read, are reported.
 pub(crate) fn read(folder: &Path) -> Vec<Read> {
+    read_in(folder, &Fence::none())
+}
+
+/// [`read`] for a Skills folder in a Project: a `SKILL.md` that is a link
+/// leading outside `fence` isn't read. A Skill's folder may be a link from
+/// anywhere: the Harness loads it, so it's listed.
+pub(crate) fn read_in(folder: &Path, fence: &Fence) -> Vec<Read> {
     let Ok(canonical_folder) = canonical(folder) else {
         return Vec::new();
     };
@@ -73,7 +88,15 @@ pub(crate) fn read(folder: &Path) -> Vec<Read> {
                     });
                 }
             };
-            let skill = skill_md(&resolved)?;
+            let skill = match skill_md_in(&resolved, fence) {
+                Ok(skill) => skill?,
+                Err(refused) => {
+                    return Some(Read::Unreadable {
+                        file: resolved.join(SKILL_MD),
+                        reason: refused.to_string(),
+                    });
+                }
+            };
             Some(Read::Skill(Entry {
                 folder_name: name,
                 linked: resolved != seen_at,
@@ -85,10 +108,26 @@ pub(crate) fn read(folder: &Path) -> Vec<Read> {
         .collect()
 }
 
-/// The `SKILL.md` in `folder`, when `folder` is a Skill.
+const SKILL_MD: &str = "SKILL.md";
+
+/// The `SKILL.md` in `folder`, when `folder` is a Skill whose `SKILL.md` can
+/// be read.
 pub(crate) fn skill_md(folder: &Path) -> Option<SkillMd> {
-    let text = fs::read_to_string(folder.join("SKILL.md")).ok()?;
-    let fields = frontmatter(&text);
+    skill_md_in(folder, &Fence::none()).ok().flatten()
+}
+
+/// The `SKILL.md` in `folder`: `Ok(None)` when there's none, refused when
+/// it isn't a regular file, is too large or leads outside `fence`.
+pub(crate) fn skill_md_in(folder: &Path, fence: &Fence) -> Result<Option<SkillMd>, Refused> {
+    let file = folder.join(SKILL_MD);
+    let Some(text) = fence.text(&file, read::SETTINGS)? else {
+        return Ok(None);
+    };
+    Ok(Some(fields_of(&text)))
+}
+
+fn fields_of(text: &str) -> SkillMd {
+    let fields = frontmatter(text);
     let field = |key: &str| {
         fields
             .iter()
@@ -97,10 +136,26 @@ pub(crate) fn skill_md(folder: &Path) -> Option<SkillMd> {
             // A YAML block (`description: >`) isn't read line by line here.
             .filter(|v| !v.is_empty() && !v.starts_with(['>', '|']))
     };
-    Some(SkillMd {
+    SkillMd {
         name: field("name"),
         description: field("description"),
-    })
+    }
+}
+
+/// Reports `file` as unreadable for `reason`, once.
+pub(crate) fn report_unreadable(
+    home: &Path,
+    file: &Path,
+    reason: String,
+    problems: &mut Vec<Problem>,
+) {
+    let file = shown(home, file);
+    let known = problems
+        .iter()
+        .any(|p| matches!(p, Problem::UnreadableFile { file: f, .. } if *f == file));
+    if !known {
+        problems.push(Problem::UnreadableFile { file, reason });
+    }
 }
 
 /// The canonical form of `path`, without Windows' `\\?\` prefix, so paths

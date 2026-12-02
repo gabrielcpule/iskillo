@@ -46,6 +46,7 @@ use crate::config_doc::{ConfigDoc, Format, KeyEdit};
 use crate::detect::join;
 use crate::inventory::folder;
 use crate::inventory::{NotPossible, Problem, ProjectSetting, ProjectSwitch, State};
+use crate::read::Fence;
 use crate::{Harness, Iskillo, Sharing, ShownPath, opencode};
 use serde_json::Value;
 use std::fs;
@@ -250,7 +251,7 @@ fn declared_id(file: &Path) -> Option<String> {
     static ID: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"\bid\b").expect("a valid pattern"));
 
-    let text = read::text(file).ok()??;
+    let text = read::shipped(file).ok()??;
     if ["`", "\\", "/*", "...", "\u{2028}", "\u{2029}", "__proto__"]
         .iter()
         .any(|doubt| text.contains(doubt))
@@ -370,10 +371,14 @@ fn directives(
         };
         files.push((from, replaced.to_path_buf()));
     }
+    let fence = match project {
+        Some(project) => Fence::of(home, project),
+        None => Fence::none(),
+    };
     for (from, file) in files {
         let text = match replace {
             Some((replaced, text)) if replaced == file => Ok(text.to_owned()),
-            _ => read::text(&file).map(Option::unwrap_or_default),
+            _ => read::text_in(&fence, &file).map(Option::unwrap_or_default),
         };
         match text.and_then(|text| directives_in(&text, &file)) {
             Ok(found) => all.extend(found.into_iter().map(|d| (from, d))),

@@ -16,7 +16,10 @@
 //!   that line, so the project means to share the file: it counts as shared.
 //!
 //! The repo is the one the bytes land in: links on the way are followed
-//! first, and a `.git` git itself wouldn't accept is skipped, as git does.
+//! first, and a `.git` git itself wouldn't accept is skipped, as git does. A
+//! `.git` file that names a git folder somewhere else, which git didn't make
+//! for this working tree, refuses the write (see [`crate::read::git_dirs`]),
+//! and so does a `.git` that isn't a file iskillo can read.
 //!
 //! When in doubt iskillo errs towards keeping the file out. A spare line in
 //! `info/exclude` is harmless; a leak isn't:
@@ -41,6 +44,7 @@
 use crate::config_doc::{ConfigDoc, Format, KeyEdit};
 use crate::detect::shown_from_home;
 use crate::plan::{FileWrite, Plan, Sharing};
+use crate::read;
 use crate::writes::read_optional;
 use crate::{Iskillo, ShownPath, WriteError};
 use gix_ignore::glob::pattern::Case;
@@ -219,7 +223,7 @@ fn status(file: &Path) -> Result<GitStatus, (PathBuf, String)> {
     let Some(file) = landing(file) else {
         return Ok(GitStatus::NotInRepo);
     };
-    let Some(repo) = Repo::containing(&file) else {
+    let Some(repo) = Repo::containing(&file)? else {
         return Ok(GitStatus::NotInRepo);
     };
     let Ok(relative) = file.strip_prefix(&repo.workdir) else {
@@ -254,7 +258,10 @@ fn status(file: &Path) -> Result<GitStatus, (PathBuf, String)> {
 
 /// The `info/exclude` of the repo a write to `file` lands in.
 pub(crate) fn exclude_file_for(file: &Path) -> Option<PathBuf> {
-    Repo::containing(&landing(file)?).map(|repo| repo.exclude_file())
+    Repo::containing(&landing(file)?)
+        .ok()
+        .flatten()
+        .map(|repo| repo.exclude_file())
 }
 
 /// Where a write to `path` really lands: links on the way, and `path` itself
@@ -286,35 +293,34 @@ struct Repo {
 impl Repo {
     /// The working tree `file` is in: the nearest folder above it with a
     /// `.git` git accepts. A `.git` it doesn't (an empty folder, a file that
-    /// leads nowhere) doesn't hide the repo around it.
-    fn containing(file: &Path) -> Option<Repo> {
-        file.ancestors().skip(1).find_map(Repo::at)
+    /// leads nowhere) doesn't hide the repo around it. A `.git` that can't be
+    /// read, or names another repo's git folder, is refused with the reason.
+    fn containing(file: &Path) -> Result<Option<Repo>, (PathBuf, String)> {
+        for folder in file.ancestors().skip(1) {
+            match Repo::at(folder) {
+                Ok(Some(repo)) => return Ok(Some(repo)),
+                Ok(None) => {}
+                Err(reason) => return Err((folder.join(".git"), reason)),
+            }
+        }
+        Ok(None)
     }
 
     /// The working tree whose top is `folder`.
-    fn at(folder: &Path) -> Option<Repo> {
-        let dot_git = folder.join(".git");
-        let git_dir = if dot_git.is_dir() {
-            dot_git
-        } else {
-            let text = std::fs::read_to_string(&dot_git).ok()?;
-            let named = text.lines().find_map(|line| line.strip_prefix("gitdir:"))?;
-            folder.join(named.trim())
+    fn at(folder: &Path) -> Result<Option<Repo>, String> {
+        let Some(dirs) = read::git_dirs(folder).map_err(|refused| refused.to_string())? else {
+            return Ok(None);
         };
-        let git_dir = canonical(&git_dir)?;
-        let common_dir = match std::fs::read_to_string(git_dir.join("commondir")) {
-            Ok(common) => canonical(&git_dir.join(common.trim()))?,
-            Err(_) => git_dir.clone(),
-        };
+        let (git_dir, common_dir) = (dirs.git_dir, dirs.common_dir);
         // What git itself asks of a git folder (gitrepository-layout(5)).
         let accepted = has_head(&git_dir)
             && common_dir.join("objects").is_dir()
             && common_dir.join("refs").is_dir();
-        accepted.then(|| Repo {
+        Ok(accepted.then(|| Repo {
             workdir: folder.to_path_buf(),
             git_dir,
             common_dir,
-        })
+        }))
     }
 
     /// The repo's own exclude list, shared by its worktrees.
@@ -327,6 +333,9 @@ impl Repo {
         let index = self.git_dir.join("index");
         if !index.exists() {
             return Ok(false);
+        }
+        if !index.is_file() {
+            return Err((index, read::Refused::NotAFile.to_string()));
         }
         let hash = self.object_hash()?;
         let index = gix_index::File::at(&index, hash, true, Default::default())
@@ -349,10 +358,9 @@ impl Repo {
     /// The hash the repo's index is written with.
     fn object_hash(&self) -> Result<gix_hash::Kind, (PathBuf, String)> {
         let file = self.common_dir.join("config");
-        let mut bytes = match std::fs::read(&file) {
-            Ok(bytes) => bytes,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-            Err(e) => return Err((file, e.to_string())),
+        let mut bytes = match read::bytes(&file, read::SETTINGS) {
+            Ok(bytes) => bytes.unwrap_or_default(),
+            Err(refused) => return Err((file, refused.to_string())),
         };
         let config = gix_config::File::from_bytes_owned(
             &mut bytes,
@@ -379,7 +387,7 @@ impl Repo {
             let _ = search.add_patterns_buffer(bytes, file, root, Ignore::default());
         };
         let exclude = self.exclude_file();
-        if let Ok(bytes) = std::fs::read(&exclude) {
+        if let Ok(Some(bytes)) = read::bytes(&exclude, read::SETTINGS) {
             add(&bytes, &exclude, None);
         }
         add(extra.as_bytes(), &exclude, None);
@@ -389,7 +397,7 @@ impl Repo {
             let file = folder.join(".gitignore");
             // Git doesn't follow a link here.
             let is_file = std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file());
-            if is_file && let Ok(bytes) = std::fs::read(&file) {
+            if is_file && let Ok(Some(bytes)) = read::bytes(&file, read::SETTINGS) {
                 add(&bytes, &file, Some(&self.workdir));
             }
             folder.push(part);
@@ -416,7 +424,7 @@ fn has_head(git_dir: &Path) -> bool {
     if let Ok(target) = std::fs::read_link(&head) {
         return target.starts_with("refs");
     }
-    let Ok(text) = std::fs::read_to_string(&head) else {
+    let Ok(Some(text)) = read::text(&head, read::POINTER) else {
         return false;
     };
     match text.strip_prefix("ref:") {

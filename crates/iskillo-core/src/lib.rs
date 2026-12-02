@@ -32,6 +32,7 @@ mod plan;
 pub mod plugins;
 mod process_runner;
 mod projects;
+mod read;
 pub mod safety;
 mod settings;
 mod setup_check;
@@ -171,8 +172,10 @@ impl Iskillo {
     /// Like [`Iskillo::watched_paths`], for the Project in `project`: Claude
     /// Code's shared and Just-me settings, OpenCode's Project settings files
     /// and each Harness's Project Skills folders. Paths that don't exist yet
-    /// are listed too; the Project folder itself never is. Reads nothing
-    /// beyond finding the repository root for Claude Code's Just-me file.
+    /// are listed too; the Project folder itself never is. A folder that
+    /// leads outside the Project is listed as a file, so it's never walked.
+    /// Reads nothing beyond finding the repository root for Claude Code's
+    /// Just-me file and where links lead.
     pub fn watched_paths_in(&self, project: &Path) -> Vec<WatchedPath> {
         let project = dunce::canonicalize(project).unwrap_or_else(|_| project.to_path_buf());
         watch::project_paths(&self.environment.home, &project, self.environment.platform)
@@ -192,7 +195,12 @@ impl Iskillo {
     pub fn apply(&self, plan: &Plan) -> Result<ActivityEntry, WriteError> {
         let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
         let now = clock::timestamp(self.environment.clock.now());
-        writes::apply(&self.environment.data_dir, now, plan)
+        writes::apply(
+            &self.environment.data_dir,
+            &self.environment.home,
+            now,
+            plan,
+        )
     }
 
     /// Applies `plan` like [`Iskillo::apply`]. When one of its files changed
@@ -231,7 +239,7 @@ impl Iskillo {
     /// would put a Just-me setting in a file shared through git by now. Reads
     /// only.
     pub fn plan_undo(&self, id: u64) -> Result<Plan, WriteError> {
-        let mut plan = writes::plan_undo(&self.environment.data_dir, id)?;
+        let mut plan = writes::plan_undo(&self.environment.data_dir, &self.environment.home, id)?;
         self.keep_undo_out_of_git(&mut plan)?;
         Ok(plan)
     }

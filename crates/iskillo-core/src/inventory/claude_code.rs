@@ -107,6 +107,9 @@ pub(crate) fn global_skills(
                     link: folder::shown(home, &link),
                     target,
                 }),
+                Read::Unreadable { file, reason } => {
+                    folder::report_unreadable(home, &file, reason, problems);
+                }
             }
         }
     }
@@ -381,7 +384,7 @@ pub(crate) fn skill_file(folder: &Path) -> std::path::PathBuf {
 pub(crate) fn read_name(read: &Read) -> &str {
     match read {
         Read::Skill(entry) => &entry.folder_name,
-        Read::Dangling { link, .. } => link
+        Read::Dangling { link, .. } | Read::Unreadable { file: link, .. } => link
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or_default(),

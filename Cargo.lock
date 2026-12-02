@@ -2272,6 +2272,7 @@ dependencies = [
  "iskillo-testkit",
  "jsonc-parser",
  "junction",
+ "libc",
  "regex",
  "rusqlite",
  "serde",

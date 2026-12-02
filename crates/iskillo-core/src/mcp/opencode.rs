@@ -6,11 +6,12 @@
 
 use super::{
     Found, McpEntry, McpNotPossible, McpProjectSetting, McpProjectSwitch, McpSource, Paths,
-    Protocol, Transport, command_transport, names_of, read_text, shown, strings, unreadable,
+    Protocol, Transport, command_transport, names_of, read_text_in, shown, strings, unreadable,
     url_transport,
 };
 use crate::inventory::{Problem, State};
 use crate::opencode as settings;
+use crate::read::Fence;
 use crate::{Harness, Sharing, ShownPath};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -100,12 +101,13 @@ pub(crate) fn definitions(settings: &Value) -> (Vec<Definition>, Vec<(String, bo
 /// replaces an earlier one of the same name), each with the file it's in.
 pub(crate) fn merged(
     home: &Path,
+    fence: &Fence,
     files: &[PathBuf],
     problems: &mut Vec<Problem>,
 ) -> Vec<(Definition, PathBuf)> {
     let mut merged: Vec<(Definition, PathBuf)> = Vec::new();
     for file in files {
-        let Some(text) = read_text(home, file, problems) else {
+        let Some(text) = read_text_in(home, fence, file, problems) else {
             continue;
         };
         let doc = match settings::parse(&text) {
@@ -147,7 +149,12 @@ pub(super) fn servers(
 ) -> Vec<Found> {
     let home = paths.home;
     // The Skills adapter already reports a settings file it can't read.
-    let global = merged(home, &settings::settings_files(home), &mut Vec::new());
+    let global = merged(
+        home,
+        &Fence::none(),
+        &settings::settings_files(home),
+        &mut Vec::new(),
+    );
     let entry = |def: &Definition, file: &ShownPath, project| McpEntry {
         harness: HARNESS,
         state: def.state(),
@@ -169,7 +176,12 @@ pub(super) fn servers(
             })
             .collect();
     };
-    let own = merged(home, &settings::project_settings_files(project), problems);
+    let own = merged(
+        home,
+        &Fence::of(home, project),
+        &settings::project_settings_files(project),
+        problems,
+    );
     let mut found = Vec::new();
     for (def, file) in &global {
         if own.iter().any(|(d, _)| d.name == def.name) {

@@ -57,6 +57,7 @@ mod opencode;
 mod turn;
 
 use crate::inventory::{GroupCount, Problem, Scope, State};
+use crate::read::Fence;
 use crate::{Harness, Sharing, ShownPath};
 use serde::Serialize;
 use std::path::Path;
@@ -394,9 +395,15 @@ fn shown(home: &Path, path: &Path) -> ShownPath {
 }
 
 /// The text of `path`, `None` when it doesn't exist; a problem (and `None`)
-/// when it can't be read.
-fn read_text(home: &Path, path: &Path, problems: &mut Vec<Problem>) -> Option<String> {
-    match std::fs::read_to_string(path) {
+/// when it can't be read (see [`crate::read`]), or when it's a file of the
+/// Project in `fence` that leads outside it.
+fn read_text_in(
+    home: &Path,
+    fence: &Fence,
+    path: &Path,
+    problems: &mut Vec<Problem>,
+) -> Option<String> {
+    match fence.settings(path) {
         Ok(text) => Some(text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => {

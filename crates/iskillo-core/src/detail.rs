@@ -353,7 +353,7 @@ fn compatibility(item: &Item, harness: Harness, allowed_tools: bool) -> Compatib
 
 /// Whether the Skill's `SKILL.md` asks for a limited set of tools.
 fn asks_for_allowed_tools(folder: &Path) -> bool {
-    std::fs::read_to_string(folder.join("SKILL.md"))
+    crate::read::settings(&folder.join("SKILL.md"))
         .map(|text| frontmatter(&text).iter().any(|(k, _)| k == "allowed-tools"))
         .unwrap_or(false)
 }
@@ -414,7 +414,7 @@ fn version(
 ) -> Option<Version> {
     match source {
         Source::NpxSkills { .. } => {
-            let text = std::fs::read_to_string(library::lock_path(home, xdg_state_home)).ok()?;
+            let text = crate::read::settings(&library::lock_path(home, xdg_state_home)).ok()?;
             let lock = library::SkillLock::parse(&text).ok()?;
             let library = join(home, library::FOLDER);
             let library = dunce::canonicalize(&library).unwrap_or(library);
@@ -437,7 +437,7 @@ fn version(
             plugin,
             marketplace,
         } => {
-            let text = std::fs::read_to_string(join(home, INSTALLED_PLUGINS)).ok()?;
+            let text = crate::read::settings(&join(home, INSTALLED_PLUGINS)).ok()?;
             let records: Value = crate::parse::json(&text).ok()?;
             let key = if marketplace.is_empty() {
                 plugin.clone()
