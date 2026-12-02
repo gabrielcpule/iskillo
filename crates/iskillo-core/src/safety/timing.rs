@@ -88,11 +88,18 @@ fn filled(seed: &str, size: usize) -> String {
     seed.repeat(size / seed.len() + 1)
 }
 
+/// How many times as long eight times as much may take. A part that grows
+/// with the square adds `q` (its share of the rest on the small size) and
+/// makes it `(8 + 64q) / (1 + q)`: at 11 any such part above about 1/18 of
+/// the rest fails. Windows runners measure linear work at up to about 12.4
+/// (runs 46969743629 and 46981552983, where Linux measures 7.8), so Windows
+/// gets 16 (above about 1/6). The code is the same everywhere, so Linux, which
+/// every ticket runs on, still holds the tight limit.
+const ALLOWANCE: u32 = if cfg!(windows) { 16 } else { 11 };
+
 /// Fails when `run` takes far more than eight times as long on eight times
-/// as much. Each size is timed up to five times and the quickest kept, so a
-/// slow moment on a shared machine doesn't fail it; then the allowance can
-/// be tight: a quadratic part that takes more than about a twentieth of the
-/// rest on the small size fails.
+/// as much (see [`ALLOWANCE`]). Each size is timed up to five times and the
+/// quickest kept, so a slow moment on a shared machine doesn't fail it.
 fn assert_in_proportion(label: &str, run: impl Fn(usize)) {
     const SIZE: usize = 16 * 1024;
     // One at a time, so these tests don't slow each other down.
@@ -107,7 +114,7 @@ fn assert_in_proportion(label: &str, run: impl Fn(usize)) {
     for _ in 0..5 {
         once = once.min(time(SIZE));
         eight = eight.min(time(8 * SIZE));
-        if eight < once * 11 + Duration::from_millis(15) {
+        if eight < once * ALLOWANCE + Duration::from_millis(15) {
             return;
         }
     }
