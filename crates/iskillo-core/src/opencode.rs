@@ -159,7 +159,7 @@ pub(crate) fn parse(text: &str) -> Result<Value, String> {
     if text.trim().is_empty() {
         return Ok(Value::Object(Default::default()));
     }
-    match jsonc_parser::parse_to_serde_value::<Value>(text, &Default::default()) {
+    match crate::parse::jsonc::<Value>(text) {
         Ok(value @ Value::Object(_)) => Ok(value),
         Ok(_) => Err("its top level isn't an object".to_owned()),
         Err(e) => Err(e.to_string()),

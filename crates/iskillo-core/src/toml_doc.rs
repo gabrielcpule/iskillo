@@ -14,6 +14,7 @@
 //!   and its `element` says where it sat.
 
 use crate::config_doc::KeyEdit;
+use crate::parse;
 use serde_json::{Map, Value};
 use std::cell::RefCell;
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table};
@@ -27,10 +28,7 @@ impl TomlDoc {
     /// Parses `text` (`None` when the file doesn't exist yet, which reads as
     /// an empty file).
     pub(crate) fn parse(text: Option<&str>) -> Result<TomlDoc, String> {
-        let doc = text
-            .unwrap_or("")
-            .parse::<DocumentMut>()
-            .map_err(|e| e.to_string())?;
+        let doc = parse::toml_document(text.unwrap_or(""))?;
         Ok(TomlDoc {
             doc: RefCell::new(doc),
         })
@@ -228,9 +226,7 @@ fn key_edit(path: Vec<String>, before: Option<Value>, after: Option<Value>) -> K
 
 /// Checks `text` is valid TOML.
 pub(crate) fn validate(text: &str) -> Result<(), String> {
-    text.parse::<DocumentMut>()
-        .map(drop)
-        .map_err(|e| e.to_string())
+    parse::toml_document(text).map(drop).map_err(String::from)
 }
 
 fn table_at<'a>(root: &'a mut Table, path: &[String]) -> Option<&'a mut Table> {
@@ -337,9 +333,7 @@ fn to_toml(value: &Value) -> Result<toml_edit::Value, String> {
 /// escapes are all valid in a TOML basic string.
 fn basic_string(s: &str) -> Result<toml_edit::Value, String> {
     let raw = serde_json::to_string(s).map_err(|e| e.to_string())?;
-    let mut value: toml_edit::Value = raw
-        .parse()
-        .map_err(|e: toml_edit::TomlError| e.to_string())?;
+    let mut value = parse::toml_value(&raw)?;
     value.decor_mut().clear();
     Ok(value)
 }

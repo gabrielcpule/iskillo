@@ -87,7 +87,7 @@ impl Iskillo {
                 };
             }
         };
-        match serde_json::from_str::<Settings>(&text) {
+        match crate::parse::json::<Settings>(&text) {
             Ok(settings) => match settings.explain_harness {
                 Some(harness) if !EXPLAIN_HARNESSES.contains(&harness) => LoadedSettings {
                     settings: Settings {

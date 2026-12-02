@@ -102,19 +102,25 @@ pub(crate) fn render(out: &mut dyn Write, inventory: &Inventory) -> io::Result<(
             )?;
         }
     }
-    if !inventory.problems.is_empty() {
-        writeln!(out)?;
-        writeln!(out, "Problems")?;
-        for problem in &inventory.problems {
-            match problem {
-                Problem::DanglingLink { link, target, .. } => writeln!(
-                    out,
-                    "  {} points to a folder that's gone: {target}",
-                    link.shown
-                )?,
-                Problem::UnreadableFile { file, reason } => {
-                    writeln!(out, "  couldn't read {}: {reason}", file.shown)?
-                }
+    problems(out, &inventory.problems)
+}
+
+/// What couldn't be read, under a heading; nothing when all could.
+pub(crate) fn problems(out: &mut dyn Write, problems: &[Problem]) -> io::Result<()> {
+    if problems.is_empty() {
+        return Ok(());
+    }
+    writeln!(out)?;
+    writeln!(out, "Problems")?;
+    for problem in problems {
+        match problem {
+            Problem::DanglingLink { link, target, .. } => writeln!(
+                out,
+                "  {} points to a folder that's gone: {target}",
+                link.shown
+            )?,
+            Problem::UnreadableFile { file, reason } => {
+                writeln!(out, "  couldn't read {}: {reason}", file.shown)?
             }
         }
     }

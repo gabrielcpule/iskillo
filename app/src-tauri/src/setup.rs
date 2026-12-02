@@ -172,4 +172,17 @@ mod tests {
             assert!(!sent.contains("sk-secret"), "{sent}");
         }
     }
+
+    #[test]
+    fn neither_the_check_nor_a_fix_the_ui_is_sent_quotes_a_broken_settings_file() {
+        use crate::broken_settings::{assert_clean, home};
+        let home = home();
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+
+        let check = iskillo.check_my_setup();
+        assert_clean("check_setup", &check);
+        for finding in &check.findings {
+            assert_clean("fix_setup_finding", &fix_in(&iskillo, &finding.id));
+        }
+    }
 }

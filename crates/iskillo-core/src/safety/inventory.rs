@@ -48,7 +48,7 @@ pub(crate) fn inventory(tree: &Tree) -> Inventory {
             .text
             .as_deref()
             .filter(|_| file.extension().as_deref() == Some("json"))
-            .and_then(|text| serde_json::from_str::<Value>(text).ok())
+            .and_then(|text| crate::parse::json::<Value>(text).ok())
         else {
             continue;
         };

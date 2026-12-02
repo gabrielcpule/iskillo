@@ -811,15 +811,17 @@ impl Iskillo {
             .into_iter()
             .filter(|other| *other != file.path);
         for path in globals.into_iter().chain(others) {
+            // Named by the file that can't be read, not the one being written.
+            let unreadable_here = crate::turn::unreadable(&self.shown(path.clone()));
             let text = if path == global_path {
                 global_text.to_owned()
             } else {
                 read_optional(&path)
-                    .map_err(|e| unreadable(e.to_string()))?
+                    .map_err(|e| unreadable_here(e.to_string()))?
                     .unwrap_or_default()
             };
             rules.extend(opencode::rules_in(
-                &opencode::parse(&text).map_err(&unreadable)?,
+                &opencode::parse(&text).map_err(&unreadable_here)?,
             ));
         }
         let mut edited = Edited::open(file, Format::Jsonc, Some(Sharing::SharedViaGit))?;

@@ -87,8 +87,7 @@ enum From {
 /// The directives in one settings file's text: its older `plugin` list,
 /// then `plugins`.
 fn directives_in(text: &str, file: &Path) -> Result<Vec<Directive>, String> {
-    // The parser's own words can quote the file, which may hold keys.
-    let settings = opencode::parse(text).map_err(|_| "it isn't a valid JSON object".to_owned())?;
+    let settings = opencode::parse(text)?;
     let base = file.parent().map(Path::to_path_buf);
     let mut directives = Vec::new();
     for key in ["plugin", PLUGINS] {

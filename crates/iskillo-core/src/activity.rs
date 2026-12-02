@@ -82,7 +82,7 @@ impl ActivityLog {
         let entries = match fs::read_to_string(&file) {
             Ok(text) => {
                 let log: LogFile =
-                    serde_json::from_str(&text).map_err(|e| WriteError::ActivityUnreadable {
+                    crate::parse::json(&text).map_err(|e| WriteError::ActivityUnreadable {
                         file: file.display().to_string(),
                         reason: e.to_string(),
                     })?;

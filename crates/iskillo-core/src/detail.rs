@@ -438,7 +438,7 @@ fn version(
             marketplace,
         } => {
             let text = std::fs::read_to_string(join(home, INSTALLED_PLUGINS)).ok()?;
-            let records: Value = serde_json::from_str(&text).ok()?;
+            let records: Value = crate::parse::json(&text).ok()?;
             let key = if marketplace.is_empty() {
                 plugin.clone()
             } else {

@@ -212,7 +212,7 @@ pub(crate) fn get_json<T: serde::de::DeserializeOwned>(
     url: &str,
 ) -> Result<T, CheckError> {
     let body = sources.get(url)?;
-    serde_json::from_slice(&body).map_err(|e| CheckError::BadAnswer {
+    crate::parse::json_bytes(&body).map_err(|e| CheckError::BadAnswer {
         url: url.to_string(),
         reason: e.to_string(),
     })

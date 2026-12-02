@@ -459,7 +459,7 @@ impl Iskillo {
     /// one it already has, or the folder as Claude Code writes it.
     fn claude_project_key(&self, edited: &Edited, project: &Path) -> String {
         let text = edited.doc.text();
-        let state: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        let state: Value = crate::parse::json(&text).unwrap_or(Value::Null);
         if let Some(key) = claude_code::project_key(&state, project) {
             return key.to_owned();
         }

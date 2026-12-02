@@ -392,7 +392,7 @@ fn read_json(home: &Path, path: &Path, problems: &mut Vec<Problem>) -> Option<Va
     if text.trim().is_empty() {
         return Some(Value::Object(Map::new()));
     }
-    match serde_json::from_str(&text) {
+    match crate::parse::json(&text) {
         Ok(json) => Some(json),
         Err(e) => {
             problems.push(unreadable(home, path, e.to_string()));

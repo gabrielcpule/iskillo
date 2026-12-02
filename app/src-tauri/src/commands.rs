@@ -1097,4 +1097,46 @@ mod tests {
             json!({ "kind": "not-found" })
         );
     }
+
+    #[test]
+    fn nothing_the_ui_is_sent_quotes_a_broken_settings_file() {
+        use crate::broken_settings::{assert_clean, home, projects};
+        let home = home();
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+
+        assert_clean(
+            "detect_tools",
+            &detect_in(Environment::stand_in(home.path())),
+        );
+        assert_clean("list_projects", &iskillo.projects());
+        assert_clean("get_settings", &settings_of(&iskillo));
+        for project in projects(&home) {
+            let project = project.as_deref();
+            let inventory = inventory_in(&iskillo, project);
+            assert_clean("list_inventory", &inventory);
+            for item in inventory.all_skills() {
+                assert_clean("item_detail", &item_detail_in(&iskillo, &item.id, project));
+                for entry in &item.harnesses {
+                    let on = entry.state != iskillo_core::inventory::State::On;
+                    for sharing in [None, Some(Sharing::JustMe), Some(Sharing::SharedViaGit)] {
+                        let turned =
+                            turn_in(&iskillo, &item.id, entry.harness, on, project, sharing);
+                        assert_clean("set_skill_state", &turned);
+                    }
+                    if let Some(project) = project {
+                        let used = use_everywhere_in(&iskillo, &item.id, entry.harness, project);
+                        assert_clean("use_everywhere", &used);
+                    }
+                }
+            }
+        }
+        let activity = iskillo.activity().map_err(|e| e.to_string());
+        assert_clean("list_activity", &activity);
+        for entry in activity.unwrap_or_default() {
+            assert_clean(
+                "undo_activity",
+                &iskillo.undo(entry.id).map_err(|e| e.to_string()),
+            );
+        }
+    }
 }

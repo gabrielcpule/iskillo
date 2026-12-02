@@ -11,12 +11,12 @@
 //! and after, and enough about where it sat to put it back exactly, so Undo
 //! can reverse one change even after later changes to the same file.
 
-use jsonc_parser::ParseOptions;
 use jsonc_parser::cst::{CstArray, CstInputValue, CstObject, CstObjectProp, CstRootNode};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cell::RefCell;
 
+use crate::parse;
 use crate::toml_doc::TomlDoc;
 
 /// A config file's syntax.
@@ -82,8 +82,7 @@ impl ConfigDoc {
         if format == Format::Toml {
             return Ok(ConfigDoc {
                 format,
-                root: CstRootNode::parse("", &ParseOptions::default())
-                    .map_err(|e| e.to_string())?,
+                root: parse::jsonc_tree("")?,
                 toml: Some(TomlDoc::parse(text)?),
                 lines: None,
             });
@@ -91,8 +90,7 @@ impl ConfigDoc {
         if format == Format::Lines {
             return Ok(ConfigDoc {
                 format,
-                root: CstRootNode::parse("", &ParseOptions::default())
-                    .map_err(|e| e.to_string())?,
+                root: parse::jsonc_tree("")?,
                 toml: None,
                 lines: Some(RefCell::new(text.unwrap_or("").to_owned())),
             });
@@ -101,7 +99,7 @@ impl ConfigDoc {
         if !text.trim().is_empty() {
             validate(format, text)?;
         }
-        let root = CstRootNode::parse(text, &ParseOptions::default()).map_err(|e| e.to_string())?;
+        let root = parse::jsonc_tree(text)?;
         if root.value().is_some() && root.object_value().is_none() {
             return Err("its top level isn't an object".to_owned());
         }
@@ -421,17 +419,13 @@ impl ConfigDoc {
 /// Checks `text` is valid in `format`, as the Harness reads it.
 pub(crate) fn validate(format: Format, text: &str) -> Result<(), String> {
     match format {
-        Format::Json => serde_json::from_str::<Value>(text)
-            .map(drop)
-            .map_err(|e| e.to_string()),
-        Format::Jsonc => {
-            jsonc_parser::parse_to_serde_value::<Value>(text, &ParseOptions::default())
-                .map_err(|e| e.to_string())
-                .and_then(|value| match value {
-                    Value::Object(_) | Value::Null => Ok(()),
-                    _ => Err("its top level isn't an object".to_owned()),
-                })
-        }
+        Format::Json => parse::json::<Value>(text).map(drop).map_err(String::from),
+        Format::Jsonc => parse::jsonc::<Value>(text)
+            .map_err(String::from)
+            .and_then(|value| match value {
+                Value::Object(_) | Value::Null => Ok(()),
+                _ => Err("its top level isn't an object".to_owned()),
+            }),
         Format::Toml => crate::toml_doc::validate(text),
         Format::Lines => Ok(()),
     }

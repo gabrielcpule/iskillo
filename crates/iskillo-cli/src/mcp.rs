@@ -83,7 +83,9 @@ pub(crate) fn render(out: &mut dyn Write, inventory: &Inventory) -> io::Result<(
     for reason in reasons {
         writeln!(out, "* {}", reason_words(reason))?;
     }
-    Ok(())
+    // The same settings files hold Skill switches and MCP servers, so what
+    // couldn't be read can hide MCP servers too.
+    crate::list::problems(out, &inventory.problems)
 }
 
 fn row(out: &mut dyn Write, left: &str, right: &str) -> io::Result<()> {
