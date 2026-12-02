@@ -219,3 +219,72 @@ fn undo_refuses_when_the_setting_changed_since() {
     assert!(stderr.contains("has changed since"), "{stderr}");
     assert_eq!(settings(&home), edited);
 }
+
+/// Runs `git` in `dir` with only the fake home's config.
+fn git(home: &FakeHome, dir: &std::path::Path, args: &[&str]) {
+    let status = home.git(dir, args).status().expect("git runs");
+    assert!(status.success(), "git {args:?}");
+}
+
+#[test]
+fn a_just_me_change_to_a_settings_file_git_tracks_is_refused_and_points_to_shared() {
+    let home = FakeHome::machine();
+    let dir = home.join("code/team-app");
+    fs::create_dir_all(dir.join(".claude")).unwrap();
+    fs::write(dir.join(".claude/settings.local.json"), "{}\n").unwrap();
+    git(&home, &dir, &["init", "-q"]);
+    git(&home, &dir, &["add", "."]);
+    git(&home, &dir, &["commit", "-q", "-m", "first"]);
+    let project = dir.to_string_lossy().into_owned();
+
+    let (code, _, stderr) = iskillo(&home, &["off", "csv-wrangler", "--project", &project]);
+
+    assert_eq!(code, 1);
+    assert!(
+        stderr.contains(
+            "settings.local.json is shared through git, so it can't hold a Just-me setting"
+        ),
+        "{stderr}"
+    );
+    assert!(stderr.contains("--shared"), "{stderr}");
+    let stdout = ok(
+        &home,
+        &["off", "csv-wrangler", "--project", &project, "--shared"],
+    );
+    assert!(stdout.contains("(shared via git)"), "{stdout}");
+}
+
+#[test]
+fn a_just_me_mcp_change_to_a_settings_file_git_tracks_points_to_shared_too() {
+    let home = FakeHome::machine();
+    let dir = home.join("code/team-app");
+    home.write(
+        "code/team-app/.mcp.json",
+        r#"{ "mcpServers": { "team-search": { "type": "http", "url": "https://search.example/mcp" } } }"#,
+    );
+    home.write("code/team-app/.claude/settings.local.json", "{}\n");
+    git(&home, &dir, &["init", "-q"]);
+    git(&home, &dir, &["add", "."]);
+    let project = dir.to_string_lossy().into_owned();
+    let off = [
+        "off",
+        "team-search",
+        "--mcp",
+        "--tool",
+        "claude",
+        "--project",
+        &project,
+    ];
+
+    let (code, _, stderr) = iskillo(&home, &off);
+
+    assert_eq!(code, 1);
+    assert!(
+        stderr.contains(
+            "can't hold a Just-me setting. To save it shared via git instead, add --shared."
+        ),
+        "{stderr}"
+    );
+    let stdout = ok(&home, &[&off[..], &["--shared"]].concat());
+    assert!(stdout.contains("(shared via git)"), "{stdout}");
+}

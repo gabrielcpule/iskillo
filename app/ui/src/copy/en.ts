@@ -7,6 +7,11 @@
 // glossary's capitalised terms stay in code and docs. "Harness" is shown as
 // "AI tool". Paths, when shown, are secondary text.
 
+/** "A", "A and B", "A, B and C". */
+function listOf(items: string[]): string {
+  return items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
 export const en = {
   app: {
     name: "iskillo",
@@ -39,6 +44,8 @@ export const en = {
     howToInstall: (tool: string) => `How to install ${tool}`,
     notCountedYet: "Not counted yet",
     onCount: (on: number, of: number) => `${on} of ${of} on`,
+    none: "None",
+    managedElsewhere: (n: number) => `${n} managed elsewhere`,
     seenTwice: (n: number) => `${n} seen twice`,
     seenTwiceWhy: (tool: string) => `${tool} reaches these skills through more than one folder, so it may load the same instructions twice.`,
     notSupportedYet: (names: string[]) =>
@@ -88,6 +95,12 @@ export const en = {
     useEverywhereLabel: (item: string, tool: string) => `Use Everywhere setting for ${item} in ${tool}`,
     notPossible: {
       codexSwitchesAreEverywhere: (tool: string) => `${tool} can't turn this on or off for one project; it follows Everywhere`,
+      codexProjectNotTrusted: (tool: string) => `${tool} only reads this project's settings once you trust the project in ${tool}`,
+      openCodeOffElsewhere: (tool: string) => `Another ${tool} setting turns this off; adding its name here could install a package of that name`,
+      codexPluginsOff: (tool: string) => `Plugins are turned off altogether in ${tool}'s settings`,
+      organization: () => "Your organization's settings decide this",
+      openCodeIdUnknown: (tool: string) => `${tool} turns plugins off by an id set in their code, and iskillo can't read this one's`,
+      codexRemotePlugin: (tool: string) => `Installed from your ChatGPT account, which turns it on and off in ${tool}`,
     },
     tabsLabel: "Kinds of things",
     tabs: {
@@ -196,6 +209,55 @@ export const en = {
     opencode: "Takes effect once OpenCode reloads its settings: run opencode reload.",
   },
 
+  // When a plugin change reaches each AI tool.
+  pluginTakesEffect: {
+    // https://code.claude.com/docs/en/plugins/loading
+    claude: "Takes effect in new Claude Code sessions, or after /reload-plugins.",
+    codex: "Restart Codex to pick this up.",
+    opencode: "Restart OpenCode to pick this up.",
+  },
+
+  // The Plugins tab in My setup.
+  plugins: {
+    loading: "Reading your plugins…",
+    outsideDesktopApp: "Your plugins show when iskillo runs as the desktop app.",
+    failed: (reason: string) => `Couldn't read your plugins: ${reason}`,
+    empty: "No plugins found. Plugins you add in Claude Code, Codex or OpenCode show up here.",
+    hint: "Turning a plugin off uses the AI tool's own switch. Nothing is uninstalled, and you can undo it in Activity.",
+    hooksNotice: "Some plugins run commands (hooks) when they're on. iskillo shows hooks but doesn't manage them yet.",
+    group: (marketplace: string) => marketplace,
+    groupDetail: (tool: string) => `${tool} plugins`,
+    groupItems: (n: number) => `${n} ${n === 1 ? "plugin" : "plugins"}`,
+    marketplaces: {
+      npm: "npm packages",
+      files: "Plugin files",
+    } as Record<string, string>,
+    version: (version: string) => `v${version}`,
+    parts: {
+      skills: (n: number) => `${n} ${n === 1 ? "skill" : "skills"}`,
+      mcpServers: (n: number) => `${n} ${n === 1 ? "MCP server" : "MCP servers"}`,
+      commands: (n: number) => `${n} ${n === 1 ? "command" : "commands"}`,
+      agents: (n: number) => `${n} ${n === 1 ? "agent" : "agents"}`,
+      hooks: (n: number) => `${n} ${n === 1 ? "hook" : "hooks"}`,
+    },
+    nothingListed: "No skills, servers or commands",
+    hooks: (events: string) => `Runs commands on ${events} · managed outside iskillo`,
+    opencodeCode: "Code that runs inside OpenCode",
+    installedFor: (project: string) => `Installed for ${project} only`,
+    installedJustMe: (project: string) => `Installed just for you in ${project}`,
+    noSwitch: {
+      codexRemotePlugin: "Managed elsewhere: your ChatGPT account turns it on and off",
+      openCodeOffElsewhere: "No switch: another OpenCode setting turns it off, and adding its name could install a package of that name",
+      codexPluginsOff: "No switch: plugins are turned off altogether in Codex's settings",
+      organization: "Managed elsewhere: your organization's settings decide this",
+      openCodeIdUnknown: "No switch: OpenCode turns plugins off by an id set in their code, and iskillo can't read this one's",
+    },
+    unknown: "Unknown",
+    unknownLabel: (plugin: string, tool: string) => `Whether ${plugin} is on in ${tool} isn't known`,
+    unknownWhy: "An OpenCode setting may or may not turn this one off",
+    otherTool: (tool: string, owner: string) => `A ${owner} plugin; ${tool} doesn't load it`,
+  },
+
   // What a change did, in the past tense, for the toast and Activity.
   change: {
     turned: (on: boolean, item: string, tool: string) => `Turned ${on ? "on" : "off"} ${item} in ${tool}.`,
@@ -205,6 +267,9 @@ export const en = {
     usedEverywhere: (item: string, tool: string, project: string) => `${item} in ${tool} follows your Everywhere setting in ${project} again.`,
     setForProject: (item: string, tool: string, project: string) => `${project}'s own setting for ${item} in ${tool} is back.`,
     undoneIn: (item: string, tool: string, project: string) => `Undone: ${item} in ${tool} is as it was in ${project}.`,
+    // One change to many skills (a setup fix), summed up.
+    turnedMany: (on: boolean, n: number, tools: string, everywhere: boolean) => `Turned ${on ? "on" : "off"} ${n} skills in ${tools}${everywhere ? " everywhere" : ""}.`,
+    undoneMany: (on: boolean, n: number, tools: string) => `Undone: ${n} skills are ${on ? "on" : "off"} again in ${tools}.`,
     justMeNote: "Just me: teammates don't get it.",
     sharedNote: "Shared via git: teammates get it once the project's files are committed.",
     opencodeSharedNote: "OpenCode has no Just me setting, so this is shared via git.",
@@ -213,6 +278,143 @@ export const en = {
     changedOutside: (tool: string | null, file: string) =>
       `${tool ? `${tool}'s settings` : file} changed outside iskillo, so nothing was written. Here's the current state. Try again if you still want the change.`,
     undoFailed: (reason: string) => `Couldn't undo that. ${reason}`,
+    installed: (item: string, project: string | null) => `Installed ${item}${project ? ` for ${project}` : ""}.`,
+    installUnfinished: (item: string) => `Started installing ${item}, but iskillo stopped before it finished. Undo puts everything back.`,
+    installUndone: (item: string) => `Undone: ${item} is uninstalled, and every file is as it was.`,
+    // A Just-me change, but the project's settings.local.json is committed to git, so it would reach the team.
+    sharedThroughGit: "This project's settings.local.json is shared through git, so it can't hold a Just-me setting.",
+    saveShared: "Save shared via git instead",
+  },
+
+  // Check my setup: results on Home, and each finding in words.
+  check: {
+    list: (words: string[]) => new Intl.ListFormat("en", { type: "conjunction" }).format(words),
+    heading: (n: number) => (n === 0 ? "Your setup check" : `${n} ${n === 1 ? "thing" : "things"} from your setup check`),
+    nothing: "Nothing needs a look in what was checked.",
+    // Exactly what was and wasn't checked, under the results and in the summary.
+    counted: (whole: number, partly: number) => `${whole} skills, plugins and folders checked whole${partly > 0 ? `, ${partly} checked in part` : ""}.`,
+    coverage: (checked: string, notChecked: string) => `Checked: ${checked}. Not checked: ${notChecked}.`,
+    covered: {
+      skillsEverywhere: "skills loaded everywhere",
+      pluginsWithSkills: "Claude Code and Codex plugins that come with skills",
+      setup: "switches, links and leftovers",
+    },
+    notCovered: {
+      pluginsWithoutSkills: "plugins without skills",
+      pluginHooksElsewhere: "hooks plugins set up outside hooks.json",
+      openCodePlugins: "OpenCode plugins",
+      mcpServers: "MCP servers",
+      settingsHooks: "hooks in settings",
+      commandsAndAgents: "commands, agents and instruction files",
+      projects: "projects",
+    },
+    running: "Checking your setup. Reading only.",
+    failed: (reason: string) => `Couldn't check your setup: ${reason}`,
+    again: "Check again",
+    checkedAgain: "Checked again.",
+    goThrough: "Go through them",
+    someNames: (names: string[]) => (names.length <= 8 ? names.join(", ") : `${names.slice(0, 8).join(", ")} and ${names.length - 8} more`),
+    ifFixed: "If you fix it:",
+    whatYouCanDo: "What you can do:",
+    fixedAlready: "You fixed this. You can undo it in Activity.",
+    showSteps: "Show steps",
+    backupStep: "Saves a backup first. You can undo this in Activity.",
+    place: {
+      library: "the skills library",
+      harness: (tool: string) => `${tool}'s skills folder`,
+    },
+    mismatch: {
+      title: (n: number, off: string, on: string) => `${n} ${n === 1 ? "skill is" : "skills are"} off in ${off} but still on in ${on}`,
+      detail: (n: number, off: string, on: string, tools: number) =>
+        `You turned ${n === 1 ? "this skill" : "these skills"} off in ${off}. ${on} ${tools === 1 ? "sees" : "see"} the same ${n === 1 ? "skill" : "skills"} and still ${tools === 1 ? "has" : "have"} ${n === 1 ? "it" : "them"} on.`,
+      outcome: (off: string, on: string) => `${on} will load the same skills as ${off}. Nothing is deleted.`,
+      step: (n: number, tool: string, file: string) => `Turns ${n} ${n === 1 ? "skill" : "skills"} off in ${tool} (${file})`,
+      fix: (n: number, on: string) => `Turn ${n === 1 ? "it" : "them"} off in ${on} too`,
+    },
+    seenTwice: {
+      title: (n: number, tool: string) => `${n} ${n === 1 ? "skill shows" : "skills show"} up more than once in ${tool}`,
+      detail: (tool: string) => `${tool} reads more than one skills folder, and some of them link to the same skills. It may load the same instructions twice or pick the wrong copy.`,
+      todo: "Nothing is broken. iskillo can't fix this yet.",
+    },
+    leftover: {
+      title: (place: string) => `A folder in ${place} isn't a skill`,
+      detail: (tools: string, n: number) => `There's no skill in it, so ${tools} ${n === 1 ? "ignores" : "ignore"} it. It may be left over from an old install or a sync tool.`,
+      todo: "Look inside, and delete it yourself if you don't need it. iskillo never deletes it for you.",
+    },
+    dangling: {
+      title: (place: string) => `A link in ${place} points to a folder that's gone`,
+      detail: (target: string) => `It points to ${target}, which isn't there any more. The skill was probably moved or uninstalled.`,
+      todo: "Delete the link if you don't need the skill, or install the skill again.",
+    },
+    unreadable: {
+      title: "A settings file can't be read",
+      detail: "What it says may not be in effect, and iskillo won't change it until it can be read again.",
+      todo: "Open the file and put it right, or restore it from a backup.",
+    },
+    notChecked: {
+      title: (item: string) => `${item} couldn't be fully checked`,
+      detail: "iskillo couldn't read some of its files, or not all of them, so it doesn't know what's in them.",
+      todo: "Have a look at these files yourself before you trust it.",
+      notTextTitle: (n: number) => `Pictures and other files that aren't text weren't read in ${n} ${n === 1 ? "skill" : "skills"}`,
+      notTextDetail: "The check reads text. Pictures, archives, git history and broken links aren't looked into.",
+      notTextTodo: "Nothing, unless you don't expect them there.",
+      file: (file: string, why: string) => `${file}: ${why}`,
+      more: (n: number) => `and ${n} more ${n === 1 ? "file" : "files"}`,
+      skipped: {
+        unreadable: "couldn't be read",
+        linkLeavesItem: "a link to something outside the folder",
+        onlyTheStart: "too large, only its start was scanned",
+        notUnderstood: "sets up hooks or servers, but isn't valid JSON",
+        tooMuch: "too many files, reading stopped here",
+        special: "not a file",
+        notText: "not text",
+        gitFolder: "git history",
+        brokenLink: "a link to something that's gone",
+      },
+    },
+    // Why a fix isn't offered.
+    blocked: {
+      wouldAlsoTurnOff: (skills: string, tool: string) => `iskillo can't fix this in one go: it would also turn off ${skills} in ${tool}, which has the same switch. You can turn skills off one by one in My setup.`,
+      nameIsAPattern: (skill: string, tool: string) => `iskillo can't fix this: ${tool} reads ${skill}'s folder name as a pattern for other skills too. Rename the folder first.`,
+      settingsUnusable: (file: string) => `iskillo can't fix this: ${file} can't be read or edited.`,
+    },
+    rule: {
+      where: (item: string, place: string) => `${item} · ${place}`,
+      alsoIn: (place: string) => `also ${place}`,
+      todo: "Read the file, and turn the item off in My setup if you don't trust it.",
+    },
+  },
+
+  // The first-launch walkthrough.
+  firstLaunch: {
+    readingTitle: "Looking at your AI tools",
+    readingOnly: "Reading settings only. Nothing will change.",
+    readNothingChanged: "iskillo only read files. Nothing changed.",
+    lookingForTools: "Looking for AI tools",
+    found: (tool: string, version: string | null) => (version ? `Found ${tool} ${version}` : `Found ${tool}`),
+    noTools: "No supported AI tools found",
+    readingSkills: "Reading skills and MCP servers",
+    readSkills: (skills: number, servers: number) => `Read ${skills} ${skills === 1 ? "skill" : "skills"} and ${servers} MCP ${servers === 1 ? "server" : "servers"}`,
+    checking: "Checking skills and their plugins for warning signs",
+    checked: "Checked skills and their plugins for warning signs",
+    done: "done",
+    inProgress: "in progress",
+    summaryTitle: "Here's your setup",
+    summaryLede: "What each AI tool loads everywhere, side by side.",
+    findings: (n: number) => `${n} ${n === 1 ? "finding" : "findings"}`,
+    bySeverity: (n: number, level: string) => `${n} ${level.toLowerCase()}`,
+    fixable: (n: number) =>
+      n === 0 ? "None of them can be fixed here, but each says what you can do." : `${n} can be fixed here, one at a time. Each fix shows what it changes, saves a backup, and can be undone in Activity.`,
+    later: "Later",
+    showMe: "Show me",
+    progress: (at: number, of: number) => `${at} of ${of}`,
+    back: "Back",
+    skip: "Skip",
+    next: "Next",
+    doneTitle: "All set for now",
+    doneText: (fixed: number, left: number) => `${fixed} fixed, ${left} left for later.`,
+    doneNote: "Anything left stays on Home, and you can check again from there.",
+    goHome: "Go to Home",
   },
 
   toast: {
@@ -400,11 +602,92 @@ export const en = {
     dontInstall: "Don't install",
     installOff: "Install, keep it off",
     installOn: "Install and turn on",
+  },
 
-    installStubTitle: "Installing comes next",
-    installStubBody: (commit: string) =>
-      `Installing from a Safety Check isn't built yet. When it is, it installs exactly commit ${commit}, and installing won't run anything in it.`,
-    installStubDone: "Done",
+  // The Install dialog (variant A): Where, which AI tools, turn on, what will happen.
+  install: {
+    title: (name: string) => `Install ${name}`,
+    lede: (link: string) => `Skill from ${link}, exactly as checked, at commit `,
+    where: "Where",
+    everywhere: "Everywhere",
+    onlyInOneProject: "Only in one project",
+    whichSkill: "Which skill",
+    skillAt: (name: string, path: string) => `${name} (${path})`,
+    whichTools: "Which AI tools get it",
+    justMe: "Just me",
+    sharedViaGit: "Shared via git",
+    sharingLegend: (tool: string) => `Who gets this setting in ${tool}`,
+    sharedWarn: "Teammates get this setting when they pull the project.",
+    noteTurnedOffThere: (tool: string) => `${tool} reads your library, so iskillo turns it off there for you.`,
+    noteEverywhereOnly: (project: string) =>
+      `Codex has one setting for this skill, used everywhere, so it can't keep it to ${project}. Tick it to use it everywhere in Codex, or leave it unticked to keep Codex out.`,
+    noteNoJustMe:
+      "OpenCode can't keep a project setting just for you: it only reads the project's own files, which your team gets through git. Ticked, this setting is shared via git.",
+    turnOn: "Turn on right after installing",
+    turnOnHelp: "Turn this off to install it and try it later.",
+    turnOnRisky: "It starts off because the safety check found high risks. You can turn it on later from My setup.",
+    riskAck: (titles: string[]) => `I understand the risk and want to turn it on now. ${titles.join(". ")}.`,
+    whatHappens: "What will happen",
+    planning: "Working out what will happen…",
+    showSteps: (n: number) => `Show steps and files (${n} ${n === 1 ? "file" : "files"}). Each one is backed up first, and you can undo.`,
+    reviewCaption: "Planned changes per AI tool",
+    columns: { tool: "AI tool", change: "What changes", file: "File", who: "Who gets it" },
+    library: "Library",
+    noFile: "No file changes",
+    usesLibrary: "Uses it from your library",
+    stepWords: {
+      addToLibrary: (item: string, isFolder: boolean) => (isFolder ? `Add ${item} to your library` : "Record where it came from"),
+      link: "Link it in from your library",
+      turnOffEverywhere: (project: string | null) => (project ? `Turn it off everywhere except ${project}` : "Turn it off"),
+      turnOn: (project: string | null) => (project ? `Turn it on for ${project}` : "Turn it on"),
+    },
+    outcome: {
+      getsIt: (project: string | null, tools: string[], all: boolean) => {
+        const list = all ? "all 3 AI tools" : listOf(tools);
+        return project ? `Only ${project} gets it, in ${list}.` : `Every project gets it, in ${list}.`;
+      },
+      everywhereIn: (tools: string[]) => `${listOf(tools)} gets it everywhere: it has one setting for this skill, used everywhere.`,
+      startsOn: "It starts turned on.",
+      keptOffForRisk: "It stays off because of its high-risk findings.",
+      staysOff: "It stays off until you turn it on.",
+      turnedOff: (tools: string[]) =>
+        `${listOf(tools)} won't use it: iskillo turns it off there, because ${tools.length > 1 ? "they read" : "it reads"} your library.`,
+      shared: (n: number) => (n === 1 ? "1 setting is shared with your team via git." : `${n} settings are shared with your team via git.`),
+      nothingShared: "Nothing is shared with your team.",
+    },
+    cancel: "Cancel",
+    installOn: "Install and turn on",
+    installOff: "Install, keep it off",
+    installing: "Installing…",
+    justInstalled: "Just installed",
+    target: (tools: string[], project: string | null) =>
+      tools.length === 0 ? "Installs for no AI tool yet." : `Installs for ${listOf(tools)}, ${project ? `only in ${project}` : "everywhere"}.`,
+    failure: {
+      unknownCheck: "This check has expired, so iskillo can't install from it. Check the link again.",
+      checkAgain: "Check again",
+      changedOutside: (what: string) => `${what} changed outside iskillo, so nothing was installed. Here's the plan as it is now; try again if it still looks right.`,
+      alreadyInstalled: (name: string, folder: string) => `${name} is already in your library (${folder}). Replacing it comes in a later version.`,
+      alreadyInHarness: (name: string, tool: string, at: string) => `${tool} already has something called ${name} (${at}), so nothing was installed.`,
+      pluginNotYet: (plugin: string) => `${plugin} is a plugin. Installing plugins comes in a later version; for now you can only install skills.`,
+      noSkill: "There's no skill in what was checked, so there's nothing to install here yet.",
+      chooseSkill: "Pick which skill to install.",
+      nestedSkills: (skill: string, nested: string[]) =>
+        `${skill}'s folder also holds other skills (${nested.join(", ")}). Codex would load those even while ${skill} is off, so iskillo can't install it yet.`,
+      copyChanged: "The files changed since they were checked, so iskillo can't install them. Check the link again.",
+      sameFileEverywhere: (tool: string, file: string) =>
+        `This project's settings file is also the one used everywhere (${file}), so ${tool} can't keep the skill to this project that way.`,
+      nothingPicked: "Pick at least one AI tool.",
+      sharingNotPossible: (tool: string) => `${tool} can't save a project setting that way.`,
+      sharedThroughGit: "This project's settings.local.json is shared through git, so it can't hold a Just-me setting. Nothing was installed.",
+      shareInstead: "Share the setting via git instead",
+      alsoTurns: (on: boolean, skills: string[], tool: string, project: string | null) => `turn ${on ? "on" : "off"} ${listOf(skills)} in ${tool}${project ? ` in ${project}` : ""}`,
+      wouldChangeOthers: (skill: string, changes: string[], tools: number, canLeaveOut: boolean) =>
+        `Installing ${skill} would also ${listOf(changes)}, which ${tools === 1 ? "knows" : "know"} them by the same name. Nothing was installed. ${
+          canLeaveOut ? `Untick ${tools === 1 ? "that AI tool" : "those AI tools"}` : "Choose differently"
+        }, or rename one of the skills first.`,
+      other: (message: string) => `Couldn't install it. ${message}`,
+      desktopOnly: "Installing works in the iskillo desktop app.",
+    },
   },
 
   files: {

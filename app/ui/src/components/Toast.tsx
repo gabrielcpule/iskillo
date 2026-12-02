@@ -68,8 +68,9 @@ export function Toast() {
   );
 }
 
-function Body({ toast, onUndo, onDismiss }: { toast: ToastMessage; onUndo: (id: number) => void; onDismiss: () => void }) {
-  const notes = toast.kind === "changed" ? [...sharingNotes(toast.entry.steps), ...new Set(toast.entry.steps.map((s) => copy.takesEffect[s.harness]))] : [];
+/** A toast's contents; the walkthrough shows one inside its dialog too. */
+export function Body({ toast, onUndo, onDismiss }: { toast: ToastMessage; onUndo: (id: number) => void; onDismiss: () => void }) {
+  const notes = toast.kind === "changed" ? [...sharingNotes(toast.entry.steps), ...new Set(toast.entry.steps.flatMap((s) => (s.harness ? [(s.kind === "plugin" ? copy.pluginTakesEffect : copy.takesEffect)[s.harness]] : [])))] : [];
   return (
     <div className={`toast toast-${toast.kind}`} key={toast.id}>
       <p className="toast-text">
@@ -84,6 +85,11 @@ function Body({ toast, onUndo, onDismiss }: { toast: ToastMessage; onUndo: (id: 
       {toast.kind === "changed" && (
         <button type="button" className="toast-undo" onClick={() => onUndo(toast.entry.id)}>
           {copy.toast.undo}
+        </button>
+      )}
+      {toast.kind === "failed" && toast.action && (
+        <button type="button" className="toast-undo" onClick={toast.action.run}>
+          {toast.action.label}
         </button>
       )}
       <button type="button" className="toast-x" aria-label={copy.toast.dismiss} onClick={onDismiss}>

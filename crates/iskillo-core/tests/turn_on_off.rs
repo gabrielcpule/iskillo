@@ -60,7 +60,8 @@ fn turning_a_skill_off_adds_it_to_skill_overrides_and_changes_nothing_else() {
   },
   "enabledPlugins": {
     "commit-helper@acme-tools": true,
-    "pdf-kit@acme-tools": false
+    "pdf-kit@acme-tools": false,
+    "eng-kit@acme-tools": true
   }
 }
 "#
@@ -90,7 +91,8 @@ fn turning_a_skill_on_removes_its_key_and_changes_nothing_else() {
   },
   "enabledPlugins": {
     "commit-helper@acme-tools": true,
-    "pdf-kit@acme-tools": false
+    "pdf-kit@acme-tools": false,
+    "eng-kit@acme-tools": true
   }
 }
 "#
@@ -178,7 +180,7 @@ fn the_plan_lists_the_harness_change_file_and_sharing_and_writes_nothing() {
     );
     assert_eq!(plan.steps.len(), 1);
     let step = &plan.steps[0];
-    assert_eq!(step.harness, Harness::ClaudeCode);
+    assert_eq!(step.harness, Some(Harness::ClaudeCode));
     assert_eq!(
         step.change,
         Change::TurnOff {

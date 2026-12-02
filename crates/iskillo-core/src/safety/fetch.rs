@@ -6,12 +6,13 @@
 //! plain files only: no links, nothing outside the folder, no set-id bits.
 //! Nothing fetched is ever run (ADR 0007).
 
-use super::CheckError;
 use super::link::GitHubLink;
 use super::shown;
+use super::{CheckError, SafetyReport};
 use crate::{SourceClient, SourceError};
 use flate2::read::GzDecoder;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
@@ -30,6 +31,14 @@ pub struct CheckedCopy {
     _dir: TempDir,
     root: PathBuf,
     commit: String,
+    /// The Safety Report about exactly these files, so Install knows what it
+    /// installs (its Skills, its Source) and whether it has high-risk
+    /// Findings.
+    report: SafetyReport,
+    /// The git tree hash of every folder in it, by path from its folder, from
+    /// before it was scanned. Install copies a folder only while it still has
+    /// this hash (ADR 0005).
+    hashes: BTreeMap<String, String>,
 }
 
 impl CheckedCopy {
@@ -42,6 +51,31 @@ impl CheckedCopy {
     /// The full commit SHA these files come from.
     pub fn commit(&self) -> &str {
         &self.commit
+    }
+
+    /// The Safety Report about these files.
+    pub fn report(&self) -> &SafetyReport {
+        &self.report
+    }
+
+    /// The git tree hash the folder at `path` (from the copy's folder, `""`
+    /// for itself) had when it was checked.
+    pub(crate) fn hash_of(&self, path: &str) -> Option<&str> {
+        self.hashes.get(path).map(String::as_str)
+    }
+
+    pub(crate) fn new(
+        fetched: Fetched,
+        hashes: BTreeMap<String, String>,
+        report: SafetyReport,
+    ) -> CheckedCopy {
+        CheckedCopy {
+            _dir: fetched.dir,
+            root: fetched.root,
+            commit: fetched.commit.sha,
+            report,
+            hashes,
+        }
     }
 }
 
@@ -102,7 +136,10 @@ pub(crate) struct Fetched {
     pub meta: RepoMeta,
     pub reference: String,
     pub commit: CommitMeta,
-    pub copy: CheckedCopy,
+    /// The temporary folder holding the fetched files.
+    pub dir: TempDir,
+    /// The folder the link pointed to inside `dir`.
+    pub root: PathBuf,
 }
 
 pub(crate) fn fetch(sources: &dyn SourceClient, link: &GitHubLink) -> Result<Fetched, CheckError> {
@@ -174,17 +211,13 @@ pub(crate) fn fetch(sources: &dyn SourceClient, link: &GitHubLink) -> Result<Fet
             });
         }
     }
-    let copy = CheckedCopy {
-        _dir: dir,
-        root,
-        commit: commit.sha.clone(),
-    };
     Ok(Fetched {
         left_out,
         meta,
         reference,
         commit,
-        copy,
+        dir,
+        root,
     })
 }
 

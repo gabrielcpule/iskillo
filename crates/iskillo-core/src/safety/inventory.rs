@@ -94,7 +94,9 @@ fn is_script(file: &TreeFile) -> bool {
         || (file.text.is_some() && file.head.starts_with(b"#!"))
 }
 
-/// The `key: value` lines of a Markdown file's `---` front matter.
+/// The `key: value` lines of a Markdown file's `---` front matter. Only its
+/// own fields: an indented line belongs to the field above it (such as a
+/// `name` under `metadata`).
 pub(crate) fn frontmatter(text: &str) -> Vec<(String, String)> {
     let mut lines = text.lines();
     if lines.next().map(str::trim) != Some("---") {
@@ -102,6 +104,7 @@ pub(crate) fn frontmatter(text: &str) -> Vec<(String, String)> {
     }
     lines
         .take_while(|line| line.trim() != "---")
+        .filter(|line| !line.starts_with([' ', '\t']))
         .filter_map(|line| line.split_once(':'))
         .map(|(key, value)| {
             (

@@ -742,12 +742,16 @@ fn excerpt(line: &str, at: &Range<usize>) -> String {
 /// Merges matches of one behaviour in one file that read the same.
 fn merge(rules: &RuleSet, raws: Vec<Raw>) -> Vec<Raw> {
     let mut merged: Vec<Raw> = Vec::new();
-    let mut by_words: HashMap<(String, Option<String>, String), usize> = HashMap::new();
+    let mut by_words: HashMap<(String, Option<String>, String, Option<String>), usize> =
+        HashMap::new();
     for raw in raws {
+        // Hooks stay apart, each with its own command, so a combination
+        // takes in only the hook it's about.
         let key = (
             raw.behaviour.clone(),
             raw.location.as_ref().map(|l| l.file.clone()),
             raw.title(rules),
+            raw.commands.first().cloned(),
         );
         let Some(&at) = by_words.get(&key) else {
             by_words.insert(key, merged.len());
@@ -969,12 +973,15 @@ fn host_at(line: &str, at: &Range<usize>) -> Option<String> {
         .or_else(|| host(line))
 }
 
-/// The host of the first web address in `text`.
+/// The host of the first web address in `text`, without the user name or
+/// token some addresses carry before an `@`.
 fn host(text: &str) -> Option<String> {
     static URL: OnceLock<Regex> = OnceLock::new();
-    URL.get_or_init(|| Regex::new(r"(?i)\bhttps?://([a-z0-9.-]+)").expect("valid"))
-        .captures(text)
-        .map(|c| c[1].trim_end_matches('.').to_lowercase())
+    URL.get_or_init(|| {
+        Regex::new(r"(?i)\bhttps?://(?:[^\s/?#<>`'\x22]*@)?([a-z0-9.-]+)").expect("valid")
+    })
+    .captures(text)
+    .map(|c| c[1].trim_end_matches('.').to_lowercase())
 }
 
 /// Plain words for when a hook runs and what it sees.

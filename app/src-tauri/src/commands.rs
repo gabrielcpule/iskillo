@@ -4,11 +4,13 @@
 
 use crate::checks::{CheckFailure, CheckResult, Checks, ReadFailure};
 use crate::explain::{self, ExplainFailure};
+use crate::install::{self, InstallFailure};
 use crate::updates::{UpdateStatus, Updates};
 use iskillo_core::safety::FileContents;
 use iskillo_core::{ActivityEntry, Explanation, Harness, ItemDetail};
 use iskillo_core::{Detection, Environment, Inventory, Iskillo, Projects, Scope, Sharing};
-use iskillo_core::{LoadedSettings, Plan, Settings, SettingsError, WriteError};
+use iskillo_core::{InstallChoices, InstallPlan};
+use iskillo_core::{LoadedSettings, Plan, Settings, SettingsError, TurnError, WriteError};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -248,6 +250,10 @@ pub enum TurnFailure {
         harness: Option<Harness>,
         file: String,
     },
+    /// A Just-me change, but the Project's Just-me file (`file`) is tracked
+    /// by git, so it reaches the team. The UI says so and offers to save the
+    /// change Shared via git instead.
+    SharedThroughGit { file: String },
     /// Anything else, in the core's words.
     Other { message: String },
 }
@@ -260,9 +266,18 @@ impl TurnFailure {
                 harness: plan.harness_of(&file),
                 file,
             },
+            WriteError::SharedThroughGit { file } => TurnFailure::SharedThroughGit { file },
             other => TurnFailure::Other {
                 message: other.to_string(),
             },
+        }
+    }
+
+    /// The failure for a change that couldn't be planned.
+    fn not_planned(error: TurnError) -> TurnFailure {
+        match error {
+            TurnError::SharedThroughGit { file } => TurnFailure::SharedThroughGit { file },
+            other => TurnFailure::other(other),
         }
     }
 
@@ -322,7 +337,7 @@ fn turn_in(
             None => iskillo.plan_turn(item_id, harness, scope, on),
         }
     };
-    let plan = plan_it(iskillo).map_err(TurnFailure::other)?;
+    let plan = plan_it(iskillo).map_err(TurnFailure::not_planned)?;
     iskillo
         .apply_replanning(&plan, plan_it)
         .map_err(|error| TurnFailure::of(&plan, error))
@@ -465,6 +480,43 @@ pub async fn undo_activity(id: u64, state: State<'_, AppState>) -> Result<Activi
     tauri::async_runtime::spawn_blocking(move || iskillo.undo(id).map_err(|e| e.to_string()))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// Plans installing a Skill from a kept check's copy (see
+/// `Iskillo::plan_install`): what the Install dialog shows. Reads only; off
+/// the UI thread. An id that's no longer kept fails as `unknown-check`, so
+/// the UI can ask to check again.
+#[tauri::command]
+pub async fn plan_install(
+    check_id: String,
+    choices: InstallChoices,
+    state: State<'_, AppState>,
+) -> Result<InstallPlan, InstallFailure> {
+    let iskillo = state.iskillo.clone().map_err(InstallFailure::other)?;
+    let checks = state.checks.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        install::plan_install(&iskillo, &checks, &check_id, &choices)
+    })
+    .await
+    .map_err(InstallFailure::other)?
+}
+
+/// Installs exactly the plan the Install dialog showed, from the same kept
+/// check's copy (see `Iskillo::install`): refuses as `changed-outside` if a
+/// file changed meanwhile. Returns the Activity entry, for the toast's Undo.
+#[tauri::command]
+pub async fn install(
+    check_id: String,
+    plan: InstallPlan,
+    state: State<'_, AppState>,
+) -> Result<ActivityEntry, InstallFailure> {
+    let iskillo = state.iskillo.clone().map_err(InstallFailure::other)?;
+    let checks = state.checks.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        install::install(&iskillo, &checks, &check_id, &plan)
+    })
+    .await
+    .map_err(InstallFailure::other)?
 }
 
 #[cfg(test)]
@@ -773,6 +825,72 @@ mod tests {
                 "harness": "claude",
                 "file": format!("~{sep}.claude{sep}settings.json"),
             })
+        );
+    }
+
+    #[test]
+    fn a_just_me_change_to_a_tracked_settings_file_reaches_the_ui_as_shared_through_git() {
+        let home = FakeHome::machine();
+        let dir = home.join("code/team-app");
+        home.write("code/team-app/.claude/settings.local.json", "{}\n");
+        for args in [
+            &["init", "-q"][..],
+            &["add", "."],
+            &["commit", "-q", "-m", "first"],
+        ] {
+            let status = home.git(&dir, args).status().expect("git runs");
+            assert!(status.success(), "git {args:?}");
+        }
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+        let project = dir.display().to_string();
+        let item = "csv-wrangler";
+
+        let refused = turn_in(
+            &iskillo,
+            item,
+            Harness::ClaudeCode,
+            false,
+            Some(&project),
+            None,
+        )
+        .expect_err("refused");
+
+        let sent = serde_json::to_value(refused).unwrap();
+        assert_eq!(sent["kind"], "shared-through-git");
+        assert!(
+            sent["file"]
+                .as_str()
+                .unwrap()
+                .ends_with("settings.local.json"),
+            "{sent}"
+        );
+        // The UI's button asks again, Shared via git.
+        let entry = turn_in(
+            &iskillo,
+            item,
+            Harness::ClaudeCode,
+            false,
+            Some(&project),
+            Some(Sharing::SharedViaGit),
+        )
+        .expect("saves shared via git");
+        assert_eq!(entry.steps[0].sharing, Some(Sharing::SharedViaGit));
+    }
+
+    #[test]
+    fn a_file_shared_through_git_since_planning_reaches_the_ui_as_shared_through_git() {
+        let home = FakeHome::machine();
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+        let plan = iskillo
+            .plan_turn("csv-wrangler", Harness::ClaudeCode, Scope::Global, false)
+            .expect("plans");
+        let file = "~/code/team-app/.claude/settings.local.json".to_owned();
+
+        let failure = TurnFailure::of(&plan, WriteError::SharedThroughGit { file: file.clone() });
+
+        assert_eq!(
+            serde_json::to_value(failure).unwrap(),
+            json!({ "kind": "shared-through-git", "file": file })
         );
     }
 

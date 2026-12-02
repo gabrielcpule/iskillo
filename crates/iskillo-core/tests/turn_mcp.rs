@@ -590,6 +590,6 @@ fn a_turn_is_listed_in_activity_with_its_file() {
 
     let activity = iskillo.activity().unwrap();
     assert_eq!(activity.len(), 1);
-    assert_eq!(activity[0].steps[0].harness, Harness::Codex);
+    assert_eq!(activity[0].steps[0].harness, Some(Harness::Codex));
     assert_eq!(activity[0].files[0].file.path, home.join(CODEX));
 }

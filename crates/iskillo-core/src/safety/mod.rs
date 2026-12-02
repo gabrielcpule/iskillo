@@ -12,7 +12,7 @@ mod places;
 mod prose;
 mod reading;
 mod report;
-mod rules;
+pub(crate) mod rules;
 mod settings;
 mod shown;
 mod signals;
@@ -70,8 +70,10 @@ impl Iskillo {
     pub fn check_source(&self, link: &str) -> Result<SafetyCheck, CheckError> {
         let link = GitHubLink::parse(link)?;
         let fetched = fetch::fetch(self.environment.sources.as_ref(), &link)?;
-        let mut tree =
-            Tree::read(fetched.copy.path()).map_err(|e| CheckError::Io(e.to_string()))?;
+        // Before anything is read for the scan: what's installed has these.
+        let hashes = crate::folders::tree_hashes(&fetched.root)
+            .map_err(|e| CheckError::Io(e.to_string()))?;
+        let mut tree = Tree::read(&fetched.root).map_err(|e| CheckError::Io(e.to_string()))?;
         tree.left_out = fetched.left_out.clone();
         let inventory = inventory::inventory(&tree);
         let license_file = license_file(&tree);
@@ -109,8 +111,8 @@ impl Iskillo {
         };
         shown::report(&mut report);
         Ok(SafetyCheck {
+            copy: CheckedCopy::new(fetched, hashes, report.clone()),
             report,
-            copy: fetched.copy,
         })
     }
 }

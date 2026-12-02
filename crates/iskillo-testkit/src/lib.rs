@@ -24,6 +24,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
+/// What [`FakeHome::git`] reads as git's system config, relative to the home.
+pub const GIT_SYSTEM_CONFIG: &str = "etc/gitconfig";
+
 /// A temporary home folder, removed when dropped.
 pub struct FakeHome {
     _dir: TempDir,
@@ -204,6 +207,38 @@ impl FakeHome {
         }
         out.push_str(rest);
         out
+    }
+
+    /// `git <args>` in `dir`, ready to run, with only this home's config: the
+    /// machine's own `GIT_*` settings, global config and system config never
+    /// reach it ([`GIT_SYSTEM_CONFIG`] stands in for the system config). It
+    /// leaves nothing running: git's own maintenance after a commit would
+    /// otherwise go on in the background, writing in the repo under a test.
+    pub fn git(&self, dir: &Path, args: &[&str]) -> std::process::Command {
+        let mut command = std::process::Command::new("git");
+        for (name, _) in std::env::vars_os() {
+            if name.to_string_lossy().starts_with("GIT_") {
+                command.env_remove(name);
+            }
+        }
+        command
+            .args(["-c", "user.name=Sam", "-c", "user.email=sam@example.com"])
+            .args(["-c", "init.defaultBranch=main", "-c", "core.autocrlf=false"])
+            .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"])
+            .args([
+                "-c",
+                "maintenance.autoDetach=false",
+                "-c",
+                "gc.autoDetach=false",
+            ])
+            .args(["-c", "core.fsmonitor=false"])
+            .args(args)
+            .current_dir(dir)
+            .env("HOME", self.path())
+            .env("USERPROFILE", self.path())
+            .env("XDG_CONFIG_HOME", self.join(".config"))
+            .env("GIT_CONFIG_SYSTEM", self.join(GIT_SYSTEM_CONFIG));
+        command
     }
 
     /// Creates a directory link at `link_rel` (relative to the home).

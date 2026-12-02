@@ -5,12 +5,15 @@
 // it again, and a toast says what happened, with Undo. `version` also moves
 // on when the app's file watcher notices an outside edit.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { followEverywhere as followEverywhereSetting, onSetupChanged, setMcpState, setSkillState, undoActivity, type ActivityEntry, type Sharing, type Step, type TurnFailure } from "./bridge/core";
+import { fixSetupFinding, followEverywhere as followEverywhereSetting, onSetupChanged, setMcpState, setPluginState, setSkillState, undoActivity, type ActivityEntry, type Sharing, type Step, type TurnFailure } from "./bridge/core";
 import { copy } from "./copy";
 import type { HarnessId } from "./harness";
 
-/** What the toast shows: a change (with Undo), an undo, or a failure. */
-type NewToast = { kind: "changed"; entry: ActivityEntry } | { kind: "undone"; text: string } | { kind: "failed"; text: string };
+/** Another way to make a refused change, offered on the failure's toast. */
+export type ToastAction = { label: string; run: () => void };
+
+/** What the toast shows: a change (with Undo), an undo, or a failure (maybe with another way to make the change). */
+type NewToast = { kind: "changed"; entry: ActivityEntry } | { kind: "undone"; text: string } | { kind: "failed"; text: string; action?: ToastAction };
 export type ToastMessage = NewToast & { id: number };
 
 type Changes = {
@@ -26,10 +29,24 @@ type Changes = {
   turn: (itemId: string, harness: HarnessId, on: boolean, from?: HTMLElement | null, project?: string | null, sharing?: Sharing | null) => Promise<void>;
   /** Like `turn`, for the MCP server `itemId`. */
   turnMcp: (itemId: string, harness: HarnessId, on: boolean, from?: HTMLElement | null, project?: string | null, sharing?: Sharing | null) => Promise<void>;
+  /** Like `turn`, for the plugin `pluginId`, with its AI tool's own switch. */
+  turnPlugin: (pluginId: string, harness: HarnessId, on: boolean, from?: HTMLElement | null, project?: string | null) => Promise<void>;
   /** Drops the project's own setting for `itemId` in `harness`. Resolves when done. */
   followEverywhere: (itemId: string, harness: HarnessId, project: string, from?: HTMLElement | null) => Promise<void>;
-  /** Undoes Activity entry `id`. Resolves with the entry, or rejects with the reason (also shown in the toast when `fromToast`). */
-  undo: (id: number, fromToast?: boolean) => Promise<ActivityEntry>;
+  /** An install the Install dialog made: the setup is read again and the toast offers Undo. */
+  installed: (entry: ActivityEntry) => void;
+  /**
+   * Makes the fix a Check my setup finding offers. Resolves with the Activity
+   * entry, or rejects with the reason in words. The walkthrough shows both in
+   * its own toast, since the page's is out of reach behind a dialog.
+   */
+  fixSetup: (findingId: string) => Promise<ActivityEntry>;
+  /**
+   * Undoes Activity entry `id`. Resolves with the entry, or rejects with the
+   * reason (also shown in the toast when `fromToast`). `quiet` leaves the
+   * page's toast alone.
+   */
+  undo: (id: number, fromToast?: boolean, quiet?: boolean) => Promise<ActivityEntry>;
   dismissToast: () => void;
 };
 
@@ -47,7 +64,7 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const run = useCallback(
-    async (change: () => Promise<ActivityEntry>, from?: HTMLElement | null) => {
+    async (change: () => Promise<ActivityEntry>, from?: HTMLElement | null, asShared?: () => void) => {
       try {
         const entry = await change();
         if (from) origins.current.set(entry.id, from);
@@ -56,26 +73,57 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
       } catch (error) {
         // Read the setup again either way: after an outside edit, this shows its current state.
         setVersion((v) => v + 1);
-        show({ kind: "failed", text: turnFailureWords(error as TurnFailure) });
+        const failure = error as TurnFailure;
+        const action = failure.kind === "shared-through-git" && asShared ? { label: copy.change.saveShared, run: asShared } : undefined;
+        show({ kind: "failed", text: turnFailureWords(failure), action });
       }
     },
     [show],
   );
 
-  const turn = useCallback<Changes["turn"]>(
-    (itemId, harness, on, from, project, sharing) => run(() => setSkillState(itemId, harness, on, project ?? null, sharing ?? null), from),
+  /** Runs a switch change; refused as Just me because the file is shared through git, it offers Shared via git. */
+  const runTurn = useCallback(
+    (change: (sharing: Sharing | null) => Promise<ActivityEntry>, sharing: Sharing | null, from?: HTMLElement | null): Promise<void> => {
+      const asShared = () => {
+        // The button goes away with the toast: hand focus back to the switch.
+        const target = from?.isConnected ? from : document.getElementById("main");
+        target?.focus();
+        void runTurn(change, "sharedViaGit", from);
+      };
+      return run(() => change(sharing), from, sharing === "sharedViaGit" ? undefined : asShared);
+    },
     [run],
   );
 
+  const turn = useCallback<Changes["turn"]>(
+    (itemId, harness, on, from, project, sharing) => runTurn((as) => setSkillState(itemId, harness, on, project ?? null, as), sharing ?? null, from),
+    [runTurn],
+  );
+
   const turnMcp = useCallback<Changes["turnMcp"]>(
-    (itemId, harness, on, from, project, sharing) => run(() => setMcpState(itemId, harness, on, project ?? null, sharing ?? null), from),
-    [run],
+    (itemId, harness, on, from, project, sharing) => runTurn((as) => setMcpState(itemId, harness, on, project ?? null, as), sharing ?? null, from),
+    [runTurn],
+  );
+
+  const turnPlugin = useCallback<Changes["turnPlugin"]>(
+    (pluginId, harness, on, from, project) => runTurn((as) => setPluginState(pluginId, harness, on, project ?? null, as), null, from),
+    [runTurn],
   );
 
   const followEverywhere = useCallback<Changes["followEverywhere"]>(
     (itemId, harness, project, from) => run(() => followEverywhereSetting(itemId, harness, project), from),
     [run],
   );
+
+  const fixSetup = useCallback<Changes["fixSetup"]>(async (findingId) => {
+    try {
+      return await fixSetupFinding(findingId);
+    } catch (error) {
+      throw new Error(turnFailureWords(error as TurnFailure));
+    } finally {
+      setVersion((v) => v + 1);
+    }
+  }, []);
 
   // The app's file watcher: another installer or a hand edit changed an AI
   // tool's files, so pages that show the setup read it again, in place.
@@ -93,11 +141,11 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const undo = useCallback<Changes["undo"]>(
-    async (id, fromToast) => {
+    async (id, fromToast, quiet) => {
       try {
         const entry = await undoActivity(id);
         setVersion((v) => v + 1);
-        show({ kind: "undone", text: undoneWords(entry.steps) });
+        if (!quiet) show({ kind: "undone", text: undoneWords(entry.steps) });
         if (fromToast) {
           // The Undo button goes away with the toast: hand focus back to the
           // switch that made the change, or to the page.
@@ -115,8 +163,19 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     [show],
   );
 
+  const installed = useCallback<Changes["installed"]>(
+    (entry) => {
+      setVersion((v) => v + 1);
+      show({ kind: "changed", entry });
+    },
+    [show],
+  );
+
   const dismissToast = useCallback(() => setToast(null), []);
-  const value = useMemo(() => ({ version, toast, turn, turnMcp, followEverywhere, undo, dismissToast }), [version, toast, turn, turnMcp, followEverywhere, undo, dismissToast]);
+  const value = useMemo(
+    () => ({ version, toast, turn, turnMcp, turnPlugin, followEverywhere, installed, fixSetup, undo, dismissToast }),
+    [version, toast, turn, turnMcp, turnPlugin, followEverywhere, installed, fixSetup, undo, dismissToast],
+  );
   return <ChangesContext.Provider value={value}>{children}</ChangesContext.Provider>;
 }
 
@@ -133,9 +192,21 @@ function projectOf(step: Step): string | null {
   return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 }
 
+/** Whether these are an install's steps: it adds the skill to the library (or, undone, removes it). */
+export function isInstall(steps: Step[]): boolean {
+  return steps.some((s) => s.change.kind === "addToLibrary" || s.change.kind === "removeFromLibrary");
+}
+
+/** An install in the past tense: the skill, and the project when only one gets it. */
+function installWords(steps: Step[]): string {
+  const item = steps[0]?.change.item ?? "";
+  const project = steps.map(projectOf).find((p) => p !== null) ?? null;
+  return copy.change.installed(item, project);
+}
+
 /** One step in the past tense; `everywhere` adds "everywhere" to changes that aren't for a project. */
 function stepWords(step: Step, everywhere: boolean): string {
-  const tool = copy.harness[step.harness];
+  const tool = step.harness ? copy.harness[step.harness] : copy.install.library;
   const item = step.change.item;
   const project = projectOf(step);
   switch (step.change.kind) {
@@ -162,8 +233,28 @@ function distinct(steps: Step[]): Step[] {
   });
 }
 
+/** More changes than this, all alike, are summed up in one sentence. */
+const SPELLED_OUT = 4;
+
+/**
+ * Many skills turned the same way everywhere (a setup fix), summed up; null
+ * for anything smaller or mixed, which is spelled out.
+ */
+function manyOf(steps: Step[]): { on: boolean; count: number; tools: string } | null {
+  const kind = steps[0]?.change.kind;
+  if (steps.length <= SPELLED_OUT || (kind !== "turnOn" && kind !== "turnOff")) return null;
+  if (steps.some((s) => s.change.kind !== kind || s.project || (s.kind ?? "skill") !== "skill")) return null;
+  const tools = [...new Set(steps.flatMap((s) => (s.harness ? [s.harness] : [])))];
+  // Two copies of a skill under one name are two, as in My setup.
+  const count = Math.max(...tools.map((t) => steps.filter((s) => s.harness === t).length));
+  return { on: kind === "turnOn", count, tools: copy.check.list(tools.map((t) => copy.harness[t])) };
+}
+
 /** An entry's steps in the past tense, for Activity. */
 export function entryWords(steps: Step[]): string {
+  if (isInstall(steps)) return installWords(steps);
+  const many = manyOf(steps);
+  if (many) return copy.change.turnedMany(many.on, many.count, many.tools, true);
   return distinct(steps)
     .map((step) => stepWords(step, true))
     .join(" ");
@@ -171,6 +262,9 @@ export function entryWords(steps: Step[]): string {
 
 /** A change's steps in the past tense, short, for the toast. */
 export function changeWords(steps: Step[]): string {
+  if (isInstall(steps)) return installWords(steps);
+  const many = manyOf(steps);
+  if (many) return copy.change.turnedMany(many.on, many.count, many.tools, false);
   return distinct(steps)
     .map((step) => stepWords(step, false))
     .join(" ");
@@ -186,10 +280,13 @@ export function sharingNotes(steps: Step[]): string[] {
 }
 
 /** What an undo put back, for the toast. */
-function undoneWords(steps: Step[]): string {
+export function undoneWords(steps: Step[]): string {
+  if (isInstall(steps)) return copy.change.installUndone(steps[0]?.change.item ?? "");
+  const many = manyOf(steps);
+  if (many) return copy.change.undoneMany(!many.on, many.count, many.tools);
   return distinct(steps)
     .map((step) => {
-      const tool = copy.harness[step.harness];
+      const tool = step.harness ? copy.harness[step.harness] : copy.install.library;
       const project = projectOf(step);
       if (project) return copy.change.undoneIn(step.change.item, tool, project);
       return copy.change.undone(step.change.kind !== "turnOn", step.change.item, tool);
@@ -202,6 +299,8 @@ function turnFailureWords(failure: TurnFailure): string {
   switch (failure.kind) {
     case "changed-outside":
       return copy.change.changedOutside(failure.harness ? copy.harness[failure.harness] : null, failure.file);
+    case "shared-through-git":
+      return copy.change.failed(copy.change.sharedThroughGit);
     case "other":
       return copy.change.failed(failure.message);
     case "desktop-only":

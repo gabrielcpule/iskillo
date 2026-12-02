@@ -92,11 +92,7 @@ impl SkillLock {
 /// [`Iskillo::apply`](crate::Iskillo::apply) refuses it if the lock changes
 /// again before it's written.
 ///
-/// Install and Uninstall (#30) must plan their lock changes through this.
-#[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "no change writes the lock until Install (#30)")
-)]
+/// Install (and later Uninstall) plan their lock changes through this.
 pub(crate) struct LockWrite {
     file: ShownPath,
     before: Option<String>,
@@ -104,10 +100,6 @@ pub(crate) struct LockWrite {
     edits: Vec<KeyEdit>,
 }
 
-#[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "no change writes the lock until Install (#30)")
-)]
 impl LockWrite {
     /// Reads the lock at `file` afresh. A lock that doesn't exist yet reads
     /// as empty. Fails when it isn't valid JSON or is older than version 3
@@ -135,14 +127,22 @@ impl LockWrite {
 
     /// Sets the record for the Library Skill in folder `name`, or removes it
     /// when `record` is `None`. A new lock gets `"version": 3` first.
+    ///
+    /// Only the record itself is kept as an edit to undo. Without its version
+    /// (or its `skills`), `npx skills` would read a lock as empty, so undoing
+    /// one of several changes must leave both.
     pub(crate) fn set_skill(&mut self, name: &str, record: Option<Value>) -> Result<(), String> {
         if self.doc.get(&["version".to_owned()]).is_none() && record.is_some() {
             let version = Some(Value::from(LOCK_VERSION));
-            self.edits
-                .extend(self.doc.set(&["version".to_owned()], version)?);
+            self.doc.set(&["version".to_owned()], version)?;
         }
         let path = ["skills".to_owned(), name.to_owned()];
-        self.edits.extend(self.doc.set(&path, record)?);
+        if let Some(edit) = self.doc.set(&path, record)? {
+            self.edits.push(KeyEdit {
+                created_parents: 0,
+                ..edit
+            });
+        }
         Ok(())
     }
 
@@ -398,7 +398,7 @@ mod tests {
             summary: "Add sql-formatter to the lock.".to_owned(),
             steps: Vec::new(),
             files: vec![write],
-            undoes: None,
+            ..crate::Plan::default()
         }
     }
 

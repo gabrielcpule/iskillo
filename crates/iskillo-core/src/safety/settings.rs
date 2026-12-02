@@ -621,6 +621,10 @@ impl<'a> Reader<'a> {
         };
         for (key, value) in object {
             match key.as_str() {
+                // Codex reads a Plugin's hooks from a file only
+                // (`plugins/codex.rs`): hooks written into its manifest run
+                // nowhere.
+                "hooks" if value.is_object() && is_codex_manifest(&file.path) => {}
                 "hooks" | "mcpServers" | "lspServers" => {
                     self.component(file, key, value, root, true);
                 }
@@ -855,6 +859,11 @@ fn names_line_by_line(front: &str) -> bool {
                 .to_lowercase();
             plain && !matches!(name.as_str(), "hooks" | "mcpservers" | "mcp")
         })
+}
+
+fn is_codex_manifest(path: &str) -> bool {
+    path.to_ascii_lowercase()
+        .ends_with(".codex-plugin/plugin.json")
 }
 
 /// Whether a file is instructions an AI tool loads, for its front matter and

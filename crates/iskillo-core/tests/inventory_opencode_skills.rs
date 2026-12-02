@@ -213,15 +213,15 @@ fn the_inventory_counts_the_skills_opencode_sees_twice() {
     let inventory = inventory(&home);
 
     // The three Orchestra Skills and the three Library Skills; meeting-notes
-    // is seen once.
-    assert_eq!(inventory.seen_twice(Harness::OpenCode), 6);
+    // is seen once, and legacy-deploy is off in OpenCode.
+    assert_eq!(inventory.seen_twice(Harness::OpenCode), 5);
     assert_eq!(inventory.seen_twice(Harness::ClaudeCode), 0);
     assert_eq!(
         serde_json::to_value(&inventory).unwrap()["seenTwice"],
         serde_json::json!([
             { "harness": "claude", "skills": 0 },
             { "harness": "codex", "skills": 0 },
-            { "harness": "opencode", "skills": 6 },
+            { "harness": "opencode", "skills": 5 },
         ])
     );
 }

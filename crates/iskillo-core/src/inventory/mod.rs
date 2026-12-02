@@ -16,13 +16,17 @@
 
 pub(crate) mod claude_code;
 pub(crate) mod codex;
-mod folder;
+pub(crate) mod folder;
 mod opencode;
 pub(crate) mod project;
 mod sources;
 
+use crate::detect::{description, join};
+use crate::folders;
+use crate::plan::FileWrite;
 use crate::{Harness, Sharing, ShownPath};
 use serde::Serialize;
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 /// Where the inventory is taken: Everywhere, or in one Project.
@@ -79,6 +83,23 @@ pub enum NotPossible {
     /// they're keyed by the Skill's path or name, not by Project. So a Skill
     /// Codex sees everywhere is on or off everywhere.
     CodexSwitchesAreEverywhere,
+    /// Codex reads a Project's `.codex/config.toml` (where a Plugin can be
+    /// turned on or off for it) only when it trusts the Project.
+    CodexProjectNotTrusted,
+    /// The Plugin came from the user's ChatGPT account, which turns it on and
+    /// off, not from a setting in Codex's files.
+    CodexRemotePlugin,
+    /// OpenCode's off switch for a Plugin names the id its code exports, and
+    /// iskillo can't read this one's without running it.
+    OpenCodeIdUnknown,
+    /// An OpenCode Plugin is turned off outside the Project's settings file,
+    /// and only adding its id there could turn it on (which can install an
+    /// npm package of that name on a teammate's machine).
+    OpenCodeOffElsewhere,
+    /// `[features] plugins = false` turns every Plugin off in Codex.
+    CodexPluginsOff,
+    /// The organization's settings decide, over every other file.
+    Organization,
 }
 
 /// What the Harnesses load in one Scope.
@@ -96,14 +117,14 @@ pub struct Inventory {
     /// Things that couldn't be read, such as a link to a folder that's gone.
     /// Reported, never fatal.
     pub problems: Vec<Problem>,
-    /// How many Skills each Harness reaches through more than one path, one
-    /// per Harness in [`Inventory::harnesses`]. OpenCode reads both the
+    /// How many Skills that are on each Harness reaches through more than one
+    /// path, one per Harness in [`Inventory::harnesses`]. OpenCode reads both the
     /// Library and Claude Code's folder, whose links point back into the
     /// Library, so it sees those Skills twice.
     pub seen_twice: Vec<SeenTwice>,
 }
 
-/// How many Skills one Harness sees through more than one path.
+/// How many Skills that are on one Harness sees through more than one path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SeenTwice {
@@ -112,7 +133,7 @@ pub struct SeenTwice {
 }
 
 impl Inventory {
-    /// How many Skills `harness` sees through more than one path.
+    /// How many Skills that are on `harness` sees through more than one path.
     pub fn seen_twice(&self, harness: Harness) -> usize {
         self.seen_twice
             .iter()
@@ -200,10 +221,15 @@ impl Item {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ItemKind {
+    #[default]
     Skill,
+    /// A Plugin (see [`crate::plugins`]); it has its own list.
+    Plugin,
+    /// An MCP Server (see [`crate::mcp`]); in [`Inventory::mcp_servers`].
+    McpServer,
 }
 
 /// How one Harness sees an Item.
@@ -220,6 +246,13 @@ pub struct HarnessEntry {
     /// for Items managed elsewhere.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<ProjectSetting>,
+}
+
+impl HarnessEntry {
+    /// Whether the Harness loads it, and through more than one path.
+    pub(crate) fn seen_twice(&self) -> bool {
+        self.state == State::On && self.seen_at.len() > 1
+    }
 }
 
 /// A Harness that doesn't see an Item, and why.
@@ -317,14 +350,105 @@ pub(crate) struct Found {
 pub(crate) struct Paths<'a> {
     pub(crate) home: &'a Path,
     pub(crate) xdg_state_home: Option<&'a Path>,
+    /// Claude Code's system folder, with the organization's settings.
+    pub(crate) claude_code_system: &'a Path,
+    /// Files as a change being planned leaves them, read instead of what's
+    /// there now. Empty for the setup as it is.
+    pub(crate) planned: &'a [FileWrite],
+}
+
+impl Paths<'_> {
+    fn planned_write(&self, file: &Path) -> Option<&FileWrite> {
+        self.planned
+            .iter()
+            .find(|write| folders::same_place(&write.file.path, file))
+    }
+
+    /// A settings file's text.
+    pub(crate) fn text(&self, file: &Path) -> std::io::Result<String> {
+        match self.planned_write(file) {
+            Some(write) => write
+                .after
+                .clone()
+                .ok_or_else(|| std::io::ErrorKind::NotFound.into()),
+            None => std::fs::read_to_string(file),
+        }
+    }
+
+    /// A settings file's JSON (see [`folder::json_of`]).
+    pub(crate) fn json(&self, file: &Path) -> Result<Option<Value>, String> {
+        folder::json_of(self.text(file))
+    }
+
+    /// Whether a settings file is there.
+    pub(crate) fn has(&self, file: &Path) -> bool {
+        match self.planned_write(file) {
+            Some(write) => write.after.is_some(),
+            None => file.is_file(),
+        }
+    }
+}
+
+/// The Skills OpenCode finds deeper in its Skills folders than `inventory`
+/// (from the same `paths`) lists, each with its folder, name and state.
+pub(crate) fn opencode_deeper(
+    paths: &Paths<'_>,
+    inventory: &Inventory,
+) -> Vec<(PathBuf, String, State)> {
+    if !inventory.harnesses.contains(&Harness::OpenCode) {
+        return Vec::new();
+    }
+    let home = folder::canonical(paths.home).unwrap_or_else(|_| paths.home.to_path_buf());
+    let mut folders: Vec<PathBuf> = description(Harness::OpenCode)
+        .skill_folders
+        .iter()
+        .map(|rel| join(&home, rel))
+        .collect();
+    let mut rules = opencode::read_rules(paths, &home, &mut Vec::new());
+    if let Scope::Project(project) = &inventory.scope {
+        let project = folder::canonical(project).unwrap_or_else(|_| project.clone());
+        for rel in project::skill_folders(Harness::OpenCode) {
+            folders.push(join(&project, rel));
+        }
+        rules.extend(project::read_opencode_project_rules(
+            paths,
+            &home,
+            &project,
+            &mut Vec::new(),
+        ));
+    }
+    let mut deeper: Vec<(PathBuf, String, State)> = Vec::new();
+    for found in folders
+        .iter()
+        .flat_map(|folder| crate::installed_scan::skill_folders(folder))
+    {
+        let (Ok(real), Some(name)) = (folder::canonical(&found), found.file_name()) else {
+            continue;
+        };
+        let listed = inventory.all_skills().any(|item| item.folder.path == real);
+        if !listed && !deeper.iter().any(|(known, _, _)| *known == real) {
+            let name = name.to_string_lossy().into_owned();
+            let state = crate::opencode::skill_state(&rules, &name);
+            deeper.push((real, name, state));
+        }
+    }
+    deeper.sort_by(|a, b| a.0.cmp(&b.0));
+    deeper
 }
 
 pub(crate) fn build(paths: &Paths<'_>, scope: Scope) -> Inventory {
     let mut problems = Vec::new();
-    let mut found = claude_code::global_skills(paths, &mut problems);
+    let project = match &scope {
+        Scope::Project(folder) => {
+            Some(folder::canonical(folder).unwrap_or_else(|_| folder.clone()))
+        }
+        Scope::Global => None,
+    };
+    let mut found = claude_code::global_skills(paths, project.as_deref(), &mut problems);
     let mut harnesses = vec![Harness::ClaudeCode];
     if codex::on_machine(paths) {
         codex::add_global_skills(paths, &mut found, &mut problems);
+        codex::add_plugin_skills(paths, project.as_deref(), &mut found);
         harnesses.push(Harness::Codex);
     }
     if opencode::global_skills(paths, &mut found, &mut problems) {
@@ -344,7 +468,7 @@ pub(crate) fn build(paths: &Paths<'_>, scope: Scope) -> Inventory {
             skills: skills
                 .iter()
                 .flat_map(|group| &group.items)
-                .filter(|item| item.entry(harness).is_some_and(|e| e.seen_at.len() > 1))
+                .filter(|item| item.entry(harness).is_some_and(HarnessEntry::seen_twice))
                 .count(),
         })
         .collect();

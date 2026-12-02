@@ -13,14 +13,32 @@
 //! 6. records the change in Activity (or, for an Undo plan, marks the entry
 //!    undone).
 //!
+//! A plan's folders and links (see [`crate::folders`]) are checked in step 1
+//! (what it adds isn't there yet; what it removes is exactly what was added);
+//! a folder it removes is moved aside and only deleted once everything else
+//! succeeded, so a failure puts it all back. The order keeps a Skill off
+//! wherever it's meant to be off, even if iskillo stops halfway, and a Just-me
+//! value out of git: lines in git's exclude list are written first (and
+//! taken out last); then a change
+//! that adds folders writes the switches that turn off first, then the
+//! folders and links, then the rest (other switches and the lock); Undo
+//! removes the folders first, then puts the files back. A change that adds
+//! folders is also in Activity, marked unfinished, before it starts, so one
+//! that stopped halfway can be undone.
+//!
 //! Undo of an entry restores the exact bytes from its backup when the file
 //! hasn't changed since. When later changes touched the same file, it
 //! reverses only that entry's keys and keeps the rest; if one of those keys
-//! changed since, it refuses rather than overwrite the newer change.
+//! changed since, it refuses rather than overwrite the newer change. A line
+//! added to git's exclude list for a Just-me file stays while another Just-me
+//! setting still depends on it.
 
+use crate::Harness;
 use crate::activity::{ActivityEntry, ActivityFile, ActivityLog};
-use crate::config_doc::{self, ConfigDoc, KeyEdit};
-use crate::plan::{FileWrite, Plan, Step};
+use crate::config_doc::{self, ConfigDoc, Format, KeyEdit};
+use crate::folders;
+use crate::git_ignore;
+use crate::plan::{Change, FileWrite, FolderWrite, Plan, Sharing, Step};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -37,6 +55,14 @@ pub enum WriteError {
         "{file} has changed since, so undoing this would overwrite a newer change. Nothing was changed."
     )]
     ChangedSince { file: String },
+    #[error(
+        "{item} was turned on or off in {harness} after it was installed, so undoing the install would overwrite that. Undo that change first (in Activity), or switch it back in My setup, then undo the install. Nothing was changed."
+    )]
+    SwitchedSince { item: String, harness: Harness },
+    #[error(
+        "{file} is shared through git, so it can't hold a Just-me setting. Nothing was changed."
+    )]
+    SharedThroughGit { file: String },
     #[error("the new {file} wouldn't be valid ({reason}), so nothing was written")]
     Invalid { file: String, reason: String },
     #[error("couldn't write {file}: {reason}")]
@@ -55,6 +81,17 @@ pub(crate) fn apply(
     now: String,
     plan: &Plan,
 ) -> Result<ActivityEntry, WriteError> {
+    apply_watched(data_dir, now, plan, &mut || {})
+}
+
+/// [`apply`], calling `before_write` right before each thing it does to the
+/// user's files, so tests can stop it there as a crash would.
+fn apply_watched(
+    data_dir: &Path,
+    now: String,
+    plan: &Plan,
+    before_write: &mut dyn FnMut(),
+) -> Result<ActivityEntry, WriteError> {
     let mut log = ActivityLog::load(data_dir)?;
     if let Some(id) = plan.undoes {
         let entry = log.entry(id).ok_or(WriteError::EntryNotFound(id))?;
@@ -63,6 +100,13 @@ pub(crate) fn apply(
         }
     }
 
+    for folder in &plan.folders {
+        if !folders::still_possible(folder) {
+            return Err(WriteError::ChangedSincePlanned {
+                file: folder.at().shown.clone(),
+            });
+        }
+    }
     for write in &plan.files {
         if read_optional(&write.file.path)? != write.before {
             return Err(WriteError::ChangedSincePlanned {
@@ -76,6 +120,7 @@ pub(crate) fn apply(
             })?;
         }
     }
+    git_ignore::check(plan)?;
 
     let (id, backup_dir) = match plan.undoes {
         Some(id) => (id, format!("backups/{id}/undo")),
@@ -108,39 +153,112 @@ pub(crate) fn apply(
         });
     }
 
-    let mut done: Vec<&FileWrite> = Vec::new();
-    for write in &plan.files {
-        let result =
-            put(&write.file.path, write.after.as_deref()).and_then(|()| check_written(write));
-        done.push(write);
+    let mut entry = ActivityEntry {
+        id,
+        at: now.clone(),
+        summary: plan.summary.clone(),
+        steps: plan.steps.clone(),
+        files,
+        folders: plan.folders.clone(),
+        unfinished: true,
+        undone_at: None,
+    };
+    let announced = plan.undoes.is_none() && !plan.folders.is_empty();
+    if announced {
+        log.push(entry.clone());
+        log.save()?;
+    }
+
+    let mut done = Vec::new();
+    for write in in_order(plan) {
+        before_write();
+        let result = match write {
+            Pending::File(write) => {
+                let written = put(&write.file.path, write.after.as_deref())
+                    .and_then(|()| check_written(write));
+                // Even a failed write may have to be put back.
+                done.push(Done::File(write));
+                written
+            }
+            Pending::Folder(folder) => {
+                folders::perform(folder).map(|placed| done.push(Done::Folder(placed)))
+            }
+        };
         if let Err(e) = result {
-            roll_back(&done);
+            roll_back(done);
+            if announced {
+                log.remove(id);
+                let _ = log.save();
+            }
             return Err(e);
         }
     }
 
-    let entry = match plan.undoes {
+    before_write();
+    let recorded = match plan.undoes {
         Some(id) => log
             .mark_undone(id, now)
-            .ok_or(WriteError::EntryNotFound(id))?,
+            .ok_or(WriteError::EntryNotFound(id)),
         None => {
-            let entry = ActivityEntry {
-                id,
-                at: now,
-                summary: plan.summary.clone(),
-                steps: plan.steps.clone(),
-                files,
-                undone_at: None,
-            };
+            entry.unfinished = false;
+            log.remove(id);
             log.push(entry.clone());
-            entry
+            Ok(entry)
         }
     };
-    if let Err(e) = log.save() {
-        roll_back(&done);
-        return Err(e);
+    let saved = recorded.and_then(|entry| log.save().map(|()| entry));
+    match saved {
+        Ok(entry) => {
+            for done in done {
+                if let Done::Folder(placed) = done {
+                    folders::finish(placed);
+                }
+            }
+            Ok(entry)
+        }
+        Err(e) => {
+            roll_back(done);
+            if announced {
+                log.remove(id);
+                let _ = log.save();
+            }
+            Err(e)
+        }
     }
-    Ok(entry)
+}
+
+/// One thing a plan writes.
+enum Pending<'a> {
+    File(&'a FileWrite),
+    Folder(&'a FolderWrite),
+}
+
+/// One thing that was written, so it can be put back.
+enum Done<'a> {
+    File(&'a FileWrite),
+    Folder(folders::Done),
+}
+
+/// Everything `plan` writes, in the order that keeps Skills off wherever
+/// they're meant to be off (see the module docs).
+fn in_order(plan: &Plan) -> Vec<Pending<'_>> {
+    let turns_off = |write: &FileWrite| {
+        plan.undoes.is_none()
+            && plan.steps.iter().any(|step| {
+                step.file.path == write.file.path && matches!(step.change, Change::TurnOff { .. })
+            })
+    };
+    // Before any value they hide; Undo has its own order for these.
+    let hides = |write: &FileWrite| plan.undoes.is_none() && write.format == Format::Lines;
+    let (lines, files): (Vec<_>, Vec<_>) = plan.files.iter().partition(|write| hides(write));
+    let (first, rest): (Vec<_>, Vec<_>) = files.into_iter().partition(|write| turns_off(write));
+    lines
+        .into_iter()
+        .chain(first)
+        .map(Pending::File)
+        .chain(plan.folders.iter().map(Pending::Folder))
+        .chain(rest.into_iter().map(Pending::File))
+        .collect()
 }
 
 /// Works out the plan that undoes Activity entry `id`.
@@ -150,12 +268,58 @@ pub(crate) fn plan_undo(data_dir: &Path, id: u64) -> Result<Plan, WriteError> {
     if entry.undone_at.is_some() {
         return Err(WriteError::AlreadyUndone(id));
     }
+    let mut undo_folders = Vec::new();
+    for folder in entry.folders.iter().rev() {
+        let changed = || WriteError::ChangedSince {
+            file: folder.at().shown.clone(),
+        };
+        let reversed = match folder.clone() {
+            FolderWrite::AddFolder { at, hash, .. } => FolderWrite::RemoveFolder { at, hash },
+            FolderWrite::AddLink { at, target } => FolderWrite::RemoveLink { at, target },
+            // Only Install adds folders, and Undo isn't undone.
+            FolderWrite::RemoveFolder { .. } | FolderWrite::RemoveLink { .. } => {
+                return Err(changed());
+            }
+        };
+        if entry.unfinished && !folders::exists(&reversed.at().path) {
+            // It stopped before this one.
+            continue;
+        }
+        if !folders::still_possible(&reversed) {
+            return Err(changed());
+        }
+        undo_folders.push(reversed);
+    }
     let mut files = Vec::new();
     for file in &entry.files {
-        let changed = || WriteError::ChangedSince {
-            file: file.file.shown.clone(),
+        // An installed Skill's switch that can't be put back was switched.
+        let switched = entry.steps.iter().find_map(|step| match &step.change {
+            Change::TurnOn { item } | Change::TurnOff { item }
+                if !entry.folders.is_empty() && step.file.path == file.file.path =>
+            {
+                step.harness.map(|harness| WriteError::SwitchedSince {
+                    item: item.clone(),
+                    harness,
+                })
+            }
+            _ => None,
+        });
+        let changed = || {
+            switched.clone().unwrap_or(WriteError::ChangedSince {
+                file: file.file.shown.clone(),
+            })
         };
         let current = read_optional(&file.file.path)?;
+        let before = || {
+            file.backup
+                .as_deref()
+                .map(|relative| read_backup(&log.backup_path(relative)))
+                .transpose()
+        };
+        if entry.unfinished && current == before()? {
+            // It stopped before this one.
+            continue;
+        }
         let written = file
             .written
             .as_deref()
@@ -163,10 +327,7 @@ pub(crate) fn plan_undo(data_dir: &Path, id: u64) -> Result<Plan, WriteError> {
             .transpose()?;
         let after = if current == written {
             // Nothing changed it since: put back the exact bytes.
-            file.backup
-                .as_deref()
-                .map(|relative| read_backup(&log.backup_path(relative)))
-                .transpose()?
+            before()?
         } else {
             // Later changes touched it: reverse only this entry's keys.
             let doc = ConfigDoc::parse(file.format, current.as_deref()).map_err(|_| changed())?;
@@ -175,6 +336,12 @@ pub(crate) fn plan_undo(data_dir: &Path, id: u64) -> Result<Plan, WriteError> {
             }
             Some(doc.text())
         };
+        if file.format == Format::Lines
+            && after.as_deref() == Some(current.as_deref().unwrap_or(""))
+        {
+            // The line is gone already: nothing to undo here.
+            continue;
+        }
         files.push(FileWrite {
             file: file.file.clone(),
             format: file.format,
@@ -183,6 +350,15 @@ pub(crate) fn plan_undo(data_dir: &Path, id: u64) -> Result<Plan, WriteError> {
             edits: file.edits.iter().rev().map(reversed).collect(),
         });
     }
+    let mut kept: Vec<PathBuf> = Vec::new();
+    for write in files.iter().filter(|write| write.format == Format::Lines) {
+        if exclude_still_needed(&log, entry, &files, &write.file.path)? {
+            kept.push(write.file.path.clone());
+        }
+    }
+    files.retain(|write| !kept.contains(&write.file.path));
+    // A line hiding a Just-me file goes only after the setting in it.
+    files.sort_by_key(|write| write.format == Format::Lines);
     Ok(Plan {
         summary: format!("Undo: {}", entry.summary),
         steps: entry
@@ -194,8 +370,61 @@ pub(crate) fn plan_undo(data_dir: &Path, id: u64) -> Result<Plan, WriteError> {
             })
             .collect(),
         files,
+        folders: undo_folders,
         undoes: Some(id),
     })
+}
+
+/// Whether undoing `entry` (as `undo` writes it) must leave its line in the
+/// git exclude list `exclude`, because a Just-me setting in that repo would
+/// otherwise be offered for commit: the undo puts one back, later settings in
+/// the same file stay, or another change that wasn't undone wrote a file
+/// there (a worktree's own).
+fn exclude_still_needed(
+    log: &ActivityLog,
+    entry: &ActivityEntry,
+    undo: &[FileWrite],
+    exclude: &Path,
+) -> Result<bool, WriteError> {
+    let just_me_files = |of: &ActivityEntry| -> Vec<PathBuf> {
+        of.steps
+            .iter()
+            .filter(|step| step.sharing == Some(Sharing::JustMe))
+            .map(|step| step.file.path.clone())
+            .filter(|path| git_ignore::exclude_file_for(path).as_deref() == Some(exclude))
+            .collect()
+    };
+    let after_undo = |path: &Path| undo.iter().find(|write| write.file.path == path);
+    for path in just_me_files(entry) {
+        let Some(write) = after_undo(&path) else {
+            continue;
+        };
+        if git_ignore::puts_value(write) {
+            return Ok(true);
+        }
+        let Some(after) = &write.after else {
+            continue;
+        };
+        let before = entry
+            .files
+            .iter()
+            .find(|file| file.file.path == path)
+            .and_then(|file| file.backup.as_deref())
+            .map(|relative| read_backup(&log.backup_path(relative)))
+            .transpose()?;
+        if before.as_ref() != Some(after) {
+            return Ok(true);
+        }
+    }
+    let stays = |path: &PathBuf| match after_undo(path) {
+        Some(write) => write.after.is_some(),
+        None => path.exists(),
+    };
+    Ok(log
+        .newest_first()
+        .iter()
+        .filter(|other| other.id != entry.id && other.undone_at.is_none())
+        .any(|other| just_me_files(other).iter().any(stays)))
 }
 
 fn reversed(edit: &KeyEdit) -> KeyEdit {
@@ -279,10 +508,16 @@ fn check_written(write: &FileWrite) -> Result<(), WriteError> {
     Ok(())
 }
 
-/// Puts each written file back as it was before the plan, best effort.
-fn roll_back(done: &[&FileWrite]) {
-    for write in done.iter().rev() {
-        let _ = put(&write.file.path, write.before.as_deref());
+/// Puts everything written back as it was before the plan, last first, best
+/// effort.
+fn roll_back(done: Vec<Done<'_>>) {
+    for done in done.into_iter().rev() {
+        match done {
+            Done::File(write) => {
+                let _ = put(&write.file.path, write.before.as_deref());
+            }
+            Done::Folder(placed) => folders::roll_back(placed),
+        }
     }
 }
 
@@ -308,4 +543,184 @@ fn read_backup(path: &Path) -> Result<String, WriteError> {
         file: path.display().to_string(),
         reason: "the backup is missing".to_owned(),
     })
+}
+
+#[cfg(test)]
+mod just_me_order;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stand_in::CannedSources;
+    use crate::{
+        Environment, HarnessChoice, InstallChoices, Iskillo, SafetyCheck, Scope, inventory::State,
+    };
+    use iskillo_testkit::FakeHome;
+    use iskillo_testkit::github::FakeRepo;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    const SKILL: &str = "habit-tracker";
+
+    /// A machine with all three Harnesses, and a checked high-risk Skill.
+    fn machine() -> (FakeHome, Iskillo, SafetyCheck) {
+        let home = FakeHome::builder()
+            .claude_code()
+            .codex()
+            .opencode()
+            .library()
+            .build();
+        let repo = FakeRepo::risky_skill();
+        let iskillo = Iskillo::new(Environment {
+            sources: Box::new(CannedSources::new().answer_all(repo.answers())),
+            ..Environment::stand_in(home.path())
+        })
+        .expect("opens");
+        let check = iskillo.check_source(&repo.link()).expect("checks");
+        (home, iskillo, check)
+    }
+
+    /// Installs, stopping dead right before write `stop` (from 0). Whether it
+    /// got that far.
+    fn crash_at(
+        iskillo: &Iskillo,
+        check: &SafetyCheck,
+        choices: &InstallChoices,
+        stop: usize,
+    ) -> bool {
+        let plan = iskillo
+            .plan_install(&check.copy, choices)
+            .expect("plans")
+            .plan;
+        let mut writes = 0;
+        let mut before_write = || {
+            if writes == stop {
+                // Unwinds without the panic message a failing test prints.
+                std::panic::resume_unwind(Box::new("crash"));
+            }
+            writes += 1;
+        };
+        let applied = catch_unwind(AssertUnwindSafe(|| {
+            apply_watched(
+                iskillo.data_dir(),
+                "now".to_owned(),
+                &plan,
+                &mut before_write,
+            )
+        }));
+        applied.is_err()
+    }
+
+    /// The Harnesses that would load the Skill now.
+    fn on_in(iskillo: &Iskillo) -> Vec<Harness> {
+        iskillo
+            .inventory(Scope::Global)
+            .all_skills()
+            .filter(|item| item.name == SKILL)
+            .flat_map(|item| item.harnesses.clone())
+            .filter(|entry| entry.state == State::On)
+            .map(|entry| entry.harness)
+            .collect()
+    }
+
+    /// Every file under the home with its text, leaving out iskillo's own data.
+    fn files(home: &FakeHome, data_dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        fn walk(at: &Path, skip: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
+            for entry in fs::read_dir(at).unwrap().map(Result::unwrap) {
+                let path = entry.path();
+                if path == skip {
+                    continue;
+                }
+                if path.is_dir() && !iskillo_testkit::is_link(&path) {
+                    walk(&path, skip, out);
+                } else {
+                    let bytes = fs::read(&path).unwrap_or_default();
+                    out.push((path, bytes));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(home.path(), data_dir, &mut out);
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn a_crash_during_an_install_kept_off_never_leaves_the_skill_on() {
+        let claude_only = InstallChoices {
+            harnesses: Some(vec![HarnessChoice {
+                harness: Harness::ClaudeCode,
+                sharing: None,
+            }]),
+            ..InstallChoices::default()
+        };
+        for choices in [InstallChoices::default(), claude_only] {
+            let mut stopped = 0;
+            for stop in 0..20 {
+                let (_home, iskillo, check) = machine();
+                if !crash_at(&iskillo, &check, &choices, stop) {
+                    break;
+                }
+                stopped += 1;
+                assert_eq!(on_in(&iskillo), [], "stopped before write {stop}");
+            }
+            assert!(stopped >= 6, "stopped at each write ({stopped})");
+        }
+    }
+
+    #[test]
+    fn a_crash_during_an_install_leaves_an_activity_entry_whose_undo_puts_everything_back() {
+        for stop in 0..20 {
+            let (home, iskillo, check) = machine();
+            let before = files(&home, iskillo.data_dir());
+            if !crash_at(&iskillo, &check, &InstallChoices::default(), stop) {
+                assert!(stop >= 6, "stopped at each write ({stop})");
+                return;
+            }
+
+            let activity = iskillo.activity().expect("reads Activity");
+            assert_eq!(activity.len(), 1, "stopped before write {stop}");
+            assert!(activity[0].unfinished);
+            let undone = iskillo.undo(activity[0].id);
+
+            assert!(undone.is_ok(), "stopped before write {stop}: {undone:?}");
+            assert_eq!(
+                files(&home, iskillo.data_dir()),
+                before,
+                "stopped before write {stop}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_install_that_fails_partway_puts_everything_back_and_leaves_no_activity_entry() {
+        let (home, iskillo, check) = machine();
+        // Claude Code's Skills folder can't be made: a file is in its place.
+        fs::rename(home.join(".claude/skills"), home.join(".claude/old")).unwrap();
+        let mut plan = iskillo
+            .plan_install(&check.copy, &InstallChoices::default())
+            .expect("plans")
+            .plan;
+        home.write(".claude/skills", "in the way");
+        let before = files(&home, iskillo.data_dir());
+        plan.summary.push(' ');
+
+        let failed = iskillo.apply(&plan);
+
+        assert!(matches!(failed, Err(WriteError::Io { .. })), "{failed:?}");
+        assert_eq!(files(&home, iskillo.data_dir()), before);
+        assert!(iskillo.activity().expect("reads Activity").is_empty());
+    }
+
+    #[test]
+    fn a_finished_install_is_not_marked_unfinished() {
+        let (_home, iskillo, check) = machine();
+        let plan = iskillo
+            .plan_install(&check.copy, &InstallChoices::default())
+            .expect("plans");
+
+        let entry = iskillo.install(&check.copy, &plan).expect("installs");
+
+        assert!(!entry.unfinished);
+        assert!(!iskillo.activity().expect("reads Activity")[0].unfinished);
+    }
 }

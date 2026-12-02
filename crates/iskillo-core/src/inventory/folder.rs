@@ -117,10 +117,10 @@ pub(crate) fn shown(home: &Path, path: &Path) -> ShownPath {
     }
 }
 
-/// A JSON file's contents: `Ok(None)` when it doesn't exist, `Err` with the
-/// reason when it isn't valid JSON.
-pub(crate) fn read_json(path: &Path) -> Result<Option<Value>, String> {
-    match fs::read_to_string(path) {
+/// A JSON file's contents, from reading its `text`: `Ok(None)` when it doesn't
+/// exist, `Err` with the reason when it isn't valid JSON.
+pub(crate) fn json_of(text: std::io::Result<String>) -> Result<Option<Value>, String> {
+    match text {
         Ok(text) => serde_json::from_str(&text)
             .map(Some)
             .map_err(|e| e.to_string()),

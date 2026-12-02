@@ -48,6 +48,10 @@ fn every_settings_file_skills_folder_and_the_library_lock_is_watched_once() {
         (".config/opencode/opencode.json", File),
         (".config/opencode/opencode.jsonc", File),
         (".config/opencode/skills", Folder),
+        // Plugins Codex and OpenCode find in folders
+        (".codex/plugins/cache", Folder),
+        (".config/opencode/plugin", Folder),
+        (".config/opencode/plugins", Folder),
         // The Library's lock, written by npx skills
         (".agents/.skill-lock.json", File),
     ]
@@ -85,7 +89,7 @@ fn paths_that_do_not_exist_yet_are_still_watched() {
 
     let paths = watched(&open(&home));
 
-    assert_eq!(paths.len(), 11);
+    assert_eq!(paths.len(), 14);
     assert!(paths.contains(&(shown(".codex/config.toml"), WatchedKind::File)));
 }
 

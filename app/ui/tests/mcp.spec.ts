@@ -31,10 +31,10 @@ async function openTab(page: Page) {
 test("the MCP servers tab lists servers grouped by where they're defined, with a count", async ({ page }) => {
   await openTab(page);
 
-  await expect(page.getByRole("tab", { name: /MCP servers/ }).locator(".count")).toHaveText("4");
+  await expect(page.getByRole("tab", { name: /MCP servers/ }).locator(".count")).toHaveText("5");
   await expect(page.getByRole("columnheader")).toHaveText(["Name", "Claude Code", "Codex", "OpenCode", "Notes"]);
   const groups = page.locator("tr.setup-group .setup-group-label");
-  await expect(groups).toHaveText(["Your settings", "pdf-kit plugin", "Your claude.ai account"]);
+  await expect(groups).toHaveText(["Your settings", "lint-pack plugin", "pdf-kit plugin", "Your claude.ai account"]);
   // How each runs, in plain words.
   await expect(row(page, "weather").locator(".setup-desc")).toHaveText("Runs npx -y weather-mcp@1.4.2 · given WEATHER_API_KEY (values hidden)");
   await expect(row(page, "docs-search").locator(".setup-desc")).toHaveText("Talks to https://mcp.docs-search.example/mcp · sends Authorization (values hidden)");
@@ -122,6 +122,35 @@ test("in a project, the project's own servers come first and Claude Code saves j
   await expect(toggle(page, "weather", "Claude Code")).toHaveAttribute("aria-checked", "false");
   await expect(page.locator(".toast")).toContainText("Just me");
   expect(await callsTo(page, "set_mcp_state")).toEqual([{ cmd: "set_mcp_state", args: { itemId: "settings/weather", harness: "claude", on: false, project: ACME } }]);
+});
+
+test("a Just-me switch in a settings file git tracks is refused plainly, with Shared via git offered", async ({ page }) => {
+  await fakeCore(page, {
+    inventory: EVERYWHERE,
+    projects: PROJECTS,
+    projectInventories: { [ACME]: ACME_WEB },
+    refuseJustMeTurn: { kind: "shared-through-git", file: "~/code/acme-web/.claude/settings.local.json" },
+  });
+  await page.goto("/#/setup");
+  await page.getByRole("tab", { name: /MCP servers/ }).click();
+  await page.getByRole("complementary", { name: "Where settings apply" }).getByRole("button", { name: /^acme-web/ }).click();
+  const search = toggle(page, "acme-search", "Claude Code");
+  await search.click();
+
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("This project's settings.local.json is shared through git, so it can't hold a Just-me setting.");
+  await expect(search).toHaveAttribute("aria-checked", "true");
+  await expectNoAxeViolations(page);
+  expect(await textUnder12px(page)).toEqual([]);
+
+  await alert.getByRole("button", { name: "Save shared via git instead" }).click();
+
+  await expect(search).toHaveAttribute("aria-checked", "false");
+  await expect(search).toBeFocused();
+  await expect(page.locator(".toast")).toContainText("Shared via git: teammates get it");
+  const calls = await callsTo(page, "set_mcp_state");
+  expect(calls.map((call) => call.args.sharing)).toEqual([undefined, "sharedViaGit"]);
+  expect(calls[1].args).toMatchObject({ itemId: calls[0].args.itemId, harness: "claude", on: false, project: ACME });
 });
 
 test("the MCP servers tab has no WCAG A/AA violations and no text under 12px", async ({ page }) => {

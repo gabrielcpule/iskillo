@@ -140,7 +140,7 @@ fn the_plan_names_codex_and_config_toml_and_writes_nothing() {
 
     assert_eq!(plan.summary, "Turn off commit-style in Codex everywhere.");
     let step = &plan.steps[0];
-    assert_eq!(step.harness, Harness::Codex);
+    assert_eq!(step.harness, Some(Harness::Codex));
     assert_eq!(
         step.change,
         Change::TurnOff {
@@ -172,7 +172,7 @@ fn undo_puts_back_the_exact_bytes_and_activity_says_what_changed() {
 
     let activity = iskillo.activity().expect("reads");
     assert_eq!(activity[0].id, entry.id);
-    assert_eq!(activity[0].steps[0].harness, Harness::Codex);
+    assert_eq!(activity[0].steps[0].harness, Some(Harness::Codex));
     assert_eq!(activity[0].files[0].file.path, home.join(CONFIG));
     assert_eq!(activity[0].files[0].format, Format::Toml);
     let backup = iskillo

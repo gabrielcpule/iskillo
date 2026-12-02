@@ -49,7 +49,7 @@ pub(super) fn add_global_skills(
     let home = home.as_path();
     let description = description(HARNESS);
     let switches = join(home, description.skill_switches);
-    let rules = match std::fs::read_to_string(&switches) {
+    let rules = match paths.text(&switches) {
         Ok(text) => SkillRules::parse(&text).unwrap_or_else(|reason| {
             problems.push(Problem::UnreadableFile {
                 file: folder::shown(home, &switches),
@@ -241,4 +241,47 @@ impl SkillRules {
 /// exist.
 pub(crate) fn resolved(path: &Path) -> PathBuf {
     folder::canonical(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Adds the Skills of Codex's Plugins (in `project`, or everywhere): managed
+/// elsewhere, since the Plugin's own switch turns them on and off. One group
+/// per Plugin, apart from Claude Code Plugins of the same name.
+pub(super) fn add_plugin_skills(paths: &Paths<'_>, project: Option<&Path>, found: &mut Vec<Found>) {
+    let home = folder::canonical(paths.home).unwrap_or_else(|_| paths.home.to_path_buf());
+    for (plugin, folders) in crate::plugins::codex::plugin_skills(&home, project) {
+        let group_id = format!("plugin:codex:{}", plugin.key);
+        for skill_folder in folders {
+            let Some(skill) = folder::skill_md(&skill_folder) else {
+                continue;
+            };
+            let folder_name = skill_folder
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            found.push(Found {
+                group_id: group_id.clone(),
+                source: Source::Plugin {
+                    plugin: plugin.name.clone(),
+                    marketplace: plugin.marketplace.clone(),
+                },
+                place: plugin.folder.clone(),
+                item: Item {
+                    id: format!("{group_id}/{folder_name}"),
+                    kind: ItemKind::Skill,
+                    name: skill.name.unwrap_or_else(|| folder_name.clone()),
+                    description: skill.description,
+                    category: None,
+                    folder: folder::shown(&home, &skill_folder),
+                    harnesses: vec![HarnessEntry {
+                        harness: HARNESS,
+                        state: plugin.state,
+                        placement: Placement::ManagedElsewhere,
+                        seen_at: vec![folder::shown(&home, &skill_folder)],
+                        project: None,
+                    }],
+                    unseen: Vec::new(),
+                },
+            });
+        }
+    }
 }

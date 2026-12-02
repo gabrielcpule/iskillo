@@ -46,6 +46,27 @@ pub(crate) struct TreeFile {
 }
 
 impl TreeFile {
+    /// A file Check my setup read itself (`installed_scan.rs`), which says
+    /// on its own what it didn't read: text as it is, or a program or other
+    /// file that isn't text.
+    pub(crate) fn installed(path: String, head: Vec<u8>, text: Option<String>) -> TreeFile {
+        let kind = match &text {
+            Some(_) => Kind::Text,
+            None if bytes::is_program(&head) => Kind::Program,
+            None => Kind::Media,
+        };
+        TreeFile {
+            path,
+            head,
+            kind,
+            text,
+            also: Vec::new(),
+            odd: None,
+            mislabelled: false,
+            cut: false,
+        }
+    }
+
     pub fn name(&self) -> &str {
         self.path.rsplit('/').next().unwrap_or(&self.path)
     }
@@ -90,6 +111,17 @@ pub(crate) struct Tree {
 }
 
 impl Tree {
+    /// A tree of files read elsewhere, sorted by path.
+    pub(crate) fn new(files: Vec<TreeFile>) -> Tree {
+        Tree {
+            files,
+            left_out: Vec::new(),
+            unlisted: 0,
+            others: Vec::new(),
+            declared: OnceLock::new(),
+        }
+    }
+
     /// Reads the files in `root`. Links are followed only to files inside
     /// it; nothing outside it is read.
     pub fn read(root: &Path) -> io::Result<Tree> {

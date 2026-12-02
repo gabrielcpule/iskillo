@@ -88,6 +88,8 @@ fn turning_a_skill_off_adds_a_deny_rule_and_changes_nothing_else() {
       },
     },
   },
+  // Plugins: npm packages (and files); "-<id>" turns one off.
+  "plugins": ["opencode-wakatime@1.2.0"],
   "permissions": [
     { "action": "skill", "resource": "legacy-deploy", "effect": "deny" }, // off here too
     {
@@ -235,7 +237,7 @@ fn the_plan_names_opencode_its_file_and_the_jsonc_format_and_writes_nothing() {
         "Turn off csv-wrangler in OpenCode everywhere."
     );
     assert_eq!(plan.steps.len(), 1);
-    assert_eq!(plan.steps[0].harness, Harness::OpenCode);
+    assert_eq!(plan.steps[0].harness, Some(Harness::OpenCode));
     assert_eq!(
         plan.steps[0].change,
         Change::TurnOff {

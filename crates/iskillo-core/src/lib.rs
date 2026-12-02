@@ -15,18 +15,25 @@ mod detect;
 mod environment;
 mod error;
 mod explain;
+mod first_launch;
+mod folders;
+mod git_ignore;
 mod harness;
 mod harness_runner;
 mod http;
+mod install;
+mod installed_scan;
 pub mod inventory;
 mod library;
 pub mod mcp;
 mod opencode;
 mod plan;
+pub mod plugins;
 mod process_runner;
 mod projects;
 pub mod safety;
 mod settings;
+mod setup_check;
 mod source;
 pub mod stand_in;
 mod toml_doc;
@@ -48,15 +55,25 @@ pub use explain::{
     EXPLAIN_HARNESSES, EXPLAIN_TIME_LIMIT, ExplainError, ExplainRequest, ExplainRunner,
     Explanation, HarnessExplainRunner,
 };
+pub use first_launch::WALKTHROUGH_FILE;
 pub use harness::Harness;
 pub use harness_runner::{CommandOutput, HarnessCommand, HarnessRunner, RunError};
 pub use http::HttpSources;
+pub use install::{
+    HarnessChoice, InstallChoices, InstallConflict, InstallError, InstallOutcome, InstallPlan,
+    InstallTarget, TargetNote,
+};
+pub use installed_scan::SkipReason;
 pub use inventory::{Inventory, Scope};
-pub use plan::{Change, FileWrite, Plan, Sharing, Step};
+pub use plan::{Change, FileWrite, FolderWrite, Plan, Sharing, Step};
 pub use process_runner::ProcessHarnessRunner;
 pub use projects::{FoundIn, PROJECTS_FILE, Project, ProjectError, Projects, Worktree};
 pub use safety::{CheckError, CheckedCopy, SafetyCheck, SafetyReport};
 pub use settings::{LoadedSettings, SETTINGS_FILE, Settings, SettingsError, SettingsProblem};
+pub use setup_check::{
+    Covered, FixBlocked, FixTarget, ItemRef, NotCheckedItem, NotCovered, SetupCheck, SetupFinding,
+    SetupFindingKind, SetupFix, SetupFixError, SetupLocation, SkillsPlace, Skipped,
+};
 pub use source::{ALLOWED_HOSTS, SourceClient, SourceError, is_allowed};
 pub use turn::TurnError;
 pub use watch::{WatchedKind, WatchedPath};
@@ -108,19 +125,24 @@ impl Iskillo {
         )
     }
 
+    /// Where the inventory reads from, with the files in `planned` as they
+    /// will be.
+    pub(crate) fn inventory_paths<'a>(&'a self, planned: &'a [FileWrite]) -> inventory::Paths<'a> {
+        inventory::Paths {
+            home: &self.environment.home,
+            xdg_state_home: self.environment.xdg_state_home.as_deref(),
+            claude_code_system: &self.environment.claude_code_system,
+            planned,
+        }
+    }
+
     /// Every Skill the Harnesses load in `scope`, grouped by Source, with its
     /// on/off state per Harness. So far: Claude Code and OpenCode Skills at
     /// Global scope, from `npx skills` (Library links and its lock file),
     /// Orchestra, plain folders and Plugins, with every path each Harness
     /// sees a Skill through. Reads only; changes nothing, not even the lock.
     pub fn inventory(&self, scope: Scope) -> Inventory {
-        let mut inventory = inventory::build(
-            &inventory::Paths {
-                home: &self.environment.home,
-                xdg_state_home: self.environment.xdg_state_home.as_deref(),
-            },
-            scope,
-        );
+        let mut inventory = inventory::build(&self.inventory_paths(&[]), scope);
         inventory.mcp_servers = mcp::build(
             &mcp::Paths {
                 home: &self.environment.home,
@@ -204,9 +226,13 @@ impl Iskillo {
     /// Plans undoing Activity entry `id` and only that change: its files go
     /// back to their exact bytes from before it, or, when later changes
     /// touched the same file, only its own keys are put back and the later
-    /// changes stay. Refuses when one of its keys changed since. Reads only.
+    /// changes stay. Refuses when one of its keys changed since, or when it
+    /// would put a Just-me setting in a file shared through git by now. Reads
+    /// only.
     pub fn plan_undo(&self, id: u64) -> Result<Plan, WriteError> {
-        writes::plan_undo(&self.environment.data_dir, id)
+        let mut plan = writes::plan_undo(&self.environment.data_dir, id)?;
+        self.keep_undo_out_of_git(&mut plan)?;
+        Ok(plan)
     }
 
     /// Plans and applies undoing Activity entry `id`. Returns the entry,

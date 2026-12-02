@@ -4,8 +4,9 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { HarnessId } from "../harness";
-import type { CheckFailure, CheckResult, FileContents, ReadFailure } from "./safety";
+import type { CheckFailure, CheckResult, FileContents, ReadFailure, Severity } from "./safety";
 import type { ExplainFailure, Explanation } from "./safety";
+import type { FolderWrite, InstallChoices, InstallFailure, InstallPlan } from "./install";
 
 /** True inside the desktop app; false in a plain browser (the Vite dev server, UI tests). */
 export function inDesktopApp(): boolean {
@@ -77,7 +78,7 @@ export type ItemState = "on" | "off";
 export type Placement = "native" | "linked" | "ownFolder" | "managedElsewhere";
 
 /** Why an AI tool can't turn an item on or off for one project (worded by copy.setup.notPossible). */
-export type NotPossible = "codexSwitchesAreEverywhere";
+export type NotPossible = "codexSwitchesAreEverywhere" | "codexProjectNotTrusted" | "codexRemotePlugin" | "openCodeIdUnknown" | "openCodeOffElsewhere" | "codexPluginsOff" | "organization";
 
 /** How a switch in a project saves for one AI tool, or why there's none. */
 export type ProjectSwitch = { kind: "saves"; sharing: Sharing; choices: Sharing[] } | { kind: "notPossible"; reason: NotPossible };
@@ -408,30 +409,43 @@ export async function explainCheck(id: string, harness: HarnessId | null = null)
 
 // --- Turn on / off and Activity (set_skill_state, list_activity, undo_activity)
 
-/** What one step of a change does to an item. "useEverywhere" drops a project's own setting; "setForProject" puts it back. */
+/**
+ * What one step of a change does to an item. "useEverywhere" drops a
+ * project's own setting; "setForProject" puts it back. Install adds the
+ * skill to the library ("addToLibrary": its folder, or its lock record) and
+ * links it into an AI tool ("link"); its undo reverses them.
+ */
 export type Change =
   | { kind: "turnOn"; item: string }
   | { kind: "turnOff"; item: string }
   | { kind: "useEverywhere"; item: string }
-  | { kind: "setForProject"; item: string };
+  | { kind: "setForProject"; item: string }
+  | { kind: "addToLibrary"; item: string }
+  | { kind: "removeFromLibrary"; item: string }
+  | { kind: "link"; item: string }
+  | { kind: "unlink"; item: string };
 
 /** Who a project setting reaches; null for the user's own settings (Everywhere). */
 export type Sharing = "justMe" | "sharedViaGit";
 
 /** One step of a change: an item in one AI tool, written to one file. */
 export interface Step {
-  harness: HarnessId;
+  /** The AI tool it's for; null for the library itself (its folder and lock file). */
+  harness: HarnessId | null;
   change: Change;
   file: ShownPath;
   sharing: Sharing | null;
   /** The project the change is for; absent for a change everywhere. */
   project?: ShownPath | null;
+  /** What kind of item it changes; absent for a skill. */
+  kind?: "skill" | "plugin" | "mcpServer";
 }
 
 /** A file an Activity entry wrote. */
 export interface ActivityFile {
   file: ShownPath;
-  format: "json" | "jsonc" | "toml";
+  /** "lines": a plain list such as git's info/exclude, which keeps a Just-me file out of git. */
+  format: "json" | "jsonc" | "toml" | "lines";
   /** Backup of the file from before the change, relative to iskillo's data folder; null if the change created it. */
   backup: string | null;
   /** The file as the change left it, relative to iskillo's data folder. */
@@ -449,6 +463,10 @@ export interface ActivityEntry {
   steps: Step[];
   /** Every file it wrote ("Show files (N)"). */
   files: ActivityFile[];
+  /** The folders and links it added (Install); absent when none. */
+  folders?: FolderWrite[];
+  /** Set when iskillo stopped before finishing the change; absent otherwise. */
+  unfinished?: boolean;
   /** When it was undone, if it was (RFC 3339, UTC). */
   undoneAt: string | null;
 }
@@ -457,8 +475,15 @@ export interface ActivityEntry {
  * Why a switch change wasn't made; nothing was written. "changed-outside":
  * `file`, one of `harness`'s settings files, changed outside iskillo after
  * the change was planned, and planning it again wasn't obviously safe.
+ * "shared-through-git": a Just-me change, but the project's Just-me file
+ * (`file`) is tracked by git, so it would reach the team; it can be saved
+ * Shared via git instead.
  */
-export type TurnFailure = { kind: "changed-outside"; harness: HarnessId | null; file: string } | { kind: "other"; message: string } | { kind: "desktop-only" };
+export type TurnFailure =
+  | { kind: "changed-outside"; harness: HarnessId | null; file: string }
+  | { kind: "shared-through-git"; file: string }
+  | { kind: "other"; message: string }
+  | { kind: "desktop-only" };
 
 /**
  * Turns one skill on or off for one AI tool everywhere, through the core's
@@ -501,6 +526,230 @@ export async function followEverywhere(itemId: string, harness: HarnessId, proje
   } catch (error) {
     throw asFailure<TurnFailure>(error);
   }
+}
+
+// --- Install from a Safety Check (plan_install, install) --------------------
+
+/**
+ * Plans installing a skill from check `checkId`'s copy: what the Install
+ * dialog shows. Reads only. Rejects with an {@link InstallFailure}
+ * ("unknown-check" when the check is no longer kept).
+ */
+export async function planInstall(checkId: string, choices: InstallChoices): Promise<InstallPlan> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies InstallFailure;
+  try {
+    return await invoke<InstallPlan>("plan_install", { checkId, choices });
+  } catch (error) {
+    throw asFailure<InstallFailure>(error);
+  }
+}
+
+/**
+ * Installs exactly `plan`, as the dialog showed it, from the same check's
+ * copy. Resolves with the Activity entry (for Undo); rejects with an
+ * {@link InstallFailure}, and nothing is changed.
+ */
+export async function install(checkId: string, plan: InstallPlan): Promise<ActivityEntry> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies InstallFailure;
+  try {
+    return await invoke<ActivityEntry>("install", { checkId, plan });
+  } catch (error) {
+    throw asFailure<InstallFailure>(error);
+  }
+}
+
+// --- Plugins (list_plugins, set_plugin_state; app/src-tauri/src/plugins.rs) ---
+
+/** How many of each part a plugin brings. */
+export interface PluginContents {
+  skills: number;
+  mcpServers: number;
+  commands: number;
+  agents: number;
+  /** Hook commands the AI tool runs on some event. */
+  hooks: number;
+}
+
+/** Who a plugin was installed for. */
+export type PluginInstalled = { kind: "user" } | { kind: "project"; project: ShownPath } | { kind: "local"; project: ShownPath };
+
+/** Why a plugin can't be turned on or off here (worded by copy.plugins.noSwitch). */
+export type PluginNoSwitch = "codexRemotePlugin" | "openCodeIdUnknown" | "openCodeOffElsewhere" | "codexPluginsOff" | "organization";
+
+/** One installed plugin of one AI tool. */
+export interface Plugin {
+  /** `<tool>:<key>`, like "claude:commit-helper@acme-tools". */
+  id: string;
+  /** The AI tool's own name for it (`name@marketplace`, or an OpenCode package or file). */
+  key: string;
+  name: string;
+  marketplace: string;
+  harness: HarnessId;
+  description: string | null;
+  version: string | null;
+  folder: ShownPath | null;
+  contents: PluginContents;
+  /** The events its hooks run commands on. */
+  hookEvents: string[];
+  /** Whether it runs commands or code of its own when it's on. */
+  runsCode: boolean;
+  state: ItemState;
+  /** Whether `state` can't be told: an OpenCode setting may or may not be about it. */
+  stateUnknown: boolean;
+  installed: PluginInstalled;
+  /** Why it has no switch here; null when it has one. */
+  noSwitch: PluginNoSwitch | null;
+  /** Only in a project's list. */
+  project?: ProjectSetting;
+}
+
+/** One AI tool's plugins from one marketplace. */
+export interface PluginGroup {
+  id: string;
+  harness: HarnessId;
+  marketplace: string;
+  /** Where the marketplace comes from (owner/repo, a URL or a folder), when known. */
+  repository: string | null;
+  plugins: Plugin[];
+  counts: GroupCount[];
+}
+
+export interface Plugins {
+  scope: Scope;
+  harnesses: HarnessId[];
+  groups: PluginGroup[];
+  problems: InventoryProblem[];
+}
+
+/** Each AI tool's plugins everywhere, or in the project in `project`, or null outside the desktop app. */
+export async function listPlugins(project: string | null = null): Promise<Plugins | null> {
+  if (!inDesktopApp()) return null;
+  return invoke<Plugins>("list_plugins", project ? { project } : {});
+}
+
+/**
+ * Turns one plugin (by id) on or off for one AI tool with that tool's own
+ * switch, everywhere or in the project in `project`. Resolves with the
+ * Activity entry (for Undo); rejects with a {@link TurnFailure}.
+ */
+export async function setPluginState(pluginId: string, harness: HarnessId, on: boolean, project: string | null = null, sharing: Sharing | null = null): Promise<ActivityEntry> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies TurnFailure;
+  try {
+    return await invoke<ActivityEntry>("set_plugin_state", { pluginId, harness, on, ...(project ? { project } : {}), ...(sharing ? { sharing } : {}) });
+  } catch (error) {
+    throw asFailure<TurnFailure>(error);
+  }
+}
+
+// --- Check my setup and first launch (app/src-tauri/src/setup.rs) ------------
+
+/** Whose skills folder something is in: the shared library, or an AI tool's own. */
+export type SkillsPlace = "library" | { harness: HarnessId };
+
+/** What a finding is about, with what the UI needs to word it (see findingWords.ts). */
+export type SetupFindingKind =
+  | { kind: "mismatch"; offIn: HarnessId[]; onIn: HarnessId[]; skills: string[] }
+  | { kind: "seenTwice"; harness: HarnessId; skills: string[] }
+  | { kind: "leftoverFolder"; folder: ShownPath; place: SkillsPlace }
+  | { kind: "danglingLink"; link: ShownPath; target: string; place: SkillsPlace }
+  | { kind: "unreadableFile"; file: ShownPath }
+  | { kind: "notChecked"; items: NotCheckedItem[] }
+  | { kind: "rule"; behaviour: string };
+
+/** Why a file wasn't (fully) read (worded by copy.check.notChecked.skipped). */
+export type SkipReason = "unreadable" | "linkLeavesItem" | "onlyTheStart" | "notUnderstood" | "tooMuch" | "special" | "notText" | "gitFolder" | "brokenLink";
+
+/** Something installed that wasn't checked whole. */
+export interface NotCheckedItem {
+  name: string;
+  folder: ShownPath;
+  /** The first files that weren't (fully) read. */
+  skipped: { file: ShownPath; reason: SkipReason }[];
+  /** How many more there are. */
+  more: number;
+}
+
+/** Why iskillo won't make a fix (worded by copy.check.blocked). */
+export type FixBlocked =
+  | { kind: "wouldAlsoTurnOff"; harness: HarnessId; skills: string[] }
+  | { kind: "nameIsAPattern"; harness: HarnessId; skill: string }
+  | { kind: "settingsUnusable"; file: string };
+
+/** A file on this computer and, for text, a line in it. Never the line itself: it can hold a secret. */
+export interface SetupLocation {
+  file: ShownPath;
+  line: number | null;
+}
+
+/** One thing Check my setup found. */
+export interface SetupFinding {
+  /** Names the finding for {@link fixSetupFinding}; changes when the skills it's about do. */
+  id: string;
+  severity: Severity;
+  /** The core's English; the UI words most kinds from `kind`. */
+  title: string;
+  explanation: string;
+  harnesses: HarnessId[];
+  item: { id: string; name: string } | null;
+  location: SetupLocation | null;
+  alsoIn: SetupLocation[];
+  kind: SetupFindingKind;
+  /** A fix iskillo can make, offered and never automatic. */
+  fix: { label: string; outcome: string; turnOff: { harness: HarnessId; file: ShownPath; skills: number }[] } | null;
+  /** Why the fix this kind of finding usually has isn't offered. */
+  fixBlocked: FixBlocked | null;
+}
+
+/** Something Check my setup covers (worded by copy.check.covered). */
+export type Covered = "skillsEverywhere" | "pluginsWithSkills" | "setup";
+/** Something installed that it doesn't look into (worded by copy.check.notCovered). */
+export type NotCovered = "pluginsWithoutSkills" | "pluginHooksElsewhere" | "openCodePlugins" | "mcpServers" | "settingsHooks" | "commandsAndAgents" | "projects";
+
+export interface SetupCheck {
+  /** Most severe first. */
+  findings: SetupFinding[];
+  /** How many skills, plugins and folders were scanned whole. */
+  itemsChecked: number;
+  /** How many were scanned except for the files a "notChecked" finding lists. */
+  itemsPartlyChecked: number;
+  checked: Covered[];
+  notChecked: NotCovered[];
+}
+
+/** Check my setup: reads only. Null outside the desktop app; rejects with the core's message. */
+export async function checkSetup(): Promise<SetupCheck | null> {
+  if (!inDesktopApp()) return null;
+  return invoke<SetupCheck>("check_setup");
+}
+
+/**
+ * Makes the fix a finding offers, through the core's plan and safe-write
+ * pipeline. Resolves with the Activity entry (for Undo); rejects with a
+ * {@link TurnFailure}, and nothing is changed.
+ */
+export async function fixSetupFinding(findingId: string): Promise<ActivityEntry> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies TurnFailure;
+  try {
+    return await invoke<ActivityEntry>("fix_setup_finding", { findingId });
+  } catch (error) {
+    throw asFailure<TurnFailure>(error);
+  }
+}
+
+/** Whether iskillo was never opened before, so the walkthrough opens. False when that can't be told. */
+export async function firstLaunch(): Promise<boolean> {
+  if (!inDesktopApp()) return false;
+  try {
+    return await invoke<boolean>("first_launch");
+  } catch {
+    return false;
+  }
+}
+
+/** Remembers that the walkthrough was closed. */
+export async function closeWalkthrough(): Promise<void> {
+  if (!inDesktopApp()) return;
+  await invoke("close_walkthrough");
 }
 
 // --- Outside edits (the app's file watcher) ---------------------------------
