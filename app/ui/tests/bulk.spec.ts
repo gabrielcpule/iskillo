@@ -10,7 +10,7 @@ import { CODEX_INVENTORY, count, INVENTORY, shown, skill, withOpenCode } from ".
 import { ACME, ACME_INVENTORY, PROJECTS } from "./support/projects";
 import { RISKY } from "./support/setupCheck";
 
-const groupSwitch = (page: Page, group: string, tool = "Claude Code") => page.getByRole("switch", { name: new RegExp(`shown in ${group} for ${tool}:`) });
+const groupSwitch = (page: Page, group: string, tool = "Claude Code") => page.getByRole("button", { name: new RegExp(`shown in ${group} for ${tool}:`) });
 const rowSwitch = (page: Page, item: string, tool = "Claude Code") => page.getByRole("switch", { name: `${item} in ${tool}`, exact: true });
 const groupRow = (page: Page, name: RegExp) => page.getByRole("rowheader", { name }).locator("xpath=ancestor::tr");
 
@@ -27,13 +27,13 @@ test("a small group that's all on turns off at once, as one change with one Undo
   await fakeCore(page);
   await page.goto("/#/setup");
   const group = groupSwitch(page, "acme-labs/agent-skills");
-  await expect(group).toHaveAttribute("aria-checked", "true");
+  await expect(group).toHaveAttribute("aria-pressed", "true");
 
   await group.click();
 
   await expect(rowSwitch(page, "release-notes")).toHaveAttribute("aria-checked", "false");
   await expect(rowSwitch(page, "sql-formatter")).toHaveAttribute("aria-checked", "false");
-  await expect(group).toHaveAttribute("aria-checked", "false");
+  await expect(group).toHaveAttribute("aria-pressed", "false");
   await expect(group).toBeFocused();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   const sets = await callsTo(page, "set_skills_state");
@@ -55,14 +55,14 @@ test("a mixed group asks which way: turn on the other one, or turn off all on", 
   await fakeCore(page);
   await page.goto("/#/setup");
   const group = groupSwitch(page, "Orchestra");
-  await expect(group).toHaveAttribute("aria-checked", "mixed");
+  await expect(group).toHaveAttribute("aria-pressed", "mixed");
 
   await group.click();
 
   const pop = page.getByRole("dialog", { name: "Change Orchestra in Claude Code" });
   await expect(pop).toContainText("Orchestra in Claude Code, everywhere: 2 on, 1 off.");
   await expect(pop.getByRole("button", { name: "Turn on the other 1" })).toBeFocused();
-  await pop.getByRole("button", { name: "Turn off all 2" }).click();
+  await pop.getByRole("button", { name: "Turn off the 2 that are on" }).click();
 
   // The count asked about was exactly what changes, so it's made at once.
   await expect(groupRow(page, /Orchestra/)).toContainText("0 of 3 on");
@@ -105,7 +105,7 @@ test("skills managed elsewhere aren't in a group switch, and a group of only tho
 
   await expect(groupSwitch(page, "Orchestra")).toContainText("2 of 3 on");
   await expect(groupRow(page, /commit-helper plugin/)).toContainText("Managed elsewhere");
-  await expect(groupRow(page, /commit-helper plugin/).getByRole("switch")).toHaveCount(0);
+  await expect(groupRow(page, /commit-helper plugin/).getByRole("button", { name: /shown in/ })).toHaveCount(0);
 
   await groupSwitch(page, "Orchestra").click();
   await page.getByRole("button", { name: "Turn on the other 1" }).click();
@@ -180,7 +180,7 @@ test("in a project, a change to a file shared through git asks first, even for a
   await page.goto("/#/setup");
   await page.getByRole("button", { name: /^acme-web/ }).click();
   const group = groupSwitch(page, "Orchestra", "OpenCode");
-  await expect(group).toHaveAttribute("aria-checked", "true");
+  await expect(group).toHaveAttribute("aria-pressed", "true");
 
   await group.click();
 
@@ -263,4 +263,85 @@ test("at 1024px the table scrolls inside its own box, with the checkboxes and na
   expect(name!.x - box!.x).toBeGreaterThanOrEqual(39);
   expect(name!.x - box!.x).toBeLessThan(42);
   await expectNoAxeViolations(page);
+});
+
+test("at 1024px the whole question shows, the shared-via-git warning and the Undo note included", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await fakeCore(page, { projects: PROJECTS, projectInventories: { [ACME]: ACME_INVENTORY } });
+  await page.goto("/#/setup");
+  await page.getByRole("combobox", { name: "Where" }).selectOption(ACME);
+  // The last group, at the bottom of the table's box.
+  const group = groupSwitch(page, "acme-labs/agent-skills", "OpenCode");
+  await group.scrollIntoViewIfNeeded();
+
+  await group.click();
+
+  const pop = page.getByRole("dialog", { name: "Change acme-labs/agent-skills in OpenCode" });
+  await expect(pop.getByText(/shared with your team through git/)).toBeInViewport({ ratio: 1 });
+  await expect(pop.getByText("You can undo it right after, or later in Activity.")).toBeInViewport({ ratio: 1 });
+  await expect(pop.getByRole("button", { name: "Turn off 2" })).toBeInViewport({ ratio: 1 });
+  await expectNoAxeViolations(page);
+});
+
+test("the group control is a toggle button that says it's mixed and opens a question, which closes when focus leaves it", async ({ page }) => {
+  await fakeCore(page);
+  await page.goto("/#/setup");
+  const group = groupSwitch(page, "Orchestra");
+  await expect(group).toHaveAccessibleName("All 3 shown in Orchestra for Claude Code: 2 of 3 on");
+  await expect(group).toHaveAttribute("aria-haspopup", "dialog");
+  await expect(group).toHaveAttribute("aria-expanded", "false");
+
+  await group.click();
+  await expect(group).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("button", { name: "Turn on the other 1" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Turn off the 2 that are on" })).toBeVisible();
+  await page.getByRole("searchbox", { name: "Search skills" }).focus();
+
+  await expect(page.getByRole("dialog", { name: "Change Orchestra in Claude Code" })).toHaveCount(0);
+  await expect(group).toHaveAttribute("aria-expanded", "false");
+});
+
+test("skills not picked that a change switches too are named, and even a small group asks first", async ({ page }) => {
+  await fakeCore(page, { bulkAlso: [{ harness: "claude", skills: ["dup-library", "dup-opencode"], on: false, project: null }] });
+  await page.goto("/#/setup");
+
+  await groupSwitch(page, "acme-labs/agent-skills").click();
+
+  const pop = page.getByRole("dialog", { name: "Change acme-labs/agent-skills in Claude Code" });
+  await expect(pop).toContainText("Also turns off dup-library and dup-opencode in Claude Code: Claude Code knows them by the same name as a skill you picked.");
+  expect(await callsTo(page, "set_skills_state")).toEqual([]);
+  await pop.getByRole("button", { name: "Turn off 2" }).click();
+  await expect(rowSwitch(page, "release-notes")).toHaveAttribute("aria-checked", "false");
+});
+
+test("selected skills refused as Just me because the file is shared through git can be saved shared via git instead", async ({ page }) => {
+  const refused = { kind: "shared-through-git", file: `${ACME}/.claude/settings.local.json` };
+  await fakeCore(page, { projects: PROJECTS, projectInventories: { [ACME]: ACME_INVENTORY }, refuseJustMeTurn: refused });
+  await page.goto("/#/setup");
+  await page.getByRole("button", { name: /^acme-web/ }).click();
+  await page.getByRole("checkbox", { name: "Select csv-wrangler" }).check();
+  await page.getByRole("region", { name: "Change the selected skills" }).getByRole("button", { name: "Turn off" }).click();
+  const dialog = page.getByRole("dialog", { name: "Turn off skills" });
+  await expect(dialog).toContainText("This project's settings.local.json is shared through git");
+
+  await dialog.getByRole("button", { name: "Save these shared via git instead" }).click();
+
+  await expect(dialog).toContainText("Turn off 1 skill in Claude Code in acme-web?");
+  await expect(dialog).toContainText(`This changes ${ACME}/.claude/settings.json, which is shared with your team through git`);
+  await dialog.getByRole("button", { name: "Turn off 1" }).click();
+  await expect(rowSwitch(page, "csv-wrangler")).toHaveAttribute("aria-checked", "false");
+  expect((await callsTo(page, "set_skills_state"))[0].args.turns).toEqual([{ itemId: "orchestra/csv-wrangler", harness: "claude", sharing: "sharedViaGit" }]);
+});
+
+test("when the change isn't made, the selection stays", async ({ page }) => {
+  await fakeCore(page, { refuseTurn: { kind: "changed-since-shown" } });
+  await page.goto("/#/setup");
+  await page.getByRole("checkbox", { name: "Select csv-wrangler" }).check();
+  const bar = page.getByRole("region", { name: "Change the selected skills" });
+
+  await bar.getByRole("button", { name: "Turn off" }).click();
+
+  await expect(page.getByRole("alert")).toContainText("Your setup changed since this was shown, so nothing was written.");
+  await expect(bar).toContainText("1 selected");
+  await expect(page.getByRole("checkbox", { name: "Select csv-wrangler" })).toBeChecked();
 });

@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import type { BulkPreview, SkillTurn } from "../bridge/core";
 import { copy } from "../copy";
 import type { HarnessId } from "../harness";
-import { BulkButtons, BulkConfirm, needsNoQuestion, type BulkTurn } from "./BulkConfirm";
+import { BulkButtons, BulkConfirm, needsNoQuestion, sharedInstead, type BulkTurn } from "./BulkConfirm";
 import { Modal } from "./Modal";
 
 /** More selected skills than this ask first, with the count. */
@@ -13,35 +13,32 @@ type Asking = { on: boolean; turns: SkillTurn[]; preview: BulkPreview } | { fail
 /**
  * The bar over the table while skills are selected: how many, the AI tool to
  * change them in, Turn on, Turn off and Clear selection. Up to five that all
- * change as asked change at once; more, or any the core can't change or that
- * would write a file shared through git, ask first in a dialog with the
- * core's count.
+ * change as asked change at once; more, or any the core can't change, others
+ * not picked that change too, or a file shared through git, ask first in a
+ * dialog with the core's count. The selection clears once the change is
+ * made, and stays when it isn't.
  */
 export function BulkBar({ selected, tools, tool, onTool, bulk, projectNote, onDone, onClear }: { selected: string[]; tools: HarnessId[]; tool: HarnessId; onTool: (tool: HarnessId) => void; bulk: BulkTurn; projectNote: string | null; onDone: () => void; onClear: () => void }) {
   const [asking, setAsking] = useState<Asking | null>(null);
   const [busy, setBusy] = useState(false);
-  const barRef = useRef<HTMLDivElement>(null);
   const from = useRef<HTMLElement | null>(null);
 
   const apply = async (turns: SkillTurn[], on: boolean, preview: BulkPreview) => {
     setAsking(null);
     setBusy(true);
     try {
-      await bulk.apply(turns, on, preview, from.current);
-      onDone();
+      if (await bulk.apply(turns, on, preview, from.current)) onDone();
     } finally {
       setBusy(false);
     }
   };
 
-  const turn = async (on: boolean, button: HTMLElement) => {
-    if (busy) return;
-    from.current = button;
-    const turns = selected.map((itemId) => ({ itemId, harness: tool }));
+  /** Works out `turns`; makes it at once when it's small and exactly as asked (`quick`), else asks. */
+  const ask = async (turns: SkillTurn[], on: boolean, quick: boolean) => {
     setBusy(true);
     try {
       const preview = await bulk.preview(turns, on);
-      if (selected.length <= ASK_OVER && needsNoQuestion(preview, selected.length)) {
+      if (quick && turns.length <= ASK_OVER && needsNoQuestion(preview, turns.length)) {
         setBusy(false);
         await apply(turns, on, preview);
         return;
@@ -55,8 +52,19 @@ export function BulkBar({ selected, tools, tool, onTool, bulk, projectNote, onDo
     }
   };
 
+  const turn = (on: boolean, button: HTMLElement) => {
+    if (busy) return;
+    from.current = button;
+    void ask(
+      selected.map((itemId) => ({ itemId, harness: tool })),
+      on,
+      true,
+    );
+  };
+
+  const shared = asking && "preview" in asking ? sharedInstead(asking.turns, asking.preview) : null;
   return (
-    <div ref={barRef} className="bulk-bar" role="region" aria-label={copy.bulk.barLabel}>
+    <div className="bulk-bar" role="region" aria-label={copy.bulk.barLabel}>
       <b aria-live="polite">{copy.bulk.selected(selected.length)}</b>
       <label className="bulk-tool">
         <span>{copy.bulk.tool}</span>
@@ -68,10 +76,10 @@ export function BulkBar({ selected, tools, tool, onTool, bulk, projectNote, onDo
           ))}
         </select>
       </label>
-      <button type="button" className="btn btn-sm btn-on" aria-busy={busy || undefined} onClick={(event) => void turn(true, event.currentTarget)}>
+      <button type="button" className="btn btn-sm btn-on" aria-busy={busy || undefined} onClick={(event) => turn(true, event.currentTarget)}>
         {copy.bulk.turnOn}
       </button>
-      <button type="button" className="btn btn-sm" aria-busy={busy || undefined} onClick={(event) => void turn(false, event.currentTarget)}>
+      <button type="button" className="btn btn-sm" aria-busy={busy || undefined} onClick={(event) => turn(false, event.currentTarget)}>
         {copy.bulk.turnOff}
       </button>
       {projectNote && <span className="bulk-bar-note">{projectNote}</span>}
@@ -85,11 +93,12 @@ export function BulkBar({ selected, tools, tool, onTool, bulk, projectNote, onDo
       )}
       {asking && "preview" in asking && (
         <Modal
+          key={JSON.stringify(asking.turns)}
           title={copy.bulk.dialogTitle(asking.on)}
           onClose={() => setAsking(null)}
           actions={<BulkButtons n={asking.preview.changes.length} on={asking.on} busy={busy} onConfirm={() => void apply(asking.turns, asking.on, asking.preview)} onCancel={() => setAsking(null)} />}
         >
-          <BulkConfirm preview={asking.preview} on={asking.on} where={bulk.where} withButtons={false} onConfirm={() => undefined} onCancel={() => setAsking(null)} />
+          <BulkConfirm preview={asking.preview} on={asking.on} where={bulk.where} withButtons={false} onConfirm={() => undefined} onCancel={() => setAsking(null)} onShared={shared ? () => void ask(shared, asking.on, false) : undefined} />
         </Modal>
       )}
     </div>

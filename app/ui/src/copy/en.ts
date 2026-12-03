@@ -193,11 +193,12 @@ export const en = {
     turnOff: "Turn off",
     clear: "Clear selection",
     // The group switch: every skill shown in a group, for one AI tool.
-    groupLabel: (n: number, group: string, tool: string, on: number) => `All ${n} shown in ${group} for ${tool}: ${on} on`,
+    // Holds the visible "x of y on"; the button's pressed state says on, off or mixed.
+    groupLabel: (n: number, group: string, tool: string, on: number) => `All ${n} shown in ${group} for ${tool}: ${on} of ${n} on`,
     groupDialog: (group: string, tool: string) => `Change ${group} in ${tool}`,
     mixed: (group: string, tool: string, where: string, on: number, off: number) => `${group} in ${tool}, ${where}: ${on} on, ${off} off.`,
     turnOnOthers: (n: number) => `Turn on the other ${n}`,
-    turnOffAll: (n: number) => `Turn off all ${n}`,
+    turnOffAll: (n: number) => `Turn off the ${n} that ${n === 1 ? "is" : "are"} on`,
     everywhere: "everywhere",
     inProject: (project: string) => `in ${project}`,
     working: "Working out what changes…",
@@ -213,6 +214,10 @@ export const en = {
     shared: (files: string, n: number) => `This changes ${files}, which ${n === 1 ? "is" : "are"} shared with your team through git: teammates get the change once it's committed.`,
     nothing: (on: boolean) => `Nothing to change: every one is ${on ? "on" : "off"} already or can't be changed here.`,
     undoNote: "You can undo it right after, or later in Activity.",
+    // Skills not asked for that the change switches too (an AI tool knows them by the same name).
+    also: (on: boolean, skills: string, n: number, tool: string, project: string | null) =>
+      `Also turns ${on ? "on" : "off"} ${skills} in ${tool}${project ? ` in ${project}` : ""}: ${tool} knows ${n === 1 ? "it" : "them"} by the same name as a skill you picked.`,
+    saveShared: "Save these shared via git instead",
     planFailed: (reason: string) => `Couldn't work out the change. ${reason}`,
   },
 

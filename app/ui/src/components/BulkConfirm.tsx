@@ -10,8 +10,8 @@ const LISTED = 5;
 export type BulkTurn = {
   /** What turning `turns` on or off would do. Reads only. */
   preview: (turns: SkillTurn[], on: boolean) => Promise<BulkPreview>;
-  /** Makes the change `preview` showed. Resolves when done (the toast says how it went). */
-  apply: (turns: SkillTurn[], on: boolean, preview: BulkPreview, from?: HTMLElement | null) => Promise<void>;
+  /** Makes the change `preview` showed. Resolves true when it was made (the toast says how it went). */
+  apply: (turns: SkillTurn[], on: boolean, preview: BulkPreview, from?: HTMLElement | null) => Promise<boolean>;
   /** "everywhere" or "in acme-web", for the questions. */
   where: string;
 };
@@ -26,26 +26,42 @@ export function useBulkTurn(project: string | null, projectName: string | null):
 
 /**
  * Whether a change can be made without asking again: it changes exactly the
- * `asked` skills the person already saw counted, leaves none out, and writes
- * no file shared through git.
+ * `asked` skills the person already saw counted, leaves none out, switches
+ * no skill they didn't pick, and writes no file shared through git.
  */
 export function needsNoQuestion(preview: BulkPreview, asked: number): boolean {
-  return preview.changes.length > 0 && preview.changes.length === asked && preview.skipped.length === 0 && preview.shared.length === 0;
+  return preview.changes.length > 0 && preview.changes.length === asked && preview.skipped.length === 0 && preview.shared.length === 0 && preview.also.length === 0;
+}
+
+/**
+ * `turns`, with the skills `preview` left out because their Just-me file is
+ * shared through git asked for as Shared via git instead (as a single
+ * switch's "Save shared via git instead"); null when there are none.
+ */
+export function sharedInstead(turns: SkillTurn[], preview: BulkPreview): SkillTurn[] | null {
+  const refused = preview.skipped.filter((s) => s.reason.kind === "shared-through-git");
+  if (refused.length === 0) return null;
+  return turns.map((t) => (refused.some((s) => s.itemId === t.itemId && s.harness === t.harness) ? { ...t, sharing: "sharedViaGit" } : t));
 }
 
 /**
  * The question before a bulk change, with what the core worked out: how many
- * skills change, which are already that way, which can't be changed (and
- * why), and the files teammates get through git. Used in the group switch's
- * popover and the selection bar's dialog.
+ * skills change, skills not picked that change too, which are already that
+ * way, which can't be changed (and why), and the files teammates get through
+ * git. Used in the group switch's popover and the selection bar's dialog.
  */
-export function BulkConfirm({ preview, on, where, busy, onConfirm, onCancel, withButtons = true }: { preview: BulkPreview; on: boolean; where: string; busy?: boolean; onConfirm: () => void; onCancel: () => void; withButtons?: boolean }) {
+export function BulkConfirm({ preview, on, where, busy, onConfirm, onCancel, onShared, withButtons = true }: { preview: BulkPreview; on: boolean; where: string; busy?: boolean; onConfirm: () => void; onCancel: () => void; onShared?: () => void; withButtons?: boolean }) {
   const n = preview.changes.length;
   const tools = copy.check.list([...new Set(preview.changes.map((c) => c.harness))].map((h) => copy.harness[h]));
   const listed = preview.skipped.slice(0, LISTED);
   return (
     <div className="bulk-confirm">
       {n > 0 ? <p className="bulk-question">{copy.bulk.question(on, n, tools, where)}</p> : <p className="bulk-question">{copy.bulk.nothing(on)}</p>}
+      {preview.also.map((a) => (
+        <p key={`${a.harness}|${a.on}|${a.project ?? ""}`} className="bulk-also">
+          {copy.bulk.also(a.on, copy.check.list(a.skills), a.skills.length, copy.harness[a.harness], a.project)}
+        </p>
+      ))}
       {preview.unchanged.length > 0 && n > 0 && <p className="bulk-line">{copy.bulk.already(preview.unchanged.length, on)}</p>}
       {preview.skipped.length > 0 && (
         <div className="bulk-skipped">
@@ -58,16 +74,14 @@ export function BulkConfirm({ preview, on, where, busy, onConfirm, onCancel, wit
             ))}
             {preview.skipped.length > LISTED && <li>{copy.bulk.skippedMore(preview.skipped.length - LISTED)}</li>}
           </ul>
+          {onShared && (
+            <button type="button" className="link-button" onClick={onShared}>
+              {copy.bulk.saveShared}
+            </button>
+          )}
         </div>
       )}
-      {preview.shared.length > 0 && n > 0 && (
-        <p className="bulk-shared">
-          {copy.bulk.shared(
-            copy.check.list(preview.shared.map((f) => f.shown)),
-            preview.shared.length,
-          )}
-        </p>
-      )}
+      {preview.shared.length > 0 && n > 0 && <p className="bulk-shared">{copy.bulk.shared(copy.check.list(preview.shared.map((f) => f.shown)), preview.shared.length)}</p>}
       {withButtons && <BulkButtons n={n} on={on} busy={busy} onConfirm={onConfirm} onCancel={onCancel} />}
       {n > 0 && <p className="bulk-note">{copy.bulk.undoNote}</p>}
     </div>

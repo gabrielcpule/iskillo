@@ -9,16 +9,33 @@
 //! settings, Managed elsewhere, and a change that would also switch another
 //! Skill. It plans with the files as the Skills before it leave them (see
 //! [`Iskillo::planning_over`]), so the plans add up: each settings file is
-//! written once, with every Skill's edits. A Skill that can't be switched is
-//! listed with its reason, and one that's already that way is listed apart
-//! and not counted.
+//! written once, with every Skill's edits.
+//!
+//! What it reports is counted from the setup as the change found it: a Skill
+//! asked for that starts the other way is one it changes, even when an
+//! earlier Skill's setting already switches it (OpenCode and Claude Code know
+//! Skills by their folder names, so two can share one); one that starts that
+//! way isn't counted; one that can't be switched is listed with its reason;
+//! and every Skill not asked for whose state the change would change is named
+//! in [`BulkTurn::also`].
+//!
+//! The setup is read once for the whole change: each Skill's planner finds
+//! its Item in the inventory as the change found it, and whether the change
+//! reaches Skills not asked for is worked out once, for the whole change.
+//! Where it reaches one in Claude Code (which a single switch refuses), only
+//! the Skills asked for that Claude Code knows by one of its names are
+//! planned again with their own switch's check, which allows reaching other
+//! Skills asked for, so those that would reach one not asked for are listed
+//! with why.
 
 use crate::folders;
-use crate::inventory::Scope;
+use crate::install::{InstallConflict, StateChanged, conflicts_of};
+use crate::inventory::{Inventory, Item, Scope, State};
 use crate::plan::{FileWrite, Plan, Sharing};
-use crate::turn::Others;
+use crate::turn::{ClaudeKeys, Others};
 use crate::{Harness, Iskillo, ShownPath, TurnError};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// A bulk Turn on / Turn off, planned: the [`Plan`] (apply it with
 /// [`Iskillo::apply`]), and what happens to each Skill asked for.
@@ -26,13 +43,16 @@ use std::path::{Path, PathBuf};
 pub struct BulkTurn {
     /// One step per Skill, Harness and file; every file written once.
     pub plan: Plan,
-    /// The Skills it changes, in the order asked.
+    /// The Skills asked for that it changes, in the order asked.
     pub changes: Vec<BulkItem>,
-    /// The Skills already that way: nothing to do, so not counted.
+    /// The Skills asked for that were already that way: not counted.
     pub unchanged: Vec<BulkItem>,
-    /// The Skills it can't change, each with why. Nothing is planned for
-    /// them.
+    /// The Skills asked for that it can't change, each with why. Nothing is
+    /// planned for them.
     pub skipped: Vec<BulkSkip>,
+    /// Skills not asked for whose state it changes too, per AI tool, way and
+    /// place (an AI tool that knows them by the same name as one asked for).
+    pub also: Vec<InstallConflict>,
 }
 
 /// One Skill in one Harness, as asked for.
@@ -71,113 +91,268 @@ impl BulkTurn {
     }
 }
 
+/// One Skill asked for, with its Item as the change found it.
+struct Asked<'a> {
+    item: &'a str,
+    harness: Harness,
+    sharing: Option<Sharing>,
+    found: Option<&'a Item>,
+}
+
+/// What became of one Skill asked for, in one pass.
+enum Outcome {
+    /// Its own plan changes something.
+    Changes,
+    /// Its plan changes nothing, though it started the other way: an earlier
+    /// Skill's setting switches it too (confirmed afterwards).
+    SwitchedByAnother,
+    Unchanged,
+    Skipped(TurnError),
+}
+
 impl Iskillo {
     /// Plans turning each Skill in `turns` (its inventory id or name, and a
     /// Harness) on or off in `scope`, as one change. In a Project each saves
     /// the way its Harness does by default there, as its own switch would.
-    /// Reads only; apply [`BulkTurn::plan`] with [`Iskillo::apply`]. With
-    /// nothing to change, the plan has no files.
+    /// Skills asked for together that an AI tool knows by one name change
+    /// together; a Claude Code Skill whose switch would also switch one not
+    /// asked for is skipped with [`TurnError::SameNameAsOthers`], as its own
+    /// switch would be, and a change in another AI tool that reaches Skills
+    /// not asked for names them in [`BulkTurn::also`]. Reads only; apply
+    /// [`BulkTurn::plan`] with [`Iskillo::apply`]. With nothing to change,
+    /// the plan has no files.
     pub fn plan_bulk_turn(&self, turns: &[(String, Harness)], scope: Scope, on: bool) -> BulkTurn {
-        // Working out whether a Claude Code change reaches other Skills reads
-        // the whole setup twice over, so it's done once, for the whole
-        // change, where it reaches only Skills it was asked to change. Where
-        // it reaches others, each Skill is planned again with its own switch's
-        // check, so the ones that would are listed with why.
-        let (bulk, claude_folders) = self.bulk_pass(turns, &scope, on, Others::Later);
-        if claude_folders.is_empty() {
-            return bulk;
+        let turns: Vec<(String, Harness, Option<Sharing>)> =
+            turns.iter().map(|(i, h)| (i.clone(), *h, None)).collect();
+        self.plan_bulk_turn_as(&turns, scope, on)
+    }
+
+    /// Like [`Iskillo::plan_bulk_turn`], each Skill saved in a Project as its
+    /// `Some(sharing)` says (see [`Iskillo::plan_turn_as`]), or its AI tool's
+    /// default with `None`.
+    pub fn plan_bulk_turn_as(
+        &self,
+        turns: &[(String, Harness, Option<Sharing>)],
+        scope: Scope,
+        on: bool,
+    ) -> BulkTurn {
+        let started = Arc::new(self.inventory(scope.clone()));
+        let mut asked: Vec<Asked> = Vec::new();
+        for (item, harness, sharing) in turns {
+            if asked
+                .iter()
+                .any(|a| a.item == item && a.harness == *harness)
+            {
+                continue;
+            }
+            asked.push(Asked {
+                item,
+                harness: *harness,
+                sharing: *sharing,
+                found: find(&started, item, *harness),
+            });
         }
+        let wanted = if on { State::On } else { State::Off };
+        // The Claude Code Skills asked for that start the other way: their
+        // switches may reach each other, and that's asked for.
+        let together: Vec<PathBuf> = asked
+            .iter()
+            .filter(|a| a.harness == Harness::ClaudeCode)
+            .filter_map(|a| a.found)
+            .filter(|item| {
+                item.entry(Harness::ClaudeCode)
+                    .is_some_and(|e| e.state != wanted)
+            })
+            .map(|item| item.folder.path.clone())
+            .collect();
         let project = match &scope {
             Scope::Global => None,
             Scope::Project(folder) => Some(self.project_folder_of(folder).path),
         };
-        let own: Vec<&Path> = claude_folders.iter().map(PathBuf::as_path).collect();
-        if self
-            .claude_code_others(&bulk.plan.files, project.as_deref(), &own)
-            .is_empty()
-        {
-            return bulk;
+
+        let mut checked = vec![false; asked.len()];
+        loop {
+            let (mut bulk, outcomes) =
+                self.bulk_pass(&asked, &scope, on, &started, &checked, &together);
+            let except: Vec<(Harness, &Path)> = asked
+                .iter()
+                .zip(&outcomes)
+                .filter(|(_, o)| matches!(o, Outcome::Changes))
+                .filter_map(|(a, _)| a.found.map(|i| (a.harness, i.folder.path.as_path())))
+                .collect();
+            let changed = self.states_changed(&bulk.plan.files, project.as_deref(), &except);
+            // A Skill asked for that an earlier one switches is a change to
+            // it, not to one not asked for.
+            let switched = |c: &StateChanged| {
+                asked.iter().zip(&outcomes).any(|(a, o)| {
+                    matches!(o, Outcome::SwitchedByAnother)
+                        && a.harness == c.harness
+                        && a.found.is_some_and(|i| i.folder.path == c.folder)
+                })
+            };
+            let others: Vec<StateChanged> =
+                changed.iter().filter(|c| !switched(c)).cloned().collect();
+            let claude: Vec<&StateChanged> = others
+                .iter()
+                .filter(|c| c.harness == Harness::ClaudeCode)
+                .collect();
+            if claude.is_empty() || checked.iter().all(|c| *c) {
+                settle(&mut bulk, &asked, &outcomes, &changed, &scope, on);
+                bulk.also = conflicts_of(&others);
+                return bulk;
+            }
+            // Check on their own the Claude Code Skills asked for that
+            // Claude Code knows by a name of one it would reach; if none is,
+            // every one.
+            let keys: Vec<&String> = claude.iter().flat_map(|c| &c.keys).collect();
+            let mut more = false;
+            for (a, check) in asked.iter().zip(checked.iter_mut()) {
+                if *check || a.harness != Harness::ClaudeCode {
+                    continue;
+                }
+                let Some(item) = a.found else { continue };
+                let Some(entry) = item.entry(Harness::ClaudeCode) else {
+                    continue;
+                };
+                if ClaudeKeys::of(item, entry)
+                    .all()
+                    .iter()
+                    .any(|k| keys.contains(&k))
+                {
+                    *check = true;
+                    more = true;
+                }
+            }
+            if !more {
+                checked.iter_mut().for_each(|c| *c = true);
+            }
         }
-        self.bulk_pass(turns, &scope, on, Others::Refuse).0
     }
 
-    /// Plans each Skill in `turns` in turn over the files as the ones before
-    /// it leave them. Also gives the folders of the Claude Code Skills it
-    /// changes.
+    /// Plans each Skill in `asked` in turn over the files as the ones before
+    /// it leave them, each found in `started`. Those `checked` get their own
+    /// switch's check on reaching other Skills (allowing those in
+    /// `together`).
     fn bulk_pass(
         &self,
-        turns: &[(String, Harness)],
+        asked: &[Asked],
         scope: &Scope,
         on: bool,
-        others: Others,
-    ) -> (BulkTurn, Vec<PathBuf>) {
-        let inventory = self.inventory(scope.clone());
-        let find = |item: &str, harness: Harness| {
-            inventory
-                .all_skills()
-                .find(|i| i.id == item)
-                .or_else(|| {
-                    inventory
-                        .all_skills()
-                        .find(|i| i.name == item && i.entry(harness).is_some())
-                })
-                .or_else(|| inventory.all_skills().find(|i| i.name == item))
-        };
-
+        started: &Arc<Inventory>,
+        checked: &[bool],
+        together: &[PathBuf],
+    ) -> (BulkTurn, Vec<Outcome>) {
         let mut plan = Plan::default();
-        let mut changes = Vec::new();
-        let mut unchanged = Vec::new();
-        let mut skipped = Vec::new();
-        let mut claude_folders = Vec::new();
-        let mut asked: Vec<(&str, Harness)> = Vec::new();
-        for (item, harness) in turns {
-            if asked.contains(&(item.as_str(), *harness)) {
-                continue;
-            }
-            asked.push((item.as_str(), *harness));
-            let found = find(item, *harness);
-            let one = BulkItem {
-                item: item.clone(),
-                name: found.map_or_else(|| item.clone(), |i| i.name.clone()),
-                harness: *harness,
+        let mut outcomes = Vec::new();
+        for (a, check) in asked.iter().zip(checked) {
+            let others = if *check {
+                Others::RefuseBut(together)
+            } else {
+                Others::Later
             };
-            // Planned over the files as the Skills before it leave them.
-            let view = self.planning_over(plan.files.clone());
-            match view.plan_turn_with(item, *harness, scope.clone(), on, None, others) {
-                Ok(part) if part.files.iter().all(|f| f.edits.is_empty()) => unchanged.push(one),
+            let view = self.planning_over(plan.files.clone(), Some(Arc::clone(started)));
+            let outcome = match view.plan_turn_with(
+                a.item,
+                a.harness,
+                scope.clone(),
+                on,
+                a.sharing,
+                others,
+            ) {
                 Ok(part) => {
+                    let edits = part.files.iter().any(|f| !f.edits.is_empty());
                     add(&mut plan, part);
-                    if *harness == Harness::ClaudeCode
-                        && let Some(found) = found
-                    {
-                        claude_folders.push(found.folder.path.clone());
+                    if edits {
+                        Outcome::Changes
+                    } else {
+                        Outcome::SwitchedByAnother
                     }
-                    changes.push(one);
                 }
-                Err(TurnError::AlreadyThere { .. }) => unchanged.push(one),
-                Err(reason) => skipped.push(BulkSkip {
-                    item: one.item,
-                    name: one.name,
-                    harness: one.harness,
-                    reason,
-                }),
-            }
+                Err(TurnError::AlreadyThere { .. }) => Outcome::Unchanged,
+                Err(reason) => Outcome::Skipped(reason),
+            };
+            outcomes.push(outcome);
         }
-        plan.summary = summary(&changes, scope, on);
         let bulk = BulkTurn {
             plan,
-            changes,
-            unchanged,
-            skipped,
+            changes: Vec::new(),
+            unchanged: Vec::new(),
+            skipped: Vec::new(),
+            also: Vec::new(),
         };
-        (bulk, claude_folders)
+        (bulk, outcomes)
     }
 }
 
+/// Sorts the Skills asked for into `bulk`'s changes, unchanged and skipped,
+/// and words its summary. A Skill another one's setting was to switch counts
+/// as a change only if `changed` (the states the plan changes) has it;
+/// otherwise its steps go.
+fn settle(
+    bulk: &mut BulkTurn,
+    asked: &[Asked],
+    outcomes: &[Outcome],
+    changed: &[StateChanged],
+    scope: &Scope,
+    on: bool,
+) {
+    for (a, outcome) in asked.iter().zip(outcomes) {
+        let one = BulkItem {
+            item: a.item.to_owned(),
+            name: a
+                .found
+                .map_or_else(|| a.item.to_owned(), |i| i.name.clone()),
+            harness: a.harness,
+        };
+        match outcome {
+            Outcome::Changes => bulk.changes.push(one),
+            Outcome::SwitchedByAnother => {
+                let confirmed = a.found.is_some_and(|i| {
+                    changed
+                        .iter()
+                        .any(|c| c.harness == a.harness && c.folder == i.folder.path)
+                });
+                if confirmed {
+                    bulk.changes.push(one);
+                } else {
+                    let name = one.name.clone();
+                    bulk.plan
+                        .steps
+                        .retain(|s| !(s.harness == Some(a.harness) && s.change.item() == name));
+                    bulk.unchanged.push(one);
+                }
+            }
+            Outcome::Unchanged => bulk.unchanged.push(one),
+            Outcome::Skipped(reason) => bulk.skipped.push(BulkSkip {
+                item: one.item,
+                name: one.name,
+                harness: one.harness,
+                reason: reason.clone(),
+            }),
+        }
+    }
+    bulk.plan.summary = summary(&bulk.changes, scope, on);
+}
+
+/// The Skill `item` (its inventory id or name) in `inventory`, preferring
+/// one `harness` sees, as its own switch finds it.
+fn find<'a>(inventory: &'a Inventory, item: &str, harness: Harness) -> Option<&'a Item> {
+    inventory
+        .all_skills()
+        .find(|i| i.id == item)
+        .or_else(|| {
+            inventory
+                .all_skills()
+                .find(|i| i.name == item && i.entry(harness).is_some())
+        })
+        .or_else(|| inventory.all_skills().find(|i| i.name == item))
+}
+
 /// Adds `part` (one Skill's plan, made over `plan`'s files) to `plan`: its
-/// steps and notes, and its files, each written once. A file `plan` already
-/// writes keeps the text it was read with and takes `part`'s text after, with
-/// `part`'s edits after its own, so Undo reverses them last first.
+/// steps and notes, each once, and the files it changes, each written once.
+/// A file `plan` already writes keeps the text it was read with and takes
+/// `part`'s text after, with `part`'s edits after its own, so Undo reverses
+/// them last first.
 fn add(plan: &mut Plan, part: Plan) {
     for write in part.files {
         match plan
@@ -190,10 +365,15 @@ fn add(plan: &mut Plan, part: Plan) {
                 planned.after = after;
                 planned.edits.extend(edits);
             }
+            None if write.edits.is_empty() => {}
             None => plan.files.push(write),
         }
     }
-    plan.steps.extend(part.steps);
+    for step in part.steps {
+        if !plan.steps.contains(&step) {
+            plan.steps.push(step);
+        }
+    }
     for note in part.notes {
         if !plan.notes.contains(&note) {
             plan.notes.push(note);

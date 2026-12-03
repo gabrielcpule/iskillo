@@ -444,6 +444,187 @@ fn a_group_of_95_skills_turns_off_in_one_write() {
     assert_eq!(read(&home, CLAUDE), original);
 }
 
+/// Three Skills OpenCode knows by one id, `dup`: in its own folder, the
+/// Library and Claude Code's folder, all on.
+fn three_dups() -> FakeHome {
+    let home = FakeHome::empty();
+    for (folder, name) in [
+        (".claude/skills/dup", "dup-claude"),
+        (".config/opencode/skills/dup", "dup-opencode"),
+        (".agents/skills/dup", "dup-library"),
+    ] {
+        home.write(
+            &format!("{folder}/SKILL.md"),
+            &format!("---\nname: {name}\ndescription: {name}.\n---\n"),
+        );
+    }
+    home.write(OPENCODE, "{}\n");
+    home
+}
+
+#[test]
+fn skills_asked_for_are_counted_from_how_they_started_even_when_an_earlier_one_switches_them() {
+    let home = three_dups();
+    let iskillo = open(&home);
+
+    let bulk = iskillo.plan_bulk_turn(
+        &turns(
+            &["dup-claude", "dup-opencode", "dup-library"],
+            Harness::OpenCode,
+        ),
+        Scope::Global,
+        false,
+    );
+
+    assert_eq!(bulk.changes.len(), 3, "{bulk:?}");
+    assert!(bulk.unchanged.is_empty(), "{:?}", bulk.unchanged);
+    assert!(bulk.also.is_empty(), "{:?}", bulk.also);
+    iskillo.apply(&bulk.plan).expect("applies");
+    for skill in ["dup-claude", "dup-opencode", "dup-library"] {
+        assert_eq!(
+            state(&iskillo, Scope::Global, skill, Harness::OpenCode),
+            State::Off
+        );
+    }
+}
+
+#[test]
+fn skills_not_asked_for_that_the_change_also_switches_are_named() {
+    let home = three_dups();
+    let iskillo = open(&home);
+
+    let bulk = iskillo.plan_bulk_turn(
+        &turns(&["dup-claude"], Harness::OpenCode),
+        Scope::Global,
+        false,
+    );
+
+    assert_eq!(
+        changed(&bulk),
+        vec![("dup-claude".to_owned(), Harness::OpenCode)]
+    );
+    let mut also: Vec<(Harness, Vec<String>, bool, Option<String>)> = bulk
+        .also
+        .iter()
+        .map(|a| (a.harness, a.skills.clone(), a.on, a.project.clone()))
+        .collect();
+    for (_, skills, _, _) in &mut also {
+        skills.sort();
+    }
+    assert_eq!(
+        also,
+        vec![(
+            Harness::OpenCode,
+            vec!["dup-library".to_owned(), "dup-opencode".to_owned()],
+            false,
+            None
+        )]
+    );
+}
+
+#[test]
+fn two_skills_claude_code_knows_by_one_name_change_together_when_both_are_asked_for() {
+    let home = FakeHome::empty();
+    home.write(
+        ".claude/skills/dup/SKILL.md",
+        "---\nname: dup-everywhere\n---\n",
+    );
+    home.write(
+        "code/app/.claude/skills/dup/SKILL.md",
+        "---\nname: dup-here\n---\n",
+    );
+    home.write_template(
+        ".claude.json",
+        "{ \"projects\": { \"{{path:code/app}}\": {} } }\n",
+    );
+    let iskillo = open(&home);
+    let scope = Scope::Project(home.join("code/app"));
+
+    let bulk = iskillo.plan_bulk_turn(
+        &turns(&["dup-everywhere", "dup-here"], Harness::ClaudeCode),
+        scope.clone(),
+        false,
+    );
+
+    assert!(bulk.skipped.is_empty(), "{:?}", bulk.skipped);
+    assert_eq!(bulk.changes.len(), 2, "{bulk:?}");
+    iskillo.apply(&bulk.plan).expect("applies");
+    for skill in ["dup-everywhere", "dup-here"] {
+        assert_eq!(
+            state(&iskillo, scope.clone(), skill, Harness::ClaudeCode),
+            State::Off
+        );
+    }
+}
+
+/// `skills` Skills in Claude Code's folder, and ten Projects Claude Code
+/// knows, each with a Skill of its own; the last one's folder has the name of
+/// the first Skill everywhere, so Claude Code knows both by it.
+fn many_with_projects(skills: usize) -> FakeHome {
+    let home = FakeHome::empty();
+    for n in 0..skills {
+        home.write(
+            &format!(".claude/skills/skill-{n:03}/SKILL.md"),
+            &format!("---\nname: skill-{n:03}\ndescription: Skill {n}.\n---\n"),
+        );
+    }
+    let mut projects = Vec::new();
+    for p in 0..10 {
+        let folder = if p == 9 {
+            "skill-000".to_owned()
+        } else {
+            format!("own-{p}")
+        };
+        home.write(
+            &format!("code/p{p}/.claude/skills/{folder}/SKILL.md"),
+            &format!("---\nname: project-{p}\n---\n"),
+        );
+        projects.push(format!("\"{{{{path:code/p{p}}}}}\": {{}}"));
+    }
+    home.write_template(
+        ".claude.json",
+        &format!("{{ \"projects\": {{ {} }} }}\n", projects.join(", ")),
+    );
+    home
+}
+
+/// Fails when planning eight times as many Skills takes far more than eight
+/// times as long. Quickest of a few runs per size, so a slow moment on a
+/// shared machine doesn't fail it; a plan that reads the setup again for each
+/// Skill takes about 64 times as long.
+#[test]
+fn planning_takes_time_in_proportion_to_the_skills_even_with_a_name_two_share() {
+    let time = |skills: usize| {
+        let home = many_with_projects(skills);
+        let iskillo = open(&home);
+        let asked: Vec<(String, Harness)> = (0..skills)
+            .map(|n| (format!("skill-{n:03}"), Harness::ClaudeCode))
+            .collect();
+        (0..3)
+            .map(|_| {
+                let started = Instant::now();
+                let bulk = iskillo.plan_bulk_turn(&asked, Scope::Global, false);
+                let took = started.elapsed();
+                assert_eq!(bulk.changes.len(), skills - 1, "{:?}", bulk.skipped);
+                assert!(
+                    matches!(&bulk.skipped[..], [skip] if skip.name == "skill-000"),
+                    "{:?}",
+                    bulk.skipped
+                );
+                took
+            })
+            .min()
+            .expect("timed")
+    };
+    let once = time(20);
+    let eight = time(160);
+    eprintln!("20 skills: {once:?}; 160 skills: {eight:?}");
+    assert!(
+        eight < once * 24,
+        "not in proportion: {once:?}, then {eight:?} for eight times as many"
+    );
+}
+
 #[test]
 fn a_skill_whose_switch_would_also_switch_one_not_asked_for_is_listed_and_the_rest_still_change() {
     // Everywhere's `dup` and a Project's own `dup`: Claude Code knows both by

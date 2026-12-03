@@ -526,6 +526,18 @@ export async function setSkillState(itemId: string, harness: HarnessId, on: bool
 export interface SkillTurn {
   itemId: string;
   harness: HarnessId;
+  /** In a project, how to save it; absent for its AI tool's default there. */
+  sharing?: Sharing;
+}
+
+/** Skills not asked for that a bulk change switches too, in one AI tool and place. */
+export interface AlsoChanged {
+  harness: HarnessId;
+  skills: string[];
+  /** Whether it turns them on, rather than off. */
+  on: boolean;
+  /** The project's name, when only there; null everywhere. */
+  project: string | null;
 }
 
 /** A skill in an AI tool, in a bulk change. */
@@ -547,6 +559,8 @@ export interface BulkPreview {
   skipped: (BulkEntry & { reason: TurnFailure })[];
   /** The files it writes that teammates get through git. */
   shared: ShownPath[];
+  /** Skills not asked for that it switches too; the UI names them and always asks. */
+  also: AlsoChanged[];
 }
 
 /**

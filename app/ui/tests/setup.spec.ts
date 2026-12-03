@@ -193,7 +193,7 @@ test("about 150 skills render quickly, big groups start folded, and the page nev
   await expect(groupRow(page, /Orchestra/)).toContainText("14 of 95 on");
   // One switch per skill shown, and a group switch per group.
   await expect(page.locator(".setup-row").getByRole("switch")).toHaveCount(55);
-  await expect(page.locator(".setup-group").getByRole("switch")).toHaveCount(12);
+  await expect(page.locator(".setup-group").getByRole("button", { name: /shown in/ })).toHaveCount(12);
 
   await page.getByRole("button", { name: /^Orchestra/ }).click();
   await expect(page.locator(".setup-row").getByRole("switch")).toHaveCount(150);

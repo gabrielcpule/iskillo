@@ -29,9 +29,10 @@ type Changes = {
   turn: (itemId: string, harness: HarnessId, on: boolean, from?: HTMLElement | null, project?: string | null, sharing?: Sharing | null) => Promise<void>;
   /**
    * Makes a bulk change the user was shown (`shown`, from planSkillsState):
-   * many skills at once, one Activity entry, one Undo. Resolves when done.
+   * many skills at once, one Activity entry, one Undo. Resolves true when
+   * it was made (the toast says either way).
    */
-  turnMany: (turns: SkillTurn[], on: boolean, project: string | null, shown: unknown, from?: HTMLElement | null) => Promise<void>;
+  turnMany: (turns: SkillTurn[], on: boolean, project: string | null, shown: unknown, from?: HTMLElement | null) => Promise<boolean>;
   /** Like `turn`, for the MCP server `itemId`. */
   turnMcp: (itemId: string, harness: HarnessId, on: boolean, from?: HTMLElement | null, project?: string | null, sharing?: Sharing | null) => Promise<void>;
   /** Like `turn`, for the plugin `pluginId`, with its AI tool's own switch. */
@@ -69,18 +70,21 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const run = useCallback(
-    async (change: () => Promise<ActivityEntry>, from?: HTMLElement | null, asShared?: () => void) => {
+    /** Resolves true when the change was made. */
+    async (change: () => Promise<ActivityEntry>, from?: HTMLElement | null, asShared?: () => void): Promise<boolean> => {
       try {
         const entry = await change();
         if (from) origins.current.set(entry.id, from);
         setVersion((v) => v + 1);
         show({ kind: "changed", entry });
+        return true;
       } catch (error) {
         // Read the setup again either way: after an outside edit, this shows its current state.
         setVersion((v) => v + 1);
         const failure = error as TurnFailure;
         const action = failure.kind === "shared-through-git" && asShared ? { label: copy.change.saveShared, run: asShared } : undefined;
         show({ kind: "failed", text: turnFailureWords(failure), action });
+        return false;
       }
     },
     [show],
@@ -95,7 +99,7 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
         target?.focus();
         void runTurn(change, "sharedViaGit", from);
       };
-      return run(() => change(sharing), from, sharing === "sharedViaGit" ? undefined : asShared);
+      return run(() => change(sharing), from, sharing === "sharedViaGit" ? undefined : asShared).then(() => undefined);
     },
     [run],
   );
@@ -121,7 +125,7 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
   );
 
   const followEverywhere = useCallback<Changes["followEverywhere"]>(
-    (itemId, harness, project, from) => run(() => followEverywhereSetting(itemId, harness, project), from),
+    (itemId, harness, project, from) => run(() => followEverywhereSetting(itemId, harness, project), from).then(() => undefined),
     [run],
   );
 

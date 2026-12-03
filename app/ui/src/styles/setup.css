@@ -92,8 +92,8 @@ button.setup-gs:hover .setup-gs-track { box-shadow: 0 0 0 3px var(--info-soft); 
 button.setup-gs:active .setup-gs-track { transform: translateY(1px); filter: brightness(0.94); }
 button.setup-gs.is-busy { cursor: progress; }
 button.setup-gs.is-busy .setup-gs-track { opacity: 0.6; }
-.setup-gs-wrap { position: relative; display: inline-block; }
-.setup-gs-pop { position: absolute; top: calc(100% + 6px); left: -8px; z-index: 20; width: 300px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgba(22, 32, 42, 0.18); padding: 12px 14px; font-size: var(--text-s); white-space: normal; display: grid; gap: 8px; }
+/* The question a group control asks: over the page (in a portal), placed and kept inside the window by GroupSwitch. */
+.setup-gs-pop { position: fixed; z-index: 40; width: min(300px, calc(100vw - 16px)); overflow-y: auto; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgba(22, 32, 42, 0.18); padding: 12px 14px; font-size: var(--text-s); white-space: normal; display: grid; gap: 8px; }
 .setup-gs-track { width: 36px; height: 21px; border-radius: 99px; background: var(--off-track); position: relative; flex: none; }
 .setup-gs-thumb { position: absolute; top: 2.5px; left: 2.5px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); }
 .setup-gs.is-on .setup-gs-track { background: var(--on); }
@@ -133,7 +133,7 @@ button.setup-gs.is-busy .setup-gs-track { opacity: 0.6; }
 .bulk-question { font-weight: 700; }
 .bulk-line { color: var(--ink-2); }
 .bulk-skipped ul { margin: 4px 0 0; padding-left: 18px; color: var(--ink-2); display: grid; gap: 2px; }
-.bulk-shared { background: var(--amber-soft); color: var(--amber); border-radius: var(--radius-s); padding: 6px 10px; font-weight: 600; }
+.bulk-shared, .bulk-also { background: var(--amber-soft); color: var(--amber); border-radius: var(--radius-s); padding: 6px 10px; font-weight: 600; }
 .bulk-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .bulk-note { font-size: var(--text-xs); color: var(--ink-3); }
 

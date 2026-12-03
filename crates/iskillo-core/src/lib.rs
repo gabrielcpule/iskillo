@@ -97,6 +97,9 @@ pub struct Iskillo {
     /// on disk: empty, except in the view [`Iskillo::planning_over`] makes
     /// for planning one Item of a bulk change after the ones before it.
     planned: Vec<FileWrite>,
+    /// In that view, the inventory as the bulk change found it, read once
+    /// for all its Items (see [`Iskillo::turn_inventory`]).
+    started: Option<Arc<Inventory>>,
 }
 
 impl Iskillo {
@@ -110,18 +113,39 @@ impl Iskillo {
             environment: Arc::new(environment),
             writing: Mutex::new(()),
             planned: Vec::new(),
+            started: None,
         })
     }
 
     /// The core over the same environment, reading the files in `planned` as
     /// they will be instead of what's on disk: the setup as a change being
     /// planned leaves it, for planning the next part of it on top. Only for
-    /// planning; never apply a plan with it.
-    pub(crate) fn planning_over(&self, planned: Vec<FileWrite>) -> Iskillo {
+    /// planning; never apply a plan with it. `started` is the inventory as
+    /// the change found it, which a switch planned in the view uses to find
+    /// its Item (see [`Iskillo::turn_inventory`]).
+    pub(crate) fn planning_over(
+        &self,
+        planned: Vec<FileWrite>,
+        started: Option<Arc<Inventory>>,
+    ) -> Iskillo {
         Iskillo {
             environment: Arc::clone(&self.environment),
             writing: Mutex::new(()),
             planned,
+            started,
+        }
+    }
+
+    /// The inventory a switch finds its Item in: in a bulk change's view,
+    /// the one the change started from, read once for every Item. Its
+    /// states are as they started, not as the Items before leave them: an
+    /// Item an earlier one already switched is planned again over the files
+    /// as they'll be, and that plan changes nothing (the caller counts it
+    /// from how it started).
+    pub(crate) fn turn_inventory(&self, scope: &Scope) -> Arc<Inventory> {
+        match &self.started {
+            Some(started) if started.scope == *scope => Arc::clone(started),
+            _ => Arc::new(self.inventory(scope.clone())),
         }
     }
 

@@ -234,7 +234,7 @@ impl Iskillo {
         sharing: Option<Sharing>,
         others: Others,
     ) -> Result<Plan, TurnError> {
-        let inventory = self.inventory(scope.clone());
+        let inventory = self.turn_inventory(&scope);
         let (item, entry) = find(&inventory, skill, harness)?;
         if (entry.state == State::On) == on {
             return Err(TurnError::AlreadyThere {
@@ -382,6 +382,11 @@ impl Iskillo {
         let others = match check {
             Others::Refuse => {
                 self.claude_code_others(&plan.files, project, &[item.folder.path.as_path()])
+            }
+            Others::RefuseBut(also) => {
+                let mut own = vec![item.folder.path.as_path()];
+                own.extend(also.iter().map(PathBuf::as_path));
+                self.claude_code_others(&plan.files, project, &own)
             }
             Others::Later => Vec::new(),
         };
@@ -951,9 +956,12 @@ impl Iskillo {
 /// Whether a switch refuses, as it's planned, a Claude Code change that would
 /// also switch other Skills.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Others {
+pub(crate) enum Others<'a> {
     /// Refuse it: a switch on its own.
     Refuse,
+    /// Refuse it unless the others are the Skills in these folders, which the
+    /// change switches too (bulk: Skills asked for together).
+    RefuseBut(&'a [PathBuf]),
     /// Leave it to the caller, which checks the whole change (bulk).
     Later,
 }

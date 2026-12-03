@@ -10,7 +10,9 @@
 //! never a plan the UI made up.
 
 use crate::commands::{AppState, TurnFailure};
-use iskillo_core::{ActivityEntry, BulkTurn, Harness, Iskillo, Plan, Scope, ShownPath};
+use iskillo_core::{
+    ActivityEntry, BulkTurn, Harness, InstallConflict, Iskillo, Plan, Scope, Sharing, ShownPath,
+};
 use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
 use std::path::PathBuf;
@@ -22,6 +24,11 @@ use tauri::State;
 pub struct SkillTurn {
     pub item_id: String,
     pub harness: Harness,
+    /// In a Project, how to save it; absent for its AI tool's default there.
+    /// The UI asks for Shared via git when a Just-me file is shared through
+    /// git (`shared-through-git`), as a single switch offers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sharing: Option<Sharing>,
 }
 
 /// A Skill in an AI tool, in a bulk change.
@@ -58,6 +65,9 @@ pub struct BulkPreview {
     pub skipped: Vec<BulkSkipped>,
     /// The files it writes that teammates get through git.
     pub shared: Vec<ShownPath>,
+    /// Skills not asked for that it changes too (an AI tool knows them by
+    /// the same name as one asked for). The UI names them and always asks.
+    pub also: Vec<InstallConflict>,
 }
 
 impl BulkPreview {
@@ -69,6 +79,7 @@ impl BulkPreview {
         };
         BulkPreview {
             shared: bulk.shared_files(),
+            also: bulk.also.clone(),
             changes: bulk.changes.iter().map(entry).collect(),
             unchanged: bulk.unchanged.iter().map(entry).collect(),
             skipped: bulk
@@ -129,11 +140,11 @@ pub(crate) fn preview_in(
 }
 
 fn plan_in(iskillo: &Iskillo, turns: &[SkillTurn], on: bool, project: Option<&str>) -> BulkTurn {
-    let turns: Vec<(String, Harness)> = turns
+    let turns: Vec<(String, Harness, Option<Sharing>)> = turns
         .iter()
-        .map(|t| (t.item_id.clone(), t.harness))
+        .map(|t| (t.item_id.clone(), t.harness, t.sharing))
         .collect();
-    iskillo.plan_bulk_turn(&turns, scope_of(project), on)
+    iskillo.plan_bulk_turn_as(&turns, scope_of(project), on)
 }
 
 /// Makes the change `plan_skills_state` showed as `shown`: plans it again and
@@ -191,6 +202,7 @@ mod tests {
             .map(|i| SkillTurn {
                 item_id: (*i).to_owned(),
                 harness,
+                sharing: None,
             })
             .collect()
     }
@@ -254,6 +266,47 @@ mod tests {
             "Turn off 1 skill in Claude Code everywhere."
         );
         assert_eq!(sent["plan"]["steps"].as_array().map(Vec::len), Some(1));
+    }
+
+    #[test]
+    fn skills_not_asked_for_and_a_sharing_per_skill_reach_the_ui() {
+        // OpenCode knows two Skills by the id `dup`.
+        let home = FakeHome::empty();
+        for (folder, name) in [
+            (".claude/skills/dup", "dup-claude"),
+            (".config/opencode/skills/dup", "dup-opencode"),
+        ] {
+            home.write(
+                &format!("{folder}/SKILL.md"),
+                &format!("---\nname: {name}\n---\n"),
+            );
+        }
+        home.write(".config/opencode/opencode.jsonc", "{}\n");
+        std::fs::create_dir_all(home.join("code/app")).unwrap();
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+        let asked = vec![SkillTurn {
+            item_id: "dup-claude".to_owned(),
+            harness: Harness::OpenCode,
+            sharing: None,
+        }];
+
+        let sent = serde_json::to_value(preview_in(&iskillo, &asked, false, None)).unwrap();
+
+        assert_eq!(
+            sent["also"],
+            json!([{ "harness": "opencode", "skills": ["dup-opencode"], "on": false, "project": null }])
+        );
+        // Asked as Just me, Claude Code saves in the Project's Just-me file;
+        // asked as Shared via git, in its shared one.
+        let shared: SkillTurn = serde_json::from_value(
+            json!({ "itemId": "dup-claude", "harness": "claude", "sharing": "sharedViaGit" }),
+        )
+        .unwrap();
+        let project = home.join("code/app").display().to_string();
+        let sent =
+            serde_json::to_value(preview_in(&iskillo, &[shared], false, Some(&project))).unwrap();
+        assert_eq!(sent["changes"].as_array().map(Vec::len), Some(1), "{sent}");
+        assert_eq!(sent["plan"]["steps"][0]["sharing"], "sharedViaGit");
     }
 
     #[test]

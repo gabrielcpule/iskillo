@@ -48,6 +48,8 @@ export type FakeCoreOptions = {
   firstLaunch?: boolean;
   /** fix_setup_finding rejects with this TurnFailure. */
   refuseFix?: Record<string, unknown>;
+  /** What plan_skills_state says a bulk change also switches (skills not asked for; see AlsoChanged in bridge/core.ts). */
+  bulkAlso?: unknown[];
 };
 
 /** A switch another tool or a person sets outside iskillo. */
@@ -260,9 +262,9 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             // A bulk change, worked out as the core does: each skill as its
             // own switch would be, skipped (with why) or already that way.
             const on = Boolean(args.on);
-            const turns = (args.turns ?? []) as { itemId: string; harness: string }[];
+            const turns = (args.turns ?? []) as { itemId: string; harness: string; sharing?: string }[];
             const inv = inventoryAt(where);
-            const preview = { plan: { fake: { turns, on, where } }, changes: [] as unknown[], unchanged: [] as unknown[], skipped: [] as unknown[], shared: [] as unknown[] };
+            const preview = { plan: { fake: { turns, on, where } }, changes: [] as unknown[], unchanged: [] as unknown[], skipped: [] as unknown[], shared: [] as unknown[], also: structuredClone(options.bulkAlso ?? []) };
             const todo: { group: Group; item: Item; h: HEntry; harness: string; sharing: string | null }[] = [];
             for (const turn of turns) {
               const found = findItem(inv, (i) => i.id === turn.itemId);
@@ -276,11 +278,13 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
                 else if (h.placement === "managedElsewhere") skip(`${found.item.name} is managed elsewhere (it comes with a plugin, which turns it on and off)`);
                 else if (where && h.project && h.project.switch.kind !== "saves") skip(`${tool.name} can't turn ${found.item.name} on or off for one project: its skill switches apply everywhere`);
                 else if ((h.state === "on") === on) preview.unchanged.push(base);
+                else if (where && options.refuseJustMeTurn && turn.harness === "claude" && turn.sharing !== "sharedViaGit") preview.skipped.push({ ...base, reason: options.refuseJustMeTurn });
                 else {
                   preview.changes.push(base);
-                  const sharing = where && h.project ? (h.project.switch.sharing ?? null) : null;
+                  const sharing = where && h.project ? (turn.sharing ?? h.project.switch.sharing ?? null) : null;
                   if (sharing === "sharedViaGit") {
-                    const file = { path: `${where}/opencode.jsonc`, shown: `${where}/opencode.jsonc` };
+                    const name = turn.harness === "opencode" ? "opencode.jsonc" : ".claude/settings.json";
+                    const file = { path: `${where}/${name}`, shown: `${where}/${name}` };
                     if (!preview.shared.some((f) => (f as { path: string }).path === file.path)) preview.shared.push(file);
                   }
                   todo.push({ group: found.group, item: found.item, h, harness: turn.harness, sharing });
