@@ -256,11 +256,19 @@ impl State {
     fn arm(&mut self) {
         // Links in the listed folders may have come or gone.
         self.targets.truncate(self.listed);
-        let linked: Vec<Target> = self
-            .targets
-            .iter()
-            .flat_map(Target::linked_folders)
-            .collect();
+        let mut linked: Vec<Target> = Vec::new();
+        for found in self.targets.iter().flat_map(Target::linked_folders) {
+            // One a listed folder (or another link) already covers isn't
+            // watched twice.
+            let covered = self
+                .targets
+                .iter()
+                .any(|t| t.folder && found.real.starts_with(&t.real))
+                || linked.iter().any(|t| t.real == found.real);
+            if !covered {
+                linked.push(found);
+            }
+        }
         self.targets.extend(linked);
         let mut wanted: BTreeMap<PathBuf, RecursiveMode> = BTreeMap::new();
         for (path, mode) in self.targets.iter().flat_map(Target::watches) {

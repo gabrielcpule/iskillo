@@ -211,6 +211,37 @@ fn a_project_skill_md_linking_outside_the_project_is_not_read() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn project_settings_files_linking_outside_the_project_are_not_read() {
+    let files = [
+        (ACME, ".claude/settings.json"),
+        (ACME, ".claude/settings.local.json"),
+        (ACME, ".mcp.json"),
+        (ACME, ".codex/config.toml"),
+        (NOTES, "opencode.jsonc"),
+    ];
+    let home = FakeHome::machine();
+    for (n, (in_project, rel)) in files.iter().enumerate() {
+        // The same text, moved out of the Project, with a link left behind.
+        let file = home.join(&format!("{in_project}/{rel}"));
+        let outside = home.join(&format!("elsewhere/{n}"));
+        fs::create_dir_all(outside.parent().unwrap()).unwrap();
+        fs::rename(&file, &outside).unwrap();
+        std::os::unix::fs::symlink(&outside, &file).unwrap();
+    }
+
+    for (in_project, rel) in files {
+        let inventory = inventory_in(&home, in_project);
+        assert_eq!(
+            reason_for(&inventory.problems, rel).as_deref(),
+            Some("it's a link to a place outside the project"),
+            "{rel}: {:?}",
+            inventory.problems
+        );
+    }
+}
+
 #[test]
 fn a_project_settings_folder_linking_outside_the_project_is_not_read() {
     let home = FakeHome::machine();
