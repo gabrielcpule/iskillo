@@ -456,8 +456,9 @@ fn use_everywhere_removes_the_projects_folder_name_and_leftover_keys() {
     let iskillo = open(&home);
     assert_eq!(state_in(&iskillo, scope.clone(), NAME), State::Off);
 
+    // It edits the team's file too, so Shared via git is chosen (ADR 0006).
     let plan = iskillo
-        .plan_use_everywhere(NAME, Harness::ClaudeCode, scope.clone())
+        .plan_use_everywhere_shared(NAME, Harness::ClaudeCode, scope.clone())
         .expect("plans");
     let id = iskillo.apply(&plan).expect("applies").id;
 

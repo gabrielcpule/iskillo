@@ -310,11 +310,11 @@ export const en = {
 
   // Asked before the first change saved in a project file the team shares through git.
   share: {
-    title: "Save it for the whole team?",
-    where: (tool: string) => `${tool} can only keep this project setting in the project's own file:`,
-    teammates: "That file is shared through git, so teammates get this change too once it's committed.",
+    title: "Change it for the whole team?",
+    where: (tool: string) => `${tool} keeps this project setting in a file the project shares through git:`,
+    teammates: "Teammates get this change too once the file is committed.",
     once: "iskillo won't ask again about this file while it's open.",
-    confirm: "Save for the team",
+    confirm: "Change it for the team",
     cancel: "Don't change it",
   },
 
@@ -409,6 +409,7 @@ export const en = {
       wouldAlsoTurnOff: (skills: string, tool: string) => `iskillo can't fix this in one go: it would also turn off ${skills} in ${tool}, which has the same switch. You can turn skills off one by one in My setup.`,
       nameIsAPattern: (skill: string, tool: string) => `iskillo can't fix this: ${tool} reads ${skill}'s folder name as a pattern for other skills too. Rename the folder first.`,
       settingsUnusable: (file: string) => `iskillo can't fix this: ${file} can't be read or edited.`,
+      nothingToChange: (tool: string) => `iskillo can't fix this: the setting that decides it isn't one iskillo writes in ${tool}.`,
     },
     rule: {
       where: (item: string, place: string) => `${item} · ${place}`,

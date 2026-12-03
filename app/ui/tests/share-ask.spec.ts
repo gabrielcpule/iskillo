@@ -28,11 +28,11 @@ test("an OpenCode project switch asks first, naming the file, and writes nothing
 
   await opencode(page, "csv-wrangler").click();
 
-  const dialog = page.getByRole("dialog", { name: "Save it for the whole team?" });
+  const dialog = page.getByRole("dialog", { name: "Change it for the whole team?" });
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText("OpenCode can only keep this project setting in the project's own file:");
+  await expect(dialog).toContainText("OpenCode keeps this project setting in a file the project shares through git:");
   await expect(dialog).toContainText(FILE);
-  await expect(dialog).toContainText("teammates get this change too");
+  await expect(dialog).toContainText("Teammates get this change too");
   await expect(dialog).toBeFocused();
   expect(await callsTo(page, "set_skill_state")).toEqual([{ cmd: "set_skill_state", args: { itemId: "orchestra/csv-wrangler", harness: "opencode", on: false, project: ACME } }]);
 
@@ -49,7 +49,7 @@ test("saving for the team writes it shared via git, and the same file isn't aske
   await openAcme(page);
 
   await opencode(page, "csv-wrangler").click();
-  await page.getByRole("dialog").getByRole("button", { name: "Save for the team" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Change it for the team" }).click();
 
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(opencode(page, "csv-wrangler")).toHaveAttribute("aria-checked", "false");
@@ -90,6 +90,32 @@ test("the question has no WCAG A/AA violations and no text under 12px", async ({
   expect(await textUnder12px(page)).toEqual([]);
 });
 
+test("Use Everywhere setting on a setting the team shares asks first too, and writes nothing until asked to", async ({ page }) => {
+  await openAcme(page);
+  const row = () => page.getByRole("row", { name: /sql-formatter/ });
+  const reset = () => page.getByRole("button", { name: "Use Everywhere setting for sql-formatter in Claude Code" });
+
+  await reset().click();
+
+  const dialog = page.getByRole("dialog", { name: "Change it for the whole team?" });
+  await expect(dialog).toContainText("Claude Code keeps this project setting in a file the project shares through git:");
+  await expect(dialog).toContainText(`${ACME}/.claude/settings.json`);
+  await expectNoAxeViolations(page);
+  expect(await textUnder12px(page)).toEqual([]);
+  await dialog.getByRole("button", { name: "Don't change it" }).click();
+
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("switch", { name: "sql-formatter in Claude Code", exact: true })).toBeFocused();
+  await expect(row()).toContainText("Shared via git");
+
+  await reset().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Change it for the team" }).click();
+
+  await expect(row()).not.toContainText("Shared via git");
+  await expect(page.locator(".toast")).toContainText("sql-formatter in Claude Code follows your Everywhere setting in acme-web again.");
+  expect((await callsTo(page, "use_everywhere")).map((c) => c.args.sharing ?? null)).toEqual([null, null, "sharedViaGit"]);
+});
+
 test("a Codex MCP switch in a project asks first too, naming the project's Codex config", async ({ page }) => {
   await fakeCore(page, { inventory: fixture("mcp-everywhere"), projects: PROJECTS, projectInventories: { [ACME]: fixture("mcp-acme-web") } });
   await page.goto("/#/setup");
@@ -98,10 +124,10 @@ test("a Codex MCP switch in a project asks first too, naming the project's Codex
 
   await page.getByRole("switch", { name: /^acme-search in Codex/ }).click();
 
-  const dialog = page.getByRole("dialog", { name: "Save it for the whole team?" });
-  await expect(dialog).toContainText("Codex can only keep this project setting");
+  const dialog = page.getByRole("dialog", { name: "Change it for the whole team?" });
+  await expect(dialog).toContainText("Codex keeps this project setting in a file the project shares");
   await expect(dialog).toContainText(`${ACME}/.codex/config.toml`);
-  await dialog.getByRole("button", { name: "Save for the team" }).click();
+  await dialog.getByRole("button", { name: "Change it for the team" }).click();
   await expect(page.getByRole("switch", { name: /^acme-search in Codex/ })).toHaveAttribute("aria-checked", "false");
   expect((await callsTo(page, "set_mcp_state")).map((c) => c.args.sharing ?? null)).toEqual([null, "sharedViaGit"]);
 });

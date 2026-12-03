@@ -31,14 +31,18 @@
 //!   older one beside the Project goes too, and the plan says the change
 //!   applies to all of the repository.
 //! - Codex: only a Skill Codex sees nowhere but the Project's own
-//!   `.agents/skills`, with a path rule in the user's `config.toml` (Just
-//!   me). Codex can't switch a Skill it sees everywhere for one Project.
+//!   `.agents/skills`, whose real files are in the Project and that no other
+//!   known Project links to, with a path rule (keyed by the real `SKILL.md`)
+//!   in the user's `config.toml` (Just me). Codex can't switch a Skill it
+//!   sees everywhere for one Project.
 //! - OpenCode: a permission rule in the Project's `opencode.json(c)`, always
 //!   Shared via git: OpenCode has no Just-me Project setting.
 //!
 //! A Project change that would write a Shared-via-git file is planned only
-//! when the caller chose Shared via git ([`Iskillo::plan_turn_as`]);
-//! otherwise it's refused as [`TurnError::SharedNotChosen`] (ADR 0006). A
+//! when the caller chose Shared via git ([`Iskillo::plan_turn_as`],
+//! [`Iskillo::plan_use_everywhere_shared`]); otherwise it's refused as
+//! [`TurnError::SharedNotChosen`] (ADR 0006): adding or removing a team
+//! setting both change teammates' setup. A
 //! plan that would edit no file is refused as [`TurnError::NothingToChange`].
 //!
 //! "Use Everywhere setting" ([`Iskillo::plan_use_everywhere`]) removes the
@@ -114,6 +118,17 @@ pub enum TurnError {
         "{harness} can't turn {item} on or off for one project: its skill switches apply everywhere"
     )]
     NotForOneProject { item: String, harness: Harness },
+    /// Another known Project loads the Skill from the same folder, and
+    /// `harness`'s setting for it is keyed by that folder, so it would reach
+    /// `project` too.
+    #[error(
+        "{harness} also loads {item} in {project} from the same folder, and its setting is kept by folder, so it can't be turned on or off for one project only"
+    )]
+    AlsoInProject {
+        item: String,
+        harness: Harness,
+        project: String,
+    },
     #[error("{harness} can't save a project setting {}", sharing_words(*.sharing))]
     SharingNotPossible { harness: Harness, sharing: Sharing },
     #[error("{item} already follows the Everywhere setting in {harness} here")]
@@ -350,7 +365,10 @@ impl Iskillo {
             Harness::ClaudeCode => {
                 self.claude_code_project_switch(item, entry, &project, on, sharing)?
             }
-            Harness::Codex => vec![self.codex_switch(item, on, Some(Sharing::JustMe))?],
+            Harness::Codex => {
+                self.codex_for_one_project(item, &project.path)?;
+                vec![self.codex_switch(item, on, Some(Sharing::JustMe))?]
+            }
             Harness::OpenCode => vec![self.opencode_project_switch(item, entry, &project, on)?],
         };
         // Where it was saved, from the files it writes: saving shared can
@@ -384,6 +402,43 @@ impl Iskillo {
             self.note_repository(&mut plan, &folder);
         }
         Ok(plan)
+    }
+
+    /// Refuses a Codex setting for the Skill `item` in `project` when another
+    /// Project iskillo knows (or a worktree) loads it from the same folder:
+    /// Codex keys the setting by that folder, so it would reach both.
+    fn codex_for_one_project(&self, item: &Item, project: &Path) -> Result<(), TurnError> {
+        let canonical =
+            |path: &Path| dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let real = canonical(&item.folder.path);
+        let here = canonical(project);
+        for known in self.projects().projects {
+            let places = std::iter::once((known.name, known.folder.path)).chain(
+                known
+                    .worktrees
+                    .into_iter()
+                    .map(|worktree| (worktree.name, worktree.folder.path)),
+            );
+            for (name, place) in places {
+                if canonical(&place) == here {
+                    continue;
+                }
+                let folder = join(&place, ".agents/skills");
+                let follows = std::fs::read_dir(&folder)
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .any(|entry| canonical(&entry.path()) == real);
+                if follows {
+                    return Err(TurnError::AlsoInProject {
+                        item: item.name.clone(),
+                        harness: Harness::Codex,
+                        project: name,
+                    });
+                }
+            }
+        }
+        Ok(())
     }
 
     /// When `plan` edits Claude Code's Just-me file at the root of `project`'s
@@ -494,6 +549,29 @@ impl Iskillo {
         harness: Harness,
         scope: Scope,
     ) -> Result<Plan, TurnError> {
+        self.plan_use_everywhere_with(skill, harness, scope, false)
+    }
+
+    /// Like [`Iskillo::plan_use_everywhere`], when the user chose to change
+    /// the Project's Shared-via-git files too: taking a setting out of one
+    /// changes teammates' setup, so [`Iskillo::plan_use_everywhere`] refuses
+    /// that as [`TurnError::SharedNotChosen`].
+    pub fn plan_use_everywhere_shared(
+        &self,
+        skill: &str,
+        harness: Harness,
+        scope: Scope,
+    ) -> Result<Plan, TurnError> {
+        self.plan_use_everywhere_with(skill, harness, scope, true)
+    }
+
+    fn plan_use_everywhere_with(
+        &self,
+        skill: &str,
+        harness: Harness,
+        scope: Scope,
+        shared_ok: bool,
+    ) -> Result<Plan, TurnError> {
         let Scope::Project(folder) = &scope else {
             return Err(TurnError::NotInAProject);
         };
@@ -534,6 +612,7 @@ impl Iskillo {
                 files
             }
             Harness::Codex => {
+                self.codex_for_one_project(item, &project.path)?;
                 let mut edited =
                     Edited::open(self.codex_file(), Format::Toml, Some(Sharing::JustMe))?;
                 drop_codex_path_rules(&mut edited, item, false)?;
@@ -572,6 +651,9 @@ impl Iskillo {
             Some(project),
             edited,
         );
+        if !shared_ok {
+            shared_chosen(&plan, harness)?;
+        }
         if harness == Harness::ClaudeCode {
             let on = entry.project.as_ref().map(|s| s.everywhere) == Some(State::On);
             self.claude_code_alone(&mut plan, Some(&folder), item, entry, on)?;
@@ -918,12 +1000,25 @@ impl Iskillo {
                 });
             }
         }
-        Ok(Plan {
+        let plan = Plan {
             summary,
             steps,
             files,
             ..Plan::default()
-        })
+        };
+        // Like a single switch: a plan that edits nothing isn't a change.
+        if plan.changes_nothing() {
+            let (skill, harness) = turns.first().ok_or(TurnError::NotFound(String::new()))?;
+            let item = find(inventory, skill, *harness)
+                .map(|(item, _)| item.name.clone())
+                .unwrap_or_else(|_| skill.clone());
+            return Err(TurnError::NothingToChange {
+                item,
+                harness: *harness,
+                on: false,
+            });
+        }
+        Ok(plan)
     }
 
     /// Every Item in `inventory` (Everywhere) that `harness` would load

@@ -402,11 +402,12 @@ pub async fn use_everywhere(
     item_id: String,
     harness: Harness,
     project: String,
+    sharing: Option<Sharing>,
     state: State<'_, AppState>,
 ) -> Result<ActivityEntry, TurnFailure> {
     let iskillo = state.iskillo.clone().map_err(TurnFailure::other)?;
     tauri::async_runtime::spawn_blocking(move || {
-        use_everywhere_in(&iskillo, &item_id, harness, &project)
+        use_everywhere_in(&iskillo, &item_id, harness, &project, sharing)
     })
     .await
     .map_err(TurnFailure::other)?
@@ -417,9 +418,17 @@ fn use_everywhere_in(
     item_id: &str,
     harness: Harness,
     project: &str,
+    sharing: Option<Sharing>,
 ) -> Result<ActivityEntry, TurnFailure> {
-    let plan_it =
-        |iskillo: &Iskillo| iskillo.plan_use_everywhere(item_id, harness, scope_of(Some(project)));
+    // Shared via git chosen: the user agreed to change the team's files.
+    let plan_it = |iskillo: &Iskillo| {
+        let scope = scope_of(Some(project));
+        if sharing == Some(Sharing::SharedViaGit) {
+            iskillo.plan_use_everywhere_shared(item_id, harness, scope)
+        } else {
+            iskillo.plan_use_everywhere(item_id, harness, scope)
+        }
+    };
     let plan = plan_it(iskillo).map_err(TurnFailure::not_planned)?;
     iskillo
         .apply_replanning(&plan, plan_it)
@@ -1102,6 +1111,29 @@ mod tests {
     }
 
     #[test]
+    fn use_everywhere_on_a_shared_file_reaches_the_ui_as_choose_shared_until_it_is_chosen() {
+        let home = FakeHome::machine();
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+        let acme = home.join("code/acme-web").display().to_string();
+        let reset = |sharing| {
+            use_everywhere_in(
+                &iskillo,
+                "npx-skills:acme-labs/agent-skills/sql-formatter",
+                Harness::ClaudeCode,
+                &acme,
+                sharing,
+            )
+        };
+
+        let refused = serde_json::to_value(reset(None).expect_err("refused")).unwrap();
+
+        assert_eq!(refused["kind"], "choose-shared");
+        assert!(refused["file"].as_str().unwrap().ends_with("settings.json"));
+        let entry = reset(Some(Sharing::SharedViaGit)).expect("drops the team's setting");
+        assert_eq!(entry.steps[0].sharing, Some(Sharing::SharedViaGit));
+    }
+
+    #[test]
     fn a_project_inventory_and_its_switches_reach_the_ui_in_the_shape_bridge_core_ts_expects() {
         let home = FakeHome::machine();
         let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
@@ -1169,6 +1201,7 @@ mod tests {
             "orchestra/csv-wrangler",
             Harness::ClaudeCode,
             &acme,
+            None,
         )
         .expect("uses everywhere");
         let sent = serde_json::to_value(&reset).expect("serializes");
@@ -1272,8 +1305,16 @@ mod tests {
                         assert_clean("set_skill_state", &turned);
                     }
                     if let Some(project) = project {
-                        let used = use_everywhere_in(&iskillo, &item.id, entry.harness, project);
-                        assert_clean("use_everywhere", &used);
+                        for sharing in [None, Some(Sharing::SharedViaGit)] {
+                            let used = use_everywhere_in(
+                                &iskillo,
+                                &item.id,
+                                entry.harness,
+                                project,
+                                sharing,
+                            );
+                            assert_clean("use_everywhere", &used);
+                        }
                     }
                 }
             }

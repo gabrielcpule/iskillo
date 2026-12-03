@@ -295,6 +295,10 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             const harness = String(args.harness);
             const h = found.item.harnesses.find((e) => e.harness === harness)!;
             if (!h.project?.setHere) return Promise.reject(`${found.item.name} already follows the Everywhere setting`);
+            // Taking it out of the team's file waits for the choice, as the core's does.
+            if (where && h.project.setHere === "sharedViaGit" && typeof args.sharing !== "string") {
+              return Promise.reject({ kind: "choose-shared", harness, file: `${where}/${sharedFiles[harness as "claude"]}` });
+            }
             const restore: Restore = { where, itemId: found.item.id, harness, state: h.state, setHere: h.project.setHere };
             const sharing = h.project.setHere;
             h.project.setHere = null;

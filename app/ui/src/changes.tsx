@@ -124,9 +124,11 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     [runTurn],
   );
 
+  // Taking a setting out of a file the team shares changes teammates' setup
+  // too, so it's asked about like a switch.
   const followEverywhere = useCallback<Changes["followEverywhere"]>(
-    (itemId, harness, project, from) => run(() => followEverywhereSetting(itemId, harness, project), from),
-    [run],
+    (itemId, harness, project, from) => runTurn((as) => followEverywhereSetting(itemId, harness, project, as), null, from),
+    [runTurn],
   );
 
   const fixSetup = useCallback<Changes["fixSetup"]>(async (findingId) => {

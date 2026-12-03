@@ -94,7 +94,7 @@ test("an OpenCode change in a project says it's shared via git", async ({ page }
 
   await page.getByRole("switch", { name: "csv-wrangler in OpenCode, from Everywhere" }).click();
   // Asked first: OpenCode keeps it in the project's shared file.
-  await page.getByRole("dialog", { name: "Save it for the whole team?" }).getByRole("button", { name: "Save for the team" }).click();
+  await page.getByRole("dialog", { name: "Change it for the whole team?" }).getByRole("button", { name: "Change it for the team" }).click();
 
   await expect(page.getByRole("row", { name: /csv-wrangler/ })).toContainText("Shared via git");
   const toast = page.locator(".toast");

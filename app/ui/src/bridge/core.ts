@@ -543,10 +543,10 @@ export async function setMcpState(itemId: string, harness: HarnessId, on: boolea
  * in one AI tool. Resolves with the Activity entry (for Undo); rejects with
  * a {@link TurnFailure}, and nothing is changed.
  */
-export async function followEverywhere(itemId: string, harness: HarnessId, project: string): Promise<ActivityEntry> {
+export async function followEverywhere(itemId: string, harness: HarnessId, project: string, sharing: Sharing | null = null): Promise<ActivityEntry> {
   if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies TurnFailure;
   try {
-    return await invoke<ActivityEntry>("use_everywhere", { itemId, harness, project });
+    return await invoke<ActivityEntry>("use_everywhere", { itemId, harness, project, ...(sharing ? { sharing } : {}) });
   } catch (error) {
     throw asFailure<TurnFailure>(error);
   }
@@ -697,7 +697,8 @@ export interface NotCheckedItem {
 export type FixBlocked =
   | { kind: "wouldAlsoTurnOff"; harness: HarnessId; skills: string[] }
   | { kind: "nameIsAPattern"; harness: HarnessId; skill: string }
-  | { kind: "settingsUnusable"; file: string };
+  | { kind: "settingsUnusable"; file: string }
+  | { kind: "nothingToChange"; harness: HarnessId };
 
 /** A file on this computer and, for text, a line in it. Never the line itself: it can hold a secret. */
 export interface SetupLocation {

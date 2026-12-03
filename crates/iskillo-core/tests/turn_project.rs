@@ -666,7 +666,7 @@ fn use_everywhere_drops_a_shared_setting_and_says_it_is_shared() {
     let iskillo = open(&home);
 
     let plan = iskillo
-        .plan_use_everywhere(
+        .plan_use_everywhere_shared(
             "sql-formatter",
             Harness::ClaudeCode,
             project(&home, names::ACME_WEB),
@@ -685,7 +685,7 @@ fn use_everywhere_drops_opencodes_project_rule() {
     let iskillo = open(&home);
 
     let plan = iskillo
-        .plan_use_everywhere(
+        .plan_use_everywhere_shared(
             "csv-wrangler",
             Harness::OpenCode,
             project(&home, names::NOTES_CLI),

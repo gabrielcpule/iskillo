@@ -246,11 +246,15 @@ pub(super) fn settle(
                     // A path rule reaches every place Codex loads the Skill
                     // from, wherever its real files are: it's for this
                     // Project only when Codex sees it nowhere else.
+                    // The rule is keyed by the real `SKILL.md`, so its files
+                    // must be the Project's own too: another Project linking
+                    // to the same folder would follow the rule.
                     let only_here = !entry.seen_at.is_empty()
                         && entry
                             .seen_at
                             .iter()
-                            .all(|seen| seen.path.starts_with(&codex_folder));
+                            .all(|seen| seen.path.starts_with(&codex_folder))
+                        && item.folder.path.starts_with(project);
                     if only_here {
                         let set_here = codex_rules
                             .has_path_rule(&item.folder.path)

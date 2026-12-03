@@ -98,32 +98,76 @@ fn codex_offers_no_project_switch_for_a_skill_it_also_sees_outside_the_project()
     );
 }
 
-/// A Skill Codex sees only in the Project's own `.agents/skills` can be
-/// switched just for this project, even when that folder links elsewhere.
+/// Two Projects whose `.agents/skills/team-style` link to the same folder
+/// outside them: a path rule is keyed by that folder, so it would reach both.
 #[test]
-fn codex_switches_a_skill_only_the_projects_agents_skills_shows_even_through_a_link() {
+fn codex_offers_no_project_switch_for_a_skill_whose_files_are_outside_the_project() {
     let home = FakeHome::machine();
-    home.write("dotfiles/team-style/SKILL.md", &skill_md("team-style"));
+    home.write("shared/team-style/SKILL.md", &skill_md("team-style"));
+    for project in [names::ACME_WEB, names::NOTES_CLI] {
+        home.link_dir(
+            &format!("{project}/.agents/skills/team-style"),
+            LinkTarget::InHome("shared/team-style"),
+        );
+    }
+    let original = read(&home, CODEX);
+    let iskillo = open(&home);
+    let acme = || project(&home, names::ACME_WEB);
+
+    let (_, switch) = entry_state(&iskillo, acme(), "team-style", Harness::Codex);
+    let refused = iskillo.plan_turn("team-style", Harness::Codex, acme(), false);
+
+    assert_eq!(
+        switch,
+        Some(ProjectSwitch::NotPossible {
+            reason: NotPossible::CodexSwitchesAreEverywhere
+        })
+    );
+    assert_eq!(
+        refused,
+        Err(TurnError::NotForOneProject {
+            item: "team-style".to_owned(),
+            harness: Harness::Codex
+        })
+    );
+    assert_eq!(read(&home, CODEX), original);
+}
+
+/// The Skill's files are in acme-web, but notes-cli (a known Project) links
+/// to them: a path rule for acme-web would turn it off in notes-cli too.
+#[test]
+fn codex_refuses_a_project_switch_another_known_project_would_follow() {
+    let home = FakeHome::machine();
     home.link_dir(
-        "code/acme-web/.agents/skills/team-style",
-        LinkTarget::InHome("dotfiles/team-style"),
+        "code/notes-cli/.agents/skills/acme-lint",
+        LinkTarget::InHome("code/acme-web/.agents/skills/acme-lint"),
     );
     let original = read(&home, CODEX);
     let iskillo = open(&home);
     let acme = || project(&home, names::ACME_WEB);
 
-    let plan = iskillo
-        .plan_turn("team-style", Harness::Codex, acme(), false)
-        .expect("plans");
-    assert_eq!(plan.steps[0].sharing, Some(Sharing::JustMe));
-    let id = iskillo.apply(&plan).expect("applies").id;
+    let refused = iskillo.plan_turn(names::ACME_WEB_AGENTS_SKILL, Harness::Codex, acme(), false);
 
     assert_eq!(
-        state(&iskillo, acme(), "team-style", Harness::Codex),
-        State::Off
+        refused,
+        Err(TurnError::AlsoInProject {
+            item: names::ACME_WEB_AGENTS_SKILL.to_owned(),
+            harness: Harness::Codex,
+            project: "notes-cli".to_owned(),
+        })
     );
-    iskillo.undo(id).expect("undoes");
+    let words = refused.unwrap_err().to_string();
+    assert!(words.contains("notes-cli"), "{words}");
     assert_eq!(read(&home, CODEX), original);
+    assert_eq!(
+        state(
+            &iskillo,
+            project(&home, names::NOTES_CLI),
+            names::ACME_WEB_AGENTS_SKILL,
+            Harness::Codex
+        ),
+        State::On
+    );
 }
 
 // --- 2. Claude Code: the older Just-me file beside the Project -----------------
@@ -425,20 +469,51 @@ fn a_codex_plugin_project_switch_waits_for_shared_via_git_to_be_chosen() {
     );
 }
 
-/// "Use Everywhere setting" takes the Project's own setting out of the shared
-/// file without asking: it puts back what teammates had.
+/// "Use Everywhere setting" that would take a setting out of a file the team
+/// shares changes teammates' setup too: it waits for the choice as well.
 #[test]
-fn use_everywhere_on_a_shared_file_does_not_ask() {
+fn use_everywhere_on_a_shared_file_waits_for_shared_via_git_to_be_chosen() {
+    let home = FakeHome::machine();
+    let original = read(&home, NOTES_OPENCODE);
+    let iskillo = open(&home);
+    let notes = || project(&home, names::NOTES_CLI);
+
+    let refused = iskillo.plan_use_everywhere("csv-wrangler", Harness::OpenCode, notes());
+
+    assert!(
+        matches!(&refused, Err(TurnError::SharedNotChosen { harness: Harness::OpenCode, file }) if file.ends_with("opencode.jsonc")),
+        "{refused:?}"
+    );
+    assert_eq!(read(&home, NOTES_OPENCODE), original);
+    let plan = iskillo
+        .plan_use_everywhere_shared("csv-wrangler", Harness::OpenCode, notes())
+        .expect("plans");
+    let id = iskillo.apply(&plan).expect("applies").id;
+    assert_eq!(
+        state(&iskillo, notes(), "csv-wrangler", Harness::OpenCode),
+        State::On
+    );
+    // Undo never asks.
+    iskillo.undo(id).expect("undoes");
+    assert_eq!(read(&home, NOTES_OPENCODE), original);
+}
+
+/// The same for Claude Code's shared `.claude/settings.json`; a Just-me
+/// setting is dropped without asking.
+#[test]
+fn use_everywhere_asks_for_claude_codes_shared_file_but_not_its_just_me_one() {
     let home = FakeHome::machine();
     let iskillo = open(&home);
+    let acme = || project(&home, names::ACME_WEB);
 
-    let plan = iskillo.plan_use_everywhere(
-        "csv-wrangler",
-        Harness::OpenCode,
-        project(&home, names::NOTES_CLI),
+    let shared = iskillo.plan_use_everywhere("sql-formatter", Harness::ClaudeCode, acme());
+    let just_me = iskillo.plan_use_everywhere("release-notes", Harness::ClaudeCode, acme());
+
+    assert!(
+        matches!(&shared, Err(TurnError::SharedNotChosen { file, .. }) if file.ends_with("settings.json")),
+        "{shared:?}"
     );
-
-    assert!(plan.is_ok(), "{plan:?}");
+    assert!(just_me.is_ok(), "{just_me:?}");
 }
 
 // --- 5. A Just-me write that reaches the whole repository says so --------------
