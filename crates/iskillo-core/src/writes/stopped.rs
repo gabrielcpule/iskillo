@@ -144,6 +144,10 @@ fn edit_shared_elsewhere(setup: &Setup) {
 /// rest name commits made at different times.
 fn relative_files(setup: &Setup) -> Vec<(PathBuf, String)> {
     let home = setup.home.path().to_string_lossy().into_owned();
+    // A JSON or TOML file holds the home as an escaped string: on Windows
+    // its `\` doubled (`C:\\Users\\...`).
+    let quoted = serde_json::to_string(&home).unwrap();
+    let escaped = &quoted[1..quoted.len() - 1];
     let exclude = Path::new(".git").join("info").join("exclude");
     files(setup)
         .into_iter()
@@ -154,7 +158,7 @@ fn relative_files(setup: &Setup) -> Vec<(PathBuf, String)> {
                 return None;
             }
             let text = String::from_utf8(bytes).ok()?;
-            Some((path, text.replace(&home, "~")))
+            Some((path, text.replace(escaped, "~").replace(&home, "~")))
         })
         .collect()
 }
