@@ -136,7 +136,7 @@ function FindingRow({ finding }: { finding: SetupFinding }) {
     <li>
       <Severity level={finding.severity} />
       <span className="check-what">
-        {finding.item ? <a href={hrefForItem(finding.item.id)}>{words.title}</a> : words.title}
+        {finding.item?.kind === "skill" ? <a href={hrefForItem(finding.item.id, finding.item.project?.path ?? null)}>{words.title}</a> : words.title}
         {words.secondary[0] && <span className="check-path muted">{words.secondary[0]}</span>}
       </span>
     </li>

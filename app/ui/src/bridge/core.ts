@@ -682,8 +682,8 @@ export type SetupFindingKind =
   | { kind: "notChecked"; items: NotCheckedItem[] }
   | { kind: "rule"; behaviour: string };
 
-/** Why a file wasn't (fully) read (worded by copy.check.notChecked.skipped). */
-export type SkipReason = "unreadable" | "linkLeavesItem" | "onlyTheStart" | "notUnderstood" | "tooMuch" | "special" | "notText" | "gitFolder" | "brokenLink";
+/** Why something wasn't read (worded by copy.check.notChecked.skipped). A file read but not checkable (a program, a packed file, one too large) is a rule finding instead. */
+export type SkipReason = "unreadable" | "linkLeavesItem" | "notUnderstood" | "special" | "gitFolder" | "brokenLink" | "package" | "connector";
 
 /** Something installed that wasn't checked whole. */
 export interface NotCheckedItem {
@@ -717,7 +717,8 @@ export interface SetupFinding {
   title: string;
   explanation: string;
   harnesses: HarnessId[];
-  item: { id: string; name: string } | null;
+  /** The item it's about: its id in its own list (`kind`), and the project whose own item it is. Only skills have a page. */
+  item: { id: string; name: string; kind: "skill" | "plugin" | "mcpServer"; project: ShownPath | null } | null;
   location: SetupLocation | null;
   alsoIn: SetupLocation[];
   kind: SetupFindingKind;
@@ -728,16 +729,16 @@ export interface SetupFinding {
 }
 
 /** Something Check my setup covers (worded by copy.check.covered). */
-export type Covered = "skillsEverywhere" | "pluginsWithSkills" | "setup";
+export type Covered = "skillsEverywhere" | "plugins" | "mcpServers" | "projects" | "setup";
 /** Something installed that it doesn't look into (worded by copy.check.notCovered). */
-export type NotCovered = "pluginsWithoutSkills" | "pluginHooksElsewhere" | "openCodePlugins" | "mcpServers" | "settingsHooks" | "commandsAndAgents" | "projects";
+export type NotCovered = "mcpValues" | "openCodePackages" | "accountConnectors" | "settingsHooks" | "commandsAndAgents" | "worktrees";
 
 export interface SetupCheck {
   /** Most severe first. */
   findings: SetupFinding[];
-  /** How many skills, plugins and folders were scanned whole. */
+  /** How many skills, plugins, MCP servers and folders were scanned whole. */
   itemsChecked: number;
-  /** How many were scanned except for the files a "notChecked" finding lists. */
+  /** How many were scanned except for files a finding names. */
   itemsPartlyChecked: number;
   checked: Covered[];
   notChecked: NotCovered[];

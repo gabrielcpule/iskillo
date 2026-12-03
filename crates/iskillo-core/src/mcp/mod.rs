@@ -149,6 +149,11 @@ pub struct McpEntry {
     pub state: State,
     /// How it runs, with secret values hidden.
     pub transport: Transport,
+    /// How it runs, values and all, for Check my setup's rules only (a key
+    /// hidden in [`McpEntry::transport`] can hide a command too). Never
+    /// serialized or printed.
+    #[serde(skip)]
+    pub(crate) unmasked: Unmasked,
     /// The file its definition is in; `None` when no local file has it (a
     /// claude.ai connector).
     pub defined_in: Option<ShownPath>,
@@ -162,6 +167,28 @@ pub struct McpEntry {
     /// and for servers managed elsewhere.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<McpProjectSetting>,
+}
+
+/// A server's definition as a `.mcp.json` server object, unmasked: `command`,
+/// `args` and `env`, or `type`, `url` and `headers` (and Claude Code's
+/// `headersHelper`), with their values. `None` when the definition says
+/// neither how to start it nor where it is. It never leaves the core: it
+/// isn't serialized, and `Debug` doesn't show it.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(crate) struct Unmasked(pub(crate) Option<serde_json::Value>);
+
+impl std::fmt::Debug for Unmasked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Unmasked(…)")
+    }
+}
+
+impl Unmasked {
+    /// `server`, when it says how to start it or where it is.
+    fn of(server: serde_json::Map<String, serde_json::Value>) -> Unmasked {
+        let runs = server.contains_key("command") || server.contains_key("url");
+        Unmasked(runs.then_some(serde_json::Value::Object(server)))
+    }
 }
 
 /// At Project scope, where one Harness's state for a server comes from.

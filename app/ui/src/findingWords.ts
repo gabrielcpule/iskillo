@@ -82,11 +82,11 @@ export function findingWords(finding: SetupFinding): FindingWords {
     case "notChecked":
       if (finding.severity === "info") {
         return {
-          title: c.notChecked.notTextTitle(kind.items.length),
-          detail: c.notChecked.notTextDetail,
+          title: c.notChecked.ordinaryTitle(kind.items.length),
+          detail: c.notChecked.ordinaryDetail,
           secondary: [c.someNames(kind.items.map((i) => i.name))],
           fix: null,
-          todo: c.notChecked.notTextTodo,
+          todo: c.notChecked.ordinaryTodo,
         };
       }
       return {
