@@ -139,6 +139,54 @@ fn activity_lists_changes_newest_first_and_undo_marks_them_undone() {
     assert_eq!(listed.matches("undone at").count(), 2, "{listed}");
 }
 
+/// Marks Activity entry 1 as iskillo leaves it when it stops partway
+/// through the change (`unfinished`) or through its Undo (`undoing`).
+fn mark_stopped(home: &FakeHome, field: &str) {
+    let log = Environment::stand_in(home.path())
+        .data_dir
+        .join("activity.json");
+    let mut json: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&log).expect("a log")).expect("valid JSON");
+    json["entries"][0][field] = serde_json::Value::Bool(true);
+    fs::write(&log, json.to_string()).expect("writes the log");
+}
+
+#[test]
+fn activity_says_when_a_change_stopped_partway_and_undo_puts_it_back() {
+    let home = FakeHome::machine();
+    let original = settings(&home);
+    ok(&home, &["off", "csv-wrangler"]);
+    mark_stopped(&home, "unfinished");
+
+    let listed = ok(&home, &["activity"]);
+    assert!(
+        listed.contains("#1  2026-11-25 00:00 UTC  Didn't finish: Turned off csv-wrangler"),
+        "{listed}"
+    );
+    assert!(
+        listed.contains("iskillo stopped partway. Undo puts back what it changed: iskillo undo 1"),
+        "{listed}"
+    );
+
+    ok(&home, &["undo", "1"]);
+    assert_eq!(settings(&home), original);
+    let listed = ok(&home, &["activity"]);
+    assert!(!listed.contains("Didn't finish"), "{listed}");
+}
+
+#[test]
+fn activity_says_when_an_undo_stopped_partway_and_how_to_finish_it() {
+    let home = FakeHome::machine();
+    ok(&home, &["off", "csv-wrangler"]);
+    mark_stopped(&home, "undoing");
+
+    let listed = ok(&home, &["activity"]);
+    assert!(
+        listed.contains("Its undo stopped partway. Finish it with: iskillo undo 1"),
+        "{listed}"
+    );
+}
+
 #[test]
 fn activity_json_prints_the_core_entries() {
     let home = FakeHome::machine();

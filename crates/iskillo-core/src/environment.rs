@@ -4,6 +4,7 @@ use crate::{
     ProcessHarnessRunner, SourceClient, SystemClock,
 };
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// Everything the core needs from the world outside the process.
 ///
@@ -39,7 +40,15 @@ pub struct Environment {
     /// settings.
     /// Nothing a Harness needs to run is kept here.
     pub data_dir: PathBuf,
+    /// How long a change waits for another iskillo process (another window,
+    /// or the CLI) to finish its own change in the data folder before it's
+    /// refused as [`WriteError::Busy`](crate::WriteError::Busy).
+    pub busy_wait: Duration,
 }
+
+/// [`Environment::busy_wait`] unless a test changes it: long enough for any
+/// other change to finish, short enough not to feel stuck.
+pub(crate) const BUSY_WAIT: Duration = Duration::from_secs(5);
 
 impl Environment {
     /// An environment over `home` on the current platform, with stand-ins that
@@ -62,6 +71,7 @@ impl Environment {
             xdg_data_home: None,
             // Inside the fake home, so tests never read the real system folder.
             claude_code_system: home.as_ref().join("etc").join("claude-code"),
+            busy_wait: BUSY_WAIT,
         }
     }
 }
@@ -99,6 +109,7 @@ impl Environment {
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from),
             claude_code_system: claude_code_system(platform),
+            busy_wait: BUSY_WAIT,
         })
     }
 }

@@ -10,6 +10,7 @@
 mod activity;
 mod clock;
 mod config_doc;
+mod data_lock;
 mod detail;
 mod detect;
 mod environment;
@@ -45,6 +46,7 @@ mod writes;
 pub use activity::{ActivityEntry, ActivityFile};
 pub use clock::{Clock, SystemClock};
 pub use config_doc::{Format, KeyEdit};
+pub use data_lock::DATA_LOCK_FILE;
 pub use detail::{
     Cell, Compatibility, HarnessCompatibility, HarnessReach, Installer, ItemDetail,
     ManagedElsewhere, PartialReason, Reach, RowPlace, ScopeRow, Update, Version,
@@ -89,7 +91,9 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The core's facade. Every operation a front end offers is a method here.
 pub struct Iskillo {
     environment: Environment,
-    /// Held while applying a plan, so two changes never interleave.
+    /// Held while applying a plan, so two changes in this process never
+    /// interleave; the data folder's lock (`data_lock`) does the same across
+    /// processes.
     writing: Mutex<()>,
 }
 
@@ -184,13 +188,37 @@ impl Iskillo {
     }
 
     /// Performs exactly `plan` through the safe-write pipeline: refuses if
-    /// any of its files changed since it was made, backs each file up, writes
-    /// it atomically, checks it reads back valid, and records the change in
-    /// Activity. Returns the Activity entry. For a plan from
-    /// [`Iskillo::plan_undo`], marks that entry undone instead. On any error
+    /// any of its files changed since it was made, backs each file up, logs
+    /// the change in Activity as started, writes each file atomically, checks
+    /// it reads back valid, and marks the entry finished. Returns the
+    /// Activity entry. For a plan from [`Iskillo::plan_undo`], marks that
+    /// entry undone instead. Holds iskillo's data folder for all of it, so
+    /// another iskillo window or the CLI waits (up to
+    /// [`Environment::busy_wait`], then [`WriteError::Busy`]). On any error
     /// nothing is changed.
     pub fn apply(&self, plan: &Plan) -> Result<ActivityEntry, WriteError> {
-        let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+        let writing = self.start_writing()?;
+        self.apply_holding(&writing, plan)
+    }
+
+    /// Holds this process's write lock and then the data folder's, for one
+    /// whole change: its checks, any planning again, its writes and its
+    /// Activity entry.
+    pub(crate) fn start_writing(&self) -> Result<Writing<'_>, WriteError> {
+        let here = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+        let data = data_lock::acquire(&self.environment.data_dir, self.environment.busy_wait)?;
+        Ok(Writing {
+            _data: data,
+            _here: here,
+        })
+    }
+
+    /// [`Iskillo::apply`], with the locks already held.
+    pub(crate) fn apply_holding(
+        &self,
+        _writing: &Writing<'_>,
+        plan: &Plan,
+    ) -> Result<ActivityEntry, WriteError> {
         let now = clock::timestamp(self.environment.clock.now());
         writes::apply(&self.environment.data_dir, now, plan)
     }
@@ -202,16 +230,18 @@ impl Iskillo {
     /// the same keys, from the same values, so the outside edit was elsewhere
     /// in the file and stays. Otherwise, or if planning again fails, returns
     /// the [`WriteError::ChangedSincePlanned`] refusal and writes nothing.
-    /// Plans again at most once; never for an Undo plan.
+    /// Plans again at most once; never for an Undo plan. The data folder
+    /// stays held from the first try to the last, so `replan` must only plan.
     pub fn apply_replanning<E>(
         &self,
         plan: &Plan,
         replan: impl FnOnce(&Iskillo) -> Result<Plan, E>,
     ) -> Result<ActivityEntry, WriteError> {
-        match self.apply(plan) {
+        let writing = self.start_writing()?;
+        match self.apply_holding(&writing, plan) {
             Err(refused @ WriteError::ChangedSincePlanned { .. }) if plan.undoes.is_none() => {
                 match replan(self) {
-                    Ok(fresh) if fresh.same_change_as(plan) => self.apply(&fresh),
+                    Ok(fresh) if fresh.same_change_as(plan) => self.apply_holding(&writing, &fresh),
                     _ => Err(refused),
                 }
             }
@@ -236,10 +266,17 @@ impl Iskillo {
         Ok(plan)
     }
 
-    /// Plans and applies undoing Activity entry `id`. Returns the entry,
-    /// now marked undone.
+    /// Plans and applies undoing Activity entry `id`, holding the data
+    /// folder for both. Returns the entry, now marked undone.
     pub fn undo(&self, id: u64) -> Result<ActivityEntry, WriteError> {
+        let writing = self.start_writing()?;
         let plan = self.plan_undo(id)?;
-        self.apply(&plan)
+        self.apply_holding(&writing, &plan)
     }
+}
+
+/// Held for one whole change; see [`Iskillo::start_writing`].
+pub(crate) struct Writing<'a> {
+    _data: data_lock::DataLock,
+    _here: std::sync::MutexGuard<'a, ()>,
 }

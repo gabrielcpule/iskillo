@@ -145,6 +145,35 @@ test("an Undo that's refused says why, next to the entry", async ({ page }) => {
   await expect(page.getByRole("button", { name: /^Undo: / })).toBeEnabled();
 });
 
+test("a change iskillo stopped partway through says so in Activity, and its Undo puts it back", async ({ page }) => {
+  await fakeCore(page, { activity: [{ ...entry(1, false, "csv-wrangler", "2026-11-25T10:00:00Z"), unfinished: true }] });
+  await page.goto("/#/activity");
+
+  const row = page.locator(".activity-entry");
+  await expect(row).toContainText(
+    "Didn't finish: Turned off csv-wrangler in Claude Code everywhere. iskillo stopped partway. Undo puts back what it changed.",
+  );
+  await expectNoAxeViolations(page);
+  await row.getByRole("button", { name: /^Undo: Didn't finish/ }).click();
+
+  await expect(row).toContainText("Undone at");
+});
+
+test("an Undo iskillo stopped partway through says to undo again to finish it", async ({ page }) => {
+  await fakeCore(page, { activity: [{ ...entry(1, false, "csv-wrangler", "2026-11-25T10:00:00Z"), undoing: true }] });
+  await page.goto("/#/activity");
+
+  const row = page.locator(".activity-entry");
+  await expect(row).toContainText("Turned off csv-wrangler in Claude Code everywhere.");
+  await expect(row).toContainText("The undo stopped partway. Undo again to finish it.");
+  await expectNoAxeViolations(page);
+  expect(await textUnder12px(page)).toEqual([]);
+  await row.getByRole("button", { name: /^Undo: / }).click();
+
+  await expect(row).toContainText("Undone at");
+  await expect(row).not.toContainText("The undo stopped partway");
+});
+
 test("with no changes yet, Activity says how to make one", async ({ page }) => {
   await fakeCore(page);
   await page.goto("/#/activity");

@@ -483,6 +483,8 @@ export interface ActivityEntry {
   folders?: FolderWrite[];
   /** Set when iskillo stopped before finishing the change; absent otherwise. */
   unfinished?: boolean;
+  /** Set when iskillo stopped before finishing undoing it; undoing again finishes it. Absent otherwise. */
+  undoing?: boolean;
   /** When it was undone, if it was (RFC 3339, UTC). */
   undoneAt: string | null;
 }
