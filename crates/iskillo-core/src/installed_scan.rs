@@ -7,31 +7,40 @@
 //! into the same [`Tree`] the rules scan, each file read the way the Safety
 //! Check reads it ([`TreeFile::read`]: text whatever its encoding, other
 //! readings without invisible characters and escapes, archives, programs and
-//! unknown files told apart), and reports everything it didn't read:
+//! unknown files told apart), and reports everything it didn't read. It's
+//! bounded whatever the folder holds:
 //!
-//! - only the first [`MAX_BYTES`] of a file are read; the rest is cut, as past
-//!   the Safety Check's limit, and the rules report it;
 //! - only regular files are opened (never a device or a named pipe), and
 //!   links are followed only inside the folder;
+//! - each real folder and each real file is read once, however many links
+//!   lead to it;
+//! - at most [`MAX_BYTES`] of a file, [`MAX_READ_BYTES`] in all and
+//!   [`MAX_ENTRIES`] files and folders are read, [`MAX_DEPTH`] folders deep.
+//!   Past a limit the file (or the first one left) is cut, as past the Safety
+//!   Check's limit, and the rules rate it high risk. The files Harnesses look
+//!   for hooks and servers in are read first, so padding can't push them out;
 //! - a settings file the rules look for hooks in must parse.
 //!
 //! It's the bounded reader for Project files too (a Project's own Skills and
-//! Plugin files): nothing is read through a link that leaves the folder being
-//! read, and no file past its first [`MAX_BYTES`].
+//! Plugin files).
 
 use crate::safety::tree::{self, Tree, TreeFile};
 use serde::Serialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 /// How much of one file is read.
 const MAX_BYTES: u64 = 1024 * 1024;
 
-/// How many files of one folder are read. Links inside it can make it look
-/// far bigger than it is.
-const MAX_FILES: usize = 5_000;
+/// How much is read in all, for one installed folder: the Safety Check's
+/// limit for a Source. Files reached again through links count again.
+const MAX_READ_BYTES: u64 = 32 * 1024 * 1024;
+
+/// How many files and folders of one installed folder are read.
+const MAX_ENTRIES: usize = 5_000;
 
 /// How many folders deep a folder is read.
 const MAX_DEPTH: usize = 32;
@@ -49,6 +58,19 @@ const UNDERSTOOD: &[&str] = &[
     "settings.local.json",
 ];
 
+/// Where Harnesses look for hooks, servers and instructions in a Plugin or a
+/// Skill: read before anything else.
+const FIRST: &[&str] = &[
+    ".claude-plugin/plugin.json",
+    ".codex-plugin/plugin.json",
+    "hooks/hooks.json",
+    ".mcp.json",
+    ".lsp.json",
+    "monitors/monitors.json",
+    "settings.json",
+    "SKILL.md",
+];
+
 /// Why something wasn't read. The UI words each one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,11 +79,9 @@ pub enum SkipReason {
     Unreadable,
     /// It's a link to something outside the folder.
     LinkLeavesItem,
-    /// It's where hooks or servers are set up, but it doesn't parse.
+    /// It's where hooks or servers are set up, but it doesn't parse; or an
+    /// MCP Server's definition says neither how it starts nor where it is.
     NotUnderstood,
-    /// The folder has too many files, or too many folders inside folders, to
-    /// read them all; this is where reading stopped.
-    TooMuch,
     /// Not a file or a folder (a device, a socket).
     Special,
     /// A repository's own `.git` folder.
@@ -71,13 +91,19 @@ pub enum SkipReason {
     /// An OpenCode Plugin that OpenCode installs as a package itself: its code
     /// isn't in a folder iskillo reads.
     Package,
+    /// A claude.ai connector: it's defined in the user's account, not on this
+    /// computer.
+    Connector,
 }
 
 impl SkipReason {
     /// Whether something skipped for this can be expected, rather than a sign
     /// it should be looked at.
     pub(crate) fn ordinary(self) -> bool {
-        matches!(self, SkipReason::GitFolder | SkipReason::BrokenLink)
+        matches!(
+            self,
+            SkipReason::GitFolder | SkipReason::BrokenLink | SkipReason::Connector
+        )
     }
 }
 
@@ -85,159 +111,229 @@ impl SkipReason {
 pub(crate) struct Reading {
     pub(crate) tree: Tree,
     /// What wasn't read, in order. Files that were read but can't be checked
-    /// (a program, an archive, a file cut short) aren't here: the rules
-    /// report them, as the Safety Check does.
+    /// (a program, an archive, a file cut short or past a limit) aren't
+    /// here: the rules report them, as the Safety Check does.
     pub(crate) skipped: Vec<(PathBuf, SkipReason)>,
 }
 
-impl Reading {
-    fn new() -> Reading {
-        Reading {
-            tree: Tree::new(Vec::new()),
-            skipped: Vec::new(),
+/// One folder being read.
+struct Reader<'a> {
+    /// Canonical.
+    root: &'a Path,
+    reading: Reading,
+    /// The real folders read already.
+    folders: HashSet<PathBuf>,
+    /// The bytes read of each real file, and whether that's all of it.
+    files: HashMap<PathBuf, (Rc<[u8]>, bool)>,
+    /// The tree paths read already.
+    paths: HashSet<String>,
+    /// Files and folders read so far.
+    entries: usize,
+    /// Whether the limit on entries was reached: reading has stopped.
+    full: bool,
+    /// Bytes left to read.
+    left: u64,
+}
+
+impl<'a> Reader<'a> {
+    fn new(root: &'a Path) -> Reader<'a> {
+        Reader {
+            root,
+            reading: Reading {
+                tree: Tree::new(Vec::new()),
+                skipped: Vec::new(),
+            },
+            folders: HashSet::from([root.to_path_buf()]),
+            files: HashMap::new(),
+            paths: HashSet::new(),
+            entries: 0,
+            full: false,
+            left: MAX_READ_BYTES,
         }
     }
 
-    fn finish(mut self) -> Reading {
-        self.tree.files.sort_by(|a, b| a.path.cmp(&b.path));
-        tree::mark_python_caches(&mut self.tree.files);
-        self.skipped.sort();
-        self.skipped.dedup();
-        self
+    fn finish(self) -> Reading {
+        let mut reading = self.reading;
+        reading.tree.files.sort_by(|a, b| a.path.cmp(&b.path));
+        tree::mark_python_caches(&mut reading.tree.files);
+        reading.skipped.sort();
+        reading.skipped.dedup();
+        reading
+    }
+
+    fn skip(&mut self, path: &Path, reason: SkipReason) {
+        self.reading.skipped.push((path.to_path_buf(), reason));
+    }
+
+    /// `tree_path` past a limit: listed as cut short, which the rules rate
+    /// high risk, as the Safety Check does.
+    fn past_limit(&mut self, tree_path: String) {
+        self.paths.insert(tree_path.clone());
+        self.reading
+            .tree
+            .files
+            .push(TreeFile::read(tree_path, &[], true));
+    }
+
+    /// Counts one more file or folder. False, and the first one past the
+    /// limit listed as cut, when there's no room left.
+    fn room(&mut self, tree_path: &str) -> bool {
+        if self.full {
+            return false;
+        }
+        if self.entries >= MAX_ENTRIES {
+            self.full = true;
+            self.past_limit(tree_path.to_owned());
+            return false;
+        }
+        self.entries += 1;
+        true
+    }
+
+    /// Reads `folder`, reached as `prefix`, `depth` folders down.
+    fn folder(&mut self, folder: &Path, prefix: &str, depth: usize) {
+        let Ok(listing) = fs::read_dir(folder) else {
+            self.skip(folder, SkipReason::Unreadable);
+            return;
+        };
+        let mut entries: Vec<PathBuf> = Vec::new();
+        for entry in listing {
+            match entry {
+                Ok(entry) => entries.push(entry.path()),
+                Err(_) => self.skip(folder, SkipReason::Unreadable),
+            }
+        }
+        entries.sort();
+        for path in entries {
+            if self.full {
+                return;
+            }
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            self.entry(&path, &name, format!("{prefix}{name}"), depth);
+        }
+    }
+
+    /// Reads the file or folder `path`, called `name`, as `tree_path`.
+    fn entry(&mut self, path: &Path, name: &str, tree_path: String, depth: usize) {
+        if self.paths.contains(&tree_path) {
+            return;
+        }
+        let real = match dunce::canonicalize(path) {
+            Ok(real) => real,
+            Err(e) => {
+                let linked = fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink());
+                let reason = match e.kind() {
+                    ErrorKind::NotFound if linked => SkipReason::BrokenLink,
+                    _ => SkipReason::Unreadable,
+                };
+                self.skip(path, reason);
+                return;
+            }
+        };
+        if !real.starts_with(self.root) {
+            self.skip(path, SkipReason::LinkLeavesItem);
+            return;
+        }
+        let Ok(meta) = fs::metadata(&real) else {
+            self.skip(path, SkipReason::Unreadable);
+            return;
+        };
+        if meta.is_dir() {
+            if name == ".git" {
+                self.skip(path, SkipReason::GitFolder);
+            } else if depth >= MAX_DEPTH {
+                self.past_limit(tree_path);
+            } else if !self.folders.contains(&real) && self.room(&tree_path) {
+                // Its files are read once, under the first path that reaches
+                // it.
+                self.folders.insert(real);
+                self.folder(path, &format!("{tree_path}/"), depth + 1);
+            }
+        } else if meta.is_file() {
+            if self.room(&tree_path) {
+                self.file(path, &real, name, tree_path);
+            }
+        } else {
+            self.skip(path, SkipReason::Special);
+        }
+    }
+
+    /// Reads the regular file `real` (reached as `path`) into the tree the
+    /// way the Safety Check reads a file. Past [`MAX_BYTES`], or the bytes
+    /// left, it's cut, which the rules report. A file read already isn't read
+    /// again.
+    fn file(&mut self, path: &Path, real: &Path, name: &str, tree_path: String) {
+        self.paths.insert(tree_path.clone());
+        if self.left == 0 {
+            self.past_limit(tree_path);
+            return;
+        }
+        let (bytes, whole) = match self.files.get(real) {
+            Some(read) => read.clone(),
+            None => {
+                let cap = MAX_BYTES.min(self.left);
+                let mut bytes = Vec::new();
+                let read = File::open(real).and_then(|f| f.take(cap + 1).read_to_end(&mut bytes));
+                if read.is_err() {
+                    self.skip(path, SkipReason::Unreadable);
+                    return;
+                }
+                let whole = bytes.len() as u64 <= cap;
+                bytes.truncate(cap as usize);
+                let read: (Rc<[u8]>, bool) = (bytes.into(), whole);
+                self.files.insert(real.to_path_buf(), read.clone());
+                read
+            }
+        };
+        let kept = bytes.len().min(self.left as usize);
+        let cut = !whole || kept < bytes.len();
+        self.left -= kept as u64;
+        let file = TreeFile::read(tree_path, &bytes[..kept], cut);
+        let parses = || {
+            file.text
+                .as_deref()
+                .is_some_and(|text| crate::parse::json::<serde_json::Value>(text).is_ok())
+        };
+        // A cut file is reported by the rules already.
+        if UNDERSTOOD.contains(&name) && !cut && !parses() {
+            self.skip(path, SkipReason::NotUnderstood);
+        }
+        self.reading.tree.files.push(file);
     }
 }
 
 /// Reads everything in `root` (canonical). Paths in the tree start with
 /// `prefix`.
 pub(crate) fn read(root: &Path, prefix: &str) -> Reading {
-    let mut reading = Reading::new();
-    let mut above = vec![root.to_path_buf()];
-    read_folder(root, root, prefix, &mut above, &mut reading);
-    reading.finish()
+    let mut reader = Reader::new(root);
+    for first in FIRST {
+        let path = first
+            .split('/')
+            .fold(root.to_path_buf(), |p, part| p.join(part));
+        if fs::symlink_metadata(&path).is_ok_and(|m| !m.is_dir()) {
+            let name = first.rsplit('/').next().unwrap_or(first);
+            reader.entry(&path, name, format!("{prefix}{first}"), 0);
+        }
+    }
+    reader.folder(root, prefix, 0);
+    reader.finish()
 }
 
 /// Reads the one file `file` (canonical; an OpenCode Plugin that's a file)
 /// as `name`. It's opened only when it's a regular file.
 pub(crate) fn read_one(file: &Path, name: &str) -> Reading {
-    let mut reading = Reading::new();
+    let mut reader = Reader::new(file);
     match fs::metadata(file) {
         Ok(meta) if meta.is_file() => {
-            read_file(file, file, name.to_owned(), name.to_owned(), &mut reading);
+            reader.file(file, file, name, name.to_owned());
         }
-        Ok(_) => reading
-            .skipped
-            .push((file.to_path_buf(), SkipReason::Special)),
-        Err(_) => reading
-            .skipped
-            .push((file.to_path_buf(), SkipReason::Unreadable)),
+        Ok(_) => reader.skip(file, SkipReason::Special),
+        Err(_) => reader.skip(file, SkipReason::Unreadable),
     }
-    reading.finish()
-}
-
-/// Reads `folder`, reached as `prefix`; `above` holds the real folders on the
-/// way to it, itself last.
-fn read_folder(
-    root: &Path,
-    folder: &Path,
-    prefix: &str,
-    above: &mut Vec<PathBuf>,
-    reading: &mut Reading,
-) {
-    if above.len() > MAX_DEPTH {
-        reading
-            .skipped
-            .push((folder.to_path_buf(), SkipReason::TooMuch));
-        return;
-    }
-    let Ok(listing) = fs::read_dir(folder) else {
-        reading
-            .skipped
-            .push((folder.to_path_buf(), SkipReason::Unreadable));
-        return;
-    };
-    let mut entries: Vec<PathBuf> = Vec::new();
-    for entry in listing {
-        match entry {
-            Ok(entry) => entries.push(entry.path()),
-            Err(_) => reading
-                .skipped
-                .push((folder.to_path_buf(), SkipReason::Unreadable)),
-        }
-    }
-    entries.sort();
-    for path in entries {
-        if reading.tree.files.len() >= MAX_FILES {
-            reading.skipped.push((path, SkipReason::TooMuch));
-            return;
-        }
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let tree_path = format!("{prefix}{name}");
-        let real = match dunce::canonicalize(&path) {
-            Ok(real) => real,
-            Err(e) => {
-                let linked = fs::symlink_metadata(&path).is_ok_and(|m| m.is_symlink());
-                let reason = match e.kind() {
-                    ErrorKind::NotFound if linked => SkipReason::BrokenLink,
-                    _ => SkipReason::Unreadable,
-                };
-                reading.skipped.push((path, reason));
-                continue;
-            }
-        };
-        if !real.starts_with(root) {
-            reading.skipped.push((path, SkipReason::LinkLeavesItem));
-            continue;
-        }
-        let Ok(meta) = fs::metadata(&real) else {
-            reading.skipped.push((path, SkipReason::Unreadable));
-            continue;
-        };
-        if meta.is_dir() {
-            if name == ".git" {
-                reading.skipped.push((path, SkipReason::GitFolder));
-            } else if !above.contains(&real) {
-                above.push(real);
-                read_folder(root, &path, &format!("{tree_path}/"), above, reading);
-                above.pop();
-            }
-        } else if meta.is_file() {
-            read_file(&path, &real, name, tree_path, reading);
-        } else {
-            reading.skipped.push((path, SkipReason::Special));
-        }
-    }
-}
-
-/// Reads the regular file `real` (reached as `path`) into the tree the way
-/// the Safety Check reads a file. Past [`MAX_BYTES`] it's cut, which the
-/// rules report.
-fn read_file(path: &Path, real: &Path, name: String, tree_path: String, reading: &mut Reading) {
-    let mut bytes = Vec::new();
-    let read = File::open(real).and_then(|f| f.take(MAX_BYTES + 1).read_to_end(&mut bytes));
-    if read.is_err() {
-        reading
-            .skipped
-            .push((path.to_path_buf(), SkipReason::Unreadable));
-        return;
-    }
-    let cut = bytes.len() as u64 > MAX_BYTES;
-    bytes.truncate(MAX_BYTES as usize);
-    let file = TreeFile::read(tree_path, &bytes, cut);
-    let parses = || {
-        file.text
-            .as_deref()
-            .is_some_and(|text| crate::parse::json::<serde_json::Value>(text).is_ok())
-    };
-    // A cut file is reported by the rules already.
-    if UNDERSTOOD.contains(&name.as_str()) && !cut && !parses() {
-        reading
-            .skipped
-            .push((path.to_path_buf(), SkipReason::NotUnderstood));
-    }
-    reading.tree.files.push(file);
+    reader.finish()
 }
 
 /// Whether an AI tool may load something from `folder`: a `SKILL.md` as deep
@@ -289,7 +385,7 @@ fn visit(folder: &Path, each: &mut dyn FnMut(&Path) -> bool) -> bool {
         if !seen.insert(real) {
             continue;
         }
-        if seen.len() > MAX_FILES {
+        if seen.len() > MAX_ENTRIES {
             return false;
         }
         if !each(&dir) {

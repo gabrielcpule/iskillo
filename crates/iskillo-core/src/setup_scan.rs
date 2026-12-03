@@ -23,9 +23,10 @@
 //! A Finding says which file and line, never quotes it, and names a command
 //! by its program, never its arguments.
 
+use crate::detect::join;
 use crate::installed_scan::{self, Reading, SkipReason};
 use crate::inventory::{Inventory, ItemKind, Scope, Source};
-use crate::mcp::{ManagedBy, McpSource, Protocol, Transport};
+use crate::mcp::{CLAUDE_STATE_FILE, ManagedBy, McpServer, McpSource, Unmasked};
 use crate::plugins::Installed;
 use crate::safety::tree::{Tree, TreeFile};
 use crate::safety::{self, Location, Severity, inventory as safety_inventory, rules};
@@ -34,7 +35,7 @@ use crate::setup_check::{
     ids, inventory_shown, skills_folders,
 };
 use crate::{Harness, Iskillo, ShownPath};
-use serde_json::{Map, Value, json};
+use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -127,7 +128,7 @@ fn roots(iskillo: &Iskillo, inventory: &Inventory) -> Vec<Root> {
     skill_roots(&mut roots, inventory, None);
     loadable_folders(&mut roots, home, inventory);
     plugin_roots(&mut roots, iskillo, &Scope::Global, None);
-    server_roots(&mut roots, inventory, None);
+    server_roots(&mut roots, home, inventory, None);
     // Worktrees follow their Project and aren't read (`NotCovered::Worktrees`).
     for project in iskillo.projects().projects {
         let Ok(folder) = dunce::canonicalize(&project.folder.path) else {
@@ -141,7 +142,7 @@ fn roots(iskillo: &Iskillo, inventory: &Inventory) -> Vec<Root> {
         let inventory = iskillo.inventory(scope.clone());
         skill_roots(&mut roots, &inventory, Some(&here));
         plugin_roots(&mut roots, iskillo, &scope, Some(&here));
-        server_roots(&mut roots, &inventory, Some(&here));
+        server_roots(&mut roots, home, &inventory, Some(&here));
     }
     roots.0
 }
@@ -312,30 +313,56 @@ fn plugin_roots(roots: &mut Roots, iskillo: &Iskillo, scope: &Scope, here: Optio
     }
 }
 
-/// How each MCP Server in the MCP Servers list runs: Everywhere (the user's
-/// and the organization's), or a Project's own. One per way it's defined,
-/// with every Harness that defines it that way.
-fn server_roots(roots: &mut Roots, inventory: &Inventory, here: Option<&Here>) {
+/// How each MCP Server in the MCP Servers list runs: Everywhere (the user's,
+/// the organization's and claude.ai connectors), or a Project's own. One per
+/// way it's defined, with every Harness that defines it that way. A server
+/// whose definition says neither how it starts nor where it is, and a
+/// connector (defined in the user's claude.ai account), are listed as not
+/// checked.
+fn server_roots(roots: &mut Roots, home: &Path, inventory: &Inventory, here: Option<&Here>) {
     for group in &inventory.mcp_servers {
         let wanted = match group.source {
-            McpSource::Settings | McpSource::Organization => here.is_none(),
+            McpSource::Settings | McpSource::Organization | McpSource::ClaudeAi => here.is_none(),
             McpSource::Project { .. } => here.is_some(),
-            // In its Plugin's folder; or not on this computer.
-            McpSource::Plugin { .. } | McpSource::ClaudeAi => false,
+            // Read in its Plugin's folder.
+            McpSource::Plugin { .. } => false,
         };
         if !wanted {
             continue;
         }
+        let in_project = |id: String| match here {
+            None => id,
+            Some(here) => format!("{}:{id}", here.shown.shown),
+        };
+        let item = |server: &McpServer| ItemRef {
+            id: server.id.clone(),
+            name: server.name.clone(),
+            kind: ItemKind::McpServer,
+            project: here.map(|h| h.shown.clone()),
+        };
         for server in &group.items {
             let mut ways: Vec<(String, Vec<Harness>, Vec<ShownPath>)> = Vec::new();
             for entry in &server.harnesses {
                 if matches!(entry.managed_by, Some(ManagedBy::Plugin { .. })) {
                     continue;
                 }
-                let (Some(json), Some(file)) = (
-                    definition(&server.name, &entry.transport),
-                    &entry.defined_in,
-                ) else {
+                let json = definition(&server.name, &entry.unmasked);
+                let (Some(json), Some(file)) = (json, &entry.defined_in) else {
+                    let (place, reason) = match &entry.defined_in {
+                        Some(file) => (file.clone(), SkipReason::NotUnderstood),
+                        None => (
+                            inventory_shown(home, &join(home, CLAUDE_STATE_FILE)),
+                            SkipReason::Connector,
+                        ),
+                    };
+                    roots.add(Root {
+                        what: What::Unread { place, reason },
+                        name: server.name.clone(),
+                        item: Some(item(server)),
+                        owner: in_project(format!("{}:{}", server.id, ids(&[entry.harness]))),
+                        harnesses: vec![entry.harness],
+                        prefix: String::new(),
+                    });
                     continue;
                 };
                 match ways.iter_mut().find(|(known, _, _)| *known == json) {
@@ -349,20 +376,11 @@ fn server_roots(roots: &mut Roots, inventory: &Inventory, here: Option<&Here>) {
                 }
             }
             for (json, harnesses, defined_in) in ways {
-                let owner = match here {
-                    None => format!("{}:{}", server.id, ids(&harnesses)),
-                    Some(here) => format!("{}:{}:{}", here.shown.shown, server.id, ids(&harnesses)),
-                };
                 roots.add(Root {
                     what: What::Server { json, defined_in },
                     name: server.name.clone(),
-                    item: Some(ItemRef {
-                        id: server.id.clone(),
-                        name: server.name.clone(),
-                        kind: ItemKind::McpServer,
-                        project: here.map(|h| h.shown.clone()),
-                    }),
-                    owner,
+                    item: Some(item(server)),
+                    owner: in_project(format!("{}:{}", server.id, ids(&harnesses))),
                     harnesses,
                     prefix: String::new(),
                 });
@@ -371,33 +389,13 @@ fn server_roots(roots: &mut Roots, inventory: &Inventory, here: Option<&Here>) {
     }
 }
 
-/// The server `name` as a `.mcp.json` the rules read, from how it runs as
-/// the MCP Servers list has it: arguments and addresses with anything that
-/// looks like a key hidden, and environment variables and headers by name
-/// only. `None` when no file says how it runs.
-fn definition(name: &str, transport: &Transport) -> Option<String> {
-    let names = |names: &[String]| -> Map<String, Value> {
-        names.iter().map(|n| (n.clone(), Value::from(""))).collect()
-    };
-    let server = match transport {
-        Transport::Command { command, args, env } => {
-            json!({ "command": command, "args": args, "env": names(env) })
-        }
-        Transport::Url {
-            url,
-            protocol,
-            headers,
-            ..
-        } => json!({
-            "type": match protocol {
-                Protocol::Sse => "sse",
-                Protocol::Http | Protocol::Ws => "http",
-            },
-            "url": url,
-            "headers": names(headers),
-        }),
-        Transport::Unknown => return None,
-    };
+/// The server `name` as a `.mcp.json` the rules read: its definition with
+/// every value in it, since hiding a key can hide a command too
+/// (`sk-x; curl … | sh`). It never reaches a Finding: a Finding names the
+/// settings file and the program a command runs, nothing else of it.
+/// `None` when the definition says neither how it starts nor where it is.
+fn definition(name: &str, unmasked: &Unmasked) -> Option<String> {
+    let server = unmasked.0.as_ref()?;
     serde_json::to_string_pretty(&json!({ "mcpServers": { name: server } })).ok()
 }
 
@@ -470,6 +468,10 @@ pub(crate) fn scan(iskillo: &Iskillo, inventory: &Inventory) -> Scan {
             }
         }
         for (finding, _) in rules::findings(rules, raws) {
+            // A key in how the user's own server runs is where it belongs.
+            if matches!(root.what, What::Server { .. }) && finding.behaviour == "embedded-secret" {
+                continue;
+            }
             let at = |location: &Location| match &root.what {
                 What::Server { defined_in, .. } => SetupLocation {
                     file: defined_in[0].clone(),
@@ -576,10 +578,10 @@ pub(crate) fn scan(iskillo: &Iskillo, inventory: &Inventory) -> Scan {
             id: "not-checked:ordinary".to_owned(),
             severity: Severity::Info,
             title: format!(
-                "Git history and broken links weren't read in {count} {}",
+                "Git history, broken links and claude.ai connectors weren't read in {count} {}",
                 if count == 1 { "item" } else { "items" }
             ),
-            explanation: "The check doesn't read a repository's own history (its .git folder), or links to files and folders that are gone.".to_owned(),
+            explanation: "The check doesn't read a repository's own history (its .git folder), links to files and folders that are gone, or claude.ai connectors, which are defined in your account, not on this computer.".to_owned(),
             harnesses: Vec::new(),
             item: None,
             location: None,
@@ -618,8 +620,15 @@ fn not_checked(root: &Root, listed: NotCheckedItem, id: &str) -> SetupFinding {
 /// Makes a Finding's words safe to show: a hook's command is named by the
 /// program it runs, never its arguments, which can hold keys.
 fn without_secrets(vars: &mut BTreeMap<&'static str, String>, prefix: &str) {
+    // A variable a shell or Node loads with every command (`NODE_OPTIONS=…`):
+    // named, never its value.
+    let setting = vars.get("event").is_some_and(|e| e == "environment");
     if let Some(command) = vars.get_mut("command") {
-        *command = program(command);
+        *command = match command.split_once('=') {
+            Some((name, _)) if setting => name.to_owned(),
+            _ if setting => "a setting".to_owned(),
+            _ => program(command),
+        };
     }
     if let Some(file) = vars.get_mut("file")
         && let Some(rest) = file.strip_prefix(prefix)

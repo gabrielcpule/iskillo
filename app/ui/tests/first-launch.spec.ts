@@ -217,7 +217,7 @@ test("what wasn't read is named, with why", async ({ page }) => {
   await expectAccessible(page);
 
   await dialog(page).getByRole("button", { name: "Skip" }).click();
-  await expect(dialog(page)).toHaveAccessibleName("Git history and broken links weren't read in 2 items");
+  await expect(dialog(page)).toHaveAccessibleName("Git history, broken links and claude.ai connectors weren't read in 2 items");
   await expect(dialog(page)).toContainText("chart-maker, release-notes");
   await expectAccessible(page);
 });

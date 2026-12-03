@@ -5,8 +5,8 @@
 
 use super::{
     Found, ManagedBy, McpEntry, McpNotPossible, McpProjectSetting, McpProjectSwitch, McpSource,
-    Paths, Protocol, Transport, command_transport, names_of, read_text, same_folder, shown,
-    strings, unreadable, url_transport,
+    Paths, Protocol, Transport, Unmasked, command_transport, names_of, read_text, same_folder,
+    shown, strings, unreadable, url_transport,
 };
 use crate::detect::join;
 use crate::inventory::project::{claude_local_settings, claude_shared_settings};
@@ -208,6 +208,7 @@ pub(super) fn servers(
                 harness: HARNESS,
                 state: if off { State::Off } else { State::On },
                 transport: Transport::Unknown,
+                unmasked: Unmasked::default(),
                 defined_in: None,
                 managed_by: Some(ManagedBy::ClaudeAiAccount),
                 not_possible: None,
@@ -239,6 +240,7 @@ fn switchable(
         harness: HARNESS,
         state: if off { State::Off } else { State::On },
         transport: transport(def),
+        unmasked: unmasked(def),
         defined_in: Some(file.clone()),
         managed_by: None,
         not_possible: None,
@@ -283,6 +285,31 @@ pub(crate) fn transport(def: &Value) -> Transport {
             None => remote(Protocol::Http),
         },
     }
+}
+
+/// A Claude Code server definition, unmasked, with only the keys that say how
+/// it runs.
+pub(crate) fn unmasked(def: &Value) -> Unmasked {
+    const RUNS: [&str; 7] = [
+        "type",
+        "command",
+        "args",
+        "env",
+        "url",
+        "headers",
+        "headersHelper",
+    ];
+    let server = def
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(key, _)| RUNS.contains(&key.as_str()))
+        // Written or not, stdio is what a command runs on: the same
+        // definition as the other Harnesses' without it.
+        .filter(|(key, value)| !(key.as_str() == "type" && value.as_str() == Some("stdio")))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    Unmasked::of(server)
 }
 
 /// MCP Servers that come with a Plugin installed for the user, or for the
@@ -331,6 +358,7 @@ fn plugin_servers(
                     harness: HARNESS,
                     state: if off { State::Off } else { State::On },
                     transport: transport(&def),
+                    unmasked: unmasked(&def),
                     defined_in: Some(shown(home, &file)),
                     managed_by: Some(ManagedBy::Plugin {
                         plugin: plugin.to_owned(),
@@ -374,6 +402,7 @@ fn organization_servers(
                     harness: HARNESS,
                     state: if off { State::Off } else { State::On },
                     transport: transport(def),
+                    unmasked: unmasked(def),
                     defined_in: Some(shown(paths.home, &path)),
                     managed_by: Some(ManagedBy::Organization),
                     not_possible: None,

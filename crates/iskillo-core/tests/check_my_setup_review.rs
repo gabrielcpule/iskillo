@@ -61,7 +61,7 @@ fn skipped(check: &Value) -> Vec<(String, String)> {
         .iter()
         .flat_map(|f| f["kind"]["items"].as_array().expect("items").clone())
         .flat_map(|item| item["skipped"].as_array().expect("skipped").clone())
-        .filter(|s| s["reason"] != "package")
+        .filter(|s| s["reason"] != "package" && s["reason"] != "connector")
         .map(|s| {
             (
                 s["file"]["shown"].as_str().unwrap().replace('\\', "/"),
@@ -586,7 +586,18 @@ fn git_history_and_broken_links_are_one_info_finding_and_those_items_arent_fully
         .filter(|f| f["severity"] == "info")
         .collect();
     assert_eq!(ordinary.len(), 1, "{check:#}");
-    assert_eq!(ordinary[0]["kind"]["items"].as_array().unwrap().len(), 2);
+    // With the machine's claude.ai connector.
+    let mut names: Vec<&str> = ordinary[0]["kind"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["name"].as_str().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        ["claude.ai Calendar", "meeting-notes", "release-notes"]
+    );
     assert_eq!(
         check["itemsChecked"],
         before["itemsChecked"].as_u64().unwrap() - 2

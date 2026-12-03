@@ -63,11 +63,13 @@ fn why(reason: SkipReason) -> &'static str {
         SkipReason::Unreadable => "couldn't be read",
         SkipReason::LinkLeavesItem => "a link to something outside the folder",
         SkipReason::NotUnderstood => "sets up hooks or servers, but isn't valid JSON",
-        SkipReason::TooMuch => "too many files, reading stopped here",
         SkipReason::Special => "not a file",
         SkipReason::GitFolder => "git history",
         SkipReason::BrokenLink => "a link to something that's gone",
         SkipReason::Package => "a package OpenCode installs itself, which iskillo doesn't open",
+        SkipReason::Connector => {
+            "a claude.ai connector, defined in your account, not on this computer"
+        }
     }
 }
 

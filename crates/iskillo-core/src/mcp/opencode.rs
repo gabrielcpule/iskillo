@@ -6,8 +6,8 @@
 
 use super::{
     Found, McpEntry, McpNotPossible, McpProjectSetting, McpProjectSwitch, McpSource, Paths,
-    Protocol, Transport, command_transport, names_of, read_text, shown, strings, unreadable,
-    url_transport,
+    Protocol, Transport, Unmasked, command_transport, names_of, read_text, shown, strings,
+    unreadable, url_transport,
 };
 use crate::inventory::{Problem, State};
 use crate::opencode as settings;
@@ -152,6 +152,7 @@ pub(super) fn servers(
         harness: HARNESS,
         state: def.state(),
         transport: transport(&def.def),
+        unmasked: unmasked(&def.def),
         defined_in: Some(file.clone()),
         managed_by: None,
         not_possible: None,
@@ -221,6 +222,36 @@ pub(super) fn servers(
         });
     }
     found
+}
+
+/// An OpenCode server definition, unmasked, as a `.mcp.json` server object.
+fn unmasked(def: &Value) -> Unmasked {
+    let mut server = serde_json::Map::new();
+    let mut put = |key: &str, value: Option<&Value>| {
+        if let Some(value) = value {
+            server.insert(key.to_owned(), value.clone());
+        }
+    };
+    match def.get("type").and_then(Value::as_str) {
+        Some("remote") => {
+            put("type", Some(&Value::from("http")));
+            put("url", def.get("url"));
+            put("headers", def.get("headers"));
+        }
+        _ => match def
+            .get("command")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+        {
+            Some([program, args @ ..]) => {
+                put("command", Some(program));
+                put("args", Some(&Value::from(args.to_vec())));
+                put("env", def.get("environment"));
+            }
+            _ => put("command", def.get("command")),
+        },
+    }
+    Unmasked::of(server)
 }
 
 /// `local`: a `command` array (the program, then its arguments) and an

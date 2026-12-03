@@ -676,7 +676,7 @@ export type SetupFindingKind =
   | { kind: "rule"; behaviour: string };
 
 /** Why something wasn't read (worded by copy.check.notChecked.skipped). A file read but not checkable (a program, a packed file, one too large) is a rule finding instead. */
-export type SkipReason = "unreadable" | "linkLeavesItem" | "notUnderstood" | "tooMuch" | "special" | "gitFolder" | "brokenLink" | "package";
+export type SkipReason = "unreadable" | "linkLeavesItem" | "notUnderstood" | "special" | "gitFolder" | "brokenLink" | "package" | "connector";
 
 /** Something installed that wasn't checked whole. */
 export interface NotCheckedItem {

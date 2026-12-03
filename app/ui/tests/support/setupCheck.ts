@@ -92,7 +92,7 @@ export const ORDINARY = {
   ...none,
   id: "not-checked:ordinary",
   severity: "info",
-  title: "Git history and broken links weren't read in 2 items",
+  title: "Git history, broken links and claude.ai connectors weren't read in 2 items",
   explanation: "",
   harnesses: [],
   kind: {
