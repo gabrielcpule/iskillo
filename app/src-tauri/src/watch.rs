@@ -9,8 +9,9 @@
 //!   cloned Project commits may lead to `/`): the folder each link leads to
 //!   is watched on its own, without its subfolders, where a Skill's
 //!   `SKILL.md` is, and only a change to that `SKILL.md` counts. That's
-//!   checked again each time the watches move: a Skills folder that has
-//!   turned into a link since launch is watched like a file, never walked.
+//!   checked again each time the watches move: a Skills folder that leads
+//!   somewhere else than at launch (it has turned into a link, or a folder
+//!   on the way has) is watched like a file, never walked.
 //! - A path that doesn't exist yet is watched through the nearest folder
 //!   above it that does, without its contents; when the missing folders
 //!   appear, the watches move down to them. The home folder is never watched
@@ -199,17 +200,20 @@ impl Target {
     }
 
     /// Whether this listed folder may be watched with everything in it now:
-    /// it exists, isn't itself a link (or junction), and is still where it
-    /// was when watching started. The core says Folder or File once, at
-    /// launch; a folder that has turned into a link since (a pull bringing in
-    /// a committed link to `/`), or that a link on the way now leads
-    /// elsewhere, is watched like a file: for appearing, going or being
-    /// replaced, never walked. Asked again at every [`State::arm`].
+    /// it exists and still leads where it did when watching started. The
+    /// core says Folder or File once, at launch (a Project folder that is a
+    /// link then is listed as a File; the user's own linked Skills folder,
+    /// dotfiles say, stays a Folder and keeps being walked). A folder that has
+    /// turned into a link or junction since (a pull bringing in a committed
+    /// link to `/`), or that a link on the way now leads elsewhere, has
+    /// another real path than the one recorded, so it's watched like a file:
+    /// for appearing, going or being replaced, never walked. A folder missing
+    /// at launch was recorded as its parent's real path plus its name, which
+    /// a link appearing there can't match. Asked again at every
+    /// [`State::arm`].
     fn walkable(&self) -> bool {
         self.folder
-            && !std::fs::symlink_metadata(&self.path).is_ok_and(|m| m.is_symlink())
             && self.path.is_dir()
-            // Also catches a junction, which `canonicalize` follows.
             && dunce::canonicalize(&self.path).is_ok_and(|real| real == self.real)
     }
 

@@ -271,6 +271,54 @@ fn a_skills_folder_that_comes_back_as_a_link_is_not_walked() {
 }
 
 #[test]
+fn a_project_settings_folder_that_comes_back_as_a_link_is_not_walked() {
+    // acme-web's .claude itself (a folder on the way to its Skills folder) is
+    // removed, then comes back as a link to somewhere outside the Project.
+    let home = FakeHome::machine();
+    home.write("outside/skills/deep/a/old.txt", "x\n");
+    let (_watching, rx) = watch_with_project(&home, names::ACME_WEB);
+
+    std::fs::remove_dir_all(home.join("code/acme-web/.claude")).expect("removes");
+    settled(&rx);
+    home.link_dir("code/acme-web/.claude", LinkTarget::InHome("outside"));
+    settled(&rx);
+    home.write("outside/skills/deep/a/new.txt", "x\n");
+
+    assert!(
+        quiet(&rx),
+        "a folder behind a link on the way isn't walked either"
+    );
+}
+
+#[test]
+fn a_global_skills_folder_that_is_a_link_still_refreshes() {
+    // A dotfiles setup: ~/.agents/skills links to the user's dotfiles. Links
+    // among the user's own settings keep working (#58).
+    let home = FakeHome::machine();
+    std::fs::create_dir_all(home.join("dotfiles")).expect("creates");
+    std::fs::rename(
+        home.join(".agents/skills"),
+        home.join("dotfiles/agents-skills"),
+    )
+    .expect("moves");
+    home.link_dir(
+        ".agents/skills",
+        LinkTarget::InHome("dotfiles/agents-skills"),
+    );
+    let (_watching, rx) = watch(&home);
+
+    home.write(
+        "dotfiles/agents-skills/new-skill/SKILL.md",
+        "---\nname: new-skill\ndescription: Something new.\n---\n",
+    );
+
+    assert!(
+        notified(&rx),
+        "a Skill added behind the user's own link is noticed"
+    );
+}
+
+#[test]
 fn a_skills_folder_created_mid_session_is_watched_with_everything_in_it() {
     let home = FakeHome::machine();
     let (_watching, rx) = watch_with_project(&home, names::NOTES_CLI);
