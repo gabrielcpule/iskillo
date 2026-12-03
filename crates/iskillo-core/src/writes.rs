@@ -251,7 +251,11 @@ fn apply_watched(
     for write in in_order(plan) {
         before_write();
         let result = match write {
-            Pending::File(write) => {
+            // Fenced again right before writing, as a link may have appeared
+            // since. Refused there, the file was never touched: there's
+            // nothing of it to put back, so a change put back otherwise
+            // leaves Activity as it was.
+            Pending::File(write) => fenced_write(&fences, write).and_then(|()| {
                 let path = &write.file.path;
                 // Recorded before writing: once the change got this far, its
                 // Undo looks at the file (and finds it either way, as each
@@ -264,7 +268,7 @@ fn apply_watched(
                     Some(_) => Ok(()),
                 };
                 let written = reached
-                    .and_then(|()| put_fenced(&fences, write, write.after.as_deref()))
+                    .and_then(|()| put(path, write.after.as_deref()))
                     .and_then(|()| check_written(write));
                 // Even a failed write may have to be put back.
                 done.push(Done::File(write));
@@ -277,7 +281,7 @@ fn apply_watched(
                     }
                     None => Ok(()),
                 })
-            }
+            }),
             Pending::Folder(folder) => {
                 folders::perform(folder).map(|placed| done.push(Done::Folder(placed)))
             }
@@ -757,6 +761,9 @@ mod just_me_order;
 
 #[cfg(test)]
 mod stopped;
+
+#[cfg(test)]
+mod fenced_mid_change;
 
 #[cfg(test)]
 mod tests {

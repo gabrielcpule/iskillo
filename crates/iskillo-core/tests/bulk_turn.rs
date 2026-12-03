@@ -324,7 +324,13 @@ fn in_a_project_opencode_saves_shared_via_git_and_says_which_file() {
     // Chosen as Shared via git.
     let chosen: Vec<(String, Harness, Option<Sharing>)> = asked
         .iter()
-        .map(|s| (s.to_string(), Harness::OpenCode, Some(Sharing::SharedViaGit)))
+        .map(|s| {
+            (
+                s.to_string(),
+                Harness::OpenCode,
+                Some(Sharing::SharedViaGit),
+            )
+        })
         .collect();
     let bulk = iskillo.plan_bulk_turn_as(&chosen, scope.clone(), false);
 

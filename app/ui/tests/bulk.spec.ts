@@ -184,13 +184,24 @@ test("in a project, a change to a file shared through git asks first, even for a
 
   await group.click();
 
+  // Shared via git isn't chosen yet (#57): each skill is left out with why,
+  // naming the file, and nothing is offered to turn off.
   const pop = page.getByRole("dialog", { name: "Change Orchestra in OpenCode" });
+  await expect(pop).toContainText(`OpenCode keeps this project setting in a file the project shares through git: ${ACME}/opencode.jsonc.`);
+  await expect(pop.getByRole("button", { name: "Turn off 2" })).toHaveCount(0);
+  expect(await callsTo(page, "set_skills_state")).toEqual([]);
+
+  await pop.getByRole("button", { name: "Save these shared via git instead" }).click();
+
   await expect(pop).toContainText("Turn off 2 skills in OpenCode in acme-web?");
   await expect(pop).toContainText(`This changes ${ACME}/opencode.jsonc, which is shared with your team through git`);
   await pop.getByRole("button", { name: "Turn off 2" }).click();
 
   await expect(rowSwitch(page, "csv-wrangler", "OpenCode")).toHaveAttribute("aria-checked", "false");
-  expect((await callsTo(page, "set_skills_state"))[0].args.project).toBe(ACME);
+  const sets = await callsTo(page, "set_skills_state");
+  expect(sets).toHaveLength(1);
+  expect(sets[0].args.project).toBe(ACME);
+  expect((sets[0].args.turns as { sharing?: string }[]).every((t) => t.sharing === "sharedViaGit")).toBe(true);
 });
 
 test("in a project, Codex skills it can only switch everywhere have no group switch", async ({ page }) => {
@@ -275,8 +286,9 @@ test("at 1024px the whole question shows, the shared-via-git warning and the Und
   await group.scrollIntoViewIfNeeded();
 
   await group.click();
-
   const pop = page.getByRole("dialog", { name: "Change acme-labs/agent-skills in OpenCode" });
+  await pop.getByRole("button", { name: "Save these shared via git instead" }).click();
+
   await expect(pop.getByText(/shared with your team through git/)).toBeInViewport({ ratio: 1 });
   await expect(pop.getByText("You can undo it right after, or later in Activity.")).toBeInViewport({ ratio: 1 });
   await expect(pop.getByRole("button", { name: "Turn off 2" })).toBeInViewport({ ratio: 1 });

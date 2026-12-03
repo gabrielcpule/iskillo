@@ -254,7 +254,6 @@ impl Iskillo {
         on: bool,
     ) -> Result<Plan, TurnError> {
         self.plan_turn_with(skill, harness, scope, on, None, Others::Refuse)
-            .and_then(|plan| self.inside_projects(plan))
     }
 
     /// Like [`Iskillo::plan_turn`] in a Project, saving as `sharing` (Just me
@@ -269,7 +268,6 @@ impl Iskillo {
         sharing: Sharing,
     ) -> Result<Plan, TurnError> {
         self.plan_turn_with(skill, harness, scope, on, Some(sharing), Others::Refuse)
-            .and_then(|plan| self.inside_projects(plan))
     }
 
     /// `plan`, unless one of its files is a Project's file that leads
@@ -283,8 +281,24 @@ impl Iskillo {
 
     /// Plans a switch (see [`Iskillo::plan_turn`]). With [`Others::Later`],
     /// a Claude Code change that would also switch other Skills isn't refused
-    /// here: the caller checks the whole change it's part of (bulk).
+    /// here: the caller checks the whole change it's part of (bulk). A plan
+    /// that would write through a link leading out of the Project is refused
+    /// here, so each Skill of a bulk change gets that refusal too (#58).
     pub(crate) fn plan_turn_with(
+        &self,
+        skill: &str,
+        harness: Harness,
+        scope: Scope,
+        on: bool,
+        chosen: Option<Sharing>,
+        others: Others,
+    ) -> Result<Plan, TurnError> {
+        self.plan_turn_unfenced(skill, harness, scope, on, chosen, others)
+            .and_then(|plan| self.inside_projects(plan))
+    }
+
+    /// [`Iskillo::plan_turn_with`], before the Project fence is checked.
+    fn plan_turn_unfenced(
         &self,
         skill: &str,
         harness: Harness,

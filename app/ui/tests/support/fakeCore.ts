@@ -290,14 +290,16 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
                 else if ((h.state === "on") === on) preview.unchanged.push(base);
                 else if (where && options.refuseJustMeTurn && turn.harness === "claude" && turn.sharing !== "sharedViaGit") preview.skipped.push({ ...base, reason: options.refuseJustMeTurn });
                 else {
-                  preview.changes.push(base);
                   const sharing = where && h.project ? (turn.sharing ?? h.project.switch.sharing ?? null) : null;
-                  if (sharing === "sharedViaGit") {
-                    const name = turn.harness === "opencode" ? "opencode.jsonc" : ".claude/settings.json";
-                    const file = { path: `${where}/${name}`, shown: `${where}/${name}` };
-                    if (!preview.shared.some((f) => (f as { path: string }).path === file.path)) preview.shared.push(file);
+                  const name = turn.harness === "opencode" ? "opencode.jsonc" : ".claude/settings.json";
+                  const file = { path: `${where}/${name}`, shown: `${where}/${name}` };
+                  // As the core (#57): a team file is written only when Shared via git was chosen.
+                  if (sharing === "sharedViaGit" && turn.sharing !== "sharedViaGit") preview.skipped.push({ ...base, reason: { kind: "choose-shared", harness: turn.harness, file: file.shown } });
+                  else {
+                    preview.changes.push(base);
+                    if (sharing === "sharedViaGit" && !preview.shared.some((f) => (f as { path: string }).path === file.path)) preview.shared.push(file);
+                    todo.push({ group: found.group, item: found.item, h, harness: turn.harness, sharing });
                   }
-                  todo.push({ group: found.group, item: found.item, h, harness: turn.harness, sharing });
                 }
               }
             }
