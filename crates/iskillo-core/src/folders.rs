@@ -335,7 +335,7 @@ pub(crate) fn perform(write: &FolderWrite) -> Result<Done, WriteError> {
                 return Err(changed("the copy"));
             }
             let temp = temp.keep();
-            if let Err(e) = fs::rename(&temp, &at.path) {
+            if let Err(e) = crate::atomic::rename(&temp, &at.path) {
                 let _ = fs::remove_dir_all(&temp);
                 return Err(io(e));
             }
@@ -355,10 +355,10 @@ pub(crate) fn perform(write: &FolderWrite) -> Result<Done, WriteError> {
                 .map_err(io)?
                 .keep();
             fs::remove_dir(&aside).map_err(io)?;
-            fs::rename(&at.path, &aside).map_err(io)?;
+            crate::atomic::rename(&at.path, &aside).map_err(io)?;
             // Checked again now that nothing reaches it by its path.
             if !is_unchanged(&aside, hash) {
-                let _ = fs::rename(&aside, &at.path);
+                let _ = crate::atomic::rename(&aside, &at.path);
                 return Err(WriteError::ChangedSince {
                     file: at.shown.clone(),
                 });
@@ -383,7 +383,7 @@ pub(crate) fn roll_back(done: Done) -> bool {
     match done {
         Done::Added(at) => fs::remove_dir_all(at).is_ok(),
         Done::Linked(at) => remove_link(&at).is_ok(),
-        Done::MovedAside { from, aside } => fs::rename(aside, from).is_ok(),
+        Done::MovedAside { from, aside } => crate::atomic::rename(&aside, &from).is_ok(),
         Done::Unlinked { at, target } => make_link(&at, &target).is_ok(),
     }
 }

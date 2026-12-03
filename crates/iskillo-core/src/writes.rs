@@ -55,7 +55,6 @@ use crate::git_ignore;
 use crate::plan::{Change, FileWrite, FolderWrite, Plan, Sharing, Step};
 use crate::read::{Fence, Refused};
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// Why a plan couldn't be applied, or an entry couldn't be undone. In every
@@ -570,9 +569,10 @@ fn reversed(edit: &KeyEdit) -> KeyEdit {
 }
 
 /// Writes `bytes` to `path` atomically: into a temporary file in the same
-/// folder, flushed to disk, then renamed over `path`. A link is followed, so
-/// the file it points to is replaced and the link stays. Keeps the file's
-/// permissions.
+/// folder, flushed to disk, then renamed over `path` (see [`crate::atomic`]:
+/// on Windows, also while another program is reading it). A link is
+/// followed, so the file it points to is replaced and the link stays. Keeps
+/// the file's permissions.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), WriteError> {
     let io = |e: std::io::Error| WriteError::Io {
         file: path.display().to_string(),
@@ -583,18 +583,7 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), WriteError> 
         .parent()
         .ok_or_else(|| io(std::io::Error::other("no parent folder")))?;
     fs::create_dir_all(folder).map_err(io)?;
-    let mut temp = tempfile::Builder::new()
-        .prefix(".iskillo-")
-        .suffix(".tmp")
-        .tempfile_in(folder)
-        .map_err(io)?;
-    temp.write_all(bytes).map_err(io)?;
-    temp.as_file().sync_all().map_err(io)?;
-    if let Ok(metadata) = fs::metadata(&target) {
-        fs::set_permissions(temp.path(), metadata.permissions()).map_err(io)?;
-    }
-    temp.persist(&target).map_err(|e| io(e.error))?;
-    Ok(())
+    crate::atomic::replace_file(&target, bytes).map_err(io)
 }
 
 /// Where writing to `path` really lands: the target of a link, else `path`.

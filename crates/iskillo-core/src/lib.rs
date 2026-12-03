@@ -8,6 +8,7 @@
 //! [`stand_in`] implementations.
 
 mod activity;
+mod atomic;
 mod bulk;
 mod clock;
 mod config_doc;
