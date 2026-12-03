@@ -5,13 +5,14 @@
 
 use super::{
     Found, ManagedBy, McpEntry, McpNotPossible, McpProjectSetting, McpProjectSwitch, McpSource,
-    Paths, Protocol, Transport, Unmasked, command_transport, names_of, read_text, same_folder,
+    Paths, Protocol, Transport, Unmasked, command_transport, names_of, read_text_in, same_folder,
     shown, strings, unreadable, url_transport,
 };
 use crate::detect::join;
 use crate::inventory::project::{claude_local_settings, claude_shared_settings};
 use crate::inventory::{Problem, State};
 use crate::plugins::{claude_code as plugins, split_key};
+use crate::read::Fence;
 use crate::{Harness, Sharing, ShownPath};
 use serde_json::{Map, Value};
 use std::path::Path;
@@ -55,8 +56,10 @@ pub(super) fn servers(
     if let Some(project) = project {
         let shared_path = claude_shared_settings(project);
         let local_path = claude_local_settings(home, project, crate::Platform::current());
-        let shared = read_json(home, &shared_path, &mut Vec::new()).unwrap_or(Value::Null);
-        let local = read_json(home, &local_path, &mut Vec::new()).unwrap_or(Value::Null);
+        let fence = Fence::of(home, project);
+        let shared =
+            read_json_in(home, &fence, &shared_path, &mut Vec::new()).unwrap_or(Value::Null);
+        let local = read_json_in(home, &fence, &local_path, &mut Vec::new()).unwrap_or(Value::Null);
         settings.push(shared.clone());
         settings.push(local.clone());
         project_files = Some((shared, local));
@@ -99,7 +102,7 @@ pub(super) fn servers(
         }
         // `.mcp.json`: shared with the team through git.
         let mcp_json = join(project, PROJECT_MCP_FILE);
-        if let Some(json) = read_json(home, &mcp_json, problems)
+        if let Some(json) = read_json_in(home, &Fence::of(home, project), &mcp_json, problems)
             && let Some(servers) = json.get(SERVERS).and_then(Value::as_object)
         {
             let file = shown(home, &mcp_json);
@@ -417,7 +420,18 @@ fn organization_servers(
 /// A JSON file, `None` when it doesn't exist; a problem (and `None`) when
 /// it can't be read or isn't JSON.
 fn read_json(home: &Path, path: &Path, problems: &mut Vec<Problem>) -> Option<Value> {
-    let text = read_text(home, path, problems)?;
+    read_json_in(home, &Fence::none(), path, problems)
+}
+
+/// [`read_json`], refused when `path` is a file of the Project in `fence`
+/// that leads outside it.
+fn read_json_in(
+    home: &Path,
+    fence: &Fence,
+    path: &Path,
+    problems: &mut Vec<Problem>,
+) -> Option<Value> {
+    let text = read_text_in(home, fence, path, problems)?;
     if text.trim().is_empty() {
         return Some(Value::Object(Map::new()));
     }

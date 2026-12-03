@@ -254,6 +254,7 @@ impl Iskillo {
         on: bool,
     ) -> Result<Plan, TurnError> {
         self.plan_turn_with(skill, harness, scope, on, None, Others::Refuse)
+            .and_then(|plan| self.inside_projects(plan))
     }
 
     /// Like [`Iskillo::plan_turn`] in a Project, saving as `sharing` (Just me
@@ -268,6 +269,16 @@ impl Iskillo {
         sharing: Sharing,
     ) -> Result<Plan, TurnError> {
         self.plan_turn_with(skill, harness, scope, on, Some(sharing), Others::Refuse)
+            .and_then(|plan| self.inside_projects(plan))
+    }
+
+    /// `plan`, unless one of its files is a Project's file that leads
+    /// outside the Project (see [`crate::read::Fence`]).
+    fn inside_projects(&self, plan: Plan) -> Result<Plan, TurnError> {
+        match crate::writes::outside_project(self.home(), &plan) {
+            Some((file, reason)) => Err(TurnError::SettingsUnreadable { file, reason }),
+            None => Ok(plan),
+        }
     }
 
     /// Plans a switch (see [`Iskillo::plan_turn`]). With [`Others::Later`],

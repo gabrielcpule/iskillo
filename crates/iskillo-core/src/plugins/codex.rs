@@ -47,6 +47,7 @@ use crate::config_doc::Format;
 use crate::detect::{description, join};
 use crate::inventory::folder;
 use crate::inventory::{NotPossible, Problem, ProjectSetting, ProjectSwitch, State};
+use crate::read::Fence;
 use crate::{Harness, Iskillo, Sharing};
 use serde_json::Value;
 use std::fs;
@@ -77,7 +78,18 @@ pub(crate) fn project_config(project: &Path) -> PathBuf {
 /// A `config.toml` read as a table; empty when it's missing, reported (never
 /// quoted: it may hold keys) when it can't be read or isn't valid TOML.
 fn read_toml(home: &Path, file: &Path, problems: &mut Vec<Problem>) -> toml::Table {
-    let parsed = read::text(file)
+    read_toml_in(home, &Fence::none(), file, problems)
+}
+
+/// [`read_toml`], refused when `file` is a file of the Project in `fence`
+/// that leads outside it.
+fn read_toml_in(
+    home: &Path,
+    fence: &Fence,
+    file: &Path,
+    problems: &mut Vec<Problem>,
+) -> toml::Table {
+    let parsed = read::text_in(fence, file)
         .and_then(|text| crate::parse::toml_table(&text.unwrap_or_default()).map_err(String::from));
     parsed.unwrap_or_else(|reason| {
         problems.push(Problem::UnreadableFile {
@@ -160,7 +172,12 @@ pub(crate) fn plugins(
     let user = Layer::of(&config);
     let trusted_project = project.filter(|p| trusted(&config, p));
     let here_config = match trusted_project {
-        Some(project) => read_toml(home, &project_config(project), problems),
+        Some(project) => read_toml_in(
+            home,
+            &Fence::of(home, project),
+            &project_config(project),
+            problems,
+        ),
         None => toml::Table::new(),
     };
     let here = Layer::of(&here_config);

@@ -5,11 +5,12 @@
 
 use super::{
     Found, ManagedBy, McpEntry, McpNotPossible, McpProjectSetting, McpProjectSwitch, McpSource,
-    Paths, Protocol, Transport, Unmasked, command_transport, read_text, same_folder, shown,
+    Paths, Protocol, Transport, Unmasked, command_transport, read_text_in, same_folder, shown,
     unreadable, url_transport,
 };
 use crate::detect::{description, join};
 use crate::inventory::{Problem, State};
+use crate::read::Fence;
 use crate::{Harness, Sharing};
 use std::path::{Path, PathBuf};
 use toml::{Table, Value};
@@ -102,7 +103,8 @@ fn own_servers(
     };
 
     let project_path = join(project, PROJECT_CONFIG);
-    let project_config = read_toml(home, &project_path, problems).unwrap_or_default();
+    let project_config =
+        read_toml_in(home, &Fence::of(home, project), &project_path, problems).unwrap_or_default();
     let project_file = shown(home, &project_path);
     let project_servers = servers_in(&project_config);
     let trusted = trusted(&user, project);
@@ -318,7 +320,18 @@ fn unmasked(def: &Table) -> Unmasked {
 }
 
 pub(crate) fn read_toml(home: &Path, path: &Path, problems: &mut Vec<Problem>) -> Option<Table> {
-    let text = read_text(home, path, problems)?;
+    read_toml_in(home, &Fence::none(), path, problems)
+}
+
+/// [`read_toml`], refused when `path` is a file of the Project in `fence`
+/// that leads outside it.
+fn read_toml_in(
+    home: &Path,
+    fence: &Fence,
+    path: &Path,
+    problems: &mut Vec<Problem>,
+) -> Option<Table> {
+    let text = read_text_in(home, fence, path, problems)?;
     match crate::parse::toml_table(&text) {
         Ok(table) => Some(table),
         Err(e) => {

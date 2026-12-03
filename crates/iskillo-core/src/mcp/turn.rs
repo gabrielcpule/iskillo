@@ -227,6 +227,7 @@ impl Iskillo {
         on: bool,
     ) -> Result<Plan, McpTurnError> {
         self.plan_mcp(server, harness, scope, on, None)
+            .and_then(|plan| self.mcp_inside_projects(plan))
     }
 
     /// Like [`Iskillo::plan_mcp_turn`] in a Project, saving as `sharing`.
@@ -241,6 +242,16 @@ impl Iskillo {
         sharing: Sharing,
     ) -> Result<Plan, McpTurnError> {
         self.plan_mcp(server, harness, scope, on, Some(sharing))
+            .and_then(|plan| self.mcp_inside_projects(plan))
+    }
+
+    /// `plan`, unless one of its files is a Project's file that leads
+    /// outside the Project (see [`crate::read::Fence`]).
+    fn mcp_inside_projects(&self, plan: Plan) -> Result<Plan, McpTurnError> {
+        match crate::writes::outside_project(self.home(), &plan) {
+            Some((file, reason)) => Err(McpTurnError::SettingsUnreadable { file, reason }),
+            None => Ok(plan),
+        }
     }
 
     fn plan_mcp(

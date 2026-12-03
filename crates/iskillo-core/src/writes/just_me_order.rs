@@ -104,6 +104,7 @@ pub(super) fn stop_at(setup: &Setup, plan: &Plan, stop: usize) -> bool {
     let applied = catch_unwind(AssertUnwindSafe(|| {
         apply_watched(
             setup.iskillo.data_dir(),
+            setup.iskillo.home(),
             "now".to_owned(),
             plan,
             &mut before_write,
@@ -251,7 +252,8 @@ fn an_unfinished_installs_undo_takes_the_value_out_before_the_line() {
     assert!(local.is_file());
     let id = setup.iskillo.activity().expect("reads Activity")[0].id;
 
-    let undo = plan_undo(setup.iskillo.data_dir(), id).expect("plans the undo");
+    let undo =
+        plan_undo(setup.iskillo.data_dir(), setup.iskillo.home(), id).expect("plans the undo");
 
     let at = |path: &Path| undo.files.iter().position(|f| f.file.path == path);
     assert!(at(&local).expect("takes it out") < at(&exclude).expect("and the line"));

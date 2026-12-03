@@ -76,6 +76,10 @@ pub(super) fn add_global_skills(
                     });
                     continue;
                 }
+                Read::Unreadable { file, reason } => {
+                    folder::report_unreadable(home, &file, reason, problems);
+                    continue;
+                }
             };
             let name = entry
                 .skill

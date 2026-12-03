@@ -334,7 +334,8 @@ mod tests {
         std::fs::write(&file.path, &by_npx).unwrap();
 
         let data = tempfile::tempdir().unwrap();
-        let refused = crate::writes::apply(data.path(), "now".to_owned(), &plan_of(first));
+        let refused =
+            crate::writes::apply(data.path(), data.path(), "now".to_owned(), &plan_of(first));
         let again = LockWrite::read(file.clone()).expect("reads again");
 
         assert!(
@@ -358,8 +359,13 @@ mod tests {
         let write = write.into_file_write();
 
         let data = tempfile::tempdir().unwrap();
-        crate::writes::apply(data.path(), "now".to_owned(), &plan_of(write.clone()))
-            .expect("applies");
+        crate::writes::apply(
+            data.path(),
+            data.path(),
+            "now".to_owned(),
+            &plan_of(write.clone()),
+        )
+        .expect("applies");
 
         let text = std::fs::read_to_string(&file.path).unwrap();
         assert_eq!(Some(text.as_str()), write.after.as_deref());

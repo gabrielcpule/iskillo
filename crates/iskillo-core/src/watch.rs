@@ -9,6 +9,7 @@
 
 use crate::detect::{description, join, shown_from_home};
 use crate::inventory::{claude_code, project};
+use crate::read::Fence;
 use crate::{Harness, Platform, ShownPath, library, opencode};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -99,6 +100,16 @@ pub(crate) fn project_paths(home: &Path, project: &Path, platform: Platform) -> 
     }
     for (path, kind) in crate::plugins::watched_in_project(project) {
         add(path, kind);
+    }
+    // A folder that is a link (a committed link to `/`, or to the Project's
+    // own top) is watched only for appearing or going: never walked. What it
+    // leads to inside the Project is listed on its own.
+    let fence = Fence::of(home, project);
+    for (path, kind) in &mut paths {
+        let linked = std::fs::symlink_metadata(&*path).is_ok_and(|m| m.is_symlink());
+        if *kind == WatchedKind::Folder && (linked || fence.check(path).is_err()) {
+            *kind = WatchedKind::File;
+        }
     }
     shown(home, paths)
 }

@@ -44,6 +44,7 @@ use super::{
 };
 use crate::detect::join;
 use crate::opencode::{self, Rule};
+use crate::read::Fence;
 use crate::{Harness, Platform, Sharing};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
@@ -91,7 +92,7 @@ pub(crate) fn claude_local_settings(home: &Path, project: &Path, platform: Platf
 
 /// The root of the git repository `folder` is in: the nearest folder (itself
 /// or above) with a `.git`, or for a worktree its main checkout.
-fn repository_root(folder: &Path) -> Option<PathBuf> {
+pub(crate) fn repository_root(folder: &Path) -> Option<PathBuf> {
     let mut at = Some(folder);
     while let Some(here) = at {
         let dot_git = here.join(".git");
@@ -118,10 +119,11 @@ pub(super) fn add_skills(
     problems: &mut Vec<Problem>,
 ) {
     let home = folder::canonical(paths.home).unwrap_or_else(|_| paths.home.to_path_buf());
+    let fence = Fence::of(&home, project);
     for &harness in harnesses {
         for rel in skill_folders(harness) {
             let place = join(project, rel);
-            let mut reads = folder::read(&place);
+            let mut reads = folder::read_in(&place, &fence);
             if harness == Harness::ClaudeCode {
                 // After the user's own folder, in the order Claude Code loads
                 // them, so a Skill's first path is the one it loads it from.
@@ -146,6 +148,10 @@ pub(super) fn add_skills(
                                 target,
                             });
                         }
+                        continue;
+                    }
+                    Read::Unreadable { file, reason } => {
+                        folder::report_unreadable(&home, &file, reason, problems);
                         continue;
                     }
                 };
@@ -332,8 +338,9 @@ impl ClaudeLayers {
         project: &Path,
         problems: &mut Vec<Problem>,
     ) -> ClaudeLayers {
+        let fence = Fence::of(home, project);
         let mut read = |path: PathBuf| -> Map<String, Value> {
-            match paths.json(&path) {
+            match paths.json_in(&fence, &path) {
                 Ok(json) => skill_overrides(json.as_ref()),
                 Err(reason) => {
                     let file = folder::shown(home, &path);
@@ -481,10 +488,11 @@ pub(crate) fn read_opencode_project_rules(
     problems: &mut Vec<Problem>,
 ) -> Vec<Rule> {
     let mut rules = Vec::new();
+    let fence = Fence::of(home, project);
     let files = opencode::every_project_settings_file(project);
     for file in files.into_iter().filter(|file| paths.has(file)) {
         let parsed = paths
-            .text(&file)
+            .text_in(&fence, &file)
             .map_err(|e| e.to_string())
             .and_then(|text| opencode::parse(&text));
         match parsed {

@@ -305,7 +305,7 @@ fn merge<'a>(
 }
 
 fn claude_code(home: &Path) -> Vec<Listed> {
-    let Some(state) = std::fs::read_to_string(join(home, ".claude.json"))
+    let Some(state) = crate::read::settings(&join(home, ".claude.json"))
         .ok()
         .and_then(|text| crate::parse::json::<serde_json::Value>(&text).ok())
     else {
@@ -325,7 +325,7 @@ fn claude_code(home: &Path) -> Vec<Listed> {
 }
 
 fn codex(home: &Path) -> Vec<Listed> {
-    let Some(config) = std::fs::read_to_string(join(home, ".codex/config.toml"))
+    let Some(config) = crate::read::settings(&join(home, ".codex/config.toml"))
         .ok()
         .and_then(|text| crate::parse::toml_table(&text).ok())
     else {
@@ -397,20 +397,18 @@ fn opencode(home: &Path, xdg_data_home: Option<&Path>) -> Vec<Listed> {
 
 /// When `folder` is a linked git worktree, its repo's main checkout: its
 /// `.git` file names the worktree's git folder, whose `commondir` leads to
-/// the repo's `.git` folder.
+/// the repo's `.git` folder. Only for a linked worktree git itself made (see
+/// [`crate::read::git_dirs`]): a `.git` file that names another repo's git
+/// folder, or a submodule's, never leads to another checkout.
 pub(crate) fn main_checkout_of_worktree(folder: &Path) -> Option<PathBuf> {
-    let dot_git = folder.join(".git");
-    if !dot_git.is_file() {
+    if std::fs::symlink_metadata(folder.join(".git")).is_ok_and(|about| about.is_dir()) {
         return None;
     }
-    let text = std::fs::read_to_string(&dot_git).ok()?;
-    let gitdir = text
-        .lines()
-        .find_map(|line| line.strip_prefix("gitdir:"))?
-        .trim();
-    let gitdir = folder.join(gitdir);
-    let common = std::fs::read_to_string(gitdir.join("commondir")).ok()?;
-    let common = canonical(&gitdir.join(common.trim()))?;
+    let dirs = crate::read::git_dirs(folder).ok()??;
+    if dirs.kind != crate::read::GitKind::LinkedWorktree {
+        return None;
+    }
+    let common = dirs.common_dir;
     if common.file_name()? != ".git" {
         return None;
     }
