@@ -5,19 +5,25 @@
 //! team shares without the user choosing that. Every change undoes byte for
 //! byte.
 
+// Only for the tests Windows doesn't run (the Just-me file beside the Project).
+#[cfg(not(windows))]
+use iskillo_core::PlanNote;
 use iskillo_core::inventory::{NotPossible, ProjectSwitch, Scope, State};
 use iskillo_core::mcp::McpTurnError;
 use iskillo_core::plugins::PluginTurnError;
-use iskillo_core::{Environment, Harness, Iskillo, PlanNote, Sharing, TurnError};
+use iskillo_core::{Environment, Harness, Iskillo, Sharing, TurnError};
 use iskillo_testkit::{FakeHome, LinkTarget, names};
 use std::fs;
 
 const CODEX: &str = ".codex/config.toml";
+#[cfg(not(windows))]
 const ACME_LOCAL: &str = "code/acme-web/.claude/settings.local.json";
 /// A Project in a subfolder of acme-web's repository.
+#[cfg(not(windows))]
 const SITE: &str = "code/acme-web/packages/site";
 /// The older Just-me file beside it, which Claude Code still reads under the
 /// repository root's.
+#[cfg(not(windows))]
 const SITE_BESIDE: &str = "code/acme-web/packages/site/.claude/settings.local.json";
 const NOTES_OPENCODE: &str = "code/notes-cli/opencode.jsonc";
 const OPENCODE: &str = ".config/opencode/opencode.jsonc";
@@ -174,6 +180,7 @@ fn codex_refuses_a_project_switch_another_known_project_would_follow() {
 
 /// acme-web's repository with a subfolder Project whose own older Just-me
 /// file holds `beside`.
+#[cfg(not(windows))]
 fn site_home(beside: &str) -> FakeHome {
     let home = FakeHome::machine();
     home.write(SITE_BESIDE, beside);

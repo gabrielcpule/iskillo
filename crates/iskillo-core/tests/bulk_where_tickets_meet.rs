@@ -13,6 +13,7 @@ use iskillo_testkit::{FakeHome, LinkTarget, names};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+#[cfg(unix)]
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -79,6 +80,7 @@ fn hold_lock(iskillo: &Iskillo) -> fs::File {
 
 /// Runs `work` on its own thread, so an endless read fails the test instead
 /// of hanging it.
+#[cfg(unix)]
 fn in_time<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
     let (done, finished) = mpsc::channel();
     std::thread::spawn(move || {
