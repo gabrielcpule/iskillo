@@ -8,7 +8,10 @@
 //!   but links in it aren't followed into everything behind them (a link a
 //!   cloned Project commits may lead to `/`): the folder each link leads to
 //!   is watched on its own, without its subfolders, where a Skill's
-//!   `SKILL.md` is, and only a change to that `SKILL.md` counts.
+//!   `SKILL.md` is, and only a change to that `SKILL.md` counts. That's
+//!   checked again each time the watches move: a Skills folder that leads
+//!   somewhere else than at launch (it has turned into a link, or a folder
+//!   on the way has) is watched like a file, never walked.
 //! - A path that doesn't exist yet is watched through the nearest folder
 //!   above it that does, without its contents; when the missing folders
 //!   appear, the watches move down to them. The home folder is never watched
@@ -154,7 +157,7 @@ impl Target {
 
     /// The folders the links in this listed folder lead to.
     fn linked_folders(&self) -> Vec<Target> {
-        if !self.folder {
+        if !self.walkable() {
             return Vec::new();
         }
         let Ok(listing) = std::fs::read_dir(&self.path) else {
@@ -196,13 +199,31 @@ impl Target {
         })
     }
 
+    /// Whether this listed folder may be watched with everything in it now:
+    /// it exists and still leads where it did when watching started. The
+    /// core says Folder or File once, at launch (a Project folder that is a
+    /// link then is listed as a File; the user's own linked Skills folder,
+    /// dotfiles say, stays a Folder and keeps being walked). A folder that has
+    /// turned into a link or junction since (a pull bringing in a committed
+    /// link to `/`), or that a link on the way now leads elsewhere, has
+    /// another real path than the one recorded, so it's watched like a file:
+    /// for appearing, going or being replaced, never walked. A folder missing
+    /// at launch was recorded as its parent's real path plus its name, which
+    /// a link appearing there can't match. Asked again at every
+    /// [`State::arm`].
+    fn walkable(&self) -> bool {
+        self.folder
+            && self.path.is_dir()
+            && dunce::canonicalize(&self.path).is_ok_and(|real| real == self.real)
+    }
+
     /// Where to watch it from now.
     fn watches(&self) -> Vec<(PathBuf, RecursiveMode)> {
         if self.linked {
             return vec![(self.real.clone(), RecursiveMode::NonRecursive)];
         }
         let mut watches = Vec::new();
-        if self.folder && self.path.is_dir() {
+        if self.walkable() {
             watches.push((self.path.clone(), RecursiveMode::Recursive));
         }
         // Its folder, or the nearest one above that exists, for the path
@@ -262,14 +283,17 @@ impl State {
     fn arm(&mut self) {
         // Links in the listed folders may have come or gone.
         self.targets.truncate(self.listed);
+        let walked: Vec<&Path> = self
+            .targets
+            .iter()
+            .filter(|t| t.walkable())
+            .map(|t| t.real.as_path())
+            .collect();
         let mut linked: Vec<Target> = Vec::new();
         for found in self.targets.iter().flat_map(Target::linked_folders) {
-            // One a listed folder (or another link) already covers isn't
-            // watched twice.
-            let covered = self
-                .targets
-                .iter()
-                .any(|t| t.folder && found.real.starts_with(&t.real))
+            // One a listed folder watched with everything in it (or another
+            // link) already covers isn't watched twice.
+            let covered = walked.iter().any(|real| found.real.starts_with(real))
                 || linked.iter().any(|t| t.real == found.real);
             if !covered {
                 linked.push(found);
