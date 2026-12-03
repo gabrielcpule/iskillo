@@ -5,7 +5,7 @@
 // it again, and a toast says what happened, with Undo. `version` also moves
 // on when the app's file watcher notices an outside edit.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { fixSetupFinding, followEverywhere as followEverywhereSetting, onSetupChanged, setMcpState, setPluginState, setSkillState, undoActivity, type ActivityEntry, type PlanNote, type Sharing, type Step, type TurnFailure } from "./bridge/core";
+import { fixSetupFinding, followEverywhere as followEverywhereSetting, onSetupChanged, setMcpState, setPluginState, setSkillState, setSkillsState, undoActivity, type ActivityEntry, type PlanNote, type Sharing, type SkillTurn, type Step, type TurnFailure } from "./bridge/core";
 import { copy } from "./copy";
 import { ShareDialog } from "./dialogs/ShareDialog";
 import type { HarnessId } from "./harness";
@@ -31,6 +31,12 @@ type Changes = {
    * toast's Undo. Resolves when done.
    */
   turn: (itemId: string, harness: HarnessId, on: boolean, from?: HTMLElement | null, project?: string | null, sharing?: Sharing | null) => Promise<void>;
+  /**
+   * Makes a bulk change the user was shown (`shown`, from planSkillsState):
+   * many skills at once, one Activity entry, one Undo. Resolves true when
+   * it was made (the toast says either way).
+   */
+  turnMany: (turns: SkillTurn[], on: boolean, project: string | null, shown: unknown, from?: HTMLElement | null) => Promise<boolean>;
   /** Like `turn`, for the MCP server `itemId`. */
   turnMcp: (itemId: string, harness: HarnessId, on: boolean, from?: HTMLElement | null, project?: string | null, sharing?: Sharing | null) => Promise<void>;
   /** Like `turn`, for the plugin `pluginId`, with its AI tool's own switch. */
@@ -71,12 +77,14 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const run = useCallback(
-    async (change: () => Promise<ActivityEntry>, from?: HTMLElement | null, asShared?: () => void) => {
+    /** Resolves true when the change was made. */
+    async (change: () => Promise<ActivityEntry>, from?: HTMLElement | null, asShared?: () => void): Promise<boolean> => {
       try {
         const entry = await change();
         if (from) origins.current.set(entry.id, from);
         setVersion((v) => v + 1);
         show({ kind: "changed", entry });
+        return true;
       } catch (error) {
         // Read the setup again either way: after an outside edit, this shows its current state.
         setVersion((v) => v + 1);
@@ -86,10 +94,11 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
           // team shares. Asked once per file; after that it's saved there.
           if (sharedFiles.current.has(failure.file)) asShared();
           else setAsking({ harness: failure.harness, file: failure.file, save: asShared });
-          return;
+          return false;
         }
         const action = failure.kind === "shared-through-git" && asShared ? { label: copy.change.saveShared, run: asShared } : undefined;
         show({ kind: "failed", text: turnFailureWords(failure), action });
+        return false;
       }
     },
     [show],
@@ -104,7 +113,7 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
         target?.focus();
         void runTurn(change, "sharedViaGit", from);
       };
-      return run(() => change(sharing), from, sharing === "sharedViaGit" ? undefined : asShared);
+      return run(() => change(sharing), from, sharing === "sharedViaGit" ? undefined : asShared).then(() => undefined);
     },
     [run],
   );
@@ -112,6 +121,11 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
   const turn = useCallback<Changes["turn"]>(
     (itemId, harness, on, from, project, sharing) => runTurn((as) => setSkillState(itemId, harness, on, project ?? null, as), sharing ?? null, from),
     [runTurn],
+  );
+
+  const turnMany = useCallback<Changes["turnMany"]>(
+    (turns, on, project, shown, from) => run(() => setSkillsState(turns, on, project, shown), from),
+    [run],
   );
 
   const turnMcp = useCallback<Changes["turnMcp"]>(
@@ -189,8 +203,8 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
 
   const dismissToast = useCallback(() => setToast(null), []);
   const value = useMemo(
-    () => ({ version, toast, turn, turnMcp, turnPlugin, followEverywhere, installed, fixSetup, undo, dismissToast }),
-    [version, toast, turn, turnMcp, turnPlugin, followEverywhere, installed, fixSetup, undo, dismissToast],
+    () => ({ version, toast, turn, turnMany, turnMcp, turnPlugin, followEverywhere, installed, fixSetup, undo, dismissToast }),
+    [version, toast, turn, turnMany, turnMcp, turnPlugin, followEverywhere, installed, fixSetup, undo, dismissToast],
   );
   return (
     <ChangesContext.Provider value={value}>
@@ -268,25 +282,38 @@ function distinct(steps: Step[]): Step[] {
 /** More changes than this, all alike, are summed up in one sentence. */
 const SPELLED_OUT = 4;
 
+type Many = { on: boolean; count: number; tools: string; project: string | null };
+
 /**
- * Many skills turned the same way everywhere (a setup fix), summed up; null
- * for anything smaller or mixed, which is spelled out.
+ * Many skills turned the same way everywhere or in one project (a setup fix,
+ * a bulk change), summed up; null for anything smaller or mixed, which is
+ * spelled out.
  */
-function manyOf(steps: Step[]): { on: boolean; count: number; tools: string } | null {
+function manyOf(steps: Step[]): Many | null {
   const kind = steps[0]?.change.kind;
   if (steps.length <= SPELLED_OUT || (kind !== "turnOn" && kind !== "turnOff")) return null;
-  if (steps.some((s) => s.change.kind !== kind || s.project || (s.kind ?? "skill") !== "skill")) return null;
+  const project = projectOf(steps[0]);
+  if (steps.some((s) => s.change.kind !== kind || projectOf(s) !== project || (s.kind ?? "skill") !== "skill")) return null;
   const tools = [...new Set(steps.flatMap((s) => (s.harness ? [s.harness] : [])))];
-  // Two copies of a skill under one name are two, as in My setup.
-  const count = Math.max(...tools.map((t) => steps.filter((s) => s.harness === t).length));
-  return { on: kind === "turnOn", count, tools: copy.check.list(tools.map((t) => copy.harness[t])) };
+  // Everywhere, two copies of a skill under one name are two, as in My
+  // setup. In a project one change can be written to two files: one skill.
+  const perTool = (tool: HarnessId) => steps.filter((s) => s.harness === tool);
+  const count = Math.max(...tools.map((t) => (project ? new Set(perTool(t).map((s) => s.change.item)).size : perTool(t).length)));
+  if (count <= SPELLED_OUT) return null;
+  return { on: kind === "turnOn", count, tools: copy.check.list(tools.map((t) => copy.harness[t])), project };
+}
+
+/** A summed-up change in the past tense; `everywhere` adds "everywhere" to one that isn't for a project. */
+function manyWords(many: Many, everywhere: boolean): string {
+  if (many.project) return copy.change.turnedManyIn(many.on, many.count, many.tools, many.project);
+  return copy.change.turnedMany(many.on, many.count, many.tools, everywhere);
 }
 
 /** An entry's steps in the past tense, for Activity. */
 export function entryWords(steps: Step[]): string {
   if (isInstall(steps)) return installWords(steps);
   const many = manyOf(steps);
-  if (many) return copy.change.turnedMany(many.on, many.count, many.tools, true);
+  if (many) return manyWords(many, true);
   return distinct(steps)
     .map((step) => stepWords(step, true))
     .join(" ");
@@ -296,7 +323,7 @@ export function entryWords(steps: Step[]): string {
 export function changeWords(steps: Step[]): string {
   if (isInstall(steps)) return installWords(steps);
   const many = manyOf(steps);
-  if (many) return copy.change.turnedMany(many.on, many.count, many.tools, false);
+  if (many) return manyWords(many, false);
   return distinct(steps)
     .map((step) => stepWords(step, false))
     .join(" ");
@@ -325,7 +352,7 @@ export function sharingNotes(steps: Step[]): string[] {
 export function undoneWords(steps: Step[]): string {
   if (isInstall(steps)) return copy.change.installUndone(steps[0]?.change.item ?? "");
   const many = manyOf(steps);
-  if (many) return copy.change.undoneMany(!many.on, many.count, many.tools);
+  if (many) return many.project ? copy.change.undoneManyIn(many.count, many.tools, many.project) : copy.change.undoneMany(!many.on, many.count, many.tools);
   return distinct(steps)
     .map((step) => {
       const tool = step.harness ? copy.harness[step.harness] : copy.install.library;
@@ -340,21 +367,36 @@ export function undoneWords(steps: Step[]): string {
 function turnFailureWords(failure: TurnFailure): string {
   switch (failure.kind) {
     case "changed-outside":
+    case "changed-since-shown":
+      return failureReason(failure);
+    default:
+      return copy.change.failed(failureReason(failure));
+  }
+}
+
+/** Why a change can't be made, in plain words (a bulk change lists one per skill it leaves alone). */
+export function failureReason(failure: TurnFailure): string {
+  switch (failure.kind) {
+    case "changed-outside":
       return copy.change.changedOutside(failure.harness ? copy.harness[failure.harness] : null, failure.file);
+    case "changed-since-shown":
+      return copy.change.changedSinceShown;
+    case "nothing-to-change":
+      return copy.change.nothingToChange;
     case "shared-through-git":
-      return copy.change.failed(copy.change.sharedThroughGit);
+      return copy.change.sharedThroughGit;
     case "choose-shared":
-      return copy.change.failed(`${copy.share.where(copy.harness[failure.harness])} ${failure.file}. ${copy.share.teammates}`);
+      return `${copy.share.where(copy.harness[failure.harness])} ${failure.file}. ${copy.share.teammates}`;
     case "same-name":
-      return copy.change.failed(copy.change.sameName(copy.harness[failure.harness], failure.skill, copy.check.list(failure.others), failure.others.length, failure.on));
+      return copy.change.sameName(copy.harness[failure.harness], failure.skill, copy.check.list(failure.others), failure.others.length, failure.on);
     case "set-in-claude-code":
-      return copy.change.failed(copy.change.setInClaudeCode(failure.skill, copy.setup.listing[failure.listing].toLowerCase(), failure.file));
+      return copy.change.setInClaudeCode(failure.skill, copy.setup.listing[failure.listing].toLowerCase(), failure.file);
     case "set-by-organization":
-      return copy.change.failed(copy.change.setByOrganization(failure.skill, copy.harness[failure.harness]));
+      return copy.change.setByOrganization(failure.skill, copy.harness[failure.harness]);
     case "other":
-      return copy.change.failed(failure.message);
+      return failure.message;
     case "desktop-only":
-      return copy.change.failed(copy.setup.outsideDesktopApp);
+      return copy.setup.outsideDesktopApp;
   }
 }
 

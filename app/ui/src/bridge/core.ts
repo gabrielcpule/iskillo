@@ -508,6 +508,8 @@ export type TurnFailure =
   | { kind: "same-name"; harness: HarnessId; skill: string; others: string[]; on: boolean }
   | { kind: "set-in-claude-code"; skill: string; listing: Listing; file: string }
   | { kind: "set-by-organization"; harness: HarnessId; skill: string }
+  | { kind: "changed-since-shown" }
+  | { kind: "nothing-to-change" }
   | { kind: "other"; message: string }
   | { kind: "desktop-only" };
 
@@ -520,6 +522,78 @@ export async function setSkillState(itemId: string, harness: HarnessId, on: bool
   if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies TurnFailure;
   try {
     return await invoke<ActivityEntry>("set_skill_state", { itemId, harness, on, ...(project ? { project } : {}), ...(sharing ? { sharing } : {}) });
+  } catch (error) {
+    throw asFailure<TurnFailure>(error);
+  }
+}
+
+// --- Bulk Turn on / Turn off (app/src-tauri/src/bulk.rs) ----------------------
+
+/** One skill in one AI tool, for a bulk change. */
+export interface SkillTurn {
+  itemId: string;
+  harness: HarnessId;
+  /** In a project, how to save it; absent for its AI tool's default there. */
+  sharing?: Sharing;
+}
+
+/** Skills not asked for that a bulk change switches too, in one AI tool and place. */
+export interface AlsoChanged {
+  harness: HarnessId;
+  skills: string[];
+  /** Whether it turns them on, rather than off. */
+  on: boolean;
+  /** The project's name, when only there; null everywhere. */
+  project: string | null;
+}
+
+/** A skill in an AI tool, in a bulk change. */
+export interface BulkEntry {
+  itemId: string;
+  name: string;
+  harness: HarnessId;
+}
+
+/** What a bulk change will do, shown before it's made. */
+export interface BulkPreview {
+  /** The core's plan: sent back unchanged by {@link setSkillsState}. */
+  plan: unknown;
+  /** The skills it changes. */
+  changes: BulkEntry[];
+  /** The skills already that way; not counted. */
+  unchanged: BulkEntry[];
+  /** The skills it can't change, each with why (worded like a single switch's refusal). */
+  skipped: (BulkEntry & { reason: TurnFailure })[];
+  /** The files it writes that teammates get through git. */
+  shared: ShownPath[];
+  /** Skills not asked for that it switches too; the UI names them and always asks. */
+  also: AlsoChanged[];
+}
+
+/**
+ * Works out turning each of `turns` on or off everywhere, or in the project
+ * in `project` (each saved the way its AI tool does there by default).
+ * Reads only. Rejects with a {@link TurnFailure}.
+ */
+export async function planSkillsState(turns: SkillTurn[], on: boolean, project: string | null = null): Promise<BulkPreview> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies TurnFailure;
+  try {
+    return await invoke<BulkPreview>("plan_skills_state", { turns, on, ...(project ? { project } : {}) });
+  } catch (error) {
+    throw asFailure<TurnFailure>(error);
+  }
+}
+
+/**
+ * Makes the change {@link planSkillsState} showed (`shown` is its plan): one
+ * Activity entry with one Undo. The core plans it again and writes only if
+ * that's the same change. Rejects with a {@link TurnFailure}, and nothing is
+ * changed.
+ */
+export async function setSkillsState(turns: SkillTurn[], on: boolean, project: string | null, shown: unknown): Promise<ActivityEntry> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies TurnFailure;
+  try {
+    return await invoke<ActivityEntry>("set_skills_state", { turns, on, ...(project ? { project } : {}), shown });
   } catch (error) {
     throw asFailure<TurnFailure>(error);
   }

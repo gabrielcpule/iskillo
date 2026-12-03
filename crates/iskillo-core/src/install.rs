@@ -25,6 +25,7 @@ use crate::clock;
 use crate::config_doc::Format;
 use crate::detect::{description, join};
 use crate::folders;
+use crate::inventory::claude_code::skill_keys;
 use crate::inventory::project as inventory_project;
 use crate::inventory::{
     self, HarnessEntry, Item, ItemKind, Listing, Placement, Scope, State, folder,
@@ -230,7 +231,8 @@ pub enum InstallError {
     Write(#[from] WriteError),
 }
 
-/// Skills an install would change besides its own, in one AI tool and place.
+/// Skills an install (or a bulk change) would change besides its own, in one
+/// AI tool and place.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstallConflict {
@@ -645,10 +647,18 @@ impl Iskillo {
         project: Option<&Path>,
         except: &[(Harness, &Path)],
     ) -> Vec<InstallConflict> {
-        let mut conflicts: Vec<InstallConflict> = Vec::new();
-        // Each Skill is named once per AI tool, where it comes first:
-        // Everywhere, or the first Project (before its worktrees).
-        let mut named: Vec<(Harness, PathBuf, bool)> = Vec::new();
+        conflicts_of(&self.states_changed(files, project, except))
+    }
+
+    /// Like [`Iskillo::others_changed`], one entry per Skill it changes in
+    /// the first place it does, with the keys Claude Code knows it by.
+    pub(crate) fn states_changed(
+        &self,
+        files: &[FileWrite],
+        project: Option<&Path>,
+        except: &[(Harness, &Path)],
+    ) -> Vec<StateChanged> {
+        let mut changed: Vec<StateChanged> = Vec::new();
         let mut compare = |scope: Scope, name: Option<String>| {
             let after = self.skill_states(scope.clone(), files);
             for was in self.skill_states(scope, &[]) {
@@ -666,24 +676,22 @@ impl Iskillo {
                     continue;
                 };
                 let on = now.state == State::On;
-                let key = (was.harness, was.folder.clone(), on);
-                if named.contains(&key) {
+                // Each Skill is named once per AI tool, where it comes first:
+                // Everywhere, or the first Project (before its worktrees).
+                if changed
+                    .iter()
+                    .any(|c| c.harness == was.harness && c.folder == was.folder && c.on == on)
+                {
                     continue;
                 }
-                named.push(key);
-                let group = conflicts
-                    .iter_mut()
-                    .find(|c| c.harness == was.harness && c.on == on && c.project == name);
-                match group {
-                    Some(group) if group.skills.contains(&was.name) => {}
-                    Some(group) => group.skills.push(was.name.clone()),
-                    None => conflicts.push(InstallConflict {
-                        harness: was.harness,
-                        skills: vec![was.name.clone()],
-                        on,
-                        project: name.clone(),
-                    }),
-                }
+                changed.push(StateChanged {
+                    harness: was.harness,
+                    folder: was.folder,
+                    name: was.name,
+                    keys: was.keys,
+                    on,
+                    project: name.clone(),
+                });
             }
         };
         compare(Scope::Global, None);
@@ -691,8 +699,7 @@ impl Iskillo {
             let name = project_name(&folder);
             compare(Scope::Project(folder), Some(name));
         }
-        conflicts.sort_by_key(|c| (c.project.is_some(), c.harness));
-        conflicts
+        changed
     }
 
     /// `project`, and the Projects (then their worktrees) that have Skills of
@@ -729,9 +736,11 @@ impl Iskillo {
     }
 
     /// Every Skill's state in every Harness that sees it in `scope`, with the
-    /// files in `planned` as they will be.
+    /// files in `planned` as they will be (on top of any planned before them,
+    /// see [`Iskillo::planning_over`]).
     fn skill_states(&self, scope: Scope, planned: &[FileWrite]) -> Vec<SkillState> {
-        let paths = self.inventory_paths(planned);
+        let planned = self.with_planned(planned);
+        let paths = self.inventory_paths(&planned);
         let inventory = inventory::build(&paths, scope);
         let listed = inventory.all_skills().flat_map(|item| {
             item.harnesses.iter().map(|entry| SkillState {
@@ -740,6 +749,10 @@ impl Iskillo {
                 name: item.name.clone(),
                 state: entry.state,
                 listing: entry.listing,
+                keys: match entry.harness {
+                    Harness::ClaudeCode => skill_keys(entry),
+                    _ => Vec::new(),
+                },
             })
         });
         let deeper = inventory::opencode_deeper(&paths, &inventory)
@@ -750,6 +763,7 @@ impl Iskillo {
                 name,
                 state,
                 listing: None,
+                keys: Vec::new(),
             });
         listed.chain(deeper).collect()
     }
@@ -856,6 +870,45 @@ struct SkillState {
     name: String,
     state: State,
     listing: Option<Listing>,
+    /// Claude Code only: the `skillOverrides` keys it knows the Skill by.
+    keys: Vec<String>,
+}
+
+/// A Skill whose state a change would change (see
+/// [`Iskillo::states_changed`]).
+#[derive(Debug, Clone)]
+pub(crate) struct StateChanged {
+    pub(crate) harness: Harness,
+    pub(crate) folder: PathBuf,
+    pub(crate) name: String,
+    /// Claude Code only: the `skillOverrides` keys it knows the Skill by.
+    pub(crate) keys: Vec<String>,
+    /// Whether it would be on, rather than off.
+    pub(crate) on: bool,
+    /// The Project's name, when only there; `None` Everywhere.
+    pub(crate) project: Option<String>,
+}
+
+/// `changed`, grouped per AI tool, way and place, Everywhere first.
+pub(crate) fn conflicts_of(changed: &[StateChanged]) -> Vec<InstallConflict> {
+    let mut conflicts: Vec<InstallConflict> = Vec::new();
+    for c in changed {
+        let group = conflicts
+            .iter_mut()
+            .find(|g| g.harness == c.harness && g.on == c.on && g.project == c.project);
+        match group {
+            Some(group) if group.skills.contains(&c.name) => {}
+            Some(group) => group.skills.push(c.name.clone()),
+            None => conflicts.push(InstallConflict {
+                harness: c.harness,
+                skills: vec![c.name.clone()],
+                on: c.on,
+                project: c.project.clone(),
+            }),
+        }
+    }
+    conflicts.sort_by_key(|c| (c.project.is_some(), c.harness));
+    conflicts
 }
 
 /// The plan being put together.
