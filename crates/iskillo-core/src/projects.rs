@@ -397,16 +397,19 @@ fn opencode(home: &Path, xdg_data_home: Option<&Path>) -> Vec<Listed> {
 
 /// When `folder` is a linked git worktree, its repo's main checkout: its
 /// `.git` file names the worktree's git folder, whose `commondir` leads to
-/// the repo's `.git` folder. Only where git itself made it so (see
+/// the repo's `.git` folder. Only for a linked worktree git itself made (see
 /// [`crate::read::git_dirs`]): a `.git` file that names another repo's git
-/// folder isn't followed.
+/// folder, or a submodule's, never leads to another checkout.
 pub(crate) fn main_checkout_of_worktree(folder: &Path) -> Option<PathBuf> {
     if std::fs::symlink_metadata(folder.join(".git")).is_ok_and(|about| about.is_dir()) {
         return None;
     }
     let dirs = crate::read::git_dirs(folder).ok()??;
+    if dirs.kind != crate::read::GitKind::LinkedWorktree {
+        return None;
+    }
     let common = dirs.common_dir;
-    if dirs.git_dir == common || common.file_name()? != ".git" {
+    if common.file_name()? != ".git" {
         return None;
     }
     Some(common.parent()?.to_path_buf())

@@ -664,3 +664,69 @@ fn a_plain_file_in_a_skills_folder_is_passed_over() {
         );
     }
 }
+
+/// What acme-web holds that a forged git folder could reach: its exclude
+/// list and its Just-me settings.
+fn acme_files(home: &FakeHome) -> Vec<(PathBuf, Vec<u8>)> {
+    [".git/info/exclude", ".claude/settings.local.json"]
+        .iter()
+        .map(|rel| {
+            let path = home.join(&format!("{ACME}/{rel}"));
+            let bytes = fs::read(&path).unwrap();
+            (path, bytes)
+        })
+        .collect()
+}
+
+#[test]
+fn a_forged_submodule_whose_commondir_names_another_repo_never_reaches_it() {
+    let home = FakeHome::machine();
+    let sub = forged(&home, Forged::Submodule, |common| {
+        let acme_git = home.join(&format!("{ACME}/.git"));
+        fs::write(
+            common.join("commondir"),
+            format!("{}\n", acme_git.display()),
+        )
+        .unwrap();
+    });
+    let before = acme_files(&home);
+
+    try_just_me(&home, &sub);
+
+    assert_eq!(acme_files(&home), before);
+    let projects = open(&home).projects();
+    assert!(
+        !projects
+            .projects
+            .iter()
+            .flat_map(|p| &p.worktrees)
+            .any(|w| w.folder.path.ends_with("sub")),
+        "not a worktree of anything"
+    );
+}
+
+#[test]
+fn a_forged_worktree_whose_commondir_names_another_repo_never_reaches_it() {
+    let home = FakeHome::machine();
+    let sub = home.join("code/super/sub");
+    let git_dir = home.join("code/super/evil/worktrees/sub");
+    fs::create_dir_all(&sub).unwrap();
+    fs::create_dir_all(&git_dir).unwrap();
+    fs::write(git_dir.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    fs::write(
+        git_dir.join("commondir"),
+        format!("{}\n", home.join(&format!("{ACME}/.git")).display()),
+    )
+    .unwrap();
+    fs::write(
+        git_dir.join("gitdir"),
+        format!("{}\n", sub.join(".git").display()),
+    )
+    .unwrap();
+    fs::write(sub.join(".git"), format!("gitdir: {}\n", git_dir.display())).unwrap();
+    let before = acme_files(&home);
+
+    try_just_me(&home, &sub);
+
+    assert_eq!(acme_files(&home), before);
+}

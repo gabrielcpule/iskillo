@@ -331,15 +331,19 @@ impl Repo {
     /// list and the `info` folder it's in, its config, its index) are links:
     /// a git folder may be someone else's, and a link in it may lead to any
     /// file of the user's.
+    ///
+    /// Each must also really be in the git folder it belongs to.
     fn no_links_in_own_files(&self) -> Result<(), (PathBuf, String)> {
         let info = self.common_dir.join("info");
-        for file in [
-            info.join("exclude"),
-            info,
-            self.common_dir.join("config"),
-            self.git_dir.join("index"),
+        for (file, folder) in [
+            (info.join("exclude"), &self.common_dir),
+            (info, &self.common_dir),
+            (self.common_dir.join("config"), &self.common_dir),
+            (self.git_dir.join("index"), &self.git_dir),
         ] {
-            if std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_symlink()) {
+            let linked = std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_symlink());
+            let inside = read::real_place(&file).is_ok_and(|real| real.starts_with(folder));
+            if linked || !inside {
                 return Err((file, read::Refused::LeadsOutside.to_string()));
             }
         }

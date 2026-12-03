@@ -274,6 +274,22 @@ pub(crate) struct GitDirs {
     pub(crate) git_dir: PathBuf,
     /// The repository's shared git folder (`commondir`).
     pub(crate) common_dir: PathBuf,
+    /// Why they're trusted.
+    pub(crate) kind: GitKind,
+}
+
+/// Why a working tree's git folders are trusted (see [`git_dirs`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GitKind {
+    /// They're inside the working tree.
+    Inside,
+    /// A linked worktree's: `<common>/worktrees/<name>` of the repository
+    /// whose main checkout `common`'s folder is, pointing back to this one.
+    LinkedWorktree,
+    /// A submodule's, pointing back with `core.worktree`. Its own folder is
+    /// its common folder: git writes no `commondir` for one, and any is
+    /// ignored.
+    Submodule,
 }
 
 /// The git folders of the working tree whose top is `folder`: `Ok(None)` when
@@ -314,6 +330,7 @@ pub(crate) fn git_dirs(folder: &Path) -> Result<Option<GitDirs>, Refused> {
         return Ok(Some(GitDirs {
             git_dir,
             common_dir,
+            kind: GitKind::Inside,
         }));
     }
     let Some(text) = text(&dot_git, POINTER)? else {
@@ -325,18 +342,25 @@ pub(crate) fn git_dirs(folder: &Path) -> Result<Option<GitDirs>, Refused> {
     let Some(git_dir) = canonical(&folder.join(named.trim())) else {
         return Ok(None);
     };
-    let Some(common_dir) = common_of(&git_dir)? else {
-        return Ok(None);
+    let common_dir = common_of(&git_dir)?;
+    let kind = match &common_dir {
+        Some(common) if inside(&git_dir) && inside(common) => Some(GitKind::Inside),
+        Some(common) if linked_worktree_of(&git_dir, common, &real_dot_git) => {
+            Some(GitKind::LinkedWorktree)
+        }
+        _ if submodule_of(&git_dir, &top) => Some(GitKind::Submodule),
+        _ => None,
     };
-    let ours = (inside(&git_dir) && inside(&common_dir))
-        || linked_worktree_of(&git_dir, &common_dir, &real_dot_git)
-        || submodule_of(&git_dir, &top);
-    if !ours {
-        return Err(Refused::LeadsOutside);
-    }
+    let common_dir = match (kind, common_dir) {
+        (None, _) => return Err(Refused::LeadsOutside),
+        (Some(GitKind::Submodule), _) => git_dir.clone(),
+        (Some(_), Some(common)) => common,
+        (Some(_), None) => return Ok(None),
+    };
     Ok(Some(GitDirs {
         git_dir,
         common_dir,
+        kind: kind.expect("checked above"),
     }))
 }
 
