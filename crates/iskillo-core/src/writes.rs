@@ -103,7 +103,8 @@ pub(crate) fn apply(
 }
 
 /// [`apply`], calling `before_write` right before each thing it does to the
-/// user's files, so tests can stop it there as a crash would.
+/// user's files (and, in an Undo, right before recording each file as put
+/// back), so tests can stop it there as a crash would.
 fn apply_watched(
     data_dir: &Path,
     now: String,
@@ -216,11 +217,17 @@ fn apply_watched(
     log.save()?;
     // After a failure: a change put back entirely leaves Activity as it was;
     // one that couldn't be stays, unfinished or being undone, so it can still
-    // be undone or finished.
-    let take_back = |log: &mut ActivityLog, restored: bool| {
+    // be undone or finished. A file an Undo put back and then restored again
+    // no longer counts as put back.
+    let take_back = |log: &mut ActivityLog, rolled: RolledBack| {
         match plan.undoes {
-            Some(id) => log.set_undoing(id, !restored),
-            None if restored => log.remove(id),
+            Some(id) => {
+                for path in &rolled.files {
+                    log.update_file(id, path, |file| file.undone = false);
+                }
+                log.set_undoing(id, !rolled.all);
+            }
+            None if rolled.all => log.remove(id),
             None => log.mark_unfinished(id),
         }
         let _ = log.save();
@@ -250,6 +257,7 @@ fn apply_watched(
                 // Recorded after writing: an Undo finished later skips it.
                 written.and_then(|()| match plan.undoes {
                     Some(_) => {
+                        before_write();
                         log.update_file(id, path, |file| file.undone = true);
                         log.save()
                     }
@@ -261,8 +269,8 @@ fn apply_watched(
             }
         };
         if let Err(e) = result {
-            let restored = roll_back(done);
-            take_back(&mut log, restored);
+            let rolled = roll_back(done);
+            take_back(&mut log, rolled);
             return Err(e);
         }
     }
@@ -297,8 +305,8 @@ fn apply_watched(
             Ok(entry)
         }
         Err(e) => {
-            let restored = roll_back(done);
-            take_back(&mut log, restored);
+            let rolled = roll_back(done);
+            take_back(&mut log, rolled);
             Err(e)
         }
     }
@@ -416,6 +424,17 @@ pub(crate) fn plan_undo(data_dir: &Path, id: u64) -> Result<Plan, WriteError> {
         } else {
             // Later changes touched it: reverse only this entry's keys.
             let doc = ConfigDoc::parse(file.format, current.as_deref()).map_err(|_| changed())?;
+            // An earlier Undo put its keys back but stopped before it could
+            // record that: every key already holds its value from before.
+            let already_back = entry.undoing
+                && !file.edits.is_empty()
+                && file
+                    .edits
+                    .iter()
+                    .all(|edit| edit.element.is_none() && doc.get(&edit.path) == edit.before);
+            if already_back {
+                continue;
+            }
             for edit in file.edits.iter().rev() {
                 doc.reverse(edit).map_err(|_| changed())?;
             }
@@ -594,17 +613,35 @@ fn check_written(write: &FileWrite) -> Result<(), WriteError> {
     Ok(())
 }
 
+/// What [`roll_back`] managed.
+struct RolledBack {
+    /// Whether everything went back.
+    all: bool,
+    /// The files that went back.
+    files: Vec<PathBuf>,
+}
+
 /// Puts everything written back as it was before the plan, last first, best
-/// effort. Whether all of it went back.
-fn roll_back(done: Vec<Done<'_>>) -> bool {
-    let mut restored = true;
+/// effort.
+fn roll_back(done: Vec<Done<'_>>) -> RolledBack {
+    let mut rolled = RolledBack {
+        all: true,
+        files: Vec::new(),
+    };
     for done in done.into_iter().rev() {
-        restored &= match done {
-            Done::File(write) => put(&write.file.path, write.before.as_deref()).is_ok(),
+        let back = match done {
+            Done::File(write) => {
+                let back = put(&write.file.path, write.before.as_deref()).is_ok();
+                if back {
+                    rolled.files.push(write.file.path.clone());
+                }
+                back
+            }
             Done::Folder(placed) => folders::roll_back(placed),
         };
+        rolled.all &= back;
     }
-    restored
+    rolled
 }
 
 /// A file's text, or `None` when it doesn't exist.
