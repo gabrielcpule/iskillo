@@ -13,7 +13,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
 const PROJECT: &str = "code/team-app";
-const LOCAL: &str = ".claude/settings.local.json";
+pub(super) const LOCAL: &str = ".claude/settings.local.json";
 const MCP_JSON: &str = r#"{ "mcpServers": { "team-search": { "type": "http", "url": "https://search.example/mcp" } } }
 "#;
 
@@ -21,7 +21,7 @@ pub(super) struct Setup {
     pub(super) home: FakeHome,
     pub(super) iskillo: Iskillo,
     check: SafetyCheck,
-    dir: PathBuf,
+    pub(super) dir: PathBuf,
 }
 
 /// The machine with a fresh repo as a Project, and a checked Skill.

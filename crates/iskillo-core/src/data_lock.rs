@@ -12,7 +12,9 @@
 //! go of it when the process ends, crash or not, so a stale lock can't block
 //! iskillo. The file itself stays; it holds nothing. A change that finds the
 //! lock held waits up to [`Environment::busy_wait`](crate::Environment) for
-//! it, then is refused as [`WriteError::Busy`], having changed nothing.
+//! it, then is refused as [`WriteError::Busy`], having changed nothing. A
+//! data folder that can't be locked at all (some network shares) refuses
+//! every change as [`WriteError::CantLock`] rather than risk two at once.
 
 use crate::WriteError;
 use std::fs::{self, File, OpenOptions, TryLockError};
@@ -28,7 +30,7 @@ const POLL: Duration = Duration::from_millis(20);
 
 /// The held lock; dropping it (or the process ending) lets go.
 pub(crate) struct DataLock {
-    _file: Option<File>,
+    _file: File,
 }
 
 /// Takes the lock on `data_dir`, waiting up to `wait` for another process
@@ -49,15 +51,17 @@ pub(crate) fn acquire(data_dir: &Path, wait: Duration) -> Result<DataLock, Write
     let started = Instant::now();
     loop {
         match file.try_lock() {
-            Ok(()) => return Ok(DataLock { _file: Some(file) }),
+            Ok(()) => return Ok(DataLock { _file: file }),
             Err(TryLockError::WouldBlock) if started.elapsed() < wait => std::thread::sleep(POLL),
             Err(TryLockError::WouldBlock) => return Err(WriteError::Busy),
-            // A file system without locks (some network shares): only this
-            // process's own lock holds then, as before there was this one.
-            Err(TryLockError::Error(e)) if e.kind() == std::io::ErrorKind::Unsupported => {
-                return Ok(DataLock { _file: None });
+            // A file system without locks (some network shares): refused,
+            // rather than risk two processes writing at once.
+            Err(TryLockError::Error(e)) => {
+                return Err(WriteError::CantLock {
+                    folder: data_dir.display().to_string(),
+                    reason: e.to_string(),
+                });
             }
-            Err(TryLockError::Error(e)) => return Err(io(e)),
         }
     }
 }

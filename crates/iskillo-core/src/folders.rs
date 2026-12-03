@@ -378,21 +378,13 @@ pub(crate) fn perform(write: &FolderWrite) -> Result<Done, WriteError> {
     }
 }
 
-/// Puts back what [`perform`] did, best effort.
-pub(crate) fn roll_back(done: Done) {
+/// Puts back what [`perform`] did, best effort. Whether it went back.
+pub(crate) fn roll_back(done: Done) -> bool {
     match done {
-        Done::Added(at) => {
-            let _ = fs::remove_dir_all(at);
-        }
-        Done::Linked(at) => {
-            let _ = remove_link(&at);
-        }
-        Done::MovedAside { from, aside } => {
-            let _ = fs::rename(aside, from);
-        }
-        Done::Unlinked { at, target } => {
-            let _ = make_link(&at, &target);
-        }
+        Done::Added(at) => fs::remove_dir_all(at).is_ok(),
+        Done::Linked(at) => remove_link(&at).is_ok(),
+        Done::MovedAside { from, aside } => fs::rename(aside, from).is_ok(),
+        Done::Unlinked { at, target } => make_link(&at, &target).is_ok(),
     }
 }
 

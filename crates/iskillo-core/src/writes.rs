@@ -26,10 +26,15 @@
 //! removes the folders first, then puts the files back.
 //!
 //! Step 4 is there so a change that stopped halfway (iskillo killed, the
-//! computer off) can be undone: its Undo puts back what it got to and leaves
-//! the rest, and clears away a folder copy it left half made or moved aside.
-//! An Undo that stopped can be finished by undoing again. The caller holds
-//! the data folder's lock (`data_lock`) for all of it.
+//! computer off) can be undone: the entry records each file as the change
+//! reaches it (saved right before writing it), and its Undo looks only at
+//! those, so a file it never wrote stays as whoever changed it since left it.
+//! It also clears away a folder copy the change left half made or moved
+//! aside. An Undo records each file it put back (saved right after), so one
+//! that stopped is finished by undoing again, even where it had to reverse
+//! keys rather than restore bytes. A change that fails and can't all be put
+//! back stays in Activity, unfinished. The caller holds the data folder's
+//! lock (`data_lock`) for all of it.
 //!
 //! Undo of an entry restores the exact bytes from its backup when the file
 //! hasn't changed since. When later changes touched the same file, it
@@ -79,9 +84,13 @@ pub enum WriteError {
     #[error("couldn't read the Activity log {file}: {reason}")]
     ActivityUnreadable { file: String, reason: String },
     #[error(
-        "another iskillo window is making a change right now, so nothing was changed. Try again in a moment."
+        "another iskillo window or command is making a change right now, so nothing was changed. Try again in a moment."
     )]
     Busy,
+    #[error(
+        "iskillo's data folder {folder} can't be locked ({reason}), so changes are refused: without the lock, two iskillo windows or commands could overwrite each other's changes. Nothing was changed."
+    )]
+    CantLock { folder: String, reason: String },
 }
 
 /// Applies `plan` (see the module docs), stamping Activity with `now`.
@@ -181,6 +190,8 @@ fn apply_watched(
             edits: write.edits.clone(),
             backup: snapshot(&write.before, "before")?,
             written: snapshot(&write.after, "after")?,
+            not_reached: plan.undoes.is_none(),
+            undone: false,
         });
     }
 
@@ -203,10 +214,14 @@ fn apply_watched(
         None => log.push(entry.clone()),
     }
     log.save()?;
-    let take_back = |log: &mut ActivityLog| {
+    // After a failure: a change put back entirely leaves Activity as it was;
+    // one that couldn't be stays, unfinished or being undone, so it can still
+    // be undone or finished.
+    let take_back = |log: &mut ActivityLog, restored: bool| {
         match plan.undoes {
-            Some(id) => log.set_undoing(id, false),
-            None => log.remove(id),
+            Some(id) => log.set_undoing(id, !restored),
+            None if restored => log.remove(id),
+            None => log.mark_unfinished(id),
         }
         let _ = log.save();
     };
@@ -216,19 +231,38 @@ fn apply_watched(
         before_write();
         let result = match write {
             Pending::File(write) => {
-                let written = put(&write.file.path, write.after.as_deref())
+                let path = &write.file.path;
+                // Recorded before writing: once the change got this far, its
+                // Undo looks at the file (and finds it either way, as each
+                // write is atomic).
+                let reached = match plan.undoes {
+                    None => {
+                        log.update_file(id, path, |file| file.not_reached = false);
+                        log.save()
+                    }
+                    Some(_) => Ok(()),
+                };
+                let written = reached
+                    .and_then(|()| put(path, write.after.as_deref()))
                     .and_then(|()| check_written(write));
                 // Even a failed write may have to be put back.
                 done.push(Done::File(write));
-                written
+                // Recorded after writing: an Undo finished later skips it.
+                written.and_then(|()| match plan.undoes {
+                    Some(_) => {
+                        log.update_file(id, path, |file| file.undone = true);
+                        log.save()
+                    }
+                    None => Ok(()),
+                })
             }
             Pending::Folder(folder) => {
                 folders::perform(folder).map(|placed| done.push(Done::Folder(placed)))
             }
         };
         if let Err(e) = result {
-            roll_back(done);
-            take_back(&mut log);
+            let restored = roll_back(done);
+            take_back(&mut log, restored);
             return Err(e);
         }
     }
@@ -240,6 +274,10 @@ fn apply_watched(
             .ok_or(WriteError::EntryNotFound(id)),
         None => {
             entry.unfinished = false;
+            entry
+                .files
+                .iter_mut()
+                .for_each(|file| file.not_reached = false);
             log.remove(id);
             log.push(entry.clone());
             Ok(entry)
@@ -259,8 +297,8 @@ fn apply_watched(
             Ok(entry)
         }
         Err(e) => {
-            roll_back(done);
-            take_back(&mut log);
+            let restored = roll_back(done);
+            take_back(&mut log, restored);
             Err(e)
         }
     }
@@ -334,6 +372,11 @@ pub(crate) fn plan_undo(data_dir: &Path, id: u64) -> Result<Plan, WriteError> {
     }
     let mut files = Vec::new();
     for file in &entry.files {
+        // The change stopped before it wrote this file, or an earlier Undo
+        // already put it back: whatever it holds now isn't this change's.
+        if file.not_reached || (entry.undoing && file.undone) {
+            continue;
+        }
         // An installed Skill's switch that can't be put back was switched.
         let switched = entry.steps.iter().find_map(|step| match &step.change {
             Change::TurnOn { item } | Change::TurnOff { item }
@@ -552,16 +595,16 @@ fn check_written(write: &FileWrite) -> Result<(), WriteError> {
 }
 
 /// Puts everything written back as it was before the plan, last first, best
-/// effort.
-fn roll_back(done: Vec<Done<'_>>) {
+/// effort. Whether all of it went back.
+fn roll_back(done: Vec<Done<'_>>) -> bool {
+    let mut restored = true;
     for done in done.into_iter().rev() {
-        match done {
-            Done::File(write) => {
-                let _ = put(&write.file.path, write.before.as_deref());
-            }
+        restored &= match done {
+            Done::File(write) => put(&write.file.path, write.before.as_deref()).is_ok(),
             Done::Folder(placed) => folders::roll_back(placed),
-        }
+        };
     }
+    restored
 }
 
 /// A file's text, or `None` when it doesn't exist.

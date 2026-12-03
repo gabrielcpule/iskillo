@@ -197,7 +197,7 @@ fn a_change_while_another_window_holds_the_data_folder_is_refused_as_busy_and_wr
         refused
             .unwrap_err()
             .to_string()
-            .contains("another iskillo window")
+            .contains("another iskillo window or command")
     );
     assert_eq!(files(home.path(), iskillo.data_dir()), before);
     assert!(iskillo.activity().expect("reads Activity").is_empty());

@@ -70,6 +70,15 @@ pub struct ActivityFile {
     /// The file as the change left it, relative to the data folder. `None`
     /// when the change removed the file.
     pub written: Option<String>,
+    /// Set while the change hasn't got to this file yet. Cleared (and saved)
+    /// right before it's written, so the Undo of a change that stopped leaves
+    /// alone a file it never wrote, whoever changed it since.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_reached: bool,
+    /// Set (and saved) once an Undo has put this file back, so an Undo that
+    /// stopped and is finished later skips it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub undone: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -133,11 +142,36 @@ impl ActivityLog {
         self.entries.retain(|entry| entry.id != id);
     }
 
-    /// Marks entry `id` as being undone, or not any more.
+    /// Marks entry `id` unfinished again (a change that failed and couldn't
+    /// all be put back).
+    pub(crate) fn mark_unfinished(&mut self, id: u64) {
+        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) {
+            entry.unfinished = true;
+        }
+    }
+
+    /// Marks entry `id` as being undone, or not any more (then no file of it
+    /// counts as put back). Either way it isn't undone yet.
     pub(crate) fn set_undoing(&mut self, id: u64, undoing: bool) {
         if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) {
             entry.undoing = undoing;
+            entry.undone_at = None;
+            if !undoing {
+                entry.files.iter_mut().for_each(|file| file.undone = false);
+            }
         }
+    }
+
+    /// Changes entry `id`'s record of the file at `path`.
+    pub(crate) fn update_file(&mut self, id: u64, path: &Path, change: impl Fn(&mut ActivityFile)) {
+        let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) else {
+            return;
+        };
+        entry
+            .files
+            .iter_mut()
+            .filter(|file| file.file.path == path)
+            .for_each(change);
     }
 
     /// Marks entry `id` undone at `at`, returning it.
@@ -145,6 +179,7 @@ impl ActivityLog {
         let entry = self.entries.iter_mut().find(|entry| entry.id == id)?;
         entry.undone_at = Some(at);
         entry.undoing = false;
+        entry.files.iter_mut().for_each(|file| file.undone = false);
         Some(entry.clone())
     }
 
