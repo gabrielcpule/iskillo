@@ -304,6 +304,54 @@ fn a_project_bulk_change_without_shared_via_git_chosen_writes_no_shared_file() {
     assert_eq!(files(home.path(), iskillo.data_dir()), before);
 }
 
+/// A Skill whose switch, planned over the change so far, would edit nothing
+/// and that no other part of the change switches is skipped with its own
+/// switch's refusal, `NothingToChange` (#57), not counted twice or as
+/// "already that way". Here: csv-wrangler asked for twice, by its id and by
+/// its name; the first changes it, the second edits nothing more.
+#[test]
+fn a_bulk_skill_whose_switch_would_edit_nothing_is_skipped_as_nothing_to_change() {
+    let home = FakeHome::machine();
+    let iskillo = open(home.path());
+    let before = files(home.path(), iskillo.data_dir());
+
+    let bulk = iskillo.plan_bulk_turn(
+        &turns(&[
+            ("orchestra/csv-wrangler", Harness::ClaudeCode),
+            ("csv-wrangler", Harness::ClaudeCode),
+        ]),
+        Scope::Global,
+        false,
+    );
+
+    assert_eq!(
+        bulk.changes
+            .iter()
+            .map(|c| c.item.as_str())
+            .collect::<Vec<_>>(),
+        vec!["orchestra/csv-wrangler"]
+    );
+    assert!(bulk.unchanged.is_empty(), "{:?}", bulk.unchanged);
+    assert!(
+        matches!(
+            &bulk.skipped[..],
+            [skip] if skip.item == "csv-wrangler"
+                && skip.reason == TurnError::NothingToChange {
+                    item: "csv-wrangler".to_owned(),
+                    harness: Harness::ClaudeCode,
+                    on: false,
+                }
+        ),
+        "{:?}",
+        bulk.skipped
+    );
+    assert_eq!(bulk.plan.files.len(), 1);
+    assert_eq!(bulk.plan.steps.len(), 1, "one step, not two");
+    let entry = iskillo.apply(&bulk.plan).expect("applies");
+    iskillo.undo(entry.id).expect("undoes");
+    assert_eq!(files(home.path(), iskillo.data_dir()), before);
+}
+
 #[test]
 fn a_project_bulk_change_gets_codexs_project_refusals_as_a_single_switch_does() {
     let home = FakeHome::machine();

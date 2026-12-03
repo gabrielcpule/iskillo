@@ -128,11 +128,15 @@ fn apply_watched(
     // The folders an entry that stopped halfway added, whose leftovers its
     // Undo clears away.
     let mut leftovers = Vec::new();
+    // An earlier Undo of it stopped halfway: its record of the files it put
+    // back stays, whatever happens to this one.
+    let mut was_undoing = false;
     if let Some(id) = plan.undoes {
         let entry = log.entry(id).ok_or(WriteError::EntryNotFound(id))?;
         if entry.undone_at.is_some() {
             return Err(WriteError::AlreadyUndone(id));
         }
+        was_undoing = entry.undoing;
         if entry.unfinished || entry.undoing {
             for folder in &entry.folders {
                 if let FolderWrite::AddFolder { at, hash, .. } = folder {
@@ -232,14 +236,15 @@ fn apply_watched(
     // After a failure: a change put back entirely leaves Activity as it was;
     // one that couldn't be stays, unfinished or being undone, so it can still
     // be undone or finished. A file an Undo put back and then restored again
-    // no longer counts as put back.
+    // no longer counts as put back; an Undo tried again after one that
+    // stopped stays being undone, keeping what the earlier try put back.
     let take_back = |log: &mut ActivityLog, rolled: RolledBack| {
         match plan.undoes {
             Some(id) => {
                 for path in &rolled.files {
                     log.update_file(id, path, |file| file.undone = false);
                 }
-                log.set_undoing(id, !rolled.all);
+                log.set_undoing(id, !rolled.all || was_undoing);
             }
             None if rolled.all => log.remove(id),
             None => log.mark_unfinished(id),
