@@ -53,6 +53,29 @@ pub enum PluginTurnError {
     SharingNotPossible { harness: Harness, sharing: Sharing },
     #[error("couldn't read {file}: {reason}")]
     SettingsUnreadable { file: String, reason: String },
+    /// The setting the switch would change takes its value from `{env:…}`,
+    /// which only OpenCode fills in. The file was read fine.
+    #[error(
+        "{file} takes this setting from {{env:…}}, which only OpenCode fills in, so iskillo left it alone. Nothing was written. Change it in the file yourself."
+    )]
+    ValueFromEnv { file: String },
+    /// The plan would leave every file as it is (see
+    /// [`crate::TurnError::NothingToChange`]).
+    #[error(
+        "turning {plugin} {} in {harness} would change no file iskillo writes, so nothing was written",
+        if *.on { "on" } else { "off" }
+    )]
+    NothingToChange {
+        plugin: String,
+        harness: Harness,
+        on: bool,
+    },
+    /// The change would be saved in `file`, shared with the team through
+    /// git, and the user didn't choose Shared via git.
+    #[error(
+        "{harness} saves this project setting in {file}, which is shared through git, so teammates would get it too. Nothing was written."
+    )]
+    SharedNotChosen { harness: Harness, file: String },
     /// The Project's Just-me file is tracked by git, so whatever it holds
     /// reaches the team; save Shared via git instead.
     #[error(
@@ -130,7 +153,7 @@ impl Edited {
         let edit = self
             .doc
             .set(path, value)
-            .map_err(|_| cant_edit(&self.file))?;
+            .map_err(|reason| cant_edit_for(&self.file, &reason))?;
         self.edits.extend(edit);
         if removing
             && let Some((_, parent)) = path.split_last()
@@ -140,7 +163,7 @@ impl Edited {
             let edit = self
                 .doc
                 .set(parent, None)
-                .map_err(|_| cant_edit(&self.file))?;
+                .map_err(|reason| cant_edit_for(&self.file, &reason))?;
             self.edits.extend(edit);
         }
         Ok(())
@@ -153,11 +176,31 @@ pub(crate) fn cant_edit(file: &ShownPath) -> PluginTurnError {
     }
 }
 
+/// Why an edit to `file` was refused: a value OpenCode fills in from
+/// `{env:…}`, or a form the editor doesn't handle.
+pub(crate) fn cant_edit_for(file: &ShownPath, reason: &str) -> PluginTurnError {
+    if reason == crate::parse::ENV_VALUE {
+        PluginTurnError::ValueFromEnv {
+            file: file.shown.clone(),
+        }
+    } else {
+        cant_edit(file)
+    }
+}
+
 pub(crate) fn unreadable(file: &ShownPath) -> impl Fn(String) -> PluginTurnError + use<> {
     let shown = file.shown.clone();
-    move |reason| PluginTurnError::SettingsUnreadable {
-        file: shown.clone(),
-        reason,
+    move |reason| {
+        if reason == crate::parse::ENV_VALUE {
+            PluginTurnError::ValueFromEnv {
+                file: shown.clone(),
+            }
+        } else {
+            PluginTurnError::SettingsUnreadable {
+                file: shown.clone(),
+                reason,
+            }
+        }
     }
 }
 
@@ -197,7 +240,7 @@ impl Iskillo {
         harness: Harness,
         scope: Scope,
         on: bool,
-        sharing: Option<Sharing>,
+        chosen: Option<Sharing>,
     ) -> Result<Plan, PluginTurnError> {
         let plugins = self.plugins(scope.clone());
         let found = |test: &dyn Fn(&Plugin) -> bool| {
@@ -240,13 +283,14 @@ impl Iskillo {
                 Harness::Codex => vec![codex::switch(self, &plugin, on, None)?],
                 Harness::OpenCode => vec![opencode::switch(self, &plugin, on, None)?],
             };
-            return Ok(plan(
+            let plan = plan(
                 format!("Turn {turn} {} in {harness} everywhere.", plugin.name),
                 harness,
                 change,
                 None,
                 edited,
-            ));
+            );
+            return changes_something(plan, &plugin.name, harness, on);
         };
 
         let project =
@@ -266,7 +310,7 @@ impl Iskillo {
                 sharing: default,
                 choices,
             } => {
-                let sharing = sharing.unwrap_or(*default);
+                let sharing = chosen.unwrap_or(*default);
                 if !choices.contains(&sharing) {
                     return Err(PluginTurnError::SharingNotPossible { harness, sharing });
                 }
@@ -285,7 +329,8 @@ impl Iskillo {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| project.shown.clone());
-        Ok(plan(
+        let folder = project.path.clone();
+        let plan = plan(
             format!(
                 "Turn {turn} {} in {harness} in {project_name}, {}.",
                 plugin.name,
@@ -298,7 +343,20 @@ impl Iskillo {
             change,
             Some(project),
             edited,
-        ))
+        );
+        let mut plan = changes_something(plan, &plugin.name, harness, on)?;
+        if chosen.is_none()
+            && let Some(file) = plan.first_shared_file()
+        {
+            return Err(PluginTurnError::SharedNotChosen {
+                harness,
+                file: file.shown.clone(),
+            });
+        }
+        if harness == Harness::ClaudeCode {
+            self.note_repository(&mut plan, &folder);
+        }
+        Ok(plan)
     }
 
     pub(crate) fn shown_path(&self, path: std::path::PathBuf) -> ShownPath {
@@ -405,6 +463,24 @@ impl Iskillo {
     }
 }
 
+/// `plan`, unless it would leave every file as it was (see
+/// [`Plan::changes_nothing`]).
+fn changes_something(
+    plan: Plan,
+    plugin: &str,
+    harness: Harness,
+    on: bool,
+) -> Result<Plan, PluginTurnError> {
+    if plan.changes_nothing() {
+        return Err(PluginTurnError::NothingToChange {
+            plugin: plugin.to_owned(),
+            harness,
+            on,
+        });
+    }
+    Ok(plan)
+}
+
 fn key_path(key: &str) -> Vec<String> {
     vec![ENABLED_PLUGINS.to_owned(), key.to_owned()]
 }
@@ -414,8 +490,10 @@ fn plan(
     harness: Harness,
     change: Change,
     project: Option<ShownPath>,
-    edited: Vec<Edited>,
+    mut edited: Vec<Edited>,
 ) -> Plan {
+    // A file the change leaves as it is isn't written.
+    edited.retain(|edited| !edited.edits.is_empty());
     let steps = edited
         .iter()
         .filter(|edited| !edited.quiet)

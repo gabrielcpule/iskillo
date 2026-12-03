@@ -336,3 +336,59 @@ fn a_just_me_mcp_change_to_a_settings_file_git_tracks_points_to_shared_too() {
     let stdout = ok(&home, &[&off[..], &["--shared"]].concat());
     assert!(stdout.contains("(shared via git)"), "{stdout}");
 }
+
+/// A project change OpenCode can only save in the project's own (team-shared)
+/// file is refused without --shared, saying teammates would get it; with
+/// --shared it's made.
+#[test]
+fn an_opencode_project_change_needs_shared_and_says_teammates_get_it() {
+    let home = FakeHome::machine();
+    let file = home.join("code/notes-cli/opencode.jsonc");
+    let original = fs::read_to_string(&file).unwrap();
+    let project = home.join("code/notes-cli").to_string_lossy().into_owned();
+    let off = [
+        "off",
+        "chart-maker",
+        "--tool",
+        "opencode",
+        "--project",
+        &project,
+    ];
+
+    let (code, stdout, stderr) = iskillo(&home, &off);
+
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stderr.contains("opencode.jsonc"), "{stderr}");
+    assert!(stderr.contains("teammates"), "{stderr}");
+    assert!(stderr.contains("add --shared"), "{stderr}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    let stdout = ok(&home, &[&off[..], &["--shared"]].concat());
+    assert!(stdout.contains("(shared via git)"), "{stdout}");
+}
+
+/// The same for a Codex MCP server in a project: Codex keeps it in the
+/// project's committed `.codex/config.toml`.
+#[test]
+fn a_codex_mcp_project_change_needs_shared() {
+    let home = FakeHome::machine();
+    let file = home.join("code/acme-web/.codex/config.toml");
+    let original = fs::read_to_string(&file).unwrap();
+    let project = home.join("code/acme-web").to_string_lossy().into_owned();
+    let off = [
+        "off",
+        "acme-search",
+        "--mcp",
+        "--tool",
+        "codex",
+        "--project",
+        &project,
+    ];
+
+    let (code, _, stderr) = iskillo(&home, &off);
+
+    assert_eq!(code, 1);
+    assert!(stderr.contains("teammates"), "{stderr}");
+    assert!(stderr.contains("add --shared"), "{stderr}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    ok(&home, &[&off[..], &["--shared"]].concat());
+}

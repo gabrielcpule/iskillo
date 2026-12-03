@@ -308,6 +308,18 @@ export const en = {
       `${skill} is set to “${listing}” in ${file}, a Claude Code setting iskillo leaves as it is. Change it with /skills in Claude Code.`,
     setByOrganization: (skill: string, tool: string) => `Your organization's settings decide whether ${skill} is on in ${tool}, so it can't be changed here.`,
     saveShared: "Save shared via git instead",
+    // A Just-me change written to the one file the whole repository reads (a subfolder project, or a worktree).
+    appliesToRepository: (tool: string, repository: string) => `${tool} keeps one Just-me file for all of ${repository}, so this applies to all of ${repository}: its other folders and worktrees too.`,
+  },
+
+  // Asked before the first change saved in a project file the team shares through git.
+  share: {
+    title: "Change it for the whole team?",
+    where: (tool: string) => `${tool} keeps this project setting in a file the project shares through git:`,
+    teammates: "Teammates get this change too once the file is committed.",
+    once: "iskillo won't ask again about this file while it's open.",
+    confirm: "Change it for the team",
+    cancel: "Don't change it",
   },
 
   // Check my setup: results on Home, and each finding in words.
@@ -401,6 +413,7 @@ export const en = {
       wouldAlsoTurnOff: (skills: string, tool: string) => `iskillo can't fix this in one go: it would also turn off ${skills} in ${tool}, which has the same switch. You can turn skills off one by one in My setup.`,
       nameIsAPattern: (skill: string, tool: string) => `iskillo can't fix this: ${tool} reads ${skill}'s folder name as a pattern for other skills too. Rename the folder first.`,
       settingsUnusable: (file: string) => `iskillo can't fix this: ${file} can't be read or edited.`,
+      nothingToChange: (tool: string) => `iskillo can't fix this: the setting that decides it isn't one iskillo writes in ${tool}.`,
     },
     rule: {
       where: (item: string, place: string) => `${item} · ${place}`,

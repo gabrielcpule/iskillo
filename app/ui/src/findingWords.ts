@@ -29,6 +29,8 @@ function blockedWords(blocked: FixBlocked): string {
       return c.nameIsAPattern(blocked.skill, copy.harness[blocked.harness]);
     case "settingsUnusable":
       return c.settingsUnusable(blocked.file);
+    case "nothingToChange":
+      return c.nothingToChange(copy.harness[blocked.harness]);
   }
 }
 

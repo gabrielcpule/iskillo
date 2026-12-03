@@ -152,6 +152,13 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
         state.restore.set(id, restore);
         return structuredClone(made);
       };
+      // In a project, a change an AI tool can save only in the project's shared
+      // file waits for the user to choose Shared via git, as the core's does.
+      const sharedFiles = { claude: ".claude/settings.json", codex: ".codex/config.toml", opencode: "opencode.json" } as const;
+      const waitsForShared = (where: string | null, harness: string, setting: Setting | undefined, args: Record<string, unknown>) =>
+        where && setting?.switch.kind === "saves" && setting.switch.sharing === "sharedViaGit" && typeof args.sharing !== "string"
+          ? { kind: "choose-shared", harness, file: `${where}/${sharedFiles[harness as "claude"]}` }
+          : null;
       // Tauri events: the page listens through plugin:event|listen with a
       // callback id; the test sends an event with __emit (see emitSetupChanged).
       const callbacks = new Map<number, (message: unknown) => void>();
@@ -237,6 +244,9 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             if (options.outsideEditOnTurn) editOutside(options.outsideEditOnTurn);
             if (options.refuseTurn) return Promise.reject(options.refuseTurn);
             if (options.refuseJustMeTurn && args.sharing !== "sharedViaGit") return Promise.reject(options.refuseJustMeTurn);
+            const asked = findItem(inventoryAt(where), (i) => i.id === args.itemId);
+            const waits = waitsForShared(where, String(args.harness), asked?.item.harnesses.find((e) => e.harness === args.harness)?.project, args);
+            if (waits) return Promise.reject(waits);
             return later(() => {
               const found = findItem(inventoryAt(where), (i) => i.id === args.itemId);
               if (!found) throw `there's no skill ${String(args.itemId)}`;
@@ -258,6 +268,9 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
           if (cmd === "set_mcp_state") {
             if (options.refuseTurn) return Promise.reject(options.refuseTurn);
             if (options.refuseJustMeTurn && args.sharing !== "sharedViaGit") return Promise.reject(options.refuseJustMeTurn);
+            const asked = findItem(inventoryAt(where), (i) => i.id === args.itemId)?.item.harnesses.find((e) => e.harness === args.harness);
+            const waits = asked && !asked.managedBy && !asked.notPossible ? waitsForShared(where, String(args.harness), asked.project, args) : null;
+            if (waits) return Promise.reject(waits);
             return later(() => {
               const found = findItem(inventoryAt(where), (i) => i.id === args.itemId);
               if (!found) throw { kind: "other", message: `there's no MCP server ${String(args.itemId)}` };
@@ -282,6 +295,10 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             const harness = String(args.harness);
             const h = found.item.harnesses.find((e) => e.harness === harness)!;
             if (!h.project?.setHere) return Promise.reject(`${found.item.name} already follows the Everywhere setting`);
+            // Taking it out of the team's file waits for the choice, as the core's does.
+            if (where && h.project.setHere === "sharedViaGit" && typeof args.sharing !== "string") {
+              return Promise.reject({ kind: "choose-shared", harness, file: `${where}/${sharedFiles[harness as "claude"]}` });
+            }
             const restore: Restore = { where, itemId: found.item.id, harness, state: h.state, setHere: h.project.setHere };
             const sharing = h.project.setHere;
             h.project.setHere = null;
@@ -295,6 +312,9 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
           if (cmd === "set_plugin_state") {
             if (options.refuseJustMeTurn && args.sharing !== "sharedViaGit") return Promise.reject(options.refuseJustMeTurn);
             if (options.refuseTurn) return Promise.reject(options.refuseTurn);
+            const asked = findPlugin(pluginsAt(where), args.pluginId)?.plugin;
+            const waits = asked && !asked.noSwitch ? waitsForShared(where, asked.harness, asked.project, args) : null;
+            if (waits) return Promise.reject(waits);
             return later(() => {
               const found = findPlugin(pluginsAt(where), args.pluginId);
               if (!found) throw `there's no plugin ${String(args.pluginId)}`;

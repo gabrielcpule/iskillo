@@ -93,6 +93,8 @@ test("an OpenCode change in a project says it's shared via git", async ({ page }
   await openAcme(page);
 
   await page.getByRole("switch", { name: "csv-wrangler in OpenCode, from Everywhere" }).click();
+  // Asked first: OpenCode keeps it in the project's shared file.
+  await page.getByRole("dialog", { name: "Change it for the whole team?" }).getByRole("button", { name: "Change it for the team" }).click();
 
   await expect(page.getByRole("row", { name: /csv-wrangler/ })).toContainText("Shared via git");
   const toast = page.locator(".toast");
@@ -165,4 +167,17 @@ test("at 1024px the Where column becomes a picker that lists the projects", asyn
   await expectNoAxeViolations(page);
   expect(await textUnder12px(page)).toEqual([]);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/21-picker-1024.png`, fullPage: true });
+});
+
+test("a Just-me change written to the repository's one file says it applies to all of the repository", async ({ page }) => {
+  const file = { path: `${ACME}/.claude/settings.local.json`, shown: "~/code/acme-web/.claude/settings.local.json" };
+  await fakeCore(page, { projects: PROJECTS, projectInventories: { [ACME]: ACME_INVENTORY }, turnNotes: [{ kind: "appliesToRepository", harness: "claude", repository: "acme-web", file }] });
+  await page.goto("/#/setup");
+  await where(page).getByRole("button", { name: /^acme-web/ }).click();
+
+  await page.getByRole("switch", { name: "csv-wrangler in Claude Code, from Everywhere" }).click();
+
+  await expect(page.locator(".toast")).toContainText("Claude Code keeps one Just-me file for all of acme-web, so this applies to all of acme-web: its other folders and worktrees too.");
+  await expectNoAxeViolations(page);
+  expect(await textUnder12px(page)).toEqual([]);
 });

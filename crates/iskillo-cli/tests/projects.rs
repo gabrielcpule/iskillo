@@ -149,6 +149,7 @@ fn opencode_in_a_project_says_it_is_shared_via_git() {
             "opencode",
             "--project",
             &path(&home, names::NOTES_CLI),
+            "--shared",
         ],
     );
 

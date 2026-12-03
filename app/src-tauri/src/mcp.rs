@@ -56,6 +56,9 @@ fn turn_in(
     };
     let plan = plan_it(iskillo).map_err(|error| match error {
         McpTurnError::SharedThroughGit { file } => TurnFailure::SharedThroughGit { file },
+        McpTurnError::SharedNotChosen { harness, file } => {
+            TurnFailure::ChooseShared { harness, file }
+        }
         other => TurnFailure::Other {
             message: other.to_string(),
         },
@@ -245,6 +248,32 @@ mod tests {
         let file = refused["file"].as_str().unwrap();
         assert!(file.ends_with("settings.local.json"), "{file}");
         // The UI's button asks again, Shared via git.
+        let entry = turn_off(Some(Sharing::SharedViaGit)).expect("saves shared via git");
+        assert_eq!(entry.steps[0].sharing, Some(Sharing::SharedViaGit));
+    }
+
+    #[test]
+    fn a_codex_project_change_reaches_the_ui_as_choose_shared_until_it_is_chosen() {
+        let home = FakeHome::machine();
+        let iskillo = open(&home);
+        let project = home.join("code/acme-web").display().to_string();
+        let turn_off = |sharing| {
+            turn_in(
+                &iskillo,
+                "acme-search",
+                Harness::Codex,
+                false,
+                Some(&project),
+                sharing,
+            )
+        };
+
+        let refused = serde_json::to_value(turn_off(None).expect_err("refused")).unwrap();
+
+        assert_eq!(refused["kind"], "choose-shared");
+        assert_eq!(refused["harness"], "codex");
+        let file = refused["file"].as_str().unwrap();
+        assert!(file.ends_with("config.toml"), "{file}");
         let entry = turn_off(Some(Sharing::SharedViaGit)).expect("saves shared via git");
         assert_eq!(entry.steps[0].sharing, Some(Sharing::SharedViaGit));
     }

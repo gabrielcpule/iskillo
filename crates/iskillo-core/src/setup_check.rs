@@ -266,6 +266,10 @@ pub enum FixBlocked {
     /// A settings file it would write can't be read or edited.
     #[serde(rename_all = "camelCase")]
     SettingsUnusable { file: String },
+    /// It would change no setting `harness` reads: the files that decide
+    /// aren't ones the fix writes.
+    #[serde(rename_all = "camelCase")]
+    NothingToChange { harness: Harness },
 }
 
 impl fmt::Display for FixBlocked {
@@ -281,6 +285,9 @@ impl fmt::Display for FixBlocked {
                 "{harness} reads {skill}'s folder name as a pattern for other skills too"
             ),
             FixBlocked::SettingsUnusable { file } => write!(f, "{file} can't be read or edited"),
+            FixBlocked::NothingToChange { harness } => {
+                write!(f, "it would change no setting iskillo writes in {harness}")
+            }
         }
     }
 }
@@ -297,6 +304,7 @@ impl From<TurnError> for FixBlocked {
                 skill: item,
             },
             TurnError::SettingsUnreadable { file, .. } => FixBlocked::SettingsUnusable { file },
+            TurnError::NothingToChange { harness, .. } => FixBlocked::NothingToChange { harness },
             _ => FixBlocked::SettingsUnusable {
                 file: "a settings file".to_owned(),
             },

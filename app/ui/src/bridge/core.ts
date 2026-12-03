@@ -465,7 +465,10 @@ export interface ActivityFile {
 
 /** One change iskillo made. */
 /** Something a change could also reach that iskillo can't check (worded by copy.change.planNote). */
-export type PlanNote = { kind: "mayReachUnseen"; harness: HarnessId; key: string };
+export type PlanNote =
+  | { kind: "mayReachUnseen"; harness: HarnessId; key: string }
+  /** It wrote the AI tool's one Just-me file for the whole git repository `repository` (its folder's name), not one only this project reads. */
+  | { kind: "appliesToRepository"; harness: HarnessId; repository: string; file: ShownPath };
 
 export interface ActivityEntry {
   /** What the change could also reach that iskillo can't check; absent when nothing. */
@@ -500,6 +503,8 @@ export interface ActivityEntry {
 export type TurnFailure =
   | { kind: "changed-outside"; harness: HarnessId | null; file: string }
   | { kind: "shared-through-git"; file: string }
+  /** In a project, the AI tool can save this only in `file`, which the team shares through git; nothing is written until the user chooses Shared via git. */
+  | { kind: "choose-shared"; harness: HarnessId; file: string }
   | { kind: "same-name"; harness: HarnessId; skill: string; others: string[]; on: boolean }
   | { kind: "set-in-claude-code"; skill: string; listing: Listing; file: string }
   | { kind: "set-by-organization"; harness: HarnessId; skill: string }
@@ -540,10 +545,10 @@ export async function setMcpState(itemId: string, harness: HarnessId, on: boolea
  * in one AI tool. Resolves with the Activity entry (for Undo); rejects with
  * a {@link TurnFailure}, and nothing is changed.
  */
-export async function followEverywhere(itemId: string, harness: HarnessId, project: string): Promise<ActivityEntry> {
+export async function followEverywhere(itemId: string, harness: HarnessId, project: string, sharing: Sharing | null = null): Promise<ActivityEntry> {
   if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies TurnFailure;
   try {
-    return await invoke<ActivityEntry>("use_everywhere", { itemId, harness, project });
+    return await invoke<ActivityEntry>("use_everywhere", { itemId, harness, project, ...(sharing ? { sharing } : {}) });
   } catch (error) {
     throw asFailure<TurnFailure>(error);
   }
@@ -694,7 +699,8 @@ export interface NotCheckedItem {
 export type FixBlocked =
   | { kind: "wouldAlsoTurnOff"; harness: HarnessId; skills: string[] }
   | { kind: "nameIsAPattern"; harness: HarnessId; skill: string }
-  | { kind: "settingsUnusable"; file: string };
+  | { kind: "settingsUnusable"; file: string }
+  | { kind: "nothingToChange"; harness: HarnessId };
 
 /** A file on this computer and, for text, a line in it. Never the line itself: it can hold a secret. */
 export interface SetupLocation {

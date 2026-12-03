@@ -34,9 +34,19 @@ fn plan(
     harness: Harness,
     on: bool,
 ) -> Plan {
-    iskillo
-        .plan_turn(skill, harness, project(home, rel), on)
-        .unwrap_or_else(|e| panic!("planning {skill} in {harness}: {e}"))
+    // OpenCode saves a Project setting only Shared via git, which the user
+    // chooses (ADR 0006).
+    let planned = match harness {
+        Harness::OpenCode => iskillo.plan_turn_as(
+            skill,
+            harness,
+            project(home, rel),
+            on,
+            Sharing::SharedViaGit,
+        ),
+        _ => iskillo.plan_turn(skill, harness, project(home, rel), on),
+    };
+    planned.unwrap_or_else(|e| panic!("planning {skill} in {harness}: {e}"))
 }
 
 fn turn(
@@ -656,7 +666,7 @@ fn use_everywhere_drops_a_shared_setting_and_says_it_is_shared() {
     let iskillo = open(&home);
 
     let plan = iskillo
-        .plan_use_everywhere(
+        .plan_use_everywhere_shared(
             "sql-formatter",
             Harness::ClaudeCode,
             project(&home, names::ACME_WEB),
@@ -675,7 +685,7 @@ fn use_everywhere_drops_opencodes_project_rule() {
     let iskillo = open(&home);
 
     let plan = iskillo
-        .plan_use_everywhere(
+        .plan_use_everywhere_shared(
             "csv-wrangler",
             Harness::OpenCode,
             project(&home, names::NOTES_CLI),

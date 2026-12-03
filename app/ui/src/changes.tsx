@@ -7,6 +7,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { fixSetupFinding, followEverywhere as followEverywhereSetting, onSetupChanged, setMcpState, setPluginState, setSkillState, undoActivity, type ActivityEntry, type PlanNote, type Sharing, type Step, type TurnFailure } from "./bridge/core";
 import { copy } from "./copy";
+import { ShareDialog } from "./dialogs/ShareDialog";
 import type { HarnessId } from "./harness";
 
 /** Another way to make a refused change, offered on the failure's toast. */
@@ -15,6 +16,9 @@ export type ToastAction = { label: string; run: () => void };
 /** What the toast shows: a change (with Undo), an undo, or a failure (maybe with another way to make the change). */
 type NewToast = { kind: "changed"; entry: ActivityEntry } | { kind: "undone"; text: string } | { kind: "failed"; text: string; action?: ToastAction };
 export type ToastMessage = NewToast & { id: number };
+
+/** A project change the AI tool can save only in a file the team shares, waiting for the user to say so. */
+type Asking = { harness: HarnessId; file: string; save: () => void };
 
 type Changes = {
   /** Moves on after every change or undo, and when the setup changed outside iskillo. */
@@ -57,6 +61,9 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const seq = useRef(0);
   const origins = useRef(new Map<number, HTMLElement>());
+  const [asking, setAsking] = useState<Asking | null>(null);
+  // Files the user agreed to save in for the team, while the app is open: asked once each.
+  const sharedFiles = useRef(new Set<string>());
 
   const show = useCallback((message: NewToast) => {
     seq.current += 1;
@@ -74,6 +81,13 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
         // Read the setup again either way: after an outside edit, this shows its current state.
         setVersion((v) => v + 1);
         const failure = error as TurnFailure;
+        if (failure.kind === "choose-shared" && asShared) {
+          // Nothing was written: the AI tool can only save it in a file the
+          // team shares. Asked once per file; after that it's saved there.
+          if (sharedFiles.current.has(failure.file)) asShared();
+          else setAsking({ harness: failure.harness, file: failure.file, save: asShared });
+          return;
+        }
         const action = failure.kind === "shared-through-git" && asShared ? { label: copy.change.saveShared, run: asShared } : undefined;
         show({ kind: "failed", text: turnFailureWords(failure), action });
       }
@@ -110,9 +124,11 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     [runTurn],
   );
 
+  // Taking a setting out of a file the team shares changes teammates' setup
+  // too, so it's asked about like a switch.
   const followEverywhere = useCallback<Changes["followEverywhere"]>(
-    (itemId, harness, project, from) => run(() => followEverywhereSetting(itemId, harness, project), from),
-    [run],
+    (itemId, harness, project, from) => runTurn((as) => followEverywhereSetting(itemId, harness, project, as), null, from),
+    [runTurn],
   );
 
   const fixSetup = useCallback<Changes["fixSetup"]>(async (findingId) => {
@@ -176,7 +192,23 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     () => ({ version, toast, turn, turnMcp, turnPlugin, followEverywhere, installed, fixSetup, undo, dismissToast }),
     [version, toast, turn, turnMcp, turnPlugin, followEverywhere, installed, fixSetup, undo, dismissToast],
   );
-  return <ChangesContext.Provider value={value}>{children}</ChangesContext.Provider>;
+  return (
+    <ChangesContext.Provider value={value}>
+      {children}
+      {asking && (
+        <ShareDialog
+          tool={copy.harness[asking.harness]}
+          file={asking.file}
+          onSave={() => {
+            sharedFiles.current.add(asking.file);
+            setAsking(null);
+            asking.save();
+          }}
+          onClose={() => setAsking(null)}
+        />
+      )}
+    </ChangesContext.Provider>
+  );
 }
 
 export function useChanges(): Changes {
@@ -275,6 +307,8 @@ export function planNoteWords(note: PlanNote): string {
   switch (note.kind) {
     case "mayReachUnseen":
       return copy.change.mayReachUnseen(copy.harness[note.harness], note.key);
+    case "appliesToRepository":
+      return copy.change.appliesToRepository(copy.harness[note.harness], note.repository);
   }
 }
 
@@ -309,6 +343,8 @@ function turnFailureWords(failure: TurnFailure): string {
       return copy.change.changedOutside(failure.harness ? copy.harness[failure.harness] : null, failure.file);
     case "shared-through-git":
       return copy.change.failed(copy.change.sharedThroughGit);
+    case "choose-shared":
+      return copy.change.failed(`${copy.share.where(copy.harness[failure.harness])} ${failure.file}. ${copy.share.teammates}`);
     case "same-name":
       return copy.change.failed(copy.change.sameName(copy.harness[failure.harness], failure.skill, copy.check.list(failure.others), failure.others.length, failure.on));
     case "set-in-claude-code":
