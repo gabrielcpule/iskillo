@@ -51,6 +51,9 @@ use gix_ignore::glob::pattern::Case;
 use gix_ignore::search::Ignore;
 use std::path::{Path, PathBuf};
 
+/// The largest index iskillo reads (a very large repo's is tens of MB).
+const INDEX_MOST: u64 = 512 * 1024 * 1024;
+
 /// The end of every path to a Just-me file a repo could hold.
 const JUST_ME_FILE: &str = ".claude/settings.local.json";
 
@@ -226,6 +229,7 @@ fn status(file: &Path) -> Result<GitStatus, (PathBuf, String)> {
     let Some(repo) = Repo::containing(&file)? else {
         return Ok(GitStatus::NotInRepo);
     };
+    repo.no_links_in_own_files()?;
     let Ok(relative) = file.strip_prefix(&repo.workdir) else {
         return Ok(GitStatus::NotInRepo);
     };
@@ -323,6 +327,25 @@ impl Repo {
         }))
     }
 
+    /// Refuses a repo whose own files iskillo reads or writes (its exclude
+    /// list and the `info` folder it's in, its config, its index) are links:
+    /// a git folder may be someone else's, and a link in it may lead to any
+    /// file of the user's.
+    fn no_links_in_own_files(&self) -> Result<(), (PathBuf, String)> {
+        let info = self.common_dir.join("info");
+        for file in [
+            info.join("exclude"),
+            info,
+            self.common_dir.join("config"),
+            self.git_dir.join("index"),
+        ] {
+            if std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_symlink()) {
+                return Err((file, read::Refused::LeadsOutside.to_string()));
+            }
+        }
+        Ok(())
+    }
+
     /// The repo's own exclude list, shared by its worktrees.
     fn exclude_file(&self) -> PathBuf {
         self.common_dir.join("info").join("exclude")
@@ -334,8 +357,15 @@ impl Repo {
         if !index.exists() {
             return Ok(false);
         }
-        if !index.is_file() {
-            return Err((index, read::Refused::NotAFile.to_string()));
+        match std::fs::metadata(&index) {
+            Ok(about) if !about.is_file() => {
+                return Err((index, read::Refused::NotAFile.to_string()));
+            }
+            Ok(about) if about.len() > INDEX_MOST => {
+                return Err((index, read::Refused::TooLarge(INDEX_MOST).to_string()));
+            }
+            Ok(_) => {}
+            Err(e) => return Err((index, e.to_string())),
         }
         let hash = self.object_hash()?;
         let index = gix_index::File::at(&index, hash, true, Default::default())

@@ -297,18 +297,28 @@ fn assert_outside(result: Result<impl std::fmt::Debug, WriteError>, file_end: &s
 }
 
 #[test]
-fn a_project_write_through_a_folder_linked_outside_is_refused() {
+fn a_project_write_through_a_folder_linked_outside_is_refused_when_planning() {
     let home = FakeHome::machine();
     home.link_dir(&format!("{NOTES}/.claude"), LinkTarget::InHome(".claude"));
     let before = snapshot(&home, ".claude");
     let iskillo = open(&home);
-    let plan = plan_off(&iskillo, &home, NOTES, Harness::ClaudeCode);
 
-    let refused = iskillo.apply(&plan);
+    let refused = iskillo
+        .plan_turn(
+            "csv-wrangler",
+            Harness::ClaudeCode,
+            project(&home, NOTES),
+            false,
+        )
+        .expect_err("refused when planning")
+        .to_string();
 
-    assert_outside(refused, ".claude/settings.local.json");
+    assert!(refused.contains("outside the project"), "{refused}");
+    assert!(
+        refused.contains(&native(".claude/settings.local.json")),
+        "{refused}"
+    );
     assert_eq!(snapshot(&home, ".claude"), before);
-    assert!(iskillo.activity().unwrap().is_empty());
 }
 
 #[test]
@@ -533,6 +543,124 @@ fn a_git_file_naming_another_repos_git_folder_is_not_followed() {
             !fs::read_to_string(home.join(&format!("{ACME}/.claude/settings.local.json")))
                 .unwrap()
                 .contains("csv-wrangler")
+        );
+    }
+}
+
+// --- Review: git folders someone else made, and plain files ----------------------
+
+/// How a Project's `.git` file is forged to name a git folder next to it.
+#[derive(Debug, Clone, Copy)]
+enum Forged {
+    /// A submodule's: `core.worktree` leads back.
+    Submodule,
+    /// A linked worktree's: its `gitdir` file leads back.
+    Worktree,
+}
+
+/// `code/super/sub`, whose `.git` names a git folder that passes for one git
+/// made; `exclude_at(common)` puts that repo's exclude list in place.
+fn forged(home: &FakeHome, how: Forged, exclude_at: impl FnOnce(&Path)) -> PathBuf {
+    let sup = home.join("code/super");
+    let sub = sup.join("sub");
+    fs::create_dir_all(&sub).unwrap();
+    let common = match how {
+        Forged::Submodule => sup.join("evilgit"),
+        Forged::Worktree => sup.join(".git"),
+    };
+    fs::create_dir_all(common.join("objects")).unwrap();
+    fs::create_dir_all(common.join("refs/heads")).unwrap();
+    fs::write(common.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    match how {
+        Forged::Submodule => {
+            fs::write(common.join("config"), "[core]\n\tworktree = ../sub\n").unwrap();
+            fs::write(sub.join(".git"), "gitdir: ../evilgit\n").unwrap();
+        }
+        Forged::Worktree => {
+            let git_dir = common.join("worktrees").join("sub");
+            fs::create_dir_all(&git_dir).unwrap();
+            fs::write(git_dir.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+            fs::write(git_dir.join("commondir"), "../..\n").unwrap();
+            fs::write(
+                git_dir.join("gitdir"),
+                format!("{}\n", sub.join(".git").display()),
+            )
+            .unwrap();
+            fs::write(sub.join(".git"), format!("gitdir: {}\n", git_dir.display())).unwrap();
+        }
+    }
+    exclude_at(&common);
+    sub
+}
+
+/// Turns csv-wrangler off just for me in `sub`, applying it if it plans.
+fn try_just_me(home: &FakeHome, sub: &Path) {
+    let iskillo = open(home);
+    iskillo.add_project(sub).expect("adds");
+    if let Ok(plan) = iskillo.plan_turn(
+        "csv-wrangler",
+        Harness::ClaudeCode,
+        Scope::Project(sub.to_path_buf()),
+        false,
+    ) {
+        let _ = iskillo.apply(&plan);
+    }
+}
+
+#[test]
+fn a_forged_git_folder_never_gets_its_exclude_line_through_a_linked_folder() {
+    for how in [Forged::Submodule, Forged::Worktree] {
+        let home = FakeHome::machine();
+        let victim = home.write("private/info/exclude", "keep\n");
+        let sub = forged(&home, how, |common| {
+            let rel = common.strip_prefix(home.path()).unwrap().join("info");
+            let rel = rel.to_string_lossy().replace('\\', "/");
+            home.link_dir(&rel, LinkTarget::InHome("private/info"));
+        });
+
+        try_just_me(&home, &sub);
+
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "keep\n", "{how:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_forged_git_folder_never_gets_its_exclude_line_through_a_linked_file() {
+    for how in [Forged::Submodule, Forged::Worktree] {
+        let home = FakeHome::machine();
+        let victim = home.write("private/victim.txt", "keep\n");
+        let sub = forged(&home, how, |common| {
+            fs::create_dir_all(common.join("info")).unwrap();
+            std::os::unix::fs::symlink(&victim, common.join("info/exclude")).unwrap();
+        });
+
+        try_just_me(&home, &sub);
+
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "keep\n", "{how:?}");
+    }
+}
+
+#[test]
+fn a_plain_file_in_a_skills_folder_is_passed_over() {
+    let home = FakeHome::machine();
+    home.write(".claude/skills/README.md", "# my skills\n");
+    home.write(
+        &format!("{ACME}/.claude/skills/README.md"),
+        "# team skills\n",
+    );
+
+    for scope in [Scope::Global, project(&home, ACME)] {
+        let iskillo = open(&home);
+        let inventory = in_time(move || iskillo.inventory(scope));
+        assert!(
+            !inventory.problems.iter().any(|p| matches!(
+                p,
+                Problem::UnreadableFile { file, .. }
+                    if file.path.to_string_lossy().contains("README.md")
+            )),
+            "{:?}",
+            inventory.problems
         );
     }
 }

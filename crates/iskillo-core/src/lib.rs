@@ -173,7 +173,8 @@ impl Iskillo {
     /// Code's shared and Just-me settings, OpenCode's Project settings files
     /// and each Harness's Project Skills folders. Paths that don't exist yet
     /// are listed too; the Project folder itself never is. A folder that
-    /// leads outside the Project is listed as a file, so it's never walked.
+    /// is a link, or leads outside the Project, is listed as a file, so it's
+    /// never walked.
     /// Reads nothing beyond finding the repository root for Claude Code's
     /// Just-me file and where links lead.
     pub fn watched_paths_in(&self, project: &Path) -> Vec<WatchedPath> {

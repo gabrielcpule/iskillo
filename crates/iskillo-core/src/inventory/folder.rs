@@ -88,6 +88,10 @@ pub(crate) fn read_in(folder: &Path, fence: &Fence) -> Vec<Read> {
                     });
                 }
             };
+            if !resolved.is_dir() {
+                // A plain file (a README, say) is no Skill.
+                return None;
+            }
             let skill = match skill_md_in(&resolved, fence) {
                 Ok(skill) => skill?,
                 Err(refused) => {

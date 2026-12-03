@@ -90,12 +90,21 @@ pub(crate) fn exists(path: &Path) -> bool {
     fs::metadata(path).is_ok()
 }
 
+/// Whether `e` says there's nothing there: not found, or a file where a
+/// folder on the way should be (`README.md/SKILL.md`).
+fn missing(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+    )
+}
+
 /// A file's bytes, at most `most`: `Ok(None)` when it doesn't exist. A link
 /// counts as the file it leads to.
 pub(crate) fn bytes(path: &Path, most: u64) -> Result<Option<Vec<u8>>, Refused> {
     let about = match fs::metadata(path) {
         Ok(about) => about,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) if missing(&e) => return Ok(None),
         Err(e) => return Err(e.into()),
     };
     if !about.is_file() {
@@ -106,7 +115,7 @@ pub(crate) fn bytes(path: &Path, most: u64) -> Result<Option<Vec<u8>>, Refused> 
     }
     let file = match open(path) {
         Ok(file) => file,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) if missing(&e) => return Ok(None),
         Err(e) => return Err(e.into()),
     };
     // It may have been swapped since it was looked at.
@@ -169,7 +178,7 @@ pub(crate) fn real_place(path: &Path) -> io::Result<PathBuf> {
                 }
             },
             Ok(_) => return dunce::canonicalize(&at),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            Err(e) if missing(&e) => {
                 let (Some(parent), Some(name)) = (at.parent(), at.file_name()) else {
                     return Err(io::Error::other("its folder can't be found"));
                 };

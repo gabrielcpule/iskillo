@@ -347,11 +347,11 @@ fn a_claude_folder_linked_into_a_repo_outside_the_project_is_refused() {
     let iskillo = open(&home);
     let before = read(&exclude_of(&other));
 
-    let plan = turn_off(&iskillo, &dir).expect("plans");
-    let refused = iskillo.apply(&plan).expect_err("refused");
+    let refused = turn_off(&iskillo, &dir).expect_err("refused when planning");
 
     assert!(
-        matches!(&refused, WriteError::OutsideProject { file } if file.ends_with("settings.local.json")),
+        matches!(&refused, TurnError::SettingsUnreadable { file, reason }
+            if file.ends_with("settings.local.json") && reason.contains("outside the project")),
         "{refused:?}"
     );
     assert!(!other.join("claude/settings.local.json").exists());
@@ -1060,4 +1060,54 @@ fn a_just_me_mcp_switch_in_a_tracked_local_file_is_refused() {
         )
         .expect("Shared via git plans");
     iskillo.apply(&shared).expect("applies");
+}
+
+// --- Git folders git made elsewhere: a submodule's, a worktree's (#58) -----------
+
+#[test]
+fn a_real_submodule_keeps_its_just_me_file_out_of_its_own_git() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    let lib = repo(&home, "code/lib-src");
+    let lib = lib.to_string_lossy().into_owned();
+    git(
+        &home,
+        &dir,
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "-q",
+            &lib,
+            "vendor/lib",
+        ],
+    );
+    let sub = dir.join("vendor").join("lib");
+    let iskillo = open(&home);
+
+    let plan = turn_off(&iskillo, &sub).expect("plans");
+    iskillo.apply(&plan).expect("applies");
+
+    assert!(sub.join(LOCAL).is_file());
+    let status = untracked(&home, &sub);
+    assert!(!status.contains("settings.local.json"), "{status}");
+}
+
+#[test]
+fn a_real_worktree_keeps_its_just_me_file_out_of_git() {
+    let home = FakeHome::machine();
+    let dir = repo(&home, PROJECT);
+    let worktree = home.join("code/team-app-fix");
+    let at = worktree.to_string_lossy().into_owned();
+    git(&home, &dir, &["worktree", "add", "-q", "-b", "fix", &at]);
+    let iskillo = open(&home);
+
+    let plan = turn_off(&iskillo, &worktree).expect("plans");
+    iskillo.apply(&plan).expect("applies");
+
+    let status = untracked(&home, &worktree);
+    assert!(!status.contains("settings.local.json"), "{status}");
+    let status = untracked(&home, &dir);
+    assert!(!status.contains("settings.local.json"), "{status}");
 }

@@ -121,7 +121,7 @@ fn apply_watched(
         }
     }
     for write in &plan.files {
-        fenced(&fences, &write.file)?;
+        fenced_write(&fences, write)?;
         if read_optional(&write.file.path)? != write.before {
             return Err(WriteError::ChangedSincePlanned {
                 file: write.file.shown.clone(),
@@ -537,8 +537,37 @@ fn fenced(fences: &[Fence], file: &ShownPath) -> Result<(), WriteError> {
 /// [`put`] for one of a plan's files, once [`fenced`] allows it: checked
 /// again right before writing, as a link may have appeared since.
 fn put_fenced(fences: &[Fence], write: &FileWrite, text: Option<&str>) -> Result<(), WriteError> {
-    fenced(fences, &write.file)?;
+    fenced_write(fences, write)?;
     put(&write.file.path, text)
+}
+
+/// [`fenced`] for one of a plan's files. A line in git's exclude list is
+/// never written through a link (the file, or its `info` folder): git's
+/// folder may be someone else's, and its files may lead anywhere.
+fn fenced_write(fences: &[Fence], write: &FileWrite) -> Result<(), WriteError> {
+    fenced(fences, &write.file)?;
+    if write.format == Format::Lines {
+        let path = &write.file.path;
+        let linked = |at: &Path| fs::symlink_metadata(at).is_ok_and(|m| m.is_symlink());
+        if linked(path) || path.parent().is_some_and(linked) {
+            return Err(WriteError::OutsideProject {
+                file: write.file.shown.clone(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// The first of `plan`'s files that is a Project's file leading outside
+/// the Project (see [`Fence`]), with why, so planning refuses it rather
+/// than [`apply`].
+pub(crate) fn outside_project(home: &Path, plan: &Plan) -> Option<(String, String)> {
+    let fences = fences(home, &plan.steps);
+    plan.files.iter().find_map(|write| {
+        fenced_write(&fences, write)
+            .err()
+            .map(|_| (write.file.shown.clone(), Refused::LeadsOutside.to_string()))
+    })
 }
 
 /// Writes `text` to `path`, or removes the file when `text` is `None`.

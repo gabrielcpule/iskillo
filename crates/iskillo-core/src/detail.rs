@@ -21,6 +21,7 @@ use crate::detect::join;
 use crate::inventory::claude_code::INSTALLED_PLUGINS;
 use crate::inventory::{HarnessEntry, Inventory, Item, Placement, Scope, Source, UnseenReason};
 use crate::library;
+use crate::read::Fence;
 use crate::safety::inventory::frontmatter;
 use crate::{Harness, Iskillo, ShownPath};
 use serde::Serialize;
@@ -260,7 +261,11 @@ impl Iskillo {
         }
 
         let harnesses = opened.harnesses.clone();
-        let allowed_tools = asks_for_allowed_tools(&item.folder.path);
+        let fence = match &own_project {
+            Some(project) => Fence::of(self.home(), project),
+            None => Fence::none(),
+        };
+        let allowed_tools = asks_for_allowed_tools(&item.folder.path, &fence);
         let compatibility = harnesses
             .iter()
             .map(|&harness| HarnessCompatibility {
@@ -352,8 +357,9 @@ fn compatibility(item: &Item, harness: Harness, allowed_tools: bool) -> Compatib
 }
 
 /// Whether the Skill's `SKILL.md` asks for a limited set of tools.
-fn asks_for_allowed_tools(folder: &Path) -> bool {
-    crate::read::settings(&folder.join("SKILL.md"))
+fn asks_for_allowed_tools(folder: &Path, fence: &Fence) -> bool {
+    fence
+        .settings(&folder.join("SKILL.md"))
         .map(|text| frontmatter(&text).iter().any(|(k, _)| k == "allowed-tools"))
         .unwrap_or(false)
 }

@@ -190,3 +190,30 @@ fn an_edit_to_a_linked_skill_is_still_noticed() {
 
     assert!(notified(&rx));
 }
+
+#[test]
+fn only_a_skill_md_counts_in_a_folder_a_link_leads_to() {
+    let home = FakeHome::machine();
+    // A Project Skill linked to the home itself.
+    home.link_dir("code/acme-web/.claude/skills/far", LinkTarget::InHome(""));
+    let (_watching, rx) = watch_with_project(&home, names::ACME_WEB);
+
+    home.write("notes.txt", "hello\n");
+
+    assert!(quiet(&rx));
+}
+
+#[test]
+fn a_project_skills_folder_linked_inside_the_project_is_not_walked() {
+    let home = FakeHome::machine();
+    home.write("code/notes-cli/src/deep/old.txt", "x\n");
+    home.link_dir(
+        "code/notes-cli/.agents/skills",
+        LinkTarget::Relative("../.."),
+    );
+    let (_watching, rx) = watch_with_project(&home, names::NOTES_CLI);
+
+    home.write("code/notes-cli/src/deep/new.txt", "x\n");
+
+    assert!(quiet(&rx));
+}

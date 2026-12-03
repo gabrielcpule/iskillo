@@ -175,6 +175,7 @@ impl Iskillo {
         on: bool,
     ) -> Result<Plan, PluginTurnError> {
         self.plan_turn_plugin_with(plugin, harness, scope, on, None)
+            .and_then(|plan| self.plugin_inside_projects(plan))
     }
 
     /// Like [`Iskillo::plan_turn_plugin`] in a Project, saving as `sharing`.
@@ -189,6 +190,16 @@ impl Iskillo {
         sharing: Sharing,
     ) -> Result<Plan, PluginTurnError> {
         self.plan_turn_plugin_with(plugin, harness, scope, on, Some(sharing))
+            .and_then(|plan| self.plugin_inside_projects(plan))
+    }
+
+    /// `plan`, unless one of its files is a Project's file that leads
+    /// outside the Project (see [`crate::read::Fence`]).
+    fn plugin_inside_projects(&self, plan: Plan) -> Result<Plan, PluginTurnError> {
+        match crate::writes::outside_project(self.home(), &plan) {
+            Some((file, reason)) => Err(PluginTurnError::SettingsUnreadable { file, reason }),
+            None => Ok(plan),
+        }
     }
 
     fn plan_turn_plugin_with(

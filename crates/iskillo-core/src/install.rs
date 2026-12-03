@@ -304,7 +304,11 @@ impl Iskillo {
         choices: &InstallChoices,
     ) -> Result<InstallPlan, InstallError> {
         let at = lock_time(&clock::timestamp(self.environment.clock.now()));
-        self.plan_install_at(copy, choices, at)
+        let planned = self.plan_install_at(copy, choices, at)?;
+        match crate::writes::outside_project(self.home(), &planned.plan) {
+            Some((file, reason)) => Err(InstallError::Unreadable { file, reason }),
+            None => Ok(planned),
+        }
     }
 
     /// Installs exactly what `shown` (from [`Iskillo::plan_install`]) said:

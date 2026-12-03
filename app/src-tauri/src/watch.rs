@@ -8,7 +8,7 @@
 //!   but links in it aren't followed into everything behind them (a link a
 //!   cloned Project commits may lead to `/`): the folder each link leads to
 //!   is watched on its own, without its subfolders, where a Skill's
-//!   `SKILL.md` is.
+//!   `SKILL.md` is, and only a change to that `SKILL.md` counts.
 //! - A path that doesn't exist yet is watched through the nearest folder
 //!   above it that does, without its contents; when the missing folders
 //!   appear, the watches move down to them. The home folder is never watched
@@ -183,6 +183,12 @@ impl Target {
     /// the way merely modified doesn't count: some OSes report that for
     /// `~/.claude` whenever any file in it is written.
     fn concerns(&self, changed: &Path, appeared_or_went: bool) -> bool {
+        if self.linked {
+            // Only its SKILL.md: the folder may be anything (`/`, the home).
+            return [&self.path, &self.real]
+                .into_iter()
+                .any(|path| changed == path.join("SKILL.md"));
+        }
         [&self.path, &self.real].into_iter().any(|path| {
             changed == path
                 || (self.folder && changed.starts_with(path))
