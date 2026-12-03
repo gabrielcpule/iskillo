@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import type { BulkPreview, InventoryItem, SkillTurn } from "../bridge/core";
 import { copy } from "../copy";
@@ -99,6 +99,21 @@ export function GroupSwitch({ group, harness, items, bulk }: { group: string; ha
     if (step.kind === "choose" || step.kind === "confirm" || step.kind === "failed") popRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
   }, [step]);
 
+  /**
+   * The popover sits at the end of the page, away from the group control in
+   * Tab order: Tab past its last control, or Shift+Tab before its first,
+   * closes it and goes back to the group control.
+   */
+  const onPopKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Tab") return;
+    const controls = [...(popRef.current?.querySelectorAll<HTMLElement>("button, a[href], input, select") ?? [])];
+    const edge = event.shiftKey ? controls[0] : controls[controls.length - 1];
+    if (!edge || document.activeElement === edge) {
+      event.preventDefault();
+      close();
+    }
+  };
+
   /** Focus went somewhere outside the switch and its popover: the question goes. */
   const onFocusOut = (event: FocusEvent) => {
     const to = event.relatedTarget as Node | null;
@@ -159,6 +174,7 @@ export function GroupSwitch({ group, harness, items, bulk }: { group: string; ha
       aria-label={copy.bulk.groupDialog(group, tool)}
       style={place ? { top: place.top, left: place.left, maxHeight: place.maxHeight } : { top: 0, left: 0, opacity: 0 }}
       onBlur={onFocusOut}
+      onKeyDown={onPopKey}
     >
       {step.kind === "choose" && (
         <>
@@ -208,8 +224,8 @@ export function GroupSwitch({ group, harness, items, bulk }: { group: string; ha
         ref={switchRef}
         type="button"
         aria-pressed={state === "mixed" ? "mixed" : state === "on"}
-        aria-haspopup="dialog"
-        aria-expanded={open}
+        aria-haspopup={asks ? "dialog" : undefined}
+        aria-expanded={asks ? open : undefined}
         aria-busy={busy || undefined}
         aria-label={copy.bulk.groupLabel(items.length, group, tool, onItems.length)}
         className={`setup-gs is-${state}${busy ? " is-busy" : ""}`}

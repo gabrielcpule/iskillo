@@ -31,7 +31,7 @@
 use crate::folders;
 use crate::install::{InstallConflict, StateChanged, conflicts_of};
 use crate::inventory::{Inventory, Item, Scope, State};
-use crate::plan::{FileWrite, Plan, Sharing};
+use crate::plan::{FileWrite, Plan, Sharing, Step};
 use crate::turn::{ClaudeKeys, Others};
 use crate::{Harness, Iskillo, ShownPath, TurnError};
 use std::path::{Path, PathBuf};
@@ -101,11 +101,12 @@ struct Asked<'a> {
 
 /// What became of one Skill asked for, in one pass.
 enum Outcome {
-    /// Its own plan changes something.
-    Changes,
+    /// Its own plan changes something; with its plan's steps.
+    Changes(Vec<Step>),
     /// Its plan changes nothing, though it started the other way: an earlier
-    /// Skill's setting switches it too (confirmed afterwards).
-    SwitchedByAnother,
+    /// Skill's setting switches it too (confirmed afterwards); with its
+    /// plan's steps.
+    SwitchedByAnother(Vec<Step>),
     Unchanged,
     Skipped(TurnError),
 }
@@ -177,7 +178,7 @@ impl Iskillo {
             let except: Vec<(Harness, &Path)> = asked
                 .iter()
                 .zip(&outcomes)
-                .filter(|(_, o)| matches!(o, Outcome::Changes))
+                .filter(|(_, o)| matches!(o, Outcome::Changes(_)))
                 .filter_map(|(a, _)| a.found.map(|i| (a.harness, i.folder.path.as_path())))
                 .collect();
             let changed = self.states_changed(&bulk.plan.files, project.as_deref(), &except);
@@ -185,7 +186,7 @@ impl Iskillo {
             // it, not to one not asked for.
             let switched = |c: &StateChanged| {
                 asked.iter().zip(&outcomes).any(|(a, o)| {
-                    matches!(o, Outcome::SwitchedByAnother)
+                    matches!(o, Outcome::SwitchedByAnother(_))
                         && a.harness == c.harness
                         && a.found.is_some_and(|i| i.folder.path == c.folder)
                 })
@@ -261,11 +262,12 @@ impl Iskillo {
             ) {
                 Ok(part) => {
                     let edits = part.files.iter().any(|f| !f.edits.is_empty());
+                    let steps = part.steps.clone();
                     add(&mut plan, part);
                     if edits {
-                        Outcome::Changes
+                        Outcome::Changes(steps)
                     } else {
-                        Outcome::SwitchedByAnother
+                        Outcome::SwitchedByAnother(steps)
                     }
                 }
                 Err(TurnError::AlreadyThere { .. }) => Outcome::Unchanged,
@@ -287,7 +289,8 @@ impl Iskillo {
 /// Sorts the Skills asked for into `bulk`'s changes, unchanged and skipped,
 /// and words its summary. A Skill another one's setting was to switch counts
 /// as a change only if `changed` (the states the plan changes) has it;
-/// otherwise its steps go.
+/// otherwise its steps go, except those a Skill that does change shares
+/// (two Skills can have one name, and so one step).
 fn settle(
     bulk: &mut BulkTurn,
     asked: &[Asked],
@@ -296,6 +299,26 @@ fn settle(
     scope: &Scope,
     on: bool,
 ) {
+    let confirmed = |a: &Asked| {
+        a.found.is_some_and(|i| {
+            changed
+                .iter()
+                .any(|c| c.harness == a.harness && c.folder == i.folder.path)
+        })
+    };
+    let mut kept: Vec<&Step> = Vec::new();
+    let mut dropped: Vec<&Step> = Vec::new();
+    for (a, outcome) in asked.iter().zip(outcomes) {
+        match outcome {
+            Outcome::Changes(steps) => kept.extend(steps),
+            Outcome::SwitchedByAnother(steps) if confirmed(a) => kept.extend(steps),
+            Outcome::SwitchedByAnother(steps) => dropped.extend(steps),
+            _ => {}
+        }
+    }
+    bulk.plan
+        .steps
+        .retain(|s| !dropped.contains(&s) || kept.contains(&s));
     for (a, outcome) in asked.iter().zip(outcomes) {
         let one = BulkItem {
             item: a.item.to_owned(),
@@ -305,23 +328,9 @@ fn settle(
             harness: a.harness,
         };
         match outcome {
-            Outcome::Changes => bulk.changes.push(one),
-            Outcome::SwitchedByAnother => {
-                let confirmed = a.found.is_some_and(|i| {
-                    changed
-                        .iter()
-                        .any(|c| c.harness == a.harness && c.folder == i.folder.path)
-                });
-                if confirmed {
-                    bulk.changes.push(one);
-                } else {
-                    let name = one.name.clone();
-                    bulk.plan
-                        .steps
-                        .retain(|s| !(s.harness == Some(a.harness) && s.change.item() == name));
-                    bulk.unchanged.push(one);
-                }
-            }
+            Outcome::Changes(_) => bulk.changes.push(one),
+            Outcome::SwitchedByAnother(_) if confirmed(a) => bulk.changes.push(one),
+            Outcome::SwitchedByAnother(_) => bulk.unchanged.push(one),
             Outcome::Unchanged => bulk.unchanged.push(one),
             Outcome::Skipped(reason) => bulk.skipped.push(BulkSkip {
                 item: one.item,
@@ -411,4 +420,91 @@ fn project_name(folder: &Path) -> String {
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| folder.display().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::inventory::{HarnessEntry, ItemKind, Placement};
+    use crate::plan::Change;
+
+    fn item(id: &str, folder: &str) -> Item {
+        let seen = ShownPath {
+            path: PathBuf::from("skills").join(folder),
+            shown: folder.to_owned(),
+        };
+        Item {
+            id: id.to_owned(),
+            kind: ItemKind::Skill,
+            name: "alpha".to_owned(),
+            description: None,
+            category: None,
+            folder: seen.clone(),
+            harnesses: vec![HarnessEntry {
+                harness: Harness::ClaudeCode,
+                state: State::On,
+                placement: Placement::Native,
+                seen_at: vec![seen],
+                project: None,
+                listing: None,
+                no_switch: None,
+            }],
+            unseen: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_skill_another_was_to_switch_that_stays_as_it_was_takes_only_its_own_steps_away() {
+        // Two Skills named alike: the first changes; the second, which the
+        // first's setting was to switch, doesn't after all.
+        let (first, second) = (
+            item("folder/alpha", "alpha"),
+            item("folder/alpha-2", "alpha-2"),
+        );
+        let step = Step {
+            harness: Some(Harness::ClaudeCode),
+            change: Change::TurnOff {
+                item: "alpha".to_owned(),
+            },
+            file: ShownPath {
+                path: PathBuf::from("settings.json"),
+                shown: "settings.json".to_owned(),
+            },
+            sharing: None,
+            project: None,
+            kind: ItemKind::Skill,
+        };
+        let asked = [&first, &second].map(|i| Asked {
+            item: &i.id,
+            harness: Harness::ClaudeCode,
+            sharing: None,
+            found: Some(i),
+        });
+        let outcomes = [
+            Outcome::Changes(vec![step.clone()]),
+            Outcome::SwitchedByAnother(vec![step.clone()]),
+        ];
+        let mut bulk = BulkTurn {
+            plan: Plan {
+                steps: vec![step.clone()],
+                ..Plan::default()
+            },
+            changes: Vec::new(),
+            unchanged: Vec::new(),
+            skipped: Vec::new(),
+            also: Vec::new(),
+        };
+
+        settle(&mut bulk, &asked, &outcomes, &[], &Scope::Global, false);
+
+        assert_eq!(bulk.plan.steps, vec![step], "the first's step stays");
+        assert_eq!(bulk.changes.len(), 1);
+        assert_eq!(
+            bulk.unchanged
+                .iter()
+                .map(|u| u.item.as_str())
+                .collect::<Vec<_>>(),
+            vec!["folder/alpha-2"]
+        );
+    }
 }

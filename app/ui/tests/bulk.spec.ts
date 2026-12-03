@@ -301,6 +301,28 @@ test("the group control is a toggle button that says it's mixed and opens a ques
   await expect(group).toHaveAttribute("aria-expanded", "false");
 });
 
+test("Tab and Shift+Tab at the question's edges close it and go back to the group control; a group that changes at once has no popup", async ({ page }) => {
+  await fakeCore(page);
+  await page.goto("/#/setup");
+  const group = groupSwitch(page, "Orchestra");
+  const pop = page.getByRole("dialog", { name: "Change Orchestra in Claude Code" });
+  await expect(groupSwitch(page, "acme-labs/agent-skills")).not.toHaveAttribute("aria-haspopup");
+
+  await group.click();
+  await expect(page.getByRole("button", { name: "Turn on the other 1" })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(pop).toHaveCount(0);
+  await expect(group).toBeFocused();
+
+  await group.press("Enter");
+  await expect(page.getByRole("button", { name: "Turn on the other 1" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Turn off the 2 that are on" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(pop).toHaveCount(0);
+  await expect(group).toBeFocused();
+});
+
 test("skills not picked that a change switches too are named, and even a small group asks first", async ({ page }) => {
   await fakeCore(page, { bulkAlso: [{ harness: "claude", skills: ["dup-library", "dup-opencode"], on: false, project: null }] });
   await page.goto("/#/setup");
