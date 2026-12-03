@@ -18,8 +18,10 @@
 //!   renames) is tried again for a moment, about 1.5 seconds in all, then
 //!   reported as before.
 //!
-//! The temporary file is closed before the rename: on Windows an open file
-//! is one more handle in the way.
+//! The temporary file is created readable by its owner only (settings hold
+//! secrets), so a file iskillo creates stays that way; a file it replaces
+//! keeps its own permissions. It is closed before the rename: on Windows an
+//! open file is one more handle in the way.
 
 use std::fs;
 use std::io::{self, Write};
@@ -33,7 +35,7 @@ const RETRY_FOR: Duration = Duration::from_millis(1500);
 
 /// Writes `bytes` to `target` whole: into a temporary file in the same
 /// folder (which must exist), flushed to disk, then renamed over `target`.
-/// Keeps `target`'s permissions. On failure `target` is as it was and the
+/// Keeps `target`'s permissions; a new file is its owner's only. On failure `target` is as it was and the
 /// temporary file is gone.
 pub(crate) fn replace_file(target: &Path, bytes: &[u8]) -> io::Result<()> {
     let folder = target
@@ -43,10 +45,12 @@ pub(crate) fn replace_file(target: &Path, bytes: &[u8]) -> io::Result<()> {
         .prefix(".iskillo-")
         .suffix(".tmp")
         .make_in(folder, |path| {
-            fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(path)
+            let mut options = fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            // Owner only, as settings hold secrets (what `tempfile` does).
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+            options.open(path)
         })?;
     temp.write_all(bytes)?;
     temp.as_file().sync_all()?;
