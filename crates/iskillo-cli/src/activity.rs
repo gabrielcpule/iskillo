@@ -53,6 +53,8 @@ pub(crate) fn done(step: &Step) -> String {
         Change::RestoreSetting { item } => ("Put back the setting for", item),
         Change::Pin { item } => ("Pinned a copy of", item),
         Change::Unpin { item } => ("Unpinned", item),
+        Change::ForgetPin { item } => ("Forgot the pin of", item),
+        Change::RememberPin { item } => ("Put back the pin record of", item),
     };
     match step.harness {
         Some(harness) => format!("{verb} {item} in {harness} {}.", where_(step)),

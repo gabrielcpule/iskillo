@@ -122,6 +122,27 @@ pub(crate) fn problems(out: &mut dyn Write, problems: &[Problem]) -> io::Result<
             Problem::UnreadableFile { file, reason } => {
                 writeln!(out, "  couldn't read {}: {reason}", file.shown)?
             }
+            Problem::PinnedCopyReplaced {
+                harness,
+                skill,
+                copy,
+                replaced_by_link,
+            } => writeln!(
+                out,
+                "  {}: pin it again, or forget the pin with `iskillo unpin {skill} --tool {} --forget`",
+                if *replaced_by_link {
+                    format!(
+                        "npx skills replaced the copy of {skill} pinned for {harness} ({}) with its link again",
+                        copy.shown
+                    )
+                } else {
+                    format!(
+                        "the copy of {skill} pinned for {harness} ({}) is gone",
+                        copy.shown
+                    )
+                },
+                tool_flag(*harness)
+            )?,
         }
     }
     Ok(())
@@ -152,5 +173,14 @@ fn count(count: &GroupCount) -> String {
         "-".to_owned()
     } else {
         format!("{} of {} on", count.on, count.of)
+    }
+}
+
+/// The `--tool` value for `harness`.
+fn tool_flag(harness: iskillo_core::Harness) -> &'static str {
+    match harness {
+        iskillo_core::Harness::ClaudeCode => "claude",
+        iskillo_core::Harness::Codex => "codex",
+        iskillo_core::Harness::OpenCode => "opencode",
     }
 }

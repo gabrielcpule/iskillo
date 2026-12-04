@@ -4,7 +4,7 @@ import { useChanges } from "../changes";
 import { copy } from "../copy";
 import type { HarnessId } from "../harness";
 import { HarnessShape } from "./HarnessShape";
-import { SharingIcon, SwitchFace, switchKey } from "./InventoryTable";
+import { SharingIcon, SwitchFace, problemKey, problemWords, switchKey } from "./InventoryTable";
 
 export type LoadedBundles = { state: "loading" } | { state: "outside-desktop-app" } | { state: "failed"; reason: string } | { state: "found"; bundles: Bundles };
 
@@ -290,7 +290,7 @@ function Problems({ problems }: { problems: InventoryProblem[] }) {
       <h3 id="bundles-problems-title">{copy.setup.problemsHeading}</h3>
       <ul>
         {problems.map((p) => (
-          <li key={p.kind === "danglingLink" ? p.link.path : p.file.path}>{p.kind === "danglingLink" ? copy.setup.danglingLink(p.link.shown) : copy.setup.unreadableFile(p.file.shown)}</li>
+          <li key={problemKey(p)}>{problemWords(p)}</li>
         ))}
       </ul>
     </section>

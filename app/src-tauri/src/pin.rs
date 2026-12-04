@@ -62,6 +62,32 @@ pub fn pin_in(
     Ok(iskillo.apply(&plan)?)
 }
 
+/// Forgets the Pin of `item_id` in `harness` whose copy is gone (npx skills
+/// replaced it): only its record goes. Returns the Activity entry.
+pub fn forget_in(
+    iskillo: &Iskillo,
+    item_id: &str,
+    harness: Harness,
+) -> Result<ActivityEntry, PinFailure> {
+    let plan = iskillo.plan_forget_pin(item_id, harness)?;
+    Ok(iskillo.apply(&plan)?)
+}
+
+/// Forgets a Pin whose copy is gone, for its page's "Forget this pin".
+#[tauri::command]
+pub async fn forget_pin(
+    item_id: String,
+    harness: Harness,
+    state: State<'_, AppState>,
+) -> Result<ActivityEntry, PinFailure> {
+    let iskillo = state
+        .iskillo()
+        .ok_or_else(|| PinFailure::other("iskillo couldn't open your home folder"))?;
+    tauri::async_runtime::spawn_blocking(move || forget_in(&iskillo, &item_id, harness))
+        .await
+        .map_err(PinFailure::other)?
+}
+
 /// Pins a copy of the Library Skill `item_id` in `harness`: library updates
 /// stop reaching it there.
 #[tauri::command]

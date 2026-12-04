@@ -42,6 +42,8 @@ export function pinWords(reason: PinError): string {
       return words.libraryGone(reason.folder.shown);
     case "unreadable":
       return words.unreadable(reason.file);
+    case "notReplaced":
+      return words.notReplaced(copy.harness[reason.harness]);
   }
 }
 

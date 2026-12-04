@@ -139,8 +139,16 @@ enum Command {
     /// the same name.
     Pin(PinArgs),
     /// Unpin a skill in one AI tool: its frozen copy is kept in iskillo's
-    /// data folder and the library entry reaches that AI tool again.
-    Unpin(PinArgs),
+    /// data folder and the library entry reaches that AI tool again. With
+    /// --forget, forget a pin whose copy is gone (npx skills replaced it):
+    /// only its record goes.
+    Unpin {
+        #[command(flatten)]
+        pin: PinArgs,
+        /// Forget a pin whose copy is gone, instead of unpinning.
+        #[arg(long)]
+        forget: bool,
+    },
     /// Undo one change from `iskillo activity`, and only that change.
     Undo {
         /// The entry's number, such as 3 for #3.
@@ -271,10 +279,17 @@ where
             Ok(plan) => apply_turn(&iskillo, &plan, pin.dry_run, out, err),
             Err(e) => fail(err, e),
         },
-        Command::Unpin(pin) => match iskillo.plan_unpin(&pin.skill, pin.tool.into()) {
-            Ok(plan) => apply_turn(&iskillo, &plan, pin.dry_run, out, err),
-            Err(e) => fail(err, e),
-        },
+        Command::Unpin { pin, forget } => {
+            let planned = if forget {
+                iskillo.plan_forget_pin(&pin.skill, pin.tool.into())
+            } else {
+                iskillo.plan_unpin(&pin.skill, pin.tool.into())
+            };
+            match planned {
+                Ok(plan) => apply_turn(&iskillo, &plan, pin.dry_run, out, err),
+                Err(e) => fail(err, e),
+            }
+        }
         Command::Undo { entry } => match iskillo.undo(entry) {
             Ok(entry) => finish(activity::undone(out, &entry), err),
             Err(e) => fail(err, e),

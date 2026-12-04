@@ -36,6 +36,7 @@ fn dry_run_changes_nothing() {
     assert_eq!(code, 0, "{stderr}");
     assert!(stdout.contains("Nothing was changed."), "{stdout}");
     assert!(stdout.contains("makes a copy at"), "{stdout}");
+    assert!(stdout.contains("`npx skills update`"), "{stdout}");
     assert!(iskillo_testkit::is_link(
         &home.join(".claude/skills/release-notes")
     ));
@@ -73,4 +74,32 @@ fn pin_in_opencode_is_refused_with_why() {
 
     assert_eq!(code, 1);
     assert!(stderr.contains("OpenCode"), "{stderr}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pin_npx_skills_replaced_is_listed_and_can_be_forgotten() {
+    let home = home();
+    let copy = home.join(".claude/skills/release-notes");
+    let (code, _, stderr) = iskillo(&home, &["pin", "release-notes", "--tool", "claude"]);
+    assert_eq!(code, 0, "{stderr}");
+    std::fs::remove_dir_all(&copy).unwrap();
+    std::os::unix::fs::symlink("../../.agents/skills/release-notes", &copy).unwrap();
+
+    let (_, stdout, _) = iskillo(&home, &["list"]);
+    assert!(
+        stdout.contains("npx skills replaced the copy of release-notes pinned for Claude Code"),
+        "{stdout}"
+    );
+    let (code, stdout, stderr) = iskillo(
+        &home,
+        &["unpin", "release-notes", "--tool", "claude", "--forget"],
+    );
+    assert_eq!(code, 0, "{stderr}");
+    assert!(
+        stdout.contains("Forgot the pin of release-notes"),
+        "{stdout}"
+    );
+    let (_, stdout, _) = iskillo(&home, &["list"]);
+    assert!(!stdout.contains("npx skills replaced"), "{stdout}");
 }

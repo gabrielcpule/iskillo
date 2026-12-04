@@ -101,6 +101,7 @@ pub fn run() {
             commands::uninstall,
             pin::pin_skill,
             pin::unpin_skill,
+            pin::forget_pin,
             plugins::list_plugins,
             plugins::set_plugin_state,
             bundles::list_bundles,

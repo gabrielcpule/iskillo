@@ -55,17 +55,29 @@
 //! reads the records (as a planned change leaves them, like every settings
 //! file) to show a pinned copy as [`Placement::Pinned`] and the Library entry
 //! as [`UnseenReason::Pinned`] in that Harness. A record whose copy is gone
-//! (or is a link now) is ignored.
+//! (or is a link now) is a [`Problem::PinnedCopyReplaced`] and the Skill's
+//! [`PinState::Replaced`]: the user forgets the Pin
+//! ([`Iskillo::plan_forget_pin`], only the record goes) or pins again.
 //!
 //! Unpin moves the copy aside into iskillo's data folder (kept for the Undo,
 //! with any edits made to it) and puts back what Pin replaced: Claude Code's
 //! link, holding exactly what it held; in Codex, the copy's path rules go and
 //! the Library entry gets the copy's state.
 //!
-//! Library updates skip pinned placements: the copy is its own folder, so
-//! `npx skills update` (which rewrites the Library folder) doesn't reach it,
+//! What Library updates don't reach, and what they do: the copy is its own
+//! folder, so an update that rewrites the Library folder doesn't change it,
 //! and Item Updates name the Harnesses with a pinned copy
-//! ([`crate::ItemUpdate::pinned`]). Uninstall leaves pinned copies where they
+//! ([`crate::ItemUpdate::pinned`]). But `npx skills update` and `remove`
+//! also reinstall into every AI tool they find: for Claude Code (not one of
+//! its "universal" agents) `createSymlink` removes whatever is at
+//! `~/.claude/skills/<name>`, a real folder included, and makes the link
+//! again (vercel-labs/skills at 71e158f, `src/agents/installer.ts`
+//! lines 283-314 and 443; `src/remove.ts` line 517). So a Claude Code pin of
+//! a Skill `npx skills` manages holds only until the next `npx skills
+//! update` or `remove`: the UI and the CLI say so before pinning, and the
+//! inventory reports the copy replaced afterwards. A Codex pin isn't
+//! touched: its copy is in `~/.codex/skills`, which `npx skills` doesn't
+//! write. Uninstall leaves pinned copies where they
 //! are and names them ([`crate::UninstallPlan::pinned`]): they're the user's
 //! frozen choice.
 
@@ -181,10 +193,9 @@ fn records_in(text: Option<&str>) -> Result<Vec<PinRecord>, String> {
         .collect())
 }
 
-/// The Pins whose copies are there, from `paths` (as a planned change leaves
-/// the records). A records file that can't be read is a problem; no Pins
-/// then.
-fn live_records(paths: &Paths<'_>, problems: &mut Vec<Problem>) -> Vec<PinRecord> {
+/// Every Pin record, from `paths` (as a planned change leaves the records).
+/// A records file that can't be read is a problem; no Pins then.
+fn all_records(paths: &Paths<'_>, problems: &mut Vec<Problem>) -> Vec<PinRecord> {
     let file = paths.data_dir.join(PINS_FILE);
     let text = match paths.text(&file) {
         Ok(text) => Some(text),
@@ -198,7 +209,7 @@ fn live_records(paths: &Paths<'_>, problems: &mut Vec<Problem>) -> Vec<PinRecord
         }
     };
     match records_in(text.as_deref()) {
-        Ok(records) => records.into_iter().filter(PinRecord::live).collect(),
+        Ok(records) => records,
         Err(reason) => {
             problems.push(Problem::UnreadableFile {
                 file: inv_folder::shown(paths.home, &file),
@@ -211,14 +222,26 @@ fn live_records(paths: &Paths<'_>, problems: &mut Vec<Problem>) -> Vec<PinRecord
 
 /// Marks each pinned copy's entry [`Placement::Pinned`], and takes the
 /// Library entry out of Codex where Codex uses a pinned copy instead (it's
-/// off there, which is Pin's doing). Returns the Pins it found copies for.
+/// off there, which is Pin's doing). A record whose copy isn't there any
+/// more (`npx skills update` put Claude Code's link back over it, say) is a
+/// [`Problem::PinnedCopyReplaced`], never dropped silently. Returns the Pins
+/// it found copies for.
 pub(crate) fn mark(
     paths: &Paths<'_>,
     found: &mut [Found],
     problems: &mut Vec<Problem>,
 ) -> Vec<PinRecord> {
     let mut marked = Vec::new();
-    for record in live_records(paths, problems) {
+    for record in all_records(paths, problems) {
+        if !record.live() {
+            problems.push(Problem::PinnedCopyReplaced {
+                harness: record.harness,
+                skill: record.skill.clone(),
+                copy: inv_folder::shown(paths.home, &record.copy),
+                replaced_by_link: folders::is_link(&record.copy),
+            });
+            continue;
+        }
         let copy = record.copy_real();
         let mut is_there = false;
         for found in found.iter_mut() {
@@ -374,6 +397,9 @@ pub enum PinError {
     #[error("couldn't read {file}: {reason}")]
     #[serde(rename_all = "camelCase")]
     Unreadable { file: String, reason: String },
+    #[error("{item}'s copy pinned for {harness} is still there: unpin it instead")]
+    #[serde(rename_all = "camelCase")]
+    NotReplaced { item: String, harness: Harness },
 }
 
 /// Whether one Harness can pin an Item, or has.
@@ -403,6 +429,19 @@ pub enum PinState {
     /// Pin isn't possible here, and why.
     #[serde(rename_all = "camelCase")]
     Unavailable { reason: PinError },
+    /// It was pinned `since`, but the copy at `copy` is gone: a link is
+    /// there now (`replaced_by_link`: `npx skills update` or `remove` puts
+    /// Claude Code's link back over a pinned copy), or nothing. The way out
+    /// is to forget the Pin ([`Iskillo::plan_forget_pin`]) or pin again
+    /// ([`Iskillo::plan_pin`], replacing the record); `pin_again` says why
+    /// that isn't possible, if it isn't.
+    #[serde(rename_all = "camelCase")]
+    Replaced {
+        since: String,
+        copy: ShownPath,
+        replaced_by_link: bool,
+        pin_again: Option<PinError>,
+    },
 }
 
 impl Iskillo {
@@ -426,10 +465,64 @@ impl Iskillo {
         self.plan_unpin_in(&inventory, &records, item, harness)
     }
 
+    /// Plans forgetting the Pin of `item` (the Library Skill's id or name)
+    /// in `harness` whose copy is gone (see [`PinState::Replaced`]): one
+    /// Plan that removes only its record, so one Activity entry and one
+    /// Undo. Nothing else changes: Claude Code keeps the link `npx skills`
+    /// put back; in Codex the Library entry keeps the state it has. A Pin
+    /// whose copy is there is refused as [`PinError::NotReplaced`] (unpin
+    /// it instead).
+    pub fn plan_forget_pin(&self, item: &str, harness: Harness) -> Result<Plan, PinError> {
+        let all = self.all_pin_records()?;
+        let inventory = self.inventory(Scope::Global);
+        let found = find(&inventory, item, harness).ok().map(|(_, item)| item);
+        let about = |record: &PinRecord| {
+            record.harness == harness
+                && match found {
+                    Some(found) => record.about(found),
+                    None => record.skill == item,
+                }
+        };
+        let name = found.map_or_else(|| item.to_owned(), |found| found.name.clone());
+        if all.iter().any(|record| record.live() && about(record)) {
+            return Err(PinError::NotReplaced {
+                item: name,
+                harness,
+            });
+        }
+        let Some(record) = all.iter().find(|record| about(record)) else {
+            return Err(PinError::NotPinned {
+                item: name,
+                harness,
+            });
+        };
+        let mut edited = self.edited_for_pin(self.pins_file(), Format::Json)?;
+        set_record(&mut edited, &record.key(), None)?;
+        let step = Step {
+            harness: Some(harness),
+            change: Change::ForgetPin {
+                item: record.skill.clone(),
+            },
+            file: edited.file.clone(),
+            sharing: None,
+            project: None,
+            kind: ItemKind::Skill,
+        };
+        Ok(Plan {
+            summary: format!(
+                "Forget the pin of {} for {harness}: its copy is gone.",
+                record.skill
+            ),
+            steps: vec![step],
+            files: vec![file_write(edited)],
+            ..Plan::default()
+        })
+    }
+
     /// Pin's state in each Harness of `inventory` for `item` (from
     /// `source`), for Item detail.
     pub(crate) fn pin_states(&self, inventory: &Inventory, item: &Item) -> Vec<HarnessPin> {
-        let records = match self.pin_records() {
+        let all = match self.all_pin_records() {
             Ok(records) => records,
             Err(reason) => {
                 return inventory
@@ -444,6 +537,8 @@ impl Iskillo {
                     .collect();
             }
         };
+        let (records, stale): (Vec<PinRecord>, Vec<PinRecord>) =
+            all.into_iter().partition(PinRecord::live);
         inventory
             .harnesses
             .iter()
@@ -451,8 +546,21 @@ impl Iskillo {
                 let pinned = records
                     .iter()
                     .find(|record| record.harness == harness && record.about(item));
-                let pin = match pinned {
-                    Some(record) => PinState::Pinned {
+                let replaced = || {
+                    stale
+                        .iter()
+                        .find(|record| record.harness == harness && record.about(item))
+                };
+                let pin = match (pinned, replaced()) {
+                    (None, Some(record)) => PinState::Replaced {
+                        since: record.since.clone(),
+                        copy: self.shown(record.copy.clone()),
+                        replaced_by_link: folders::is_link(&record.copy),
+                        pin_again: self
+                            .plan_pin_in(inventory, &records, &item.id, harness)
+                            .err(),
+                    },
+                    (Some(record), _) => PinState::Pinned {
                         since: record.since.clone(),
                         copy: self.shown(record.copy.clone()),
                         library: self.shown(record.library.clone()),
@@ -460,10 +568,12 @@ impl Iskillo {
                             .plan_unpin_in(inventory, &records, &item.id, harness)
                             .err(),
                     },
-                    None => match self.plan_pin_in(inventory, &records, &item.id, harness) {
-                        Ok(_) => PinState::Available,
-                        Err(reason) => PinState::Unavailable { reason },
-                    },
+                    (None, None) => {
+                        match self.plan_pin_in(inventory, &records, &item.id, harness) {
+                            Ok(_) => PinState::Available,
+                            Err(reason) => PinState::Unavailable { reason },
+                        }
+                    }
                 };
                 HarnessPin { harness, pin }
             })
@@ -492,6 +602,16 @@ impl Iskillo {
     /// The Pins whose copies are there, as the change being planned leaves
     /// the records.
     fn pin_records(&self) -> Result<Vec<PinRecord>, PinError> {
+        Ok(self
+            .all_pin_records()?
+            .into_iter()
+            .filter(PinRecord::live)
+            .collect())
+    }
+
+    /// Every Pin record, whether its copy is there or not, as the change
+    /// being planned leaves the records.
+    fn all_pin_records(&self) -> Result<Vec<PinRecord>, PinError> {
         let file = self.pins_file();
         let unreadable = |reason: String| PinError::Unreadable {
             file: file.shown.clone(),
@@ -500,11 +620,7 @@ impl Iskillo {
         let text = self
             .read_planned(&file.path)
             .map_err(|e| unreadable(e.to_string()))?;
-        Ok(records_in(text.as_deref())
-            .map_err(unreadable)?
-            .into_iter()
-            .filter(PinRecord::live)
-            .collect())
+        records_in(text.as_deref()).map_err(unreadable)
     }
 
     fn plan_pin_in(
@@ -708,6 +824,14 @@ impl Iskillo {
             steps,
             files,
             folders: folder_writes,
+            notes: if harness == Harness::ClaudeCode {
+                vec![crate::plan::PlanNote::NpxSkillsReplacesPin {
+                    harness,
+                    skill: item.name.clone(),
+                }]
+            } else {
+                Vec::new()
+            },
             ..Plan::default()
         })
     }

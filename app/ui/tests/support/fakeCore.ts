@@ -508,9 +508,10 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             state.uninstallRestore.set(id, { group: found.group, item: found.item, at });
             return Promise.resolve(structuredClone(made));
           }
-          if (cmd === "pin_skill" || cmd === "unpin_skill") {
+          if (cmd === "pin_skill" || cmd === "unpin_skill" || cmd === "forget_pin") {
             if (options.refusePin) return Promise.reject(options.refusePin);
             const pinning = cmd === "pin_skill";
+            const forgetting = cmd === "forget_pin";
             const itemId = String(args.itemId);
             const harness = String(args.harness);
             const facts = (options.itemFacts ?? {})[itemId] as { pins?: { harness: string; pin: unknown }[] } | undefined;
@@ -527,7 +528,8 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
               id,
               at: new Date().toISOString(),
               summary: pinning ? `Pin a copy of ${name} for ${harness}.` : `Unpin ${name} for ${harness}.`,
-              steps: [{ harness, change: { kind: pinning ? "pin" : "unpin", item: name } } as Step],
+              steps: [{ harness, change: { kind: forgetting ? "forgetPin" : pinning ? "pin" : "unpin", item: name } } as Step],
+              ...(pinning && harness === "claude" ? { notes: [{ kind: "npxSkillsReplacesPin", harness, skill: name }] } : {}),
               files: [{ file: pinsFile, format: "json", backup: null, written: `backups/${id}/0.after` }],
               undoneAt: null,
             };
@@ -551,7 +553,7 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
               state.pins[unpinned.itemId] = unpinned.pins;
               made.undoneAt = new Date().toISOString();
               // Like the core's, the undo's own entry has the reverse steps.
-              return Promise.resolve(structuredClone({ ...made, steps: made.steps.map((s) => ({ ...s, change: { ...s.change, kind: s.change.kind === "pin" ? "unpin" : "pin" } })) }));
+              return Promise.resolve(structuredClone({ ...made, steps: made.steps.map((s) => ({ ...s, change: { ...s.change, kind: ({ pin: "unpin", unpin: "pin", forgetPin: "rememberPin", rememberPin: "forgetPin" } as Record<string, string>)[s.change.kind] } })) }));
             } else if (uninstalled) {
               uninstalled.group.items.splice(uninstalled.at, 0, uninstalled.item);
             } else if (bulkRestore) {

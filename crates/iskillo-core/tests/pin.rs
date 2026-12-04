@@ -12,7 +12,7 @@ use iskillo_core::{
     Compatibility, Environment, Harness, Iskillo, PINS_FILE, PinError, PinState, Reach, Scope,
     Updatable, WriteError,
 };
-use iskillo_testkit::{FakeHome, is_link};
+use iskillo_testkit::{FakeHome, LinkTarget, is_link};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -736,4 +736,161 @@ fn installing_a_skill_again_leaves_codex_on_its_pinned_copy() {
     assert_eq!(codex.len(), 1, "Codex loads two: {codex:?}");
     assert_eq!(codex[0].0, CODEX_COPY_ID);
     assert_eq!(loaded(&iskillo, Harness::ClaudeCode, SKILL).len(), 1);
+}
+
+/// Review #26: `npx skills update -g` with Claude Code installed calls
+/// `createSymlink(canonicalDir, agentDir)` for `~/.claude/skills/<name>`,
+/// which `rm -r`s a real folder there and makes the link again
+/// (vercel-labs/skills 71e158f, src/agents/installer.ts:283-314). The pinned
+/// copy is then gone, and iskillo should at least say so.
+#[cfg(unix)]
+#[test]
+fn review_npx_skills_update_replacing_a_claude_pin_is_not_silent() {
+    let (home, iskillo) = machine();
+    pin(&iskillo, SKILL, Harness::ClaudeCode);
+    let copy = home.join(".claude/skills/release-notes");
+    // What npx skills update does to it.
+    fs::remove_dir_all(&copy).unwrap();
+    std::os::unix::fs::symlink("../../.agents/skills/release-notes", &copy).unwrap();
+
+    let inventory = iskillo.inventory(Scope::Global);
+    let record = fs::read_to_string(iskillo.data_dir().join(PINS_FILE)).unwrap();
+    assert!(
+        record.contains("release-notes"),
+        "the record stays: {record}"
+    );
+    assert!(
+        !inventory.problems.is_empty(),
+        "a pin whose copy npx skills replaced is silently dropped"
+    );
+}
+
+/// What `npx skills update` does to a Claude Code pin: the copy goes and the
+/// link to the Library is made again, as it was before the Pin.
+fn npx_skills_relinks(home: &FakeHome) {
+    fs::remove_dir_all(home.join(".claude/skills/release-notes")).unwrap();
+    home.link_dir(
+        ".claude/skills/release-notes",
+        LinkTarget::Relative("../../.agents/skills/release-notes"),
+    );
+}
+
+#[test]
+fn a_claude_pin_npx_skills_replaced_is_a_problem_and_its_page_says_so() {
+    use iskillo_core::inventory::Problem;
+    let (home, iskillo) = machine();
+    pin(&iskillo, SKILL, Harness::ClaudeCode);
+
+    npx_skills_relinks(&home);
+
+    let inventory = iskillo.inventory(Scope::Global);
+    assert!(
+        inventory.problems.iter().any(|p| matches!(
+            p,
+            Problem::PinnedCopyReplaced {
+                harness: Harness::ClaudeCode,
+                skill,
+                replaced_by_link: true,
+                ..
+            } if skill == SKILL
+        )),
+        "{:?}",
+        inventory.problems
+    );
+    let detail = iskillo
+        .item_detail(LIBRARY_ID, Scope::Global)
+        .expect("found");
+    let claude = detail
+        .pins
+        .iter()
+        .find(|p| p.harness == Harness::ClaudeCode)
+        .map(|p| p.pin.clone());
+    assert!(
+        matches!(
+            claude,
+            Some(PinState::Replaced {
+                replaced_by_link: true,
+                pin_again: None,
+                ..
+            })
+        ),
+        "{claude:?}"
+    );
+}
+
+#[test]
+fn forgetting_a_replaced_pin_is_one_undoable_change_and_pin_is_offered_again() {
+    let (home, iskillo) = machine();
+    pin(&iskillo, SKILL, Harness::ClaudeCode);
+    npx_skills_relinks(&home);
+    let records = fs::read_to_string(iskillo.data_dir().join(PINS_FILE)).unwrap();
+
+    let plan = iskillo
+        .plan_forget_pin(LIBRARY_ID, Harness::ClaudeCode)
+        .expect("plans");
+    let entry = iskillo.apply(&plan).expect("forgets");
+
+    assert!(iskillo.inventory(Scope::Global).problems.is_empty());
+    let state = |iskillo: &Iskillo| {
+        iskillo
+            .item_detail(LIBRARY_ID, Scope::Global)
+            .expect("found")
+            .pins
+            .into_iter()
+            .find(|p| p.harness == Harness::ClaudeCode)
+            .map(|p| p.pin)
+    };
+    assert_eq!(state(&iskillo), Some(PinState::Available));
+    iskillo.undo(entry.id).expect("undoes");
+    assert_eq!(
+        fs::read_to_string(iskillo.data_dir().join(PINS_FILE)).unwrap(),
+        records
+    );
+    assert!(matches!(state(&iskillo), Some(PinState::Replaced { .. })));
+    // A live Pin isn't forgotten: it's unpinned.
+    let (_home, iskillo) = machine();
+    pin(&iskillo, SKILL, Harness::ClaudeCode);
+    assert!(matches!(
+        iskillo.plan_forget_pin(LIBRARY_ID, Harness::ClaudeCode),
+        Err(PinError::NotReplaced { .. })
+    ));
+}
+
+#[test]
+fn pinning_again_after_npx_skills_replaced_the_copy_freezes_a_new_one() {
+    let (home, iskillo) = machine();
+    pin(&iskillo, SKILL, Harness::ClaudeCode);
+    npx_skills_relinks(&home);
+    home.write(".agents/skills/release-notes/SKILL.md", "updated\n");
+
+    pin(&iskillo, SKILL, Harness::ClaudeCode);
+
+    let copy = home.join(".claude/skills/release-notes");
+    assert!(!is_link(&copy));
+    assert_eq!(
+        fs::read_to_string(copy.join("SKILL.md")).unwrap(),
+        "updated\n"
+    );
+    assert!(iskillo.inventory(Scope::Global).problems.is_empty());
+    let records = fs::read_to_string(iskillo.data_dir().join(PINS_FILE)).unwrap();
+    assert_eq!(records.matches("\"skill\"").count(), 1, "{records}");
+}
+
+#[test]
+fn a_claude_code_pin_says_npx_skills_replaces_it_and_a_codex_pin_does_not() {
+    use iskillo_core::PlanNote;
+    let (_home, iskillo) = machine();
+
+    let claude = iskillo.plan_pin(SKILL, Harness::ClaudeCode).expect("plans");
+    let codex = iskillo.plan_pin(SKILL, Harness::Codex).expect("plans");
+
+    assert_eq!(
+        claude.notes,
+        vec![PlanNote::NpxSkillsReplacesPin {
+            harness: Harness::ClaudeCode,
+            skill: SKILL.to_owned()
+        }]
+    );
+    assert!(claude.notes[0].to_string().contains("npx skills update"));
+    assert!(codex.notes.is_empty(), "{:?}", codex.notes);
 }

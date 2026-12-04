@@ -423,6 +423,30 @@ export function SwitchFace({ on }: { on: boolean }) {
   );
 }
 
+/** A problem's key in a list. */
+export function problemKey(p: InventoryProblem): string {
+  switch (p.kind) {
+    case "danglingLink":
+      return p.link.path;
+    case "unreadableFile":
+      return p.file.path;
+    case "pinnedCopyReplaced":
+      return `pin:${p.harness}:${p.copy.path}`;
+  }
+}
+
+/** A problem in plain words. */
+export function problemWords(p: InventoryProblem): string {
+  switch (p.kind) {
+    case "danglingLink":
+      return copy.setup.danglingLink(p.link.shown);
+    case "unreadableFile":
+      return copy.setup.unreadableFile(p.file.shown);
+    case "pinnedCopyReplaced":
+      return (p.replacedByLink ? copy.setup.pinnedCopyReplaced : copy.setup.pinnedCopyGone)(p.skill, copy.harness[p.harness], p.copy.shown);
+  }
+}
+
 function Problems({ problems }: { problems: InventoryProblem[] }) {
   if (problems.length === 0) return null;
   return (
@@ -430,15 +454,17 @@ function Problems({ problems }: { problems: InventoryProblem[] }) {
       <h3 id="setup-problems-title">{copy.setup.problemsHeading}</h3>
       <ul>
         {problems.map((p) => (
-          <li key={p.kind === "danglingLink" ? p.link.path : p.file.path}>
+          <li key={problemKey(p)}>
             {p.kind === "danglingLink" ? (
               <>
                 {copy.setup.danglingLink(p.link.shown)} <span className="mono muted">{p.target}</span>
               </>
-            ) : (
+            ) : p.kind === "unreadableFile" ? (
               <>
                 {copy.setup.unreadableFile(p.file.shown)} <span className="muted">{p.reason}</span>
               </>
+            ) : (
+              problemWords(p)
             )}
           </li>
         ))}

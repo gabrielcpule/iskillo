@@ -386,6 +386,17 @@ pub enum Problem {
     /// A settings or lock file that isn't valid JSON.
     #[serde(rename_all = "camelCase")]
     UnreadableFile { file: ShownPath, reason: String },
+    /// A Pin whose copy isn't there any more (see [`crate::pins`]): at its
+    /// place there's a link now (`replaced_by_link`: `npx skills update` or
+    /// `remove` puts Claude Code's link back over a pinned copy), or nothing.
+    /// Its record stays until the user forgets the Pin or pins again.
+    #[serde(rename_all = "camelCase")]
+    PinnedCopyReplaced {
+        harness: Harness,
+        skill: String,
+        copy: ShownPath,
+        replaced_by_link: bool,
+    },
 }
 
 /// A Skill one Harness adapter found, before grouping.

@@ -859,6 +859,9 @@ fn problems(iskillo: &Iskillo, inventory: &Inventory) -> Vec<SetupFinding> {
                 }
             }
             Problem::UnreadableFile { file, reason } => unreadable_file(file, reason),
+            // Shown in My setup's problems and on the Skill's page, with
+            // its ways out (#26); not a safety or setup finding.
+            Problem::PinnedCopyReplaced { .. } => continue,
         };
         if !findings.iter().any(|f| f.id == finding.id) {
             findings.push(finding);

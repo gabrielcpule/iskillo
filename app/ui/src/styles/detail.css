@@ -79,3 +79,4 @@
 .uninstall-who { font-weight: 700; font-size: var(--text-s); }
 .uninstall-file { grid-column: 2; font-size: 12px; color: var(--ink-3); overflow-wrap: anywhere; }
 .uninstall-problem { background: var(--amber-soft); color: #4d2d00; border-radius: 8px; padding: 8px 12px; font-size: var(--text-m); font-weight: 600; }
+.detail-adv-actions { display: flex; gap: 8px; flex-wrap: wrap; }

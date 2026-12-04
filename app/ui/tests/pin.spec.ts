@@ -27,7 +27,10 @@ test("Pin a copy sits under Advanced for each AI tool, with why it isn't availab
 
   for (const tool of ["Claude Code", "Codex", "OpenCode"]) await advanced(page, tool).getByText("Advanced").click();
 
-  await expect(advanced(page, "Claude Code")).toContainText("Pin a frozen copy so library updates no longer reach Claude Code.");
+  await expect(advanced(page, "Claude Code")).toContainText("Pin a frozen copy for Claude Code, so it keeps this version when your library's copy changes.");
+  // Said before pinning: npx skills replaces a Claude Code pin, not a Codex one.
+  await expect(advanced(page, "Claude Code")).toContainText("Careful: npx skills update and npx skills remove replace a copy pinned for Claude Code with its link to your library again.");
+  await expect(advanced(page, "Codex")).toContainText("Library updates, npx skills update included, leave a copy pinned for Codex as it is.");
   await expect(advanced(page, "Codex").getByRole("button", { name: "Pin a copy of release-notes for Codex" })).toBeVisible();
   await expect(advanced(page, "OpenCode")).toContainText("Pin isn't available here. OpenCode turns skills on and off by name and keeps one skill per name");
   await expect(advanced(page, "OpenCode").getByRole("button")).toHaveCount(0);
@@ -44,7 +47,8 @@ test("pinning shows the copy and a toast whose Undo follows the library again; U
   await claude.getByRole("button", { name: "Pin a copy of release-notes for Claude Code" }).click();
 
   const toast = page.locator(".toast");
-  await expect(toast).toContainText("Pinned a copy of release-notes for Claude Code. Library updates no longer reach it there.");
+  await expect(toast).toContainText("Pinned a copy of release-notes for Claude Code.");
+  await expect(toast).toContainText("npx skills update and npx skills remove replace a copy pinned for Claude Code with its link to your library again.");
   expect(await callsTo(page, "pin_skill")).toEqual([{ cmd: "pin_skill", args: { itemId: RELEASE_NOTES, harness: "claude" } }]);
   await expect(claude).toContainText("Pinned: frozen copy since Dec 1, 2026, at ~/.claude/skills/release-notes.");
   const unpin = claude.getByRole("button", { name: "Unpin release-notes for Claude Code" });
@@ -104,7 +108,7 @@ test("a pinned AI tool says so, and Unpin waits with why when it isn't possible"
     },
   });
 
-  await expect(notes(page)).toContainText("Codex uses a pinned copy instead, at ~/.codex/skills/release-notes. Library updates don't reach that copy.");
+  await expect(notes(page)).toContainText("Codex uses a pinned copy instead, at ~/.codex/skills/release-notes.");
   const codex = advanced(page, "Codex");
   await codex.getByText("Advanced").click();
   await expect(codex).toContainText("Pinned: frozen copy since Nov 30, 2026, at ~/.codex/skills/release-notes.");
@@ -135,7 +139,7 @@ test("Updates names the AI tools a pinned copy keeps the frozen version for", as
   });
   await page.goto("/#/updates");
 
-  await expect(page.getByText("Pinned for Claude Code and Codex, which keep the frozen copy")).toBeVisible();
+  await expect(page.getByText("Pinned for Claude Code and Codex")).toBeVisible();
   await expectNoAxeViolations(page);
 });
 
@@ -155,4 +159,27 @@ test("the Uninstall preview names a pinned copy, which stays", async ({ page }) 
   const kept = impact.getByRole("listitem").filter({ hasText: "keeps the library's copy off" });
   await expect(kept).toContainText("~/.codex/config.toml");
   await expectNoAxeViolations(page);
+});
+
+test("a Claude Code pin npx skills replaced says so, in My setup and on its page, with Pin again and Forget this pin", async ({ page }) => {
+  const facts = ITEM_FACTS[RELEASE_NOTES] as Record<string, unknown>;
+  const replaced = { harness: "claude", pin: { state: "replaced", since: "2026-11-30T09:00:00Z", copy: shown(".claude/skills/release-notes"), replacedByLink: true, pinAgain: null } };
+  const pins = [replaced, ...(facts.pins as { harness: string }[]).filter((p) => p.harness !== "claude")];
+  const inventory = { ...DETAIL_CORE.inventory, problems: [{ kind: "pinnedCopyReplaced", harness: "claude", skill: "release-notes", copy: shown(".claude/skills/release-notes"), replacedByLink: true }] };
+  await fakeCore(page, { ...DETAIL_CORE, inventory, itemFacts: { ...ITEM_FACTS, [RELEASE_NOTES]: { ...facts, pins } } });
+  await page.goto("/#/setup");
+  await expect(page.getByText("npx skills replaced the copy of release-notes pinned for Claude Code (~/.claude/skills/release-notes) with its link to your library again.")).toBeVisible();
+
+  await page.goto(`/#/item?id=${encodeURIComponent(RELEASE_NOTES)}`);
+  const claude = advanced(page, "Claude Code");
+  await claude.getByText("Advanced").click();
+  await expect(claude).toContainText("npx skills replaced the copy pinned for Claude Code (~/.claude/skills/release-notes) with its link to your library again, so Claude Code uses your library's copy now.");
+  await expect(claude).toContainText("It was pinned on Nov 30, 2026.");
+  await expect(claude.getByRole("button", { name: "Pin again, release-notes for Claude Code" })).toBeVisible();
+  await expectNoAxeViolations(page);
+
+  await claude.getByRole("button", { name: "Forget this pin, release-notes for Claude Code" }).click();
+
+  await expect(page.locator(".toast")).toContainText("Forgot the pin of release-notes for Claude Code.");
+  expect(await callsTo(page, "forget_pin")).toEqual([{ cmd: "forget_pin", args: { itemId: RELEASE_NOTES, harness: "claude" } }]);
 });

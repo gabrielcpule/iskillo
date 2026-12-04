@@ -448,47 +448,66 @@ function Note({ detail, harness, codexEverywhereOnly }: { detail: ItemDetail; ha
 
 /**
  * Advanced, for one AI tool (#26): pinned (since when, where the copy is,
- * and Unpin), Pin a copy, or why Pin isn't available here.
+ * and Unpin), Pin a copy, a pin whose copy npx skills replaced (Pin again,
+ * Forget this pin), or why Pin isn't available here. Claude Code's says up
+ * front that npx skills update and remove replace a pinned copy.
  */
 function Advanced({ item, harness, pin }: { item: ItemDetail["item"]; harness: HarnessId; pin: PinState }) {
   const tool = copy.harness[harness];
   const changes = useChanges();
   const hint = useId();
   const [busy, setBusy] = useState(false);
-  const run = (on: boolean, from: HTMLElement) => {
+  const run = (on: boolean | "forget", from: HTMLElement) => {
     if (busy) return;
     setBusy(true);
     void changes.pin(item.id, harness, on, from).finally(() => setBusy(false));
   };
+  const holds = words.pinHolds[harness];
+  const button = (label: string, name: string, on: boolean | "forget", refused: unknown = null) => (
+    <button
+      type="button"
+      className="btn btn-sm"
+      aria-label={name}
+      aria-describedby={hint}
+      aria-disabled={refused || busy ? "true" : undefined}
+      aria-busy={busy || undefined}
+      onClick={(e) => !refused && run(on, e.currentTarget)}
+    >
+      {label}
+    </button>
+  );
   return (
     <details className="detail-adv" aria-label={words.advancedLabel(tool)}>
       <summary>{words.advanced}</summary>
       {pin.state === "pinned" ? (
         <>
           <p className="detail-hint">{words.pinnedSince(words.date(pin.since), pin.copy.shown)}</p>
+          {holds && <p className="detail-hint">{holds}</p>}
           <p id={hint} className="detail-hint">
             {pin.unpin ? words.unpinUnavailable(pinWords(pin.unpin)) : words.unpinBody(tool)}
           </p>
-          <button
-            type="button"
-            className="btn btn-sm"
-            aria-label={words.unpinLabel(item.name, tool)}
-            aria-describedby={hint}
-            aria-disabled={pin.unpin || busy ? "true" : undefined}
-            aria-busy={busy || undefined}
-            onClick={(e) => !pin.unpin && run(false, e.currentTarget)}
-          >
-            {words.unpin}
-          </button>
+          {button(words.unpin, words.unpinLabel(item.name, tool), false, pin.unpin)}
         </>
       ) : pin.state === "available" ? (
         <>
           <p id={hint} className="detail-hint">
             {words.pinBody(tool)}
           </p>
-          <button type="button" className="btn btn-sm" aria-label={words.pinLabel(item.name, tool)} aria-describedby={hint} aria-disabled={busy ? "true" : undefined} aria-busy={busy || undefined} onClick={(e) => run(true, e.currentTarget)}>
-            {words.pin}
-          </button>
+          {holds && <p className="detail-hint">{holds}</p>}
+          {button(words.pin, words.pinLabel(item.name, tool), true)}
+        </>
+      ) : pin.state === "replaced" ? (
+        <>
+          <p className="detail-hint" role="note">
+            {(pin.replacedByLink ? words.pinReplaced : words.pinGone)(tool, pin.copy.shown)}
+          </p>
+          <p id={hint} className="detail-hint">
+            {pin.pinAgain ? words.pinUnavailable(pinWords(pin.pinAgain)) : words.pinReplacedSince(words.date(pin.since))}
+          </p>
+          <div className="detail-adv-actions">
+            {button(words.pinAgain, words.pinAgainLabel(item.name, tool), true, pin.pinAgain)}
+            {button(words.forgetPin, words.forgetPinLabel(item.name, tool), "forget")}
+          </div>
         </>
       ) : (
         <p className="detail-hint">{words.pinUnavailable(pinWords(pin.reason))}</p>

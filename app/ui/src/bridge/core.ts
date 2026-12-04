@@ -165,7 +165,9 @@ export interface SourceGroup {
 
 export type InventoryProblem =
   | { kind: "danglingLink"; harness: HarnessId; link: ShownPath; target: string }
-  | { kind: "unreadableFile"; file: ShownPath; reason: string };
+  | { kind: "unreadableFile"; file: ShownPath; reason: string }
+  /** A pin whose copy is gone: a link is there now (npx skills put it back), or nothing. */
+  | { kind: "pinnedCopyReplaced"; harness: HarnessId; skill: string; copy: ShownPath; replacedByLink: boolean };
 
 export interface Inventory {
   scope: Scope;
@@ -329,10 +331,13 @@ export type PinError =
   | { kind: "inTheWay"; place: ShownPath }
   | { kind: "nestedSkills"; item: string; nested: string[] }
   | { kind: "libraryGone"; item: string; folder: ShownPath }
-  | { kind: "unreadable"; file: string; reason: string };
+  | { kind: "unreadable"; file: string; reason: string }
+  | { kind: "notReplaced"; item: string; harness: HarnessId };
 
 /** Pin a copy in one AI tool: possible, done (since when, where the copy is, and why Unpin isn't possible if it isn't), or not possible and why. */
-export type PinState = { state: "available" } | { state: "pinned"; since: string; copy: ShownPath; library: ShownPath; unpin: PinError | null } | { state: "unavailable"; reason: PinError };
+export type PinState = { state: "available" } | { state: "pinned"; since: string; copy: ShownPath; library: ShownPath; unpin: PinError | null } | { state: "unavailable"; reason: PinError }
+  /** Its copy is gone (npx skills replaced it with the link, or it was removed): pin again (unless `pinAgain` says why not) or forget the pin. */
+  | { state: "replaced"; since: string; copy: ShownPath; replacedByLink: boolean; pinAgain: PinError | null };
 
 export interface HarnessPin {
   harness: HarnessId;
@@ -490,7 +495,9 @@ export type Change =
   | { kind: "clearSetting"; item: string }
   | { kind: "restoreSetting"; item: string }
   | { kind: "pin"; item: string }
-  | { kind: "unpin"; item: string };
+  | { kind: "unpin"; item: string }
+  | { kind: "forgetPin"; item: string }
+  | { kind: "rememberPin"; item: string };
 
 /** Who a project setting reaches; null for the user's own settings (Everywhere). */
 export type Sharing = "justMe" | "sharedViaGit";
@@ -524,7 +531,9 @@ export interface ActivityFile {
 export type PlanNote =
   | { kind: "mayReachUnseen"; harness: HarnessId; key: string }
   /** It wrote the AI tool's one Just-me file for the whole git repository `repository` (its folder's name), not one only this project reads. */
-  | { kind: "appliesToRepository"; harness: HarnessId; repository: string; file: ShownPath };
+  | { kind: "appliesToRepository"; harness: HarnessId; repository: string; file: ShownPath }
+  /** A Claude Code pin: npx skills update and remove replace the pinned copy with its link again. */
+  | { kind: "npxSkillsReplacesPin"; harness: HarnessId; skill: string };
 
 export interface ActivityEntry {
   /** What the change could also reach that iskillo can't check; absent when nothing. */
@@ -752,14 +761,15 @@ export type PinFailure = { kind: "refused"; reason: PinError } | { kind: "change
 
 /**
  * Pins a copy of the library skill `itemId` in `harness` (or, with `pin`
- * false, unpins it there: `itemId` may be the library skill or its copy).
+ * false, unpins it there: `itemId` may be the library skill or its copy;
+ * with "forget", forgets a pin whose copy is gone: only its record goes).
  * Resolves with the one Activity entry (for Undo); rejects with a
  * {@link PinFailure}.
  */
-export async function pinSkill(itemId: string, harness: HarnessId, pin: boolean): Promise<ActivityEntry> {
+export async function pinSkill(itemId: string, harness: HarnessId, pin: boolean | "forget"): Promise<ActivityEntry> {
   if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies PinFailure;
   try {
-    return await invoke<ActivityEntry>(pin ? "pin_skill" : "unpin_skill", { itemId, harness });
+    return await invoke<ActivityEntry>(pin === "forget" ? "forget_pin" : pin ? "pin_skill" : "unpin_skill", { itemId, harness });
   } catch (error) {
     throw asFailure<PinFailure>(error);
   }
