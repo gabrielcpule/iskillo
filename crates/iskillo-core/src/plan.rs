@@ -238,8 +238,9 @@ pub struct FileWrite {
     pub edits: Vec<KeyEdit>,
 }
 
-/// A folder or link a plan adds or removes. Install adds them; its Undo
-/// removes them, refusing if they changed since.
+/// A folder or link a plan adds or removes. Install adds them, and Fix
+/// duplicates adds and removes links; each Undo reverses them, refusing if
+/// they changed since.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum FolderWrite {
@@ -259,10 +260,17 @@ pub enum FolderWrite {
     /// Makes a link at `at` (a junction on Windows) to the folder `target`.
     #[serde(rename_all = "camelCase")]
     AddLink { at: ShownPath, target: PathBuf },
-    /// Removes the link at `at`, which must still point to `target`. The
+    /// Removes the link at `at`, which must still hold exactly `target`. The
     /// folder it points to stays.
     #[serde(rename_all = "camelCase")]
     RemoveLink { at: ShownPath, target: PathBuf },
+    /// Makes the empty folder `at`, for the links a change puts in it.
+    #[serde(rename_all = "camelCase")]
+    MakeFolder { at: ShownPath },
+    /// Removes the folder `at` if it's empty by then (undoing
+    /// [`FolderWrite::MakeFolder`]); one that holds anything stays.
+    #[serde(rename_all = "camelCase")]
+    RemoveEmptyFolder { at: ShownPath },
 }
 
 impl FolderWrite {
@@ -272,7 +280,9 @@ impl FolderWrite {
             FolderWrite::AddFolder { at, .. }
             | FolderWrite::RemoveFolder { at, .. }
             | FolderWrite::AddLink { at, .. }
-            | FolderWrite::RemoveLink { at, .. } => at,
+            | FolderWrite::RemoveLink { at, .. }
+            | FolderWrite::MakeFolder { at }
+            | FolderWrite::RemoveEmptyFolder { at } => at,
         }
     }
 }

@@ -20,9 +20,14 @@
 //!   links each one into OpenCode's own folder under the same name, so the id
 //!   and its rule stay. Until that step they're seen in both folders.
 //!
+//! A link is never extra when another path a Harness reaches a Skill through
+//! runs through it (followed hop by hop), whatever it resolves to: removing
+//! it would break that path.
+//!
 //! Neither changes what OpenCode loads or whether a Skill is on: one Activity
 //! entry, whose Undo makes each removed link again holding exactly what it
-//! held and removes each link it made (`folders.rs`, through `writes.rs`).
+//! held, removes each link it made, and OpenCode's Skills folder if the fix
+//! made it and it's empty again (`folders.rs`, through `writes.rs`).
 
 use crate::detect::join;
 use crate::inventory::{HarnessEntry, Inventory};
@@ -44,8 +49,9 @@ pub(crate) struct Duplicates {
     pub(crate) other_names: Vec<String>,
     /// Whether OpenCode still reads Claude Code's Skills folder.
     pub(crate) reads_claude: bool,
-    /// The fix's folder writes and steps, in order.
-    writes: Vec<(FolderWrite, Step)>,
+    /// The fix's folder writes, each with its step (none for the folder it
+    /// makes), in order.
+    writes: Vec<(FolderWrite, Option<Step>)>,
 }
 
 impl Duplicates {
@@ -58,7 +64,11 @@ impl Duplicates {
     pub(crate) fn plan(&self, summary: String) -> Option<Plan> {
         self.has_fix().then(|| Plan {
             summary,
-            steps: self.writes.iter().map(|(_, step)| step.clone()).collect(),
+            steps: self
+                .writes
+                .iter()
+                .filter_map(|(_, step)| step.clone())
+                .collect(),
             folders: self.writes.iter().map(|(write, _)| write.clone()).collect(),
             ..Plan::default()
         })
@@ -68,8 +78,7 @@ impl Duplicates {
 impl Iskillo {
     /// What Fix duplicates would do over `inventory` (Global scope).
     pub(crate) fn opencode_duplicates(&self, inventory: &Inventory) -> Duplicates {
-        let paths = self.inventory_paths(&[]);
-        let reads_claude = crate::inventory::opencode_reads_claude_skills(&paths);
+        let reads_claude = inventory.opencode_reads_claude;
         let mut found = Duplicates {
             reads_claude,
             ..Duplicates::default()
@@ -103,6 +112,20 @@ impl Iskillo {
             project: None,
             kind: Default::default(),
         };
+        // Every path a Harness reaches a Skill through: a link one of them
+        // runs through isn't extra, whatever it resolves to.
+        let every_path: Vec<&Path> = inventory
+            .all_skills()
+            .flat_map(|item| &item.harnesses)
+            .flat_map(|entry| &entry.seen_at)
+            .map(|at| at.path.as_path())
+            .collect();
+        let others_go_through = |link: &Path| {
+            every_path
+                .iter()
+                .any(|path| *path != link && goes_through(path, link))
+        };
+        let mut links_in = Vec::new();
         let mut other_names = BTreeSet::new();
         let mut linked_in = BTreeSet::new();
         let mut extra = BTreeSet::new();
@@ -137,7 +160,8 @@ impl Iskillo {
                     let same_in_library = library.join(name);
                     let redundant = within(&library).contains(&&same_in_library)
                         && folders::is_link(link)
-                        && same_real_folder(link, &same_in_library);
+                        && same_real_folder(link, &same_in_library)
+                        && !others_go_through(link);
                     if !redundant {
                         continue;
                     }
@@ -148,12 +172,12 @@ impl Iskillo {
                                 at: shown(link),
                                 target,
                             },
-                            step(
+                            Some(step(
                                 Change::Unlink {
                                     item: item.name.clone(),
                                 },
                                 link,
-                            ),
+                            )),
                         ));
                     }
                 }
@@ -163,20 +187,30 @@ impl Iskillo {
                 let taken = folders::exists(&at) || folders::exists(&library.join(&name));
                 if reads_claude && !taken {
                     linked_in.insert(item.name.clone());
-                    found.writes.push((
+                    links_in.push((
                         FolderWrite::AddLink {
                             at: shown(&at),
                             target: item.folder.path.clone(),
                         },
-                        step(
+                        Some(step(
                             Change::Link {
                                 item: item.name.clone(),
                             },
                             &at,
-                        ),
+                        )),
                     ));
                 }
             }
+        }
+        if !links_in.is_empty() {
+            // The folder the links go in, made by the fix if it isn't there,
+            // so its Undo takes it away again.
+            if !folders::exists(&own) {
+                found
+                    .writes
+                    .push((FolderWrite::MakeFolder { at: shown(&own) }, None));
+            }
+            found.writes.extend(links_in);
         }
         found.extra_links = extra.into_iter().collect();
         found.linked_in = linked_in.into_iter().collect();
@@ -199,4 +233,48 @@ fn same_real_folder(a: &Path, b: &Path) -> bool {
         (Ok(a), Ok(b)) => a == b,
         _ => false,
     }
+}
+
+/// Whether following the links in `path`, hop by hop, passes through `link`
+/// (or can't be followed to the end, which counts as passing through).
+fn goes_through(path: &Path, link: &Path) -> bool {
+    let mut hops = 0;
+    follow(path, link, &mut hops).is_none()
+}
+
+/// Links followed before giving up on a loop of them.
+const MAX_HOPS: usize = 40;
+
+/// `path` with each link in it followed, from the root down; `None` when
+/// that reaches `link`, takes too many hops, or a link can't be read.
+fn follow(path: &Path, link: &Path, hops: &mut usize) -> Option<PathBuf> {
+    use std::path::Component;
+    let mut at = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => continue,
+            Component::ParentDir => {
+                at.pop();
+                continue;
+            }
+            other => at.push(other),
+        }
+        if at == link {
+            return None;
+        }
+        if folders::is_link(&at) {
+            *hops += 1;
+            if *hops > MAX_HOPS {
+                return None;
+            }
+            let target = folders::link_target(&at).ok()?;
+            let target = dunce::simplified(&target).to_path_buf();
+            let target = match at.parent() {
+                Some(parent) if target.is_relative() => parent.join(target),
+                _ => target,
+            };
+            at = follow(&target, link, hops)?;
+        }
+    }
+    Some(at)
 }

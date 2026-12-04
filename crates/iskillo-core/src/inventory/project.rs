@@ -111,17 +111,17 @@ pub(crate) fn repository_root(folder: &Path) -> Option<PathBuf> {
 /// Adds the Project's own Skills: entries for every Harness in `harnesses`
 /// that reads the folder they're in, on Items matched by real folder, and
 /// new Items (Source [`Source::Project`]) for Skills only the Project has.
+/// `opencode_reads_claude`: whether OpenCode reads `.claude/skills` at all.
 pub(super) fn add_skills(
     paths: &Paths<'_>,
     project: &Path,
     harnesses: &[Harness],
+    opencode_reads_claude: bool,
     found: &mut Vec<Found>,
     problems: &mut Vec<Problem>,
 ) {
     let home = folder::canonical(paths.home).unwrap_or_else(|_| paths.home.to_path_buf());
     let fence = Fence::of(&home, project);
-    // Reported with OpenCode's Global Skills.
-    let opencode_reads_claude = super::opencode::reads_claude_skills(paths, &home, &mut Vec::new());
     for &harness in harnesses {
         for rel in skill_folders(harness) {
             if harness == Harness::OpenCode

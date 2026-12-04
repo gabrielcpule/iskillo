@@ -127,6 +127,10 @@ pub struct Inventory {
     /// Library and Claude Code's folder, whose links point back into the
     /// Library, so it sees those Skills twice.
     pub seen_twice: Vec<SeenTwice>,
+    /// Whether OpenCode reads `.claude/skills` (see [`crate::opencode`]),
+    /// from its service settings, read once with the rest.
+    #[serde(skip)]
+    pub(crate) opencode_reads_claude: bool,
 }
 
 /// How many Skills that are on one Harness sees through more than one path.
@@ -440,12 +444,6 @@ impl Paths<'_> {
     }
 }
 
-/// Whether OpenCode reads `.claude/skills` (see [`crate::opencode`]).
-pub(crate) fn opencode_reads_claude_skills(paths: &Paths<'_>) -> bool {
-    let home = folder::canonical(paths.home).unwrap_or_else(|_| paths.home.to_path_buf());
-    opencode::reads_claude_skills(paths, &home, &mut Vec::new())
-}
-
 /// The Skills OpenCode finds deeper in its Skills folders than `inventory`
 /// (from the same `paths`) lists, each with its folder, name and state.
 pub(crate) fn opencode_deeper(
@@ -456,7 +454,7 @@ pub(crate) fn opencode_deeper(
         return Vec::new();
     }
     let home = folder::canonical(paths.home).unwrap_or_else(|_| paths.home.to_path_buf());
-    let reads_claude = opencode::reads_claude_skills(paths, &home, &mut Vec::new());
+    let reads_claude = inventory.opencode_reads_claude;
     let read = |rel: &&&str| reads_claude || **rel != crate::opencode::CLAUDE_SKILLS;
     let mut folders: Vec<PathBuf> = description(Harness::OpenCode)
         .skill_folders
@@ -514,12 +512,23 @@ pub(crate) fn build(paths: &Paths<'_>, scope: Scope) -> Inventory {
         codex::add_plugin_skills(paths, project.as_deref(), &mut found);
         harnesses.push(Harness::Codex);
     }
-    if opencode::global_skills(paths, &mut found, &mut problems) {
+    let opencode_reads_claude = {
+        let home = folder::canonical(paths.home).unwrap_or_else(|_| paths.home.to_path_buf());
+        opencode::reads_claude_skills(paths, &home, &mut problems)
+    };
+    if opencode::global_skills(paths, opencode_reads_claude, &mut found, &mut problems) {
         harnesses.push(Harness::OpenCode);
     }
     if let Scope::Project(folder) = &scope {
         let folder = folder::canonical(folder).unwrap_or_else(|_| folder.clone());
-        project::add_skills(paths, &folder, &harnesses, &mut found, &mut problems);
+        project::add_skills(
+            paths,
+            &folder,
+            &harnesses,
+            opencode_reads_claude,
+            &mut found,
+            &mut problems,
+        );
         project::settle(paths, &folder, &mut found, &mut problems);
     }
     let mut skills = group(&harnesses, found);
@@ -542,6 +551,7 @@ pub(crate) fn build(paths: &Paths<'_>, scope: Scope) -> Inventory {
         mcp_servers: Vec::new(),
         problems,
         seen_twice,
+        opencode_reads_claude,
     }
 }
 

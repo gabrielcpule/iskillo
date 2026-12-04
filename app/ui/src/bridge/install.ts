@@ -51,7 +51,9 @@ export type FolderWrite =
   | { kind: "addFolder"; at: ShownPath; from: string; hash: string }
   | { kind: "removeFolder"; at: ShownPath; hash: string }
   | { kind: "addLink"; at: ShownPath; target: string }
-  | { kind: "removeLink"; at: ShownPath; target: string };
+  | { kind: "removeLink"; at: ShownPath; target: string }
+  | { kind: "makeFolder"; at: ShownPath }
+  | { kind: "removeEmptyFolder"; at: ShownPath };
 
 /** A file a plan writes. */
 export interface PlanFile {

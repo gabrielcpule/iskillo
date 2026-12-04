@@ -316,8 +316,28 @@ pub(crate) fn still_possible(write: &FolderWrite) -> bool {
             !exists(&at.path) && !same_place(&at.path, &from_link(&at.path, target))
         }
         FolderWrite::RemoveFolder { at, hash } => is_unchanged(&at.path, hash),
-        FolderWrite::RemoveLink { at, target } => is_link_to(&at.path, target),
+        // Exactly the text it held when planned, so its Undo makes the same
+        // link again.
+        FolderWrite::RemoveLink { at, target } => holds_exactly(&at.path, target),
+        FolderWrite::MakeFolder { at } => !exists(&at.path),
+        // Left alone if it holds anything by then.
+        FolderWrite::RemoveEmptyFolder { at } => {
+            !exists(&at.path) || (!is_link(&at.path) && at.path.is_dir())
+        }
     }
+}
+
+/// Whether `path` is a link holding exactly `target`. On Windows, where a
+/// junction's stored target is spelled its own way, one leading to the same
+/// folder counts.
+fn holds_exactly(path: &Path, target: &Path) -> bool {
+    if !is_link(path) {
+        return false;
+    }
+    if link_target(path).is_ok_and(|written| written == target) {
+        return true;
+    }
+    cfg!(windows) && is_link_to(path, target)
 }
 
 /// Whether `write` is already as done: for the Undo of a change that
@@ -326,10 +346,10 @@ pub(crate) fn already_done(write: &FolderWrite) -> bool {
     match write {
         FolderWrite::AddLink { at, target } => is_link_to(&at.path, target),
         // Undo never adds a folder.
-        FolderWrite::AddFolder { .. } => false,
-        FolderWrite::RemoveFolder { at, .. } | FolderWrite::RemoveLink { at, .. } => {
-            !exists(&at.path)
-        }
+        FolderWrite::AddFolder { .. } | FolderWrite::MakeFolder { .. } => false,
+        FolderWrite::RemoveFolder { at, .. }
+        | FolderWrite::RemoveLink { at, .. }
+        | FolderWrite::RemoveEmptyFolder { at } => !exists(&at.path),
     }
 }
 
@@ -346,6 +366,12 @@ pub(crate) enum Done {
         at: PathBuf,
         target: PathBuf,
     },
+    /// An empty folder made.
+    Made(PathBuf),
+    /// An empty folder removed.
+    RemovedEmpty(PathBuf),
+    /// Nothing: a folder left alone because it held something.
+    Kept,
 }
 
 /// Does `write`. Assumes [`still_possible`] was checked.
@@ -416,6 +442,18 @@ pub(crate) fn perform(write: &FolderWrite) -> Result<Done, WriteError> {
                 target: target.clone(),
             })
         }
+        FolderWrite::MakeFolder { at } => {
+            fs::create_dir(&at.path).map_err(io)?;
+            Ok(Done::Made(at.path.clone()))
+        }
+        FolderWrite::RemoveEmptyFolder { at } => {
+            let empty = fs::read_dir(&at.path).is_ok_and(|mut entries| entries.next().is_none());
+            if !empty || is_link(&at.path) {
+                return Ok(Done::Kept);
+            }
+            fs::remove_dir(&at.path).map_err(io)?;
+            Ok(Done::RemovedEmpty(at.path.clone()))
+        }
     }
 }
 
@@ -426,6 +464,9 @@ pub(crate) fn roll_back(done: Done) -> bool {
         Done::Linked(at) => remove_link(&at).is_ok(),
         Done::MovedAside { from, aside } => crate::atomic::rename(&aside, &from).is_ok(),
         Done::Unlinked { at, target } => make_link(&at, &target).is_ok(),
+        Done::Made(at) => fs::remove_dir(at).is_ok(),
+        Done::RemovedEmpty(at) => fs::create_dir(at).is_ok(),
+        Done::Kept => true,
     }
 }
 
@@ -515,8 +556,10 @@ fn copy_plain(from: &Path, into: &Path) -> io::Result<()> {
 fn make_link(at: &Path, target: &Path) -> io::Result<()> {
     #[cfg(unix)]
     return std::os::unix::fs::symlink(target, at);
+    // A junction needs an absolute target: a relative one (a symlink being
+    // put back) is taken from the link's own folder, as the link took it.
     #[cfg(windows)]
-    return junction::create(target, at);
+    return junction::create(from_link(at, target), at);
 }
 
 /// Removes the link at `at`, never what it points to.

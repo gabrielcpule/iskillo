@@ -47,6 +47,8 @@
 //!   service's password, and OpenCode asks that it be changed only through
 //!   its commands (https://opencode.ai/docs/troubleshooting/), so iskillo
 //!   only reads whether those two variables are set, and never writes it.
+//!   With `"disabled": true` there, OpenCode runs its own server without the
+//!   service's variables (`packages/cli/src/services/server-connection.ts`).
 //! - Precedence, for the same id (the folder name): Claude Code's folder,
 //!   then the Library, then OpenCode's own folder, the last one read winning
 //!   (https://opencode.ai/docs/skills/, "Precedence"; `config/plugin/skill.ts`).
@@ -90,6 +92,11 @@ const SKIP_CLAUDE_SKILLS: [&str; 2] = [
 /// Reads nothing else in it: it holds the service's password.
 pub(crate) fn service_skips_claude_skills(text: &str) -> Result<bool, String> {
     let settings: Value = crate::parse::json(text).map_err(|e| e.to_string())?;
+    // With the service disabled, OpenCode starts its own server without the
+    // service's variables (`server-connection.ts`: `disabled === true`).
+    if settings.get("disabled") == Some(&Value::Bool(true)) {
+        return Ok(false);
+    }
     let env = settings.get("env").and_then(Value::as_object);
     Ok(SKIP_CLAUDE_SKILLS.iter().any(|name| {
         env.and_then(|env| env.get(*name))

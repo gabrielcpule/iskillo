@@ -498,3 +498,203 @@ fn the_service_setting_also_hides_a_projects_claude_skills_from_opencode() {
 
     assert!(!opencode_sees(&iskillo), "as the Finding warns");
 }
+
+/// Check my setup's Seen twice Finding, fixed if it has a fix.
+fn fix_if_offered(home: &FakeHome) -> Iskillo {
+    let iskillo = open(home);
+    let found = finding(&iskillo).expect("seen twice");
+    if let Ok(plan) = iskillo.plan_setup_fix(&found.id) {
+        iskillo.apply(&plan).expect("applies");
+    }
+    iskillo
+}
+
+// From the independent review: a link another entry's chain runs through
+// isn't extra, whatever it resolves to.
+#[cfg(unix)]
+#[test]
+fn library_entry_linking_through_opencodes_link_keeps_working() {
+    let home = with_opencode();
+    home.write("elsewhere/alpha/SKILL.md", &skill_md("alpha"));
+    home.link_dir(
+        ".config/opencode/skills/alpha",
+        LinkTarget::InHome("elsewhere/alpha"),
+    );
+    home.link_dir(
+        ".agents/skills/alpha",
+        LinkTarget::InHome(".config/opencode/skills/alpha"),
+    );
+    fix_if_offered(&home);
+    assert!(
+        home.join(".agents/skills/alpha/SKILL.md").is_file(),
+        "the Library's own entry now dangles"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn claude_entry_linking_through_opencodes_link_keeps_working() {
+    let home = with_opencode();
+    library_skill(&home, "alpha");
+    home.link_dir(
+        ".config/opencode/skills/alpha",
+        LinkTarget::InHome(".agents/skills/alpha"),
+    );
+    home.link_dir(
+        ".claude/skills/alpha",
+        LinkTarget::Relative("../../.config/opencode/skills/alpha"),
+    );
+    let iskillo = fix_if_offered(&home);
+    let claude_has = iskillo
+        .inventory(Scope::Global)
+        .all_skills()
+        .any(|i| i.name == "alpha" && i.entry(Harness::ClaudeCode).is_some());
+    assert!(
+        home.join(".claude/skills/alpha/SKILL.md").is_file() && claude_has,
+        "Claude Code lost alpha"
+    );
+}
+
+#[test]
+fn service_file_password_never_reaches_problems() {
+    let home = with_opencode();
+    library_skill(&home, "alpha");
+    home.write(
+        ".config/opencode/service.json",
+        "{\"password\": \"hunter2-SECRET\", \"env\": {\"X\": \"y\"} oops",
+    );
+    let iskillo = open(&home);
+    let all = format!(
+        "{:?} {:?}",
+        iskillo.inventory(Scope::Global).problems,
+        iskillo.check_my_setup()
+    );
+    assert!(!all.contains("hunter2"), "{all}");
+}
+
+#[test]
+fn a_disabled_service_doesnt_apply_its_settings_so_opencode_reads_claude_codes_folder() {
+    let home = with_opencode();
+    library_skill(&home, "alpha");
+    home.link_dir(
+        ".claude/skills/alpha",
+        LinkTarget::InHome(".agents/skills/alpha"),
+    );
+    // OpenCode then starts its own server without the service's variables.
+    home.write(
+        ".config/opencode/service.json",
+        r#"{ "disabled": true, "env": { "OPENCODE_DISABLE_CLAUDE_CODE_SKILLS": "1" } }"#,
+    );
+    let iskillo = open(&home);
+
+    assert_eq!(seen_twice(&iskillo), 1);
+}
+
+#[test]
+fn a_link_rewritten_since_planning_is_left_alone_even_to_the_same_folder() {
+    let home = with_opencode();
+    library_skill(&home, "alpha");
+    let link = home.link_dir(
+        ".config/opencode/skills/alpha",
+        LinkTarget::InHome(".agents/skills/alpha"),
+    );
+    let iskillo = open(&home);
+    let plan = iskillo
+        .plan_setup_fix(&finding(&iskillo).expect("seen twice").id)
+        .expect("plans");
+    // Rewritten to say the same folder another way.
+    fs::remove_file(&link)
+        .or_else(|_| fs::remove_dir(&link))
+        .unwrap();
+    home.link_dir(
+        ".config/opencode/skills/alpha",
+        LinkTarget::Relative("../../../.agents/skills/alpha"),
+    );
+    let rewritten = written(&link);
+
+    assert!(iskillo.apply(&plan).is_err());
+    assert_eq!(written(&link), rewritten);
+}
+
+#[test]
+fn opencodes_skills_folder_made_by_the_fix_goes_again_with_its_undo() {
+    let home = with_opencode();
+    // Seen twice through the Library and Claude Code's folder; solo only in
+    // Claude Code's. OpenCode has no skills folder of its own yet.
+    library_skill(&home, "alpha");
+    home.link_dir(
+        ".claude/skills/alpha",
+        LinkTarget::InHome(".agents/skills/alpha"),
+    );
+    home.write(".claude/skills/solo/SKILL.md", &skill_md("solo"));
+    let iskillo = open(&home);
+    let found = finding(&iskillo).expect("seen twice");
+    let entry = iskillo
+        .apply(&iskillo.plan_setup_fix(&found.id).expect("plans"))
+        .expect("applies");
+    assert!(is_link(&home.join(".config/opencode/skills/solo")));
+
+    iskillo.undo(entry.id).expect("undoes");
+
+    assert!(!exists(home.join(".config/opencode/skills")));
+}
+
+#[test]
+fn the_explanation_says_to_fix_first_when_the_fix_links_skills_in() {
+    let home = with_opencode();
+    library_skill(&home, "alpha");
+    home.link_dir(
+        ".claude/skills/alpha",
+        LinkTarget::InHome(".agents/skills/alpha"),
+    );
+    home.write(".claude/skills/solo/SKILL.md", &skill_md("solo"));
+    let iskillo = open(&home);
+
+    let found = finding(&iskillo).expect("seen twice");
+    assert!(
+        found.explanation.contains("Run Fix duplicates first"),
+        "{}",
+        found.explanation
+    );
+}
+
+#[test]
+fn once_opencode_skips_claude_codes_folder_a_leftover_there_isnt_opencodes() {
+    let home = with_opencode();
+    home.write(".claude/skills/synced/notes.txt", "left over\n");
+    home.write(
+        ".config/opencode/service.json",
+        r#"{ "env": { "OPENCODE_DISABLE_CLAUDE_CODE_SKILLS": "1" } }"#,
+    );
+    let iskillo = open(&home);
+
+    let leftover = iskillo
+        .check_my_setup()
+        .findings
+        .into_iter()
+        .find(|f| matches!(f.kind, SetupFindingKind::LeftoverFolder { .. }))
+        .expect("a leftover");
+    assert_eq!(leftover.harnesses, vec![Harness::ClaudeCode]);
+}
+
+#[test]
+fn a_folder_the_fix_made_stays_with_its_undo_once_it_holds_something_else() {
+    let home = with_opencode();
+    library_skill(&home, "alpha");
+    home.link_dir(
+        ".claude/skills/alpha",
+        LinkTarget::InHome(".agents/skills/alpha"),
+    );
+    home.write(".claude/skills/solo/SKILL.md", &skill_md("solo"));
+    let iskillo = open(&home);
+    let found = finding(&iskillo).expect("seen twice");
+    let entry = iskillo
+        .apply(&iskillo.plan_setup_fix(&found.id).expect("plans"))
+        .expect("applies");
+    home.write(".config/opencode/skills/mine/SKILL.md", &skill_md("mine"));
+
+    iskillo.undo(entry.id).expect("undoes");
+
+    assert!(!exists(home.join(".config/opencode/skills/solo")));
+    assert!(home.join(".config/opencode/skills/mine/SKILL.md").is_file());
+}

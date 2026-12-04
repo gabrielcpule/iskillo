@@ -23,10 +23,11 @@ const HARNESS: Harness = Harness::OpenCode;
 
 /// Adds OpenCode's entry to every Skill it sees in `found` (matched by the
 /// folder its files really are in), and new Items for Skills only OpenCode
-/// sees. Returns false, changing nothing, when OpenCode's settings folder
+/// sees; `reads_claude` from [`reads_claude_skills`]. Returns false, changing nothing, when OpenCode's settings folder
 /// isn't there.
 pub(crate) fn global_skills(
     paths: &Paths<'_>,
+    reads_claude: bool,
     found: &mut Vec<Found>,
     problems: &mut Vec<Problem>,
 ) -> bool {
@@ -42,7 +43,6 @@ pub(crate) fn global_skills(
 
     // OpenCode's folders, the one it prefers first: a Skill's id (and so its
     // permission) comes from the first path it's seen through.
-    let reads_claude = reads_claude_skills(paths, home, problems);
     let folders = description(HARNESS)
         .skill_folders
         .iter()
@@ -120,8 +120,8 @@ pub(crate) fn global_skills(
 
 /// Whether OpenCode reads `.claude/skills` (`~/.claude`'s and each
 /// Project's): unless its background service is set to skip them (see
-/// [`crate::opencode`]). A service file that can't be read is reported when
-/// `problems` is given, and counts as not set, as OpenCode's own default.
+/// [`crate::opencode`]). A service file that can't be read is reported in
+/// `problems`, and counts as not set, as OpenCode's own default.
 pub(crate) fn reads_claude_skills(
     paths: &Paths<'_>,
     home: &Path,

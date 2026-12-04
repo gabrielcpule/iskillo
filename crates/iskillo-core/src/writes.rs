@@ -391,8 +391,9 @@ pub(crate) fn plan_undo(data_dir: &Path, home: &Path, id: u64) -> Result<Plan, W
             // A link removed (Fix duplicates) is made again, holding exactly
             // what it held.
             FolderWrite::RemoveLink { at, target } => FolderWrite::AddLink { at, target },
+            FolderWrite::MakeFolder { at } => FolderWrite::RemoveEmptyFolder { at },
             // Only Install adds folders, and Undo isn't undone.
-            FolderWrite::RemoveFolder { .. } => {
+            FolderWrite::RemoveFolder { .. } | FolderWrite::RemoveEmptyFolder { .. } => {
                 return Err(changed());
             }
         };

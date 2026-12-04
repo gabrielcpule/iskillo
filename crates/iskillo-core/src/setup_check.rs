@@ -637,6 +637,9 @@ fn seen_twice_with_plans(
             };
             if harness == Harness::OpenCode && duplicates.reads_claude {
                 explanation.push_str(&format!(" {CLAUDE_FOLDER_STEP}"));
+                if planned.is_some() && !duplicates.linked_in.is_empty() {
+                    explanation.push_str(" Run Fix duplicates first, or the skills OpenCode only finds in Claude Code's folder will disappear from OpenCode.");
+                }
             }
             let fix = planned.as_ref().map(|_| SetupFix {
                 label,
@@ -711,6 +714,13 @@ pub(crate) fn skills_folders(
     let mut folders: Vec<(PathBuf, SkillsPlace, Vec<Harness>)> = Vec::new();
     for &harness in &inventory.harnesses {
         for (n, folder) in description(harness).skill_folders.iter().enumerate() {
+            // Its service settings can stop OpenCode reading Claude Code's.
+            if harness == Harness::OpenCode
+                && !inventory.opencode_reads_claude
+                && *folder == crate::opencode::CLAUDE_SKILLS
+            {
+                continue;
+            }
             let path = join(home, folder);
             match folders.iter_mut().find(|(p, _, _)| *p == path) {
                 Some((_, _, readers)) => readers.push(harness),
