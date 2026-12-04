@@ -86,6 +86,19 @@ pub(crate) fn plan(out: &mut dyn Write, plan: &Plan) -> io::Result<()> {
         let who = step.harness.map_or("Library".to_owned(), |h| h.to_string());
         writeln!(out, "  {who}: writes {}", step.file.shown)?;
     }
+    for folder in &plan.folders {
+        let what = match folder {
+            iskillo_core::FolderWrite::AddFolder { .. } => "makes a copy at",
+            iskillo_core::FolderWrite::RemoveFolder { .. } => "removes the folder",
+            iskillo_core::FolderWrite::AddLink { .. } => "makes the link",
+            iskillo_core::FolderWrite::RemoveLink { .. } => "removes the link",
+            iskillo_core::FolderWrite::MoveAside { .. } => "keeps in iskillo's data folder",
+            iskillo_core::FolderWrite::MoveBack { .. } => "puts back",
+            iskillo_core::FolderWrite::MakeFolder { .. } => "makes the folder",
+            iskillo_core::FolderWrite::RemoveEmptyFolder { .. } => "removes the empty folder",
+        };
+        writeln!(out, "  {what} {}", folder.at().shown)?;
+    }
     for note in &plan.notes {
         writeln!(out, "Note: {note}")?;
     }
