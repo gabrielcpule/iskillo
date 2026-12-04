@@ -671,6 +671,15 @@ pub(crate) fn clear_leftovers(at: &Path, hash: &str) {
     }
 }
 
+/// Removes `folder` when it's a real, empty folder; anything else is left
+/// alone.
+pub(crate) fn remove_if_empty(folder: &Path) {
+    let empty = fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_none());
+    if empty && !is_link(folder) {
+        let _ = fs::remove_dir(folder);
+    }
+}
+
 /// The folder that holds `folder` (really, following links), for putting
 /// things together where no Harness looks, or `folder` itself when renaming
 /// from there couldn't work because it's another file system.
@@ -683,7 +692,9 @@ fn beside(folder: &Path) -> PathBuf {
     {
         use std::os::unix::fs::MetadataExt;
         let device = |path: &Path| fs::metadata(path).map(|m| m.dev()).ok();
-        if device(up) != device(&real) {
+        // A folder that's gone (an Undo finished after one that stopped
+        // removed it) is looked for beside, where it was.
+        if real.exists() && device(up) != device(&real) {
             return real.clone();
         }
     }

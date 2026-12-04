@@ -210,6 +210,8 @@ export interface McpEntry {
   managedBy: ManagedBy | null;
   /** Set when this AI tool can't switch it here, with why. */
   notPossible: McpNotPossible | null;
+  /** The environment variables its definition reads values from, by name; absent when none. */
+  needsSetup?: string[];
   /** Only in a project's inventory. */
   project?: { everywhere: ItemState; setHere: Sharing | null; switch: { kind: "saves"; sharing: Sharing; choices: Sharing[] } | { kind: "notPossible"; reason: McpNotPossible } };
 }
@@ -440,7 +442,9 @@ export async function explainCheck(id: string, harness: HarnessId | null = null)
  * links it into an AI tool ("link"); its undo reverses them. Uninstall
  * removes a library skill ("uninstall": its folder, or its lock record),
  * its links ("unlink") and its settings ("clearSetting"); its undo puts them
- * back ("reinstall", "link", "restoreSetting").
+ * back ("reinstall", "link", "restoreSetting"). Installing a plugin or an
+ * MCP server adds its folder or definition ("addItem"); its undo removes it
+ * ("removeItem").
  */
 export type Change =
   | { kind: "turnOn"; item: string }
@@ -454,7 +458,9 @@ export type Change =
   | { kind: "uninstall"; item: string }
   | { kind: "reinstall"; item: string }
   | { kind: "clearSetting"; item: string }
-  | { kind: "restoreSetting"; item: string };
+  | { kind: "restoreSetting"; item: string }
+  | { kind: "addItem"; item: string }
+  | { kind: "removeItem"; item: string };
 
 /** Who a project setting reaches; null for the user's own settings (Everywhere). */
 export type Sharing = "justMe" | "sharedViaGit";

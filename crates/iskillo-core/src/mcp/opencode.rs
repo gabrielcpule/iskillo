@@ -160,6 +160,7 @@ pub(super) fn servers(
         state: def.state(),
         transport: transport(&def.def),
         unmasked: unmasked(&def.def),
+        needs_setup: Vec::new(),
         defined_in: Some(file.clone()),
         managed_by: None,
         not_possible: None,

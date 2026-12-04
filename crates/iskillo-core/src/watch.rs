@@ -46,6 +46,10 @@ pub(crate) fn watched_paths(home: &Path, xdg_state_home: Option<&Path>) -> Vec<W
             Harness::ClaudeCode => vec![
                 join(home, description.skill_switches),
                 join(home, claude_code::INSTALLED_PLUGINS),
+                // The Plugins iskillo installed in its own marketplace.
+                join(home, crate::install_plugin::MARKETPLACE_FOLDER)
+                    .join(".claude-plugin")
+                    .join("marketplace.json"),
                 // MCP Servers and their per-Project off switches.
                 join(home, crate::mcp::CLAUDE_STATE_FILE),
             ],

@@ -167,3 +167,12 @@ test("the MCP servers tab has no WCAG A/AA violations and no text under 12px", a
   await expectNoAxeViolations(page);
   expect(await textUnder12px(page)).toEqual([]);
 });
+
+test("a server that reads a variable from the environment says it needs setup, naming the variable only", async ({ page }) => {
+  await openTab(page);
+
+  const note = row(page, "docs-search").locator(".setup-c-note");
+  await expect(note).toContainText("Needs setup");
+  await expect(note.locator(".pill-note", { hasText: "Needs setup" })).toHaveAttribute("title", /Reads DOCS_SEARCH_TOKEN from your environment/);
+  await expect(row(page, "weather").locator(".setup-c-note")).not.toContainText("Needs setup");
+});

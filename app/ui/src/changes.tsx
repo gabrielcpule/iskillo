@@ -262,9 +262,9 @@ function projectOf(step: Step): string | null {
   return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 }
 
-/** Whether these are an install's steps: it adds the skill to the library (or, undone, removes it). */
+/** Whether these are an install's steps: it adds the skill to the library, or a plugin or MCP server (or, undone, removes it). */
 export function isInstall(steps: Step[]): boolean {
-  return steps.some((s) => s.change.kind === "addToLibrary" || s.change.kind === "removeFromLibrary");
+  return steps.some((s) => ["addToLibrary", "removeFromLibrary", "addItem", "removeItem"].includes(s.change.kind));
 }
 
 /** Whether these are an uninstall's steps: it removes a library skill (or, undone, puts it back). */

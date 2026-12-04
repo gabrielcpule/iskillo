@@ -38,6 +38,10 @@ fn every_settings_file_skills_folder_and_the_library_lock_is_watched_once() {
         // Claude Code
         (".claude/settings.json", File),
         (".claude/plugins/installed_plugins.json", File),
+        (
+            ".claude/iskillo-marketplace/.claude-plugin/marketplace.json",
+            File,
+        ),
         (".claude.json", File),
         (".claude/skills", Folder),
         // Codex
@@ -94,7 +98,7 @@ fn paths_that_do_not_exist_yet_are_still_watched() {
 
     let paths = watched(&open(&home));
 
-    assert_eq!(paths.len(), 18);
+    assert_eq!(paths.len(), 19);
     assert!(paths.contains(&(shown(".codex/config.toml"), WatchedKind::File)));
 }
 

@@ -55,6 +55,7 @@ fn plugin_servers(home: &Path, project: Option<&Path>, problems: &mut Vec<Proble
                     state: plugin.state,
                     transport: super::claude_code::transport(&def),
                     unmasked: super::claude_code::unmasked(&def),
+                    needs_setup: Vec::new(),
                     defined_in: Some(shown(home, &file)),
                     managed_by: Some(ManagedBy::Plugin {
                         plugin: plugin.name.clone(),
@@ -93,6 +94,7 @@ fn own_servers(
                     state: state_of(def),
                     transport: transport(def),
                     unmasked: unmasked(def),
+                    needs_setup: reads_from_env(def),
                     defined_in: Some(user_file.clone()),
                     managed_by: None,
                     not_possible: None,
@@ -145,6 +147,7 @@ fn own_servers(
                 state,
                 transport: transport(def),
                 unmasked: unmasked(def),
+                needs_setup: reads_from_env(def),
                 defined_in: Some(user_file.clone()),
                 managed_by: None,
                 not_possible: not_trusted,
@@ -186,6 +189,7 @@ fn own_servers(
                 state,
                 transport: transport(&merged),
                 unmasked: unmasked(&merged),
+                needs_setup: reads_from_env(&merged),
                 defined_in: Some(project_file.clone()),
                 managed_by: None,
                 not_possible: not_trusted,
@@ -317,6 +321,33 @@ fn unmasked(def: &Table) -> Unmasked {
         server.insert("env".to_owned(), env.into());
     }
     Unmasked::of(server)
+}
+
+/// The variables Codex reads a server's values from (`env_vars`,
+/// `bearer_token_env_var`, `env_http_headers`; `RawMcpServerConfig` in
+/// `codex-rs/config/src/mcp_types.rs`, openai/codex `aa7be69`).
+fn reads_from_env(def: &Table) -> Vec<String> {
+    let mut names: Vec<String> = def
+        .get("env_vars")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect();
+    names.extend(
+        def.get("bearer_token_env_var")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+    );
+    names.extend(
+        def.get("env_http_headers")
+            .and_then(Value::as_table)
+            .into_iter()
+            .flatten()
+            .filter_map(|(_, value)| value.as_str().map(str::to_owned)),
+    );
+    super::tidy_variables(names)
 }
 
 pub(crate) fn read_toml(home: &Path, path: &Path, problems: &mut Vec<Problem>) -> Option<Table> {

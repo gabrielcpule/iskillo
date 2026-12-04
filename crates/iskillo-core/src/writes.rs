@@ -364,6 +364,15 @@ fn apply_watched(
             for (at, hash) in &leftovers {
                 folders::clear_leftovers(at, hash);
             }
+            // A folder an Undo left alone only because a folder it removed
+            // was still set aside in it (Install's Codex cache, #31).
+            if plan.undoes.is_some() {
+                for folder in &plan_folders {
+                    if let FolderWrite::RemoveEmptyFolder { at } = folder {
+                        folders::remove_if_empty(&at.path);
+                    }
+                }
+            }
             Ok(entry)
         }
         Err(e) => {
@@ -399,12 +408,18 @@ fn in_order<'a>(plan: &'a Plan, folders: &'a [FolderWrite]) -> Vec<Pending<'a>> 
     let hides = |write: &FileWrite| plan.undoes.is_none() && write.format == Format::Lines;
     let (lines, files): (Vec<_>, Vec<_>) = plan.files.iter().partition(|write| hides(write));
     let (first, rest): (Vec<_>, Vec<_>) = files.into_iter().partition(|write| turns_off(write));
+    // An Undo takes away a folder the change made only once the files it
+    // put there are gone again (Install's marketplace catalogue, #31).
+    let (emptied, folders): (Vec<_>, Vec<_>) = folders.iter().partition(|folder| {
+        plan.undoes.is_some() && matches!(folder, FolderWrite::RemoveEmptyFolder { .. })
+    });
     lines
         .into_iter()
         .chain(first)
         .map(Pending::File)
-        .chain(folders.iter().map(Pending::Folder))
+        .chain(folders.into_iter().map(Pending::Folder))
         .chain(rest.into_iter().map(Pending::File))
+        .chain(emptied.into_iter().map(Pending::Folder))
         .collect()
 }
 
@@ -829,6 +844,9 @@ mod duplicates_stopped;
 
 #[cfg(test)]
 mod make_available_stopped;
+
+#[cfg(test)]
+mod install_stopped;
 
 #[cfg(test)]
 mod tests {

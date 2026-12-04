@@ -27,6 +27,8 @@ mod harness;
 mod harness_runner;
 mod http;
 mod install;
+mod install_mcp;
+mod install_plugin;
 mod installed_scan;
 pub mod inventory;
 mod item_updates;
@@ -75,8 +77,9 @@ pub use harness_runner::{CommandOutput, HarnessCommand, HarnessRunner, RunError}
 pub use http::HttpSources;
 pub use install::{
     HarnessChoice, InstallChoices, InstallConflict, InstallError, InstallOutcome, InstallPlan,
-    InstallTarget, TargetNote,
+    InstallTarget, NeedsSetup, TargetNote,
 };
+pub use install_mcp::McpUnsupported;
 pub use installed_scan::SkipReason;
 pub use inventory::{Inventory, Scope};
 pub use item_updates::{

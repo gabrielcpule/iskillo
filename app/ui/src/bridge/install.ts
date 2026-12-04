@@ -14,6 +14,10 @@ export interface HarnessChoice {
 export interface InstallChoices {
   /** Which skill in the checked copy, by its SKILL.md's path; null when it has one. */
   skill: string | null;
+  /** Which plugin, by its manifest's path (or an OpenCode plugin's id); null when it has one. */
+  plugin?: string | null;
+  /** The MCP server's name, when installing the one its server.json describes. */
+  mcpServer?: string | null;
   /** null for Everywhere, or the project's folder. */
   project: string | null;
   /** The picked AI tools; null asks the core for the defaults. */
@@ -23,7 +27,7 @@ export interface InstallChoices {
 }
 
 /** What to say under an AI tool. */
-export type TargetNote = "turnedOffThere" | "everywhereOnly" | "noJustMe";
+export type TargetNote = "turnedOffThere" | "everywhereOnly" | "noJustMe" | "cantLoad" | "noOffSwitch";
 
 /** One AI tool on this computer, in the dialog. */
 export interface InstallTarget {
@@ -81,9 +85,20 @@ export interface Plan {
   undoes?: number | null;
 }
 
+/** What an install adds. */
+export type InstallKind = "skill" | "plugin" | "mcpServer";
+
+/** An environment variable an MCP server reads, which the user sets up. */
+export interface NeedsSetup {
+  variable: string;
+  harnesses: HarnessId[];
+}
+
 /** An install worked out but not yet made. */
 export interface InstallPlan {
+  kind?: InstallKind;
   choices: InstallChoices;
+  /** The item's name (a skill's, a plugin's or an MCP server's). */
   skill: string;
   /** Its id in My setup once installed, for the highlight. */
   itemId: string;
@@ -92,6 +107,10 @@ export interface InstallPlan {
   plan: Plan;
   highRisk: boolean;
   at: string;
+  /** For an MCP server: the variables it reads, which it needs set up. Never a value. */
+  needsSetup?: NeedsSetup[];
+  /** An MCP server package's exact version, as checked. */
+  version?: string | null;
 }
 
 /** Skills an install would change besides its own, in one AI tool and place. */
@@ -104,13 +123,28 @@ export interface InstallConflict {
   project: string | null;
 }
 
+/** Why iskillo can't write an MCP server exactly yet. */
+export type McpUnsupported =
+  | { kind: "noWayToRun" }
+  | { kind: "registry"; registry: string }
+  | { kind: "arguments" }
+  | { kind: "template" }
+  | { kind: "unsafeName" }
+  | { kind: "notHttps" }
+  | { kind: "notTheCheckedPackage" };
+
 /** Why an install wasn't planned or made; nothing was written. */
 export type InstallFailure =
   | { kind: "unknown-check" }
   | { kind: "changed-outside"; harness: HarnessId | null; file: string }
   | { kind: "already-installed"; name: string; folder: string }
   | { kind: "already-in-harness"; name: string; harness: HarnessId; at: string }
-  | { kind: "plugin-not-yet"; plugin: string }
+  | { kind: "plugin-already-installed"; name: string; at: string }
+  | { kind: "choose-a-plugin"; plugins: string[] }
+  | { kind: "mcp-not-pinned"; server: string; version: string | null }
+  | { kind: "mcp-not-supported"; server: string; reason: McpUnsupported }
+  | { kind: "no-off-switch"; harness: HarnessId }
+  | { kind: "cant-load"; harness: HarnessId }
   | { kind: "no-skill" }
   | { kind: "choose-a-skill"; skills: string[] }
   | { kind: "nested-skills"; skill: string; nested: string[] }

@@ -84,6 +84,60 @@ pub(crate) struct Record {
 /// Every install record, in file order. A missing file is no records; an
 /// unreadable one is reported.
 pub(crate) fn records(home: &Path, problems: &mut Vec<Problem>) -> Vec<Record> {
+    let mut records = recorded(home, problems);
+    for record in installed_by_iskillo(home) {
+        if !records.iter().any(|r| r.key == record.key) {
+            records.push(record);
+        }
+    }
+    records
+}
+
+/// The Plugins iskillo installed in its own marketplace (#31, see
+/// [`crate::install_plugin`]), which load in place from its folder: one
+/// user record each for the entries its catalogue lists by `./<name>` whose
+/// folder is there. Claude Code records none of them in
+/// `installed_plugins.json`.
+fn installed_by_iskillo(home: &Path) -> Vec<Record> {
+    let marketplace = join(home, crate::install_plugin::MARKETPLACE_FOLDER);
+    let Ok(Some(catalogue)) =
+        read::json(&marketplace.join(".claude-plugin").join("marketplace.json"))
+    else {
+        return Vec::new();
+    };
+    if catalogue.get("name").and_then(Value::as_str) != Some(crate::install_plugin::MARKETPLACE) {
+        return Vec::new();
+    }
+    each(catalogue.get("plugins"))
+        .into_iter()
+        .filter_map(|entry| {
+            let name = entry.get("name").and_then(Value::as_str)?;
+            let source = entry.get("source").and_then(Value::as_str)?;
+            let folder = source.strip_prefix("./")?;
+            let plain = |part: &str| {
+                !part.is_empty() && !matches!(part, "." | "..") && !part.contains(['/', '\\'])
+            };
+            if !plain(name) || folder != name {
+                return None;
+            }
+            let install_path = marketplace.join(folder);
+            let real = install_path
+                .symlink_metadata()
+                .is_ok_and(|meta| meta.is_dir());
+            real.then(|| Record {
+                key: format!("{name}@{}", crate::install_plugin::MARKETPLACE),
+                scope: "user".to_owned(),
+                install_path,
+                version: None,
+                commit: None,
+                project_path: None,
+            })
+        })
+        .collect()
+}
+
+/// What `installed_plugins.json` records.
+fn recorded(home: &Path, problems: &mut Vec<Problem>) -> Vec<Record> {
     let file = join(home, INSTALLED_PLUGINS);
     let json = match read::json(&file) {
         Ok(Some(json)) => json,

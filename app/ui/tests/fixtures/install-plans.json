@@ -3,14 +3,19 @@
     "repo": "clean",
     "sent": {
       "skill": null,
+      "plugin": null,
+      "mcpServer": null,
       "project": null,
       "harnesses": null,
       "turnOn": true,
       "riskAcknowledged": false
     },
     "plan": {
+      "kind": "skill",
       "choices": {
         "skill": "skills/web-design-guidelines/SKILL.md",
+        "plugin": null,
+        "mcpServer": null,
         "project": null,
         "harnesses": [
           {
@@ -161,21 +166,28 @@
         ]
       },
       "highRisk": false,
-      "at": "2026-11-25T00:00:00.000Z"
+      "at": "2026-11-25T00:00:00.000Z",
+      "needsSetup": [],
+      "version": null
     }
   },
   {
     "repo": "clean",
     "sent": {
       "skill": null,
+      "plugin": null,
+      "mcpServer": null,
       "project": null,
       "harnesses": null,
       "turnOn": false,
       "riskAcknowledged": false
     },
     "plan": {
+      "kind": "skill",
       "choices": {
         "skill": "skills/web-design-guidelines/SKILL.md",
+        "plugin": null,
+        "mcpServer": null,
         "project": null,
         "harnesses": [
           {
@@ -427,13 +439,17 @@
         ]
       },
       "highRisk": false,
-      "at": "2026-11-25T00:00:00.000Z"
+      "at": "2026-11-25T00:00:00.000Z",
+      "needsSetup": [],
+      "version": null
     }
   },
   {
     "repo": "clean",
     "sent": {
       "skill": null,
+      "plugin": null,
+      "mcpServer": null,
       "project": null,
       "harnesses": [
         {
@@ -449,8 +465,11 @@
       "riskAcknowledged": false
     },
     "plan": {
+      "kind": "skill",
       "choices": {
         "skill": "skills/web-design-guidelines/SKILL.md",
+        "plugin": null,
+        "mcpServer": null,
         "project": null,
         "harnesses": [
           {
@@ -635,21 +654,28 @@
         ]
       },
       "highRisk": false,
-      "at": "2026-11-25T00:00:00.000Z"
+      "at": "2026-11-25T00:00:00.000Z",
+      "needsSetup": [],
+      "version": null
     }
   },
   {
     "repo": "clean",
     "sent": {
       "skill": null,
+      "plugin": null,
+      "mcpServer": null,
       "project": "/home/you/code/acme-web",
       "harnesses": null,
       "turnOn": true,
       "riskAcknowledged": false
     },
     "plan": {
+      "kind": "skill",
       "choices": {
         "skill": "skills/web-design-guidelines/SKILL.md",
+        "plugin": null,
+        "mcpServer": null,
         "project": "/home/you/code/acme-web",
         "harnesses": [
           {
@@ -957,21 +983,28 @@
         ]
       },
       "highRisk": false,
-      "at": "2026-11-25T00:00:00.000Z"
+      "at": "2026-11-25T00:00:00.000Z",
+      "needsSetup": [],
+      "version": null
     }
   },
   {
     "repo": "clean",
     "sent": {
       "skill": null,
+      "plugin": null,
+      "mcpServer": null,
       "project": "/home/you/code/acme-web",
       "harnesses": null,
       "turnOn": false,
       "riskAcknowledged": false
     },
     "plan": {
+      "kind": "skill",
       "choices": {
         "skill": "skills/web-design-guidelines/SKILL.md",
+        "plugin": null,
+        "mcpServer": null,
         "project": "/home/you/code/acme-web",
         "harnesses": [
           {
@@ -1227,13 +1260,17 @@
         ]
       },
       "highRisk": false,
-      "at": "2026-11-25T00:00:00.000Z"
+      "at": "2026-11-25T00:00:00.000Z",
+      "needsSetup": [],
+      "version": null
     }
   },
   {
     "repo": "clean",
     "sent": {
       "skill": null,
+      "plugin": null,
+      "mcpServer": null,
       "project": "/home/you/code/acme-web",
       "harnesses": [
         {
@@ -1249,8 +1286,11 @@
       "riskAcknowledged": false
     },
     "plan": {
+      "kind": "skill",
       "choices": {
         "skill": "skills/web-design-guidelines/SKILL.md",
+        "plugin": null,
+        "mcpServer": null,
         "project": "/home/you/code/acme-web",
         "harnesses": [
           {
@@ -1601,13 +1641,17 @@
         ]
       },
       "highRisk": false,
-      "at": "2026-11-25T00:00:00.000Z"
+      "at": "2026-11-25T00:00:00.000Z",
+      "needsSetup": [],
+      "version": null
     }
   },
   {
     "repo": "clean",
     "sent": {
       "skill": null,
+      "plugin": null,
+      "mcpServer": null,
       "project": "/home/you/code/acme-web",
       "harnesses": [
         {
@@ -1623,8 +1667,11 @@
       "riskAcknowledged": false
     },
     "plan": {
+      "kind": "skill",
       "choices": {
         "skill": "skills/web-design-guidelines/SKILL.md",
+        "plugin": null,
+        "mcpServer": null,
         "project": "/home/you/code/acme-web",
         "harnesses": [
           {
@@ -1901,13 +1948,17 @@
         ]
       },
       "highRisk": false,
-      "at": "2026-11-25T00:00:00.000Z"
+      "at": "2026-11-25T00:00:00.000Z",
+      "needsSetup": [],
+      "version": null
     }
   },
   {
     "repo": "clean",
     "sent": {
       "skill": null,
+      "plugin": null,
+      "mcpServer": null,
       "project": "/home/you/code/acme-web",
       "harnesses": [
         {
@@ -1919,8 +1970,11 @@
       "riskAcknowledged": false
     },
     "plan": {
+      "kind": "skill",
       "choices": {
         "skill": "skills/web-design-guidelines/SKILL.md",
+        "plugin": null,
+        "mcpServer": null,
         "project": "/home/you/code/acme-web",
         "harnesses": [
           {
@@ -2211,21 +2265,28 @@
         ]
       },
       "highRisk": false,
-      "at": "2026-11-25T00:00:00.000Z"
+      "at": "2026-11-25T00:00:00.000Z",
+      "needsSetup": [],
+      "version": null
     }
   },
   {
     "repo": "risky",
     "sent": {
       "skill": null,
+      "plugin": null,
+      "mcpServer": null,
       "project": null,
       "harnesses": null,
       "turnOn": false,
       "riskAcknowledged": false
     },
     "plan": {
+      "kind": "skill",
       "choices": {
         "skill": "SKILL.md",
+        "plugin": null,
+        "mcpServer": null,
         "project": null,
         "harnesses": [
           {
@@ -2477,21 +2538,28 @@
         ]
       },
       "highRisk": true,
-      "at": "2026-11-25T00:00:00.000Z"
+      "at": "2026-11-25T00:00:00.000Z",
+      "needsSetup": [],
+      "version": null
     }
   },
   {
     "repo": "risky",
     "sent": {
       "skill": null,
+      "plugin": null,
+      "mcpServer": null,
       "project": null,
       "harnesses": null,
       "turnOn": false,
       "riskAcknowledged": true
     },
     "plan": {
+      "kind": "skill",
       "choices": {
         "skill": "SKILL.md",
+        "plugin": null,
+        "mcpServer": null,
         "project": null,
         "harnesses": [
           {
@@ -2743,21 +2811,28 @@
         ]
       },
       "highRisk": true,
-      "at": "2026-11-25T00:00:00.000Z"
+      "at": "2026-11-25T00:00:00.000Z",
+      "needsSetup": [],
+      "version": null
     }
   },
   {
     "repo": "risky",
     "sent": {
       "skill": null,
+      "plugin": null,
+      "mcpServer": null,
       "project": null,
       "harnesses": null,
       "turnOn": true,
       "riskAcknowledged": true
     },
     "plan": {
+      "kind": "skill",
       "choices": {
         "skill": "SKILL.md",
+        "plugin": null,
+        "mcpServer": null,
         "project": null,
         "harnesses": [
           {
@@ -2908,7 +2983,1365 @@
         ]
       },
       "highRisk": true,
-      "at": "2026-11-25T00:00:00.000Z"
+      "at": "2026-11-25T00:00:00.000Z",
+      "needsSetup": [],
+      "version": null
+    }
+  },
+  {
+    "repo": "plugin",
+    "sent": {
+      "skill": null,
+      "plugin": null,
+      "mcpServer": null,
+      "project": null,
+      "harnesses": null,
+      "turnOn": false,
+      "riskAcknowledged": false
+    },
+    "plan": {
+      "kind": "plugin",
+      "choices": {
+        "skill": null,
+        "plugin": ".claude-plugin/plugin.json",
+        "mcpServer": null,
+        "project": null,
+        "harnesses": [
+          {
+            "harness": "claude",
+            "sharing": null
+          },
+          {
+            "harness": "codex",
+            "sharing": null
+          }
+        ],
+        "turnOn": false,
+        "riskAcknowledged": false
+      },
+      "skill": "deploy-helper",
+      "itemId": "claude:deploy-helper@iskillo",
+      "targets": [
+        {
+          "harness": "claude",
+          "ticked": true,
+          "sharing": null,
+          "sharingChoices": [],
+          "readsLibrary": false,
+          "notes": []
+        },
+        {
+          "harness": "codex",
+          "ticked": true,
+          "sharing": null,
+          "sharingChoices": [],
+          "readsLibrary": false,
+          "notes": []
+        },
+        {
+          "harness": "opencode",
+          "ticked": false,
+          "sharing": null,
+          "sharingChoices": [],
+          "readsLibrary": false,
+          "notes": [
+            "cantLoad"
+          ]
+        }
+      ],
+      "outcome": {
+        "project": null,
+        "getsIt": [
+          "claude",
+          "codex"
+        ],
+        "everywhereIn": [],
+        "startsOn": false,
+        "keptOffForRisk": false,
+        "turnedOffIn": [],
+        "sharedSettings": 0
+      },
+      "plan": {
+        "summary": "Install deploy-helper. Claude Code and Codex get it everywhere. It stays off until you turn it on.",
+        "steps": [
+          {
+            "harness": "claude",
+            "change": {
+              "kind": "addItem",
+              "item": "deploy-helper"
+            },
+            "file": {
+              "path": "/home/you/.claude/iskillo-marketplace/deploy-helper",
+              "shown": "~/.claude/iskillo-marketplace/deploy-helper"
+            },
+            "sharing": null,
+            "kind": "plugin"
+          },
+          {
+            "harness": "claude",
+            "change": {
+              "kind": "addItem",
+              "item": "deploy-helper"
+            },
+            "file": {
+              "path": "/home/you/.claude/iskillo-marketplace/.claude-plugin/marketplace.json",
+              "shown": "~/.claude/iskillo-marketplace/.claude-plugin/marketplace.json"
+            },
+            "sharing": null,
+            "kind": "plugin"
+          },
+          {
+            "harness": "claude",
+            "change": {
+              "kind": "addItem",
+              "item": "deploy-helper"
+            },
+            "file": {
+              "path": "/home/you/.claude/settings.json",
+              "shown": "~/.claude/settings.json"
+            },
+            "sharing": null,
+            "kind": "plugin"
+          },
+          {
+            "harness": "codex",
+            "change": {
+              "kind": "addItem",
+              "item": "deploy-helper"
+            },
+            "file": {
+              "path": "/home/you/.codex/plugins/cache/iskillo/deploy-helper/0.3.1",
+              "shown": "~/.codex/plugins/cache/iskillo/deploy-helper/0.3.1"
+            },
+            "sharing": null,
+            "kind": "plugin"
+          },
+          {
+            "harness": "codex",
+            "change": {
+              "kind": "turnOff",
+              "item": "deploy-helper"
+            },
+            "file": {
+              "path": "/home/you/.codex/config.toml",
+              "shown": "~/.codex/config.toml"
+            },
+            "sharing": null,
+            "kind": "plugin"
+          }
+        ],
+        "files": [
+          {
+            "file": {
+              "path": "/home/you/.claude/iskillo-marketplace/.claude-plugin/marketplace.json",
+              "shown": "~/.claude/iskillo-marketplace/.claude-plugin/marketplace.json"
+            },
+            "format": "json",
+            "before": null,
+            "after": "{\n  \"name\": \"iskillo\",\n  \"owner\": {\n    \"name\": \"iskillo\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"deploy-helper\",\n      \"source\": \"./deploy-helper\"\n    }\n  ]\n}\n",
+            "edits": [
+              {
+                "path": [
+                  "name"
+                ],
+                "before": null,
+                "after": "iskillo"
+              },
+              {
+                "path": [
+                  "owner"
+                ],
+                "before": null,
+                "after": {
+                  "name": "iskillo"
+                }
+              },
+              {
+                "path": [
+                  "plugins"
+                ],
+                "before": null,
+                "after": [
+                  {
+                    "name": "deploy-helper",
+                    "source": "./deploy-helper"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "file": {
+              "path": "/home/you/.claude/settings.json",
+              "shown": "~/.claude/settings.json"
+            },
+            "format": "json",
+            "before": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true\n  }\n}\n",
+            "after": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true,\n    \"deploy-helper@iskillo\": false\n  },\n  \"extraKnownMarketplaces\": {\n    \"iskillo\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"/home/you/.claude/iskillo-marketplace\"\n      }\n    }\n  }\n}\n",
+            "edits": [
+              {
+                "path": [
+                  "extraKnownMarketplaces",
+                  "iskillo"
+                ],
+                "before": null,
+                "after": {
+                  "source": {
+                    "source": "directory",
+                    "path": "/home/you/.claude/iskillo-marketplace"
+                  }
+                },
+                "createdParents": 1
+              },
+              {
+                "path": [
+                  "enabledPlugins",
+                  "deploy-helper@iskillo"
+                ],
+                "before": null,
+                "after": false
+              }
+            ]
+          },
+          {
+            "file": {
+              "path": "/home/you/.codex/config.toml",
+              "shown": "~/.codex/config.toml"
+            },
+            "format": "toml",
+            "before": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
+            "after": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[plugins.\"deploy-helper@iskillo\"]\nenabled = false\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
+            "edits": [
+              {
+                "path": [
+                  "plugins",
+                  "deploy-helper@iskillo",
+                  "enabled"
+                ],
+                "before": null,
+                "after": false,
+                "createdParents": 1
+              }
+            ]
+          }
+        ],
+        "folders": [
+          {
+            "kind": "makeFolder",
+            "at": {
+              "path": "/home/you/.claude/iskillo-marketplace",
+              "shown": "~/.claude/iskillo-marketplace"
+            }
+          },
+          {
+            "kind": "addFolder",
+            "at": {
+              "path": "/home/you/.claude/iskillo-marketplace/deploy-helper",
+              "shown": "~/.claude/iskillo-marketplace/deploy-helper"
+            },
+            "from": "/checked-copy",
+            "hash": "b667ec7982ca86aa6f1f05ada6ec81466b0ff973"
+          },
+          {
+            "kind": "makeFolder",
+            "at": {
+              "path": "/home/you/.claude/iskillo-marketplace/.claude-plugin",
+              "shown": "~/.claude/iskillo-marketplace/.claude-plugin"
+            }
+          },
+          {
+            "kind": "makeFolder",
+            "at": {
+              "path": "/home/you/.codex/plugins/cache/iskillo",
+              "shown": "~/.codex/plugins/cache/iskillo"
+            }
+          },
+          {
+            "kind": "makeFolder",
+            "at": {
+              "path": "/home/you/.codex/plugins/cache/iskillo/deploy-helper",
+              "shown": "~/.codex/plugins/cache/iskillo/deploy-helper"
+            }
+          },
+          {
+            "kind": "addFolder",
+            "at": {
+              "path": "/home/you/.codex/plugins/cache/iskillo/deploy-helper/0.3.1",
+              "shown": "~/.codex/plugins/cache/iskillo/deploy-helper/0.3.1"
+            },
+            "from": "/checked-copy",
+            "hash": "b667ec7982ca86aa6f1f05ada6ec81466b0ff973"
+          }
+        ]
+      },
+      "highRisk": true,
+      "at": "2026-11-25T00:00:00.000Z",
+      "needsSetup": [],
+      "version": "0.3.1"
+    }
+  },
+  {
+    "repo": "plugin",
+    "sent": {
+      "skill": null,
+      "plugin": null,
+      "mcpServer": null,
+      "project": null,
+      "harnesses": null,
+      "turnOn": false,
+      "riskAcknowledged": true
+    },
+    "plan": {
+      "kind": "plugin",
+      "choices": {
+        "skill": null,
+        "plugin": ".claude-plugin/plugin.json",
+        "mcpServer": null,
+        "project": null,
+        "harnesses": [
+          {
+            "harness": "claude",
+            "sharing": null
+          },
+          {
+            "harness": "codex",
+            "sharing": null
+          }
+        ],
+        "turnOn": false,
+        "riskAcknowledged": true
+      },
+      "skill": "deploy-helper",
+      "itemId": "claude:deploy-helper@iskillo",
+      "targets": [
+        {
+          "harness": "claude",
+          "ticked": true,
+          "sharing": null,
+          "sharingChoices": [],
+          "readsLibrary": false,
+          "notes": []
+        },
+        {
+          "harness": "codex",
+          "ticked": true,
+          "sharing": null,
+          "sharingChoices": [],
+          "readsLibrary": false,
+          "notes": []
+        },
+        {
+          "harness": "opencode",
+          "ticked": false,
+          "sharing": null,
+          "sharingChoices": [],
+          "readsLibrary": false,
+          "notes": [
+            "cantLoad"
+          ]
+        }
+      ],
+      "outcome": {
+        "project": null,
+        "getsIt": [
+          "claude",
+          "codex"
+        ],
+        "everywhereIn": [],
+        "startsOn": false,
+        "keptOffForRisk": false,
+        "turnedOffIn": [],
+        "sharedSettings": 0
+      },
+      "plan": {
+        "summary": "Install deploy-helper. Claude Code and Codex get it everywhere. It stays off until you turn it on.",
+        "steps": [
+          {
+            "harness": "claude",
+            "change": {
+              "kind": "addItem",
+              "item": "deploy-helper"
+            },
+            "file": {
+              "path": "/home/you/.claude/iskillo-marketplace/deploy-helper",
+              "shown": "~/.claude/iskillo-marketplace/deploy-helper"
+            },
+            "sharing": null,
+            "kind": "plugin"
+          },
+          {
+            "harness": "claude",
+            "change": {
+              "kind": "addItem",
+              "item": "deploy-helper"
+            },
+            "file": {
+              "path": "/home/you/.claude/iskillo-marketplace/.claude-plugin/marketplace.json",
+              "shown": "~/.claude/iskillo-marketplace/.claude-plugin/marketplace.json"
+            },
+            "sharing": null,
+            "kind": "plugin"
+          },
+          {
+            "harness": "claude",
+            "change": {
+              "kind": "addItem",
+              "item": "deploy-helper"
+            },
+            "file": {
+              "path": "/home/you/.claude/settings.json",
+              "shown": "~/.claude/settings.json"
+            },
+            "sharing": null,
+            "kind": "plugin"
+          },
+          {
+            "harness": "codex",
+            "change": {
+              "kind": "addItem",
+              "item": "deploy-helper"
+            },
+            "file": {
+              "path": "/home/you/.codex/plugins/cache/iskillo/deploy-helper/0.3.1",
+              "shown": "~/.codex/plugins/cache/iskillo/deploy-helper/0.3.1"
+            },
+            "sharing": null,
+            "kind": "plugin"
+          },
+          {
+            "harness": "codex",
+            "change": {
+              "kind": "turnOff",
+              "item": "deploy-helper"
+            },
+            "file": {
+              "path": "/home/you/.codex/config.toml",
+              "shown": "~/.codex/config.toml"
+            },
+            "sharing": null,
+            "kind": "plugin"
+          }
+        ],
+        "files": [
+          {
+            "file": {
+              "path": "/home/you/.claude/iskillo-marketplace/.claude-plugin/marketplace.json",
+              "shown": "~/.claude/iskillo-marketplace/.claude-plugin/marketplace.json"
+            },
+            "format": "json",
+            "before": null,
+            "after": "{\n  \"name\": \"iskillo\",\n  \"owner\": {\n    \"name\": \"iskillo\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"deploy-helper\",\n      \"source\": \"./deploy-helper\"\n    }\n  ]\n}\n",
+            "edits": [
+              {
+                "path": [
+                  "name"
+                ],
+                "before": null,
+                "after": "iskillo"
+              },
+              {
+                "path": [
+                  "owner"
+                ],
+                "before": null,
+                "after": {
+                  "name": "iskillo"
+                }
+              },
+              {
+                "path": [
+                  "plugins"
+                ],
+                "before": null,
+                "after": [
+                  {
+                    "name": "deploy-helper",
+                    "source": "./deploy-helper"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "file": {
+              "path": "/home/you/.claude/settings.json",
+              "shown": "~/.claude/settings.json"
+            },
+            "format": "json",
+            "before": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true\n  }\n}\n",
+            "after": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true,\n    \"deploy-helper@iskillo\": false\n  },\n  \"extraKnownMarketplaces\": {\n    \"iskillo\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"/home/you/.claude/iskillo-marketplace\"\n      }\n    }\n  }\n}\n",
+            "edits": [
+              {
+                "path": [
+                  "extraKnownMarketplaces",
+                  "iskillo"
+                ],
+                "before": null,
+                "after": {
+                  "source": {
+                    "source": "directory",
+                    "path": "/home/you/.claude/iskillo-marketplace"
+                  }
+                },
+                "createdParents": 1
+              },
+              {
+                "path": [
+                  "enabledPlugins",
+                  "deploy-helper@iskillo"
+                ],
+                "before": null,
+                "after": false
+              }
+            ]
+          },
+          {
+            "file": {
+              "path": "/home/you/.codex/config.toml",
+              "shown": "~/.codex/config.toml"
+            },
+            "format": "toml",
+            "before": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
+            "after": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[plugins.\"deploy-helper@iskillo\"]\nenabled = false\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
+            "edits": [
+              {
+                "path": [
+                  "plugins",
+                  "deploy-helper@iskillo",
+                  "enabled"
+                ],
+                "before": null,
+                "after": false,
+                "createdParents": 1
+              }
+            ]
+          }
+        ],
+        "folders": [
+          {
+            "kind": "makeFolder",
+            "at": {
+              "path": "/home/you/.claude/iskillo-marketplace",
+              "shown": "~/.claude/iskillo-marketplace"
+            }
+          },
+          {
+            "kind": "addFolder",
+            "at": {
+              "path": "/home/you/.claude/iskillo-marketplace/deploy-helper",
+              "shown": "~/.claude/iskillo-marketplace/deploy-helper"
+            },
+            "from": "/checked-copy",
+            "hash": "b667ec7982ca86aa6f1f05ada6ec81466b0ff973"
+          },
+          {
+            "kind": "makeFolder",
+            "at": {
+              "path": "/home/you/.claude/iskillo-marketplace/.claude-plugin",
+              "shown": "~/.claude/iskillo-marketplace/.claude-plugin"
+            }
+          },
+          {
+            "kind": "makeFolder",
+            "at": {
+              "path": "/home/you/.codex/plugins/cache/iskillo",
+              "shown": "~/.codex/plugins/cache/iskillo"
+            }
+          },
+          {
+            "kind": "makeFolder",
+            "at": {
+              "path": "/home/you/.codex/plugins/cache/iskillo/deploy-helper",
+              "shown": "~/.codex/plugins/cache/iskillo/deploy-helper"
+            }
+          },
+          {
+            "kind": "addFolder",
+            "at": {
+              "path": "/home/you/.codex/plugins/cache/iskillo/deploy-helper/0.3.1",
+              "shown": "~/.codex/plugins/cache/iskillo/deploy-helper/0.3.1"
+            },
+            "from": "/checked-copy",
+            "hash": "b667ec7982ca86aa6f1f05ada6ec81466b0ff973"
+          }
+        ]
+      },
+      "highRisk": true,
+      "at": "2026-11-25T00:00:00.000Z",
+      "needsSetup": [],
+      "version": "0.3.1"
+    }
+  },
+  {
+    "repo": "plugin",
+    "sent": {
+      "skill": null,
+      "plugin": null,
+      "mcpServer": null,
+      "project": null,
+      "harnesses": null,
+      "turnOn": true,
+      "riskAcknowledged": true
+    },
+    "plan": {
+      "kind": "plugin",
+      "choices": {
+        "skill": null,
+        "plugin": ".claude-plugin/plugin.json",
+        "mcpServer": null,
+        "project": null,
+        "harnesses": [
+          {
+            "harness": "claude",
+            "sharing": null
+          },
+          {
+            "harness": "codex",
+            "sharing": null
+          }
+        ],
+        "turnOn": true,
+        "riskAcknowledged": true
+      },
+      "skill": "deploy-helper",
+      "itemId": "claude:deploy-helper@iskillo",
+      "targets": [
+        {
+          "harness": "claude",
+          "ticked": true,
+          "sharing": null,
+          "sharingChoices": [],
+          "readsLibrary": false,
+          "notes": []
+        },
+        {
+          "harness": "codex",
+          "ticked": true,
+          "sharing": null,
+          "sharingChoices": [],
+          "readsLibrary": false,
+          "notes": []
+        },
+        {
+          "harness": "opencode",
+          "ticked": false,
+          "sharing": null,
+          "sharingChoices": [],
+          "readsLibrary": false,
+          "notes": [
+            "cantLoad"
+          ]
+        }
+      ],
+      "outcome": {
+        "project": null,
+        "getsIt": [
+          "claude",
+          "codex"
+        ],
+        "everywhereIn": [],
+        "startsOn": true,
+        "keptOffForRisk": false,
+        "turnedOffIn": [],
+        "sharedSettings": 0
+      },
+      "plan": {
+        "summary": "Install deploy-helper. Claude Code and Codex get it everywhere. It starts turned on.",
+        "steps": [
+          {
+            "harness": "claude",
+            "change": {
+              "kind": "addItem",
+              "item": "deploy-helper"
+            },
+            "file": {
+              "path": "/home/you/.claude/iskillo-marketplace/deploy-helper",
+              "shown": "~/.claude/iskillo-marketplace/deploy-helper"
+            },
+            "sharing": null,
+            "kind": "plugin"
+          },
+          {
+            "harness": "claude",
+            "change": {
+              "kind": "addItem",
+              "item": "deploy-helper"
+            },
+            "file": {
+              "path": "/home/you/.claude/iskillo-marketplace/.claude-plugin/marketplace.json",
+              "shown": "~/.claude/iskillo-marketplace/.claude-plugin/marketplace.json"
+            },
+            "sharing": null,
+            "kind": "plugin"
+          },
+          {
+            "harness": "claude",
+            "change": {
+              "kind": "addItem",
+              "item": "deploy-helper"
+            },
+            "file": {
+              "path": "/home/you/.claude/settings.json",
+              "shown": "~/.claude/settings.json"
+            },
+            "sharing": null,
+            "kind": "plugin"
+          },
+          {
+            "harness": "codex",
+            "change": {
+              "kind": "addItem",
+              "item": "deploy-helper"
+            },
+            "file": {
+              "path": "/home/you/.codex/plugins/cache/iskillo/deploy-helper/0.3.1",
+              "shown": "~/.codex/plugins/cache/iskillo/deploy-helper/0.3.1"
+            },
+            "sharing": null,
+            "kind": "plugin"
+          },
+          {
+            "harness": "codex",
+            "change": {
+              "kind": "turnOn",
+              "item": "deploy-helper"
+            },
+            "file": {
+              "path": "/home/you/.codex/config.toml",
+              "shown": "~/.codex/config.toml"
+            },
+            "sharing": null,
+            "kind": "plugin"
+          }
+        ],
+        "files": [
+          {
+            "file": {
+              "path": "/home/you/.claude/iskillo-marketplace/.claude-plugin/marketplace.json",
+              "shown": "~/.claude/iskillo-marketplace/.claude-plugin/marketplace.json"
+            },
+            "format": "json",
+            "before": null,
+            "after": "{\n  \"name\": \"iskillo\",\n  \"owner\": {\n    \"name\": \"iskillo\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"deploy-helper\",\n      \"source\": \"./deploy-helper\"\n    }\n  ]\n}\n",
+            "edits": [
+              {
+                "path": [
+                  "name"
+                ],
+                "before": null,
+                "after": "iskillo"
+              },
+              {
+                "path": [
+                  "owner"
+                ],
+                "before": null,
+                "after": {
+                  "name": "iskillo"
+                }
+              },
+              {
+                "path": [
+                  "plugins"
+                ],
+                "before": null,
+                "after": [
+                  {
+                    "name": "deploy-helper",
+                    "source": "./deploy-helper"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "file": {
+              "path": "/home/you/.claude/settings.json",
+              "shown": "~/.claude/settings.json"
+            },
+            "format": "json",
+            "before": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true\n  }\n}\n",
+            "after": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true,\n    \"deploy-helper@iskillo\": true\n  },\n  \"extraKnownMarketplaces\": {\n    \"iskillo\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"/home/you/.claude/iskillo-marketplace\"\n      }\n    }\n  }\n}\n",
+            "edits": [
+              {
+                "path": [
+                  "extraKnownMarketplaces",
+                  "iskillo"
+                ],
+                "before": null,
+                "after": {
+                  "source": {
+                    "source": "directory",
+                    "path": "/home/you/.claude/iskillo-marketplace"
+                  }
+                },
+                "createdParents": 1
+              },
+              {
+                "path": [
+                  "enabledPlugins",
+                  "deploy-helper@iskillo"
+                ],
+                "before": null,
+                "after": true
+              }
+            ]
+          },
+          {
+            "file": {
+              "path": "/home/you/.codex/config.toml",
+              "shown": "~/.codex/config.toml"
+            },
+            "format": "toml",
+            "before": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
+            "after": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[plugins.\"deploy-helper@iskillo\"]\nenabled = true\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
+            "edits": [
+              {
+                "path": [
+                  "plugins",
+                  "deploy-helper@iskillo",
+                  "enabled"
+                ],
+                "before": null,
+                "after": true,
+                "createdParents": 1
+              }
+            ]
+          }
+        ],
+        "folders": [
+          {
+            "kind": "makeFolder",
+            "at": {
+              "path": "/home/you/.claude/iskillo-marketplace",
+              "shown": "~/.claude/iskillo-marketplace"
+            }
+          },
+          {
+            "kind": "addFolder",
+            "at": {
+              "path": "/home/you/.claude/iskillo-marketplace/deploy-helper",
+              "shown": "~/.claude/iskillo-marketplace/deploy-helper"
+            },
+            "from": "/checked-copy",
+            "hash": "b667ec7982ca86aa6f1f05ada6ec81466b0ff973"
+          },
+          {
+            "kind": "makeFolder",
+            "at": {
+              "path": "/home/you/.claude/iskillo-marketplace/.claude-plugin",
+              "shown": "~/.claude/iskillo-marketplace/.claude-plugin"
+            }
+          },
+          {
+            "kind": "makeFolder",
+            "at": {
+              "path": "/home/you/.codex/plugins/cache/iskillo",
+              "shown": "~/.codex/plugins/cache/iskillo"
+            }
+          },
+          {
+            "kind": "makeFolder",
+            "at": {
+              "path": "/home/you/.codex/plugins/cache/iskillo/deploy-helper",
+              "shown": "~/.codex/plugins/cache/iskillo/deploy-helper"
+            }
+          },
+          {
+            "kind": "addFolder",
+            "at": {
+              "path": "/home/you/.codex/plugins/cache/iskillo/deploy-helper/0.3.1",
+              "shown": "~/.codex/plugins/cache/iskillo/deploy-helper/0.3.1"
+            },
+            "from": "/checked-copy",
+            "hash": "b667ec7982ca86aa6f1f05ada6ec81466b0ff973"
+          }
+        ]
+      },
+      "highRisk": true,
+      "at": "2026-11-25T00:00:00.000Z",
+      "needsSetup": [],
+      "version": "0.3.1"
+    }
+  },
+  {
+    "repo": "mcp",
+    "sent": {
+      "skill": null,
+      "plugin": null,
+      "mcpServer": null,
+      "project": null,
+      "harnesses": null,
+      "turnOn": true,
+      "riskAcknowledged": false
+    },
+    "plan": {
+      "kind": "mcpServer",
+      "choices": {
+        "skill": null,
+        "plugin": null,
+        "mcpServer": "forecast",
+        "project": null,
+        "harnesses": [
+          {
+            "harness": "claude",
+            "sharing": null
+          },
+          {
+            "harness": "codex",
+            "sharing": null
+          },
+          {
+            "harness": "opencode",
+            "sharing": null
+          }
+        ],
+        "turnOn": true,
+        "riskAcknowledged": false
+      },
+      "skill": "forecast",
+      "itemId": "settings/forecast",
+      "targets": [
+        {
+          "harness": "claude",
+          "ticked": true,
+          "sharing": null,
+          "sharingChoices": [],
+          "readsLibrary": false,
+          "notes": [
+            "noOffSwitch"
+          ]
+        },
+        {
+          "harness": "codex",
+          "ticked": true,
+          "sharing": null,
+          "sharingChoices": [],
+          "readsLibrary": false,
+          "notes": []
+        },
+        {
+          "harness": "opencode",
+          "ticked": true,
+          "sharing": null,
+          "sharingChoices": [],
+          "readsLibrary": false,
+          "notes": []
+        }
+      ],
+      "outcome": {
+        "project": null,
+        "getsIt": [
+          "claude",
+          "codex",
+          "opencode"
+        ],
+        "everywhereIn": [],
+        "startsOn": true,
+        "keptOffForRisk": false,
+        "turnedOffIn": [],
+        "sharedSettings": 0
+      },
+      "plan": {
+        "summary": "Install forecast. Claude Code, Codex and OpenCode get it everywhere. It starts turned on. It needs setup: set FORECAST_API_KEY where your AI tools start.",
+        "steps": [
+          {
+            "harness": "claude",
+            "change": {
+              "kind": "addItem",
+              "item": "forecast"
+            },
+            "file": {
+              "path": "/home/you/.claude.json",
+              "shown": "~/.claude.json"
+            },
+            "sharing": null,
+            "kind": "mcpServer"
+          },
+          {
+            "harness": "codex",
+            "change": {
+              "kind": "addItem",
+              "item": "forecast"
+            },
+            "file": {
+              "path": "/home/you/.codex/config.toml",
+              "shown": "~/.codex/config.toml"
+            },
+            "sharing": null,
+            "kind": "mcpServer"
+          },
+          {
+            "harness": "opencode",
+            "change": {
+              "kind": "addItem",
+              "item": "forecast"
+            },
+            "file": {
+              "path": "/home/you/.config/opencode/opencode.jsonc",
+              "shown": "~/.config/opencode/opencode.jsonc"
+            },
+            "sharing": null,
+            "kind": "mcpServer"
+          }
+        ],
+        "files": [
+          {
+            "file": {
+              "path": "/home/you/.claude.json",
+              "shown": "~/.claude.json"
+            },
+            "format": "json",
+            "before": "{\n  \"numStartups\": 42,\n  \"hasCompletedOnboarding\": true,\n  \"mcpServers\": {\n    \"weather\": {\n      \"type\": \"stdio\",\n      \"command\": \"npx\",\n      \"args\": [\"-y\", \"weather-mcp@1.4.2\"],\n      \"env\": {\n        \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\"\n      }\n    },\n    \"docs-search\": {\n      \"type\": \"http\",\n      \"url\": \"https://mcp.docs-search.example/mcp\",\n      \"headers\": {\n        \"Authorization\": \"Bearer docs-fixture-secret-0002\"\n      }\n    }\n  },\n  \"claudeAiMcpEverConnected\": [\"claude.ai Calendar\"],\n  \"projects\": {\n    \"/home/you/code/acme-web\": {\n      \"allowedTools\": [],\n      \"mcpServers\": {\n        \"acme-db\": {\n          \"type\": \"stdio\",\n          \"command\": \"node\",\n          \"args\": [\"scripts/db-mcp.js\"],\n          \"env\": {}\n        }\n      },\n      \"disabledMcpServers\": [\"docs-search\"],\n      \"enabledMcpjsonServers\": [],\n      \"disabledMcpjsonServers\": [],\n      \"hasTrustDialogAccepted\": true,\n      \"lastSessionId\": \"0b5c2f1e-1111-4a2b-9c3d-000000000001\",\n      \"lastStartTime\": 1780000000000\n    },\n    \"/home/you/code/acme-web/.claude/worktrees/fix-login\": {\n      \"allowedTools\": [],\n      \"mcpServers\": {},\n      \"hasTrustDialogAccepted\": true\n    },\n    \"/home/you/code/notes-cli\": {\n      \"allowedTools\": [],\n      \"mcpServers\": {},\n      \"hasTrustDialogAccepted\": true\n    },\n    \"/home/you/code/old-prototype\": {\n      \"allowedTools\": [],\n      \"mcpServers\": {},\n      \"hasTrustDialogAccepted\": false\n    }\n  }\n}\n",
+            "after": "{\n  \"numStartups\": 42,\n  \"hasCompletedOnboarding\": true,\n  \"mcpServers\": {\n    \"weather\": {\n      \"type\": \"stdio\",\n      \"command\": \"npx\",\n      \"args\": [\"-y\", \"weather-mcp@1.4.2\"],\n      \"env\": {\n        \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\"\n      }\n    },\n    \"docs-search\": {\n      \"type\": \"http\",\n      \"url\": \"https://mcp.docs-search.example/mcp\",\n      \"headers\": {\n        \"Authorization\": \"Bearer docs-fixture-secret-0002\"\n      }\n    },\n    \"forecast\": {\n      \"type\": \"stdio\",\n      \"command\": \"npx\",\n      \"args\": [\"-y\", \"@brightline/forecast-mcp@1.4.2\"],\n      \"env\": {\n        \"FORECAST_API_KEY\": \"${FORECAST_API_KEY}\",\n        \"FORECAST_UNITS\": \"metric\"\n      }\n    }\n  },\n  \"claudeAiMcpEverConnected\": [\"claude.ai Calendar\"],\n  \"projects\": {\n    \"/home/you/code/acme-web\": {\n      \"allowedTools\": [],\n      \"mcpServers\": {\n        \"acme-db\": {\n          \"type\": \"stdio\",\n          \"command\": \"node\",\n          \"args\": [\"scripts/db-mcp.js\"],\n          \"env\": {}\n        }\n      },\n      \"disabledMcpServers\": [\"docs-search\"],\n      \"enabledMcpjsonServers\": [],\n      \"disabledMcpjsonServers\": [],\n      \"hasTrustDialogAccepted\": true,\n      \"lastSessionId\": \"0b5c2f1e-1111-4a2b-9c3d-000000000001\",\n      \"lastStartTime\": 1780000000000\n    },\n    \"/home/you/code/acme-web/.claude/worktrees/fix-login\": {\n      \"allowedTools\": [],\n      \"mcpServers\": {},\n      \"hasTrustDialogAccepted\": true\n    },\n    \"/home/you/code/notes-cli\": {\n      \"allowedTools\": [],\n      \"mcpServers\": {},\n      \"hasTrustDialogAccepted\": true\n    },\n    \"/home/you/code/old-prototype\": {\n      \"allowedTools\": [],\n      \"mcpServers\": {},\n      \"hasTrustDialogAccepted\": false\n    }\n  }\n}\n",
+            "edits": [
+              {
+                "path": [
+                  "mcpServers",
+                  "forecast"
+                ],
+                "before": null,
+                "after": {
+                  "type": "stdio",
+                  "command": "npx",
+                  "args": [
+                    "-y",
+                    "@brightline/forecast-mcp@1.4.2"
+                  ],
+                  "env": {
+                    "FORECAST_API_KEY": "${FORECAST_API_KEY}",
+                    "FORECAST_UNITS": "metric"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "file": {
+              "path": "/home/you/.codex/config.toml",
+              "shown": "~/.codex/config.toml"
+            },
+            "format": "toml",
+            "before": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
+            "after": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n[mcp_servers.forecast]\ncommand = \"npx\"\nargs = [\"-y\", \"@brightline/forecast-mcp@1.4.2\"]\nenv = { FORECAST_UNITS = \"metric\" }\nenv_vars = [\"FORECAST_API_KEY\"]\nenabled = true\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
+            "edits": [
+              {
+                "path": [
+                  "mcp_servers",
+                  "forecast",
+                  "command"
+                ],
+                "before": null,
+                "after": "npx",
+                "createdParents": 1
+              },
+              {
+                "path": [
+                  "mcp_servers",
+                  "forecast",
+                  "args"
+                ],
+                "before": null,
+                "after": [
+                  "-y",
+                  "@brightline/forecast-mcp@1.4.2"
+                ]
+              },
+              {
+                "path": [
+                  "mcp_servers",
+                  "forecast",
+                  "env"
+                ],
+                "before": null,
+                "after": {
+                  "FORECAST_UNITS": "metric"
+                }
+              },
+              {
+                "path": [
+                  "mcp_servers",
+                  "forecast",
+                  "env_vars"
+                ],
+                "before": null,
+                "after": [
+                  "FORECAST_API_KEY"
+                ]
+              },
+              {
+                "path": [
+                  "mcp_servers",
+                  "forecast",
+                  "enabled"
+                ],
+                "before": null,
+                "after": true
+              }
+            ]
+          },
+          {
+            "file": {
+              "path": "/home/you/.config/opencode/opencode.jsonc",
+              "shown": "~/.config/opencode/opencode.jsonc"
+            },
+            "format": "jsonc",
+            "before": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n  ],\n}\n",
+            "after": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n      \"forecast\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"@brightline/forecast-mcp@1.4.2\"],\n        \"environment\": {\n          \"FORECAST_API_KEY\": \"{env:FORECAST_API_KEY}\",\n          \"FORECAST_UNITS\": \"metric\",\n        },\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n  ],\n}\n",
+            "edits": [
+              {
+                "path": [
+                  "mcp",
+                  "servers",
+                  "forecast"
+                ],
+                "before": null,
+                "after": {
+                  "type": "local",
+                  "command": [
+                    "npx",
+                    "-y",
+                    "@brightline/forecast-mcp@1.4.2"
+                  ],
+                  "environment": {
+                    "FORECAST_API_KEY": "{env:FORECAST_API_KEY}",
+                    "FORECAST_UNITS": "metric"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "highRisk": false,
+      "at": "2026-11-25T00:00:00.000Z",
+      "needsSetup": [
+        {
+          "variable": "FORECAST_API_KEY",
+          "harnesses": [
+            "claude",
+            "codex",
+            "opencode"
+          ]
+        }
+      ],
+      "version": "1.4.2"
+    }
+  },
+  {
+    "repo": "mcp",
+    "sent": {
+      "skill": null,
+      "plugin": null,
+      "mcpServer": null,
+      "project": null,
+      "harnesses": null,
+      "turnOn": false,
+      "riskAcknowledged": false
+    },
+    "plan": {
+      "kind": "mcpServer",
+      "choices": {
+        "skill": null,
+        "plugin": null,
+        "mcpServer": "forecast",
+        "project": null,
+        "harnesses": [
+          {
+            "harness": "codex",
+            "sharing": null
+          },
+          {
+            "harness": "opencode",
+            "sharing": null
+          }
+        ],
+        "turnOn": false,
+        "riskAcknowledged": false
+      },
+      "skill": "forecast",
+      "itemId": "settings/forecast",
+      "targets": [
+        {
+          "harness": "claude",
+          "ticked": false,
+          "sharing": null,
+          "sharingChoices": [],
+          "readsLibrary": false,
+          "notes": [
+            "noOffSwitch"
+          ]
+        },
+        {
+          "harness": "codex",
+          "ticked": true,
+          "sharing": null,
+          "sharingChoices": [],
+          "readsLibrary": false,
+          "notes": []
+        },
+        {
+          "harness": "opencode",
+          "ticked": true,
+          "sharing": null,
+          "sharingChoices": [],
+          "readsLibrary": false,
+          "notes": []
+        }
+      ],
+      "outcome": {
+        "project": null,
+        "getsIt": [
+          "codex",
+          "opencode"
+        ],
+        "everywhereIn": [],
+        "startsOn": false,
+        "keptOffForRisk": false,
+        "turnedOffIn": [],
+        "sharedSettings": 0
+      },
+      "plan": {
+        "summary": "Install forecast. Codex and OpenCode get it everywhere. It stays off until you turn it on. It needs setup: set FORECAST_API_KEY where your AI tools start.",
+        "steps": [
+          {
+            "harness": "codex",
+            "change": {
+              "kind": "addItem",
+              "item": "forecast"
+            },
+            "file": {
+              "path": "/home/you/.codex/config.toml",
+              "shown": "~/.codex/config.toml"
+            },
+            "sharing": null,
+            "kind": "mcpServer"
+          },
+          {
+            "harness": "opencode",
+            "change": {
+              "kind": "addItem",
+              "item": "forecast"
+            },
+            "file": {
+              "path": "/home/you/.config/opencode/opencode.jsonc",
+              "shown": "~/.config/opencode/opencode.jsonc"
+            },
+            "sharing": null,
+            "kind": "mcpServer"
+          }
+        ],
+        "files": [
+          {
+            "file": {
+              "path": "/home/you/.codex/config.toml",
+              "shown": "~/.codex/config.toml"
+            },
+            "format": "toml",
+            "before": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
+            "after": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n[mcp_servers.forecast]\ncommand = \"npx\"\nargs = [\"-y\", \"@brightline/forecast-mcp@1.4.2\"]\nenv = { FORECAST_UNITS = \"metric\" }\nenv_vars = [\"FORECAST_API_KEY\"]\nenabled = false\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
+            "edits": [
+              {
+                "path": [
+                  "mcp_servers",
+                  "forecast",
+                  "command"
+                ],
+                "before": null,
+                "after": "npx",
+                "createdParents": 1
+              },
+              {
+                "path": [
+                  "mcp_servers",
+                  "forecast",
+                  "args"
+                ],
+                "before": null,
+                "after": [
+                  "-y",
+                  "@brightline/forecast-mcp@1.4.2"
+                ]
+              },
+              {
+                "path": [
+                  "mcp_servers",
+                  "forecast",
+                  "env"
+                ],
+                "before": null,
+                "after": {
+                  "FORECAST_UNITS": "metric"
+                }
+              },
+              {
+                "path": [
+                  "mcp_servers",
+                  "forecast",
+                  "env_vars"
+                ],
+                "before": null,
+                "after": [
+                  "FORECAST_API_KEY"
+                ]
+              },
+              {
+                "path": [
+                  "mcp_servers",
+                  "forecast",
+                  "enabled"
+                ],
+                "before": null,
+                "after": false
+              }
+            ]
+          },
+          {
+            "file": {
+              "path": "/home/you/.config/opencode/opencode.jsonc",
+              "shown": "~/.config/opencode/opencode.jsonc"
+            },
+            "format": "jsonc",
+            "before": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n  ],\n}\n",
+            "after": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n      \"forecast\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"@brightline/forecast-mcp@1.4.2\"],\n        \"environment\": {\n          \"FORECAST_API_KEY\": \"{env:FORECAST_API_KEY}\",\n          \"FORECAST_UNITS\": \"metric\",\n        },\n        \"disabled\": true,\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n  ],\n}\n",
+            "edits": [
+              {
+                "path": [
+                  "mcp",
+                  "servers",
+                  "forecast"
+                ],
+                "before": null,
+                "after": {
+                  "type": "local",
+                  "command": [
+                    "npx",
+                    "-y",
+                    "@brightline/forecast-mcp@1.4.2"
+                  ],
+                  "environment": {
+                    "FORECAST_API_KEY": "{env:FORECAST_API_KEY}",
+                    "FORECAST_UNITS": "metric"
+                  },
+                  "disabled": true
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "highRisk": false,
+      "at": "2026-11-25T00:00:00.000Z",
+      "needsSetup": [
+        {
+          "variable": "FORECAST_API_KEY",
+          "harnesses": [
+            "codex",
+            "opencode"
+          ]
+        }
+      ],
+      "version": "1.4.2"
     }
   }
 ]
