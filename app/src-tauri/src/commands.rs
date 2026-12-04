@@ -9,7 +9,7 @@ use crate::uninstall::{self, UninstallFailure};
 use crate::updates::{UpdateStatus, Updates};
 use iskillo_core::inventory::Listing;
 use iskillo_core::safety::FileContents;
-use iskillo_core::{ActivityEntry, Explanation, Harness, ItemDetail, ItemUpdates};
+use iskillo_core::{ActivityEntry, Explanation, Harness, ItemDetail, ItemUpdates, SearchResults};
 use iskillo_core::{Detection, Environment, Inventory, Iskillo, Projects, Scope, Sharing};
 use iskillo_core::{InstallChoices, InstallPlan, UninstallPlan};
 use iskillo_core::{LoadedSettings, Plan, Settings, SettingsError, TurnError, WriteError};
@@ -80,6 +80,17 @@ pub async fn check_source(
         .map_err(|e| CheckFailure::Other {
             message: e.to_string(),
         })?
+}
+
+/// Searches every catalog at once (skills.sh, the MCP Registry, the plugin
+/// marketplaces), off the UI thread. Each catalog's outcome comes back with
+/// the results, so one that failed never hides the others.
+#[tauri::command]
+pub async fn search(query: String, state: State<'_, AppState>) -> Result<SearchResults, String> {
+    let iskillo = state.iskillo.clone()?;
+    tauri::async_runtime::spawn_blocking(move || iskillo.search(&query))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Reads one file from a kept check's copy, read-only. Refuses any path that

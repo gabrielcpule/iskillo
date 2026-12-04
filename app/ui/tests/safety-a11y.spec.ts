@@ -61,9 +61,9 @@ test("Safety Check: the Install dialog is accessible", async ({ page }) => {
   await expectAccessible(page);
 });
 
-test("Search and add with an empty link error is accessible", async ({ page }) => {
+test("Search and add with an empty search error is accessible", async ({ page }) => {
   await page.goto("/#/add");
-  await page.getByRole("button", { name: "Check it" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
   await expect(page.locator(".field-error")).toBeVisible();
   await expectAccessible(page);
 });

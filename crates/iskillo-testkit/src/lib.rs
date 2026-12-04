@@ -11,8 +11,10 @@
 //! Unix becomes a junction to the same folder on Windows.
 //!
 //! All names in the fixture are invented. [`names`] lists the ones tests refer
-//! to. [`github`] is a fake GitHub for Safety Check tests.
+//! to. [`github`] is a fake GitHub for Safety Check tests, and [`catalogs`]
+//! fakes the catalogs Search and add asks.
 
+pub mod catalogs;
 pub mod github;
 mod link;
 mod machine;

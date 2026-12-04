@@ -8,6 +8,7 @@ import type { CheckFailure, CheckResult, FileContents, ReadFailure, Severity } f
 import type { ExplainFailure, Explanation } from "./safety";
 import type { FolderWrite, InstallChoices, InstallFailure, InstallPlan } from "./install";
 import type { UninstallFailure, UninstallPlan } from "./uninstall";
+import type { SearchResults } from "./search";
 
 /** True inside the desktop app; false in a plain browser (the Vite dev server, UI tests). */
 export function inDesktopApp(): boolean {
@@ -380,6 +381,17 @@ export async function checkSource(link: string): Promise<CheckResult> {
   } catch (error) {
     throw asFailure<CheckFailure>(error);
   }
+}
+
+/**
+ * Searches every catalog at once (skills.sh, the MCP Registry, the plugin
+ * marketplaces), or null outside the desktop app. Never rejects for one
+ * catalog: each catalog's outcome comes back with the results. Rejects with
+ * the core's message only if the core couldn't open.
+ */
+export async function search(query: string): Promise<SearchResults | null> {
+  if (!inDesktopApp()) return null;
+  return invoke<SearchResults>("search", { query });
 }
 
 /** Reads one file from a check's copy, read-only. Rejects with a {@link ReadFailure}. */

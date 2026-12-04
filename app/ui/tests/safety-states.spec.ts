@@ -7,8 +7,8 @@ test("pasting a GitHub link on Search and add opens its Safety Check", async ({ 
   await fakeBridge(page, { [RISKY_LINK]: { fixture: knownRisky } });
   await page.goto("/#/add");
 
-  await page.getByLabel("Paste a GitHub link").fill(`  ${RISKY_LINK}  `);
-  await page.getByRole("button", { name: "Check it" }).click();
+  await page.getByLabel("Search or paste a GitHub link").fill(`  ${RISKY_LINK}  `);
+  await page.getByRole("button", { name: "Search" }).click();
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("deploy-helper");
   expect((await callsTo(page, "check_source")).map((c) => c.args.link)).toEqual([RISKY_LINK]);
@@ -17,14 +17,14 @@ test("pasting a GitHub link on Search and add opens its Safety Check", async ({ 
   await expect(page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Search and add" })).toBeVisible();
 });
 
-test("checking an empty link asks for one instead", async ({ page }) => {
+test("searching for nothing asks for a search or a link instead", async ({ page }) => {
   await page.goto("/#/add");
 
-  await page.getByRole("button", { name: "Check it" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
 
-  const field = page.getByLabel("Paste a GitHub link");
+  const field = page.getByLabel("Search or paste a GitHub link");
   await expect(field).toHaveAttribute("aria-invalid", "true");
-  await expect(field).toHaveAccessibleDescription(/Paste a link to a GitHub repository first/);
+  await expect(field).toHaveAccessibleDescription(/Type what you're looking for, or paste a GitHub link/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Search and add");
 });
 
@@ -112,7 +112,7 @@ test("try another link goes back to Search and add with the link filled in", asy
   await page.getByRole("link", { name: "Try another link" }).click();
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Search and add");
-  await expect(page.getByLabel("Paste a GitHub link")).toHaveValue(link);
+  await expect(page.getByLabel("Search or paste a GitHub link")).toHaveValue(link);
 });
 
 test("without a link, it points to Search and add", async ({ page }) => {
