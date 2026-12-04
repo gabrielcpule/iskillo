@@ -346,7 +346,7 @@ pub enum PinError {
     #[serde(rename_all = "camelCase")]
     OpenCodeKeysByName { item: String },
     #[error(
-        "OpenCode also reads Claude Code's skills folder, so a pinned copy of {item} there would be a second {item} for OpenCode. Stop OpenCode reading that folder first (Check my setup, Fix duplicates)"
+        "OpenCode also reads Claude Code's skills folder, so a pinned copy of {item} there would be a second {item} for OpenCode. To pin it, first stop OpenCode reading that folder: run `opencode service set env OPENCODE_DISABLE_CLAUDE_CODE_SKILLS 1`, then `opencode service restart`"
     )]
     #[serde(rename_all = "camelCase")]
     OpenCodeReadsClaudeFolder { item: String },

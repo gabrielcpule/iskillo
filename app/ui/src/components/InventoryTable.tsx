@@ -272,6 +272,8 @@ function unseenWords(item: InventoryItem, harness: HarnessId): string {
       return words.plugin(tool, copy.harness[reason.harness]);
     case "onlyIn":
       return words.onlyIn(tool, reason.folder.shown);
+    case "pinned":
+      return words.pinned(tool, reason.copy.shown);
     default:
       return copy.setup.notSeen(tool);
   }

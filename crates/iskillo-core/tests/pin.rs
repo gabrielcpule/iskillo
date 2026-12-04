@@ -9,7 +9,8 @@
 use iskillo_core::inventory::{HarnessEntry, Placement, State, UnseenReason};
 use iskillo_core::stand_in::CannedSources;
 use iskillo_core::{
-    Environment, Harness, Iskillo, PINS_FILE, PinError, PinState, Scope, Updatable, WriteError,
+    Compatibility, Environment, Harness, Iskillo, PINS_FILE, PinError, PinState, Reach, Scope,
+    Updatable, WriteError,
 };
 use iskillo_testkit::{FakeHome, is_link};
 use std::fs;
@@ -512,6 +513,45 @@ fn item_detail_offers_pin_and_unpin_under_each_ai_tool() {
             state(id, Harness::ClaudeCode)
         );
     }
+}
+
+#[test]
+fn a_library_skill_pinned_in_codex_still_works_there_as_its_copy() {
+    let (_home, iskillo) = machine();
+    pin(&iskillo, SKILL, Harness::Codex);
+
+    let detail = iskillo
+        .item_detail(LIBRARY_ID, Scope::Global)
+        .expect("found");
+
+    let compatibility = detail
+        .compatibility
+        .iter()
+        .find(|c| c.harness == Harness::Codex)
+        .map(|c| c.compatibility.clone());
+    assert_eq!(compatibility, Some(Compatibility::Works));
+    let reach = detail
+        .reach
+        .iter()
+        .find(|r| r.harness == Harness::Codex)
+        .map(|r| r.reach.clone());
+    assert!(
+        matches!(
+            reach,
+            Some(Reach::Unseen {
+                reason: UnseenReason::Pinned { .. }
+            })
+        ),
+        "{reach:?}"
+    );
+    let copy = iskillo
+        .item_detail(CODEX_COPY_ID, Scope::Global)
+        .expect("found");
+    assert!(
+        copy.reach
+            .iter()
+            .any(|r| r.harness == Harness::Codex && matches!(r.reach, Reach::Pinned { .. }))
+    );
 }
 
 #[test]

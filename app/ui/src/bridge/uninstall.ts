@@ -40,6 +40,8 @@ export interface UninstallPlan {
   harnesses: UninstallHarness[];
   brokenLinks: BrokenLink[];
   kept: KeptSetting[];
+  /** Frozen copies pinned from it, which stay where they are (absent when there are none). */
+  pinned?: { harness: HarnessId; copy: ShownPath }[];
   /** The steps and exact writes; the first step is the library folder. */
   plan: Plan;
 }

@@ -380,8 +380,11 @@ fn cells(inventory: &Inventory, item_id: &str) -> Vec<Cell> {
 /// the reason; Partial in OpenCode for a Skill that asks for limited tools;
 /// otherwise Works.
 fn compatibility(item: &Item, harness: Harness, allowed_tools: bool) -> Compatibility {
+    // A Harness that uses a pinned copy instead still has the Skill: it
+    // works there, as the copy (#26).
     if item.entry(harness).is_none()
         && let Some(unseen) = item.unseen.iter().find(|u| u.harness == harness)
+        && !matches!(unseen.reason, UnseenReason::Pinned { .. })
     {
         return Compatibility::Unsupported {
             reason: unseen.reason.clone(),

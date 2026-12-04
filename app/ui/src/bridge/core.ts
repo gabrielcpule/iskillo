@@ -77,7 +77,8 @@ export type Source =
 export type ItemState = "on" | "off";
 
 /** How an item reaches an AI tool. "managedElsewhere" items are shown but never switched here. */
-export type Placement = "native" | "linked" | "ownFolder" | "managedElsewhere";
+/** "pinned": a frozen copy in the AI tool's own folder that library updates don't reach (Pin a copy). */
+export type Placement = "native" | "linked" | "ownFolder" | "pinned" | "managedElsewhere";
 
 /** Why an AI tool can't turn an item on or off for one project (worded by copy.setup.notPossible). */
 export type NotPossible = "codexSwitchesAreEverywhere" | "codexProjectNotTrusted" | "codexRemotePlugin" | "openCodeIdUnknown" | "openCodeOffElsewhere" | "codexPluginsOff" | "organization" | "claudeCodeListing";
@@ -136,7 +137,9 @@ export interface InventoryItem {
 export type UnseenReason =
   | { kind: "orchestraFolder" }
   | { kind: "plugin"; harness: HarnessId }
-  | { kind: "onlyIn"; folder: ShownPath };
+  | { kind: "onlyIn"; folder: ShownPath }
+  /** The AI tool uses a pinned copy at `copy` instead (Pin a copy): that copy is an item of its own. */
+  | { kind: "pinned"; copy: ShownPath };
 
 export interface Unseen {
   harness: HarnessId;
@@ -270,6 +273,7 @@ export type Reach =
   | { kind: "native"; through: ShownPath[] }
   | { kind: "linked"; through: ShownPath[]; folder: ShownPath }
   | { kind: "ownFolder"; through: ShownPath[] }
+  | { kind: "pinned"; through: ShownPath[] }
   | { kind: "plugin"; plugin: string }
   | { kind: "unseen"; reason: UnseenReason };
 
@@ -303,6 +307,36 @@ export interface ItemDetail {
   reach: { harness: HarnessId; reach: Reach }[];
   /** Everywhere first (unless it's a project's own item), then each project followed by its worktrees. */
   rows: ScopeRow[];
+  /** Pin a copy, per AI tool (everywhere): whether it can be pinned, is, or why not. Empty for a project's own item. */
+  pins?: HarnessPin[];
+}
+
+/** Why Pin or Unpin isn't possible (worded by pinWords in src/pins.ts). */
+export type PinError =
+  | { kind: "notFound"; item: string }
+  | { kind: "notSeen"; item: string; harness: HarnessId }
+  | { kind: "installedBy"; item: string; installer: "orchestra" }
+  | { kind: "comesWithPlugin"; item: string; plugin: string }
+  | { kind: "notInLibrary"; item: string; folder: ShownPath }
+  | { kind: "alreadyPinned"; item: string; harness: HarnessId; copy: ShownPath }
+  | { kind: "notPinned"; item: string; harness: HarnessId }
+  | { kind: "notLinked"; item: string; harness: HarnessId }
+  | { kind: "notNative"; item: string; harness: HarnessId }
+  | { kind: "reachedTwice"; item: string; harness: HarnessId; through: ShownPath[] }
+  | { kind: "openCodeKeysByName"; item: string }
+  | { kind: "openCodeReadsClaudeFolder"; item: string }
+  | { kind: "sharedFolder"; harness: HarnessId; folder: ShownPath }
+  | { kind: "inTheWay"; place: ShownPath }
+  | { kind: "nestedSkills"; item: string; nested: string[] }
+  | { kind: "libraryGone"; item: string; folder: ShownPath }
+  | { kind: "unreadable"; file: string; reason: string };
+
+/** Pin a copy in one AI tool: possible, done (since when, where the copy is, and why Unpin isn't possible if it isn't), or not possible and why. */
+export type PinState = { state: "available" } | { state: "pinned"; since: string; copy: ShownPath; library: ShownPath; unpin: PinError | null } | { state: "unavailable"; reason: PinError };
+
+export interface HarnessPin {
+  harness: HarnessId;
+  pin: PinState;
 }
 
 /** Why an item's page has nothing to show. "not-found": it's gone (uninstalled, or its folder went). */
@@ -454,7 +488,9 @@ export type Change =
   | { kind: "uninstall"; item: string }
   | { kind: "reinstall"; item: string }
   | { kind: "clearSetting"; item: string }
-  | { kind: "restoreSetting"; item: string };
+  | { kind: "restoreSetting"; item: string }
+  | { kind: "pin"; item: string }
+  | { kind: "unpin"; item: string };
 
 /** Who a project setting reaches; null for the user's own settings (Everywhere). */
 export type Sharing = "justMe" | "sharedViaGit";
@@ -706,6 +742,26 @@ export async function uninstall(plan: UninstallPlan): Promise<ActivityEntry> {
     return await invoke<ActivityEntry>("uninstall", { plan });
   } catch (error) {
     throw asFailure<UninstallFailure>(error);
+  }
+}
+
+// --- Pin a copy (pin_skill, unpin_skill; app/src-tauri/src/pin.rs) ----------
+
+/** Why a Pin or Unpin wasn't made; nothing was changed. */
+export type PinFailure = { kind: "refused"; reason: PinError } | { kind: "changed-outside"; file: string } | { kind: "other"; message: string } | { kind: "desktop-only" };
+
+/**
+ * Pins a copy of the library skill `itemId` in `harness` (or, with `pin`
+ * false, unpins it there: `itemId` may be the library skill or its copy).
+ * Resolves with the one Activity entry (for Undo); rejects with a
+ * {@link PinFailure}.
+ */
+export async function pinSkill(itemId: string, harness: HarnessId, pin: boolean): Promise<ActivityEntry> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies PinFailure;
+  try {
+    return await invoke<ActivityEntry>(pin ? "pin_skill" : "unpin_skill", { itemId, harness });
+  } catch (error) {
+    throw asFailure<PinFailure>(error);
   }
 }
 
@@ -1069,6 +1125,8 @@ export interface ItemUpdate {
   foundAt?: string | null;
   /** The My setup rows this result is about: a skill's row; a plugin's row and its skills' rows. */
   itemIds?: string[];
+  /** The AI tools with a pinned copy of this skill: an update of the library doesn't reach them. */
+  pinned?: HarnessId[];
 }
 
 export interface ItemUpdates {

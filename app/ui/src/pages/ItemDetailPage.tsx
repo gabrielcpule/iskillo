@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type KeyboardEvent, type ReactNode } from "react";
-import { itemDetail, type Compatibility, type DetailCell, type DetailFailure, type ItemDetail, type Reach, type RowPlace, type Sharing, type UnseenReason } from "../bridge/core";
+import { itemDetail, type Compatibility, type DetailCell, type DetailFailure, type ItemDetail, type PinState, type Reach, type RowPlace, type Sharing, type UnseenReason } from "../bridge/core";
 import type { PageProps } from "../App";
 import { useChanges } from "../changes";
 import { HarnessShape } from "../components/HarnessShape";
@@ -8,6 +8,7 @@ import { copy } from "../copy";
 import { UninstallDialog } from "../dialogs/UninstallDialog";
 import type { HarnessId } from "../harness";
 import { hrefFor } from "../routes";
+import { pinWords } from "../pins";
 import { PageFrame } from "../shell/PageFrame";
 import { ReviewUpdateDialog } from "../dialogs/ReviewUpdateDialog";
 
@@ -289,6 +290,8 @@ function unseenWords(reason: UnseenReason | null, harness: HarnessId): string {
       return words.unsupported.plugin(tool, copy.harness[reason.harness]);
     case "onlyIn":
       return words.unsupported.onlyIn(tool, reason.folder.shown);
+    case "pinned":
+      return words.unsupported.pinned(tool, reason.copy.shown);
     default:
       return copy.setup.notSeen(tool);
   }
@@ -419,6 +422,7 @@ function Note({ detail, harness, codexEverywhereOnly }: { detail: ItemDetail; ha
   const everywhere = detail.rows.find((row) => row.place.kind === "everywhere") ?? detail.rows[0];
   const entry = everywhere?.cells.find((c) => c.harness === harness)?.entry ?? null;
   const switchable = entry !== null && entry.placement !== "managedElsewhere" && !entry.noSwitch;
+  const pin = detail.pins?.find((p) => p.harness === harness)?.pin;
   return (
     <div className="detail-note">
       <h3 className="htoken detail-note-h">
@@ -437,13 +441,59 @@ function Note({ detail, harness, codexEverywhereOnly }: { detail: ItemDetail; ha
       {reach && "through" in reach && reach.through.length > 1 && <p className="detail-hint">{words.reach.seenTwice(tool, reach.through.length)}</p>}
       {codexEverywhereOnly && <p className="detail-hint">{words.codexEverywhereOnly}</p>}
       {switchable && <p className="detail-hint">{copy.takesEffect[harness]}</p>}
-      {compatibility.level !== "unsupported" && (
-        <details className="detail-adv">
-          <summary>{words.advanced}</summary>
-          <p className="detail-hint">{words.advancedBody}</p>
-        </details>
-      )}
+      {pin && (pin.state === "pinned" || compatibility.level !== "unsupported") && <Advanced item={detail.item} harness={harness} pin={pin} />}
     </div>
+  );
+}
+
+/**
+ * Advanced, for one AI tool (#26): pinned (since when, where the copy is,
+ * and Unpin), Pin a copy, or why Pin isn't available here.
+ */
+function Advanced({ item, harness, pin }: { item: ItemDetail["item"]; harness: HarnessId; pin: PinState }) {
+  const tool = copy.harness[harness];
+  const changes = useChanges();
+  const hint = useId();
+  const [busy, setBusy] = useState(false);
+  const run = (on: boolean, from: HTMLElement) => {
+    if (busy) return;
+    setBusy(true);
+    void changes.pin(item.id, harness, on, from).finally(() => setBusy(false));
+  };
+  return (
+    <details className="detail-adv" aria-label={words.advancedLabel(tool)}>
+      <summary>{words.advanced}</summary>
+      {pin.state === "pinned" ? (
+        <>
+          <p className="detail-hint">{words.pinnedSince(words.date(pin.since), pin.copy.shown)}</p>
+          <p id={hint} className="detail-hint">
+            {pin.unpin ? words.unpinUnavailable(pinWords(pin.unpin)) : words.unpinBody(tool)}
+          </p>
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-label={words.unpinLabel(item.name, tool)}
+            aria-describedby={hint}
+            aria-disabled={pin.unpin || busy ? "true" : undefined}
+            aria-busy={busy || undefined}
+            onClick={(e) => !pin.unpin && run(false, e.currentTarget)}
+          >
+            {words.unpin}
+          </button>
+        </>
+      ) : pin.state === "available" ? (
+        <>
+          <p id={hint} className="detail-hint">
+            {words.pinBody(tool)}
+          </p>
+          <button type="button" className="btn btn-sm" aria-label={words.pinLabel(item.name, tool)} aria-describedby={hint} aria-disabled={busy ? "true" : undefined} aria-busy={busy || undefined} onClick={(e) => run(true, e.currentTarget)}>
+            {words.pin}
+          </button>
+        </>
+      ) : (
+        <p className="detail-hint">{words.pinUnavailable(pinWords(pin.reason))}</p>
+      )}
+    </details>
   );
 }
 
@@ -463,6 +513,8 @@ function reachWords(reach: Reach, harness: HarnessId, detail: ItemDetail): strin
     }
     case "ownFolder":
       return words.reach.ownFolder(tool, parentOf(reach.through[0]?.shown ?? detail.item.folder.shown));
+    case "pinned":
+      return words.reach.pinned(tool, parentOf(reach.through[0]?.shown ?? detail.item.folder.shown));
     case "plugin":
       return words.reach.plugin(reach.plugin);
     case "unseen":

@@ -142,6 +142,7 @@ function rowsOf(plan: UninstallPlan): Row[] {
     rows.push({ harness: null, text: words.brokenLink(broken.project ?? words.aProject), file: broken.link.shown, tone: "breaks" });
   }
   for (const kept of plan.kept) rows.push({ harness: kept.harness, text: keptWords(kept), file: kept.file.shown, tone: "stays" });
+  for (const pinned of plan.pinned ?? []) rows.push({ harness: pinned.harness, text: words.keptPinned(copy.harness[pinned.harness]), file: pinned.copy.shown, tone: "stays" });
   return rows;
 }
 
