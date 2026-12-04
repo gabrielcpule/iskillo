@@ -94,3 +94,31 @@ fn source_requests_carry_no_user_paths() {
         assert!(!url.contains(&home_path), "{url} names the home folder");
     }
 }
+
+#[test]
+fn a_whole_item_update_check_asks_only_allowed_hosts() {
+    let home = FakeHome::machine();
+    // Offline: every Source the check would ask is recorded, none answers.
+    let sources = CannedSources::new();
+    let iskillo = Iskillo::new(Environment {
+        sources: Box::new(sources.clone()),
+        ..Environment::stand_in(home.path())
+    })
+    .unwrap();
+
+    iskillo.check_item_updates().expect("checks");
+
+    let asked = sources.requested();
+    assert!(
+        !asked.is_empty(),
+        "the check went through the Source client"
+    );
+    let home_path = home.path().to_string_lossy().to_string();
+    for url in &asked {
+        assert!(
+            ALLOWED_HOSTS.contains(&host_of(url)),
+            "{url} is not on an allowed host"
+        );
+        assert!(!url.contains(&home_path), "{url} names the home folder");
+    }
+}

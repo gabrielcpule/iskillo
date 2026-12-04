@@ -27,6 +27,7 @@ mod http;
 mod install;
 mod installed_scan;
 pub mod inventory;
+mod item_updates;
 mod library;
 pub mod mcp;
 mod opencode;
@@ -73,6 +74,10 @@ pub use install::{
 };
 pub use installed_scan::SkipReason;
 pub use inventory::{Inventory, Scope};
+pub use item_updates::{
+    ITEM_UPDATES_FILE, ItemUpdate, ItemUpdates, ItemUpdatesError, MOST_API_REQUESTS, UnknownReason,
+    Updatable, UpdateState,
+};
 pub use plan::{Change, FileWrite, FolderWrite, Plan, PlanNote, Sharing, Step};
 pub use process_runner::ProcessHarnessRunner;
 pub use projects::{FoundIn, PROJECTS_FILE, Project, ProjectError, Projects, Worktree};

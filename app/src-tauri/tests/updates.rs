@@ -122,3 +122,53 @@ fn with_no_settings_saved_the_check_runs_by_default() {
 
     assert_eq!(feed.times_asked(), 1);
 }
+
+// Item Updates (#49): checked at launch only when the same setting is on.
+
+mod item_updates {
+    use super::*;
+    use iskillo_app_lib::updates::check_items_on_launch;
+    use iskillo_core::stand_in::CannedSources;
+
+    fn iskillo_over(home: &FakeHome, sources: &CannedSources, check_for_updates: bool) -> Iskillo {
+        let iskillo = Iskillo::new(Environment {
+            sources: Box::new(sources.clone()),
+            ..Environment::stand_in(home.path())
+        })
+        .unwrap();
+        iskillo
+            .save_settings(&Settings {
+                check_for_updates,
+                ..Settings::default()
+            })
+            .unwrap();
+        iskillo
+    }
+
+    #[test]
+    fn switched_off_nothing_is_asked_at_launch() {
+        let home = FakeHome::machine();
+        let sources = CannedSources::new();
+        let iskillo = iskillo_over(&home, &sources, false);
+
+        assert_eq!(check_items_on_launch(&iskillo), None);
+
+        assert_eq!(sources.requested(), Vec::<String>::new());
+        assert_eq!(iskillo.item_updates(), None);
+    }
+
+    #[test]
+    fn switched_on_the_items_are_checked_and_kept_at_launch() {
+        let home = FakeHome::machine();
+        let sources = CannedSources::new();
+        let iskillo = iskillo_over(&home, &sources, true);
+
+        let checked = check_items_on_launch(&iskillo).expect("checked");
+
+        assert!(!sources.requested().is_empty());
+        assert_eq!(
+            iskillo.item_updates().map(|kept| kept.checked_at),
+            Some(checked.checked_at)
+        );
+    }
+}

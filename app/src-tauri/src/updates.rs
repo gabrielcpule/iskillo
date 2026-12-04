@@ -3,8 +3,14 @@
 //! manifest is fetched, nothing about the user is sent, it's skipped when
 //! Settings say so, and any failure (no release yet, offline) stays quiet.
 //! iskillo never installs an update by itself.
+//!
+//! The same setting decides whether Item Updates (#49: Skills from `npx
+//! skills`, Claude Code Plugins) are checked at launch
+//! ([`check_items_on_launch`]). That check runs in the background and tells
+//! the UI with [`ITEM_UPDATES_CHANGED`]; the UI can also ask for one at any
+//! time. Neither ever applies an Update.
 
-use iskillo_core::Iskillo;
+use iskillo_core::{Iskillo, ItemUpdates};
 use serde::Serialize;
 use std::sync::Mutex;
 
@@ -95,4 +101,19 @@ impl<R: tauri::Runtime> UpdateFeed for GitHubReleases<R> {
             .map(|update| update.map(|u| u.version))
             .map_err(|e| e.to_string())
     }
+}
+
+/// Emitted when an Item Update check finished and kept new results, so the
+/// UI reads them again (`item_updates`).
+pub const ITEM_UPDATES_CHANGED: &str = "item-updates-changed";
+
+/// The launch-time Item Update check: asks each installed Item's Source only
+/// if the saved settings leave update checks on, and keeps the results.
+/// `None` when it's switched off or the results couldn't be kept. Blocks on
+/// the network; call it off the UI thread.
+pub fn check_items_on_launch(iskillo: &Iskillo) -> Option<ItemUpdates> {
+    if !iskillo.settings().settings.check_for_updates {
+        return None;
+    }
+    iskillo.check_item_updates().ok()
 }

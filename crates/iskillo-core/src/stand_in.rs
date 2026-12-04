@@ -8,7 +8,7 @@ use crate::{
     Clock, CommandOutput, ExplainError, ExplainRequest, ExplainRunner, HarnessCommand,
     HarnessRunner, RunError, SourceClient, SourceError,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -20,6 +20,7 @@ pub const NOW: &str = "2026-11-25T00:00:00Z";
 #[derive(Debug, Clone, Default)]
 pub struct CannedSources {
     answers: HashMap<String, Vec<u8>>,
+    not_found: HashSet<String>,
     requested: Arc<Mutex<Vec<String>>>,
 }
 
@@ -32,6 +33,13 @@ impl CannedSources {
     /// Answers `url` with `body`.
     pub fn answer(mut self, url: impl Into<String>, body: impl Into<Vec<u8>>) -> Self {
         self.answers.insert(url.into(), body.into());
+        self
+    }
+
+    /// Answers `url` as a Source does when there's nothing there
+    /// ([`SourceError::NotFound`]), rather than as if offline.
+    pub fn not_found(mut self, url: impl Into<String>) -> Self {
+        self.not_found.insert(url.into());
         self
     }
 
@@ -58,6 +66,11 @@ impl SourceClient for CannedSources {
             .lock()
             .expect("not poisoned")
             .push(url.to_string());
+        if self.not_found.contains(url) {
+            return Err(SourceError::NotFound {
+                url: url.to_string(),
+            });
+        }
         self.answers
             .get(url)
             .cloned()
