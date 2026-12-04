@@ -1,0 +1,256 @@
+{
+  "npx-skills:acme-labs/agent-skills/release-notes": {
+    "itemId": "npx-skills:acme-labs/agent-skills/release-notes",
+    "skill": "release-notes",
+    "folder": {
+      "path": "/home/sam/.agents/skills/release-notes",
+      "shown": "~/.agents/skills/release-notes"
+    },
+    "harnesses": [
+      {
+        "harness": "claude",
+        "readsLibrary": false,
+        "links": [
+          {
+            "path": "/home/sam/.claude/skills/release-notes",
+            "shown": "~/.claude/skills/release-notes"
+          }
+        ]
+      },
+      {
+        "harness": "codex",
+        "readsLibrary": true,
+        "links": []
+      },
+      {
+        "harness": "opencode",
+        "readsLibrary": true,
+        "links": [
+          {
+            "path": "/home/sam/.claude/skills/release-notes",
+            "shown": "~/.claude/skills/release-notes"
+          }
+        ]
+      }
+    ],
+    "brokenLinks": [],
+    "kept": [],
+    "plan": {
+      "summary": "Uninstall release-notes from your library and every AI tool.",
+      "steps": [
+        {
+          "harness": null,
+          "change": {
+            "kind": "uninstall",
+            "item": "release-notes"
+          },
+          "file": {
+            "path": "/home/sam/.agents/skills/release-notes",
+            "shown": "~/.agents/skills/release-notes"
+          },
+          "sharing": null
+        },
+        {
+          "harness": null,
+          "change": {
+            "kind": "uninstall",
+            "item": "release-notes"
+          },
+          "file": {
+            "path": "/home/sam/.agents/.skill-lock.json",
+            "shown": "~/.agents/.skill-lock.json"
+          },
+          "sharing": null
+        },
+        {
+          "harness": "claude",
+          "change": {
+            "kind": "unlink",
+            "item": "release-notes"
+          },
+          "file": {
+            "path": "/home/sam/.claude/skills/release-notes",
+            "shown": "~/.claude/skills/release-notes"
+          },
+          "sharing": null
+        },
+        {
+          "harness": "claude",
+          "change": {
+            "kind": "clearSetting",
+            "item": "release-notes"
+          },
+          "file": {
+            "path": "/home/sam/code/acme-web/.claude/settings.local.json",
+            "shown": "~/code/acme-web/.claude/settings.local.json"
+          },
+          "sharing": "justMe",
+          "project": {
+            "path": "/home/sam/code/acme-web",
+            "shown": "~/code/acme-web"
+          }
+        }
+      ],
+      "files": [
+        {
+          "file": {
+            "path": "/home/sam/.agents/.skill-lock.json",
+            "shown": "~/.agents/.skill-lock.json"
+          },
+          "format": "json",
+          "before": null,
+          "after": null,
+          "edits": []
+        },
+        {
+          "file": {
+            "path": "/home/sam/code/acme-web/.claude/settings.local.json",
+            "shown": "~/code/acme-web/.claude/settings.local.json"
+          },
+          "format": "json",
+          "before": null,
+          "after": null,
+          "edits": []
+        }
+      ],
+      "folders": [
+        {
+          "kind": "removeLink",
+          "at": {
+            "path": "/home/sam/.claude/skills/release-notes",
+            "shown": "~/.claude/skills/release-notes"
+          },
+          "target": "/home/sam/.agents/skills/release-notes"
+        },
+        {
+          "kind": "moveAside",
+          "at": {
+            "path": "/home/sam/.agents/skills/release-notes",
+            "shown": "~/.agents/skills/release-notes"
+          },
+          "hash": "c400b2992e4f8affb65fa7816e69c007ee12a0eb"
+        }
+      ]
+    }
+  },
+  "npx-skills:acme-labs/agent-skills/sql-formatter": {
+    "itemId": "npx-skills:acme-labs/agent-skills/sql-formatter",
+    "skill": "sql-formatter",
+    "folder": {
+      "path": "/home/sam/.agents/skills/sql-formatter",
+      "shown": "~/.agents/skills/sql-formatter"
+    },
+    "harnesses": [
+      {
+        "harness": "claude",
+        "readsLibrary": false,
+        "links": [
+          {
+            "path": "/home/sam/.claude/skills/sql-formatter",
+            "shown": "~/.claude/skills/sql-formatter"
+          }
+        ]
+      },
+      {
+        "harness": "codex",
+        "readsLibrary": true,
+        "links": []
+      },
+      {
+        "harness": "opencode",
+        "readsLibrary": true,
+        "links": [
+          {
+            "path": "/home/sam/.claude/skills/sql-formatter",
+            "shown": "~/.claude/skills/sql-formatter"
+          }
+        ]
+      }
+    ],
+    "brokenLinks": [],
+    "kept": [
+      {
+        "harness": "claude",
+        "file": {
+          "path": "/home/sam/code/acme-web/.claude/settings.json",
+          "shown": "~/code/acme-web/.claude/settings.json"
+        },
+        "project": "acme-web",
+        "reason": {
+          "kind": "sharedViaGit"
+        }
+      }
+    ],
+    "plan": {
+      "summary": "Uninstall sql-formatter from your library and every AI tool.",
+      "steps": [
+        {
+          "harness": null,
+          "change": {
+            "kind": "uninstall",
+            "item": "sql-formatter"
+          },
+          "file": {
+            "path": "/home/sam/.agents/skills/sql-formatter",
+            "shown": "~/.agents/skills/sql-formatter"
+          },
+          "sharing": null
+        },
+        {
+          "harness": null,
+          "change": {
+            "kind": "uninstall",
+            "item": "sql-formatter"
+          },
+          "file": {
+            "path": "/home/sam/.agents/.skill-lock.json",
+            "shown": "~/.agents/.skill-lock.json"
+          },
+          "sharing": null
+        },
+        {
+          "harness": "claude",
+          "change": {
+            "kind": "unlink",
+            "item": "sql-formatter"
+          },
+          "file": {
+            "path": "/home/sam/.claude/skills/sql-formatter",
+            "shown": "~/.claude/skills/sql-formatter"
+          },
+          "sharing": null
+        }
+      ],
+      "files": [
+        {
+          "file": {
+            "path": "/home/sam/.agents/.skill-lock.json",
+            "shown": "~/.agents/.skill-lock.json"
+          },
+          "format": "json",
+          "before": null,
+          "after": null,
+          "edits": []
+        }
+      ],
+      "folders": [
+        {
+          "kind": "removeLink",
+          "at": {
+            "path": "/home/sam/.claude/skills/sql-formatter",
+            "shown": "~/.claude/skills/sql-formatter"
+          },
+          "target": "/home/sam/.agents/skills/sql-formatter"
+        },
+        {
+          "kind": "moveAside",
+          "at": {
+            "path": "/home/sam/.agents/skills/sql-formatter",
+            "shown": "~/.agents/skills/sql-formatter"
+          },
+          "hash": "f690aa3f4efe2d0109fc616a5bbe41643c357fc5"
+        }
+      ]
+    }
+  }
+}

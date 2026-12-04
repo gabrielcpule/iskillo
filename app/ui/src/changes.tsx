@@ -43,7 +43,7 @@ type Changes = {
   turnPlugin: (pluginId: string, harness: HarnessId, on: boolean, from?: HTMLElement | null, project?: string | null) => Promise<void>;
   /** Drops the project's own setting for `itemId` in `harness`. Resolves when done. */
   followEverywhere: (itemId: string, harness: HarnessId, project: string, from?: HTMLElement | null) => Promise<void>;
-  /** An install the Install dialog made: the setup is read again and the toast offers Undo. */
+  /** An install the Install dialog made (or an uninstall the Uninstall dialog made): the setup is read again and the toast offers Undo. */
   installed: (entry: ActivityEntry) => void;
   /**
    * Makes the fix a Check my setup finding offers. Resolves with the Activity
@@ -243,6 +243,22 @@ export function isInstall(steps: Step[]): boolean {
   return steps.some((s) => s.change.kind === "addToLibrary" || s.change.kind === "removeFromLibrary");
 }
 
+/** Whether these are an uninstall's steps: it removes a library skill (or, undone, puts it back). */
+export function isUninstall(steps: Step[]): boolean {
+  return steps.some((s) => s.change.kind === "uninstall" || s.change.kind === "reinstall");
+}
+
+/** Whether these are Fix duplicates' steps: links made or removed in OpenCode's own skills folder, and nothing else. */
+function isDuplicatesFix(steps: Step[]): boolean {
+  return steps.length > 0 && !isInstall(steps) && steps.every((s) => s.harness === "opencode" && (s.change.kind === "link" || s.change.kind === "unlink"));
+}
+
+/** Fix duplicates in the past tense: the links it removed and made. */
+function duplicatesWords(steps: Step[]): string {
+  const count = (kind: "link" | "unlink") => steps.filter((s) => s.change.kind === kind).length;
+  return copy.change.duplicatesFixed(count("unlink"), count("link"));
+}
+
 /** An install in the past tense: the skill, and the project when only one gets it. */
 function installWords(steps: Step[]): string {
   const item = steps[0]?.change.item ?? "";
@@ -311,7 +327,9 @@ function manyWords(many: Many, everywhere: boolean): string {
 
 /** An entry's steps in the past tense, for Activity. */
 export function entryWords(steps: Step[]): string {
+  if (isUninstall(steps)) return copy.change.uninstalled(steps[0]?.change.item ?? "");
   if (isInstall(steps)) return installWords(steps);
+  if (isDuplicatesFix(steps)) return duplicatesWords(steps);
   const many = manyOf(steps);
   if (many) return manyWords(many, true);
   return distinct(steps)
@@ -321,7 +339,9 @@ export function entryWords(steps: Step[]): string {
 
 /** A change's steps in the past tense, short, for the toast. */
 export function changeWords(steps: Step[]): string {
+  if (isUninstall(steps)) return copy.change.uninstalled(steps[0]?.change.item ?? "");
   if (isInstall(steps)) return installWords(steps);
+  if (isDuplicatesFix(steps)) return duplicatesWords(steps);
   const many = manyOf(steps);
   if (many) return manyWords(many, false);
   return distinct(steps)
@@ -350,7 +370,9 @@ export function sharingNotes(steps: Step[]): string[] {
 
 /** What an undo put back, for the toast. */
 export function undoneWords(steps: Step[]): string {
+  if (isUninstall(steps)) return copy.change.uninstallUndone(steps[0]?.change.item ?? "");
   if (isInstall(steps)) return copy.change.installUndone(steps[0]?.change.item ?? "");
+  if (isDuplicatesFix(steps)) return copy.change.duplicatesUndone;
   const many = manyOf(steps);
   if (many) return many.project ? copy.change.undoneManyIn(many.count, many.tools, many.project) : copy.change.undoneMany(!many.on, many.count, many.tools);
   return distinct(steps)

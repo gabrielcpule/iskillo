@@ -26,6 +26,32 @@
 //! - Takes effect when OpenCode reloads its settings (`opencode reload`, or
 //!   Reload configuration in OpenCode): its background service rebuilds and
 //!   running sessions pick the change up at their next step.
+//!
+//! Whether OpenCode reads Claude Code's Skills folder, verified in OpenCode's
+//! source (sst/opencode `dev` at 14e11a0, 2.4.4) and its docs:
+//!
+//! - No setting in `opencode.json(c)` turns it off. Only the environment
+//!   variables `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS` and
+//!   `OPENCODE_DISABLE_CLAUDE_CODE` do (`1` or `true`, any case), read by the
+//!   server when it starts (`packages/cli/src/server-process.ts`: "Config
+//!   reads .claude only for skills"). The second also skips every
+//!   `CLAUDE.md` (https://opencode.ai/docs/instructions/).
+//! - It hides Skills only, but every `.claude/skills`: `~/.claude` and each
+//!   Project's (`packages/core/src/config/discovery.ts`, `claude: []` when
+//!   off; `config.ts`: "false skips ~/.claude and project .claude dirs").
+//! - The background service doesn't inherit the shell. Its variables are
+//!   saved in `~/.config/opencode/service.json` under `env`, set with
+//!   `opencode service set env <name> <value>` and in effect after
+//!   `opencode service restart` (`packages/cli/src/services/service-config.ts`;
+//!   https://opencode.ai/docs/instructions/). That file also holds the
+//!   service's password, and OpenCode asks that it be changed only through
+//!   its commands (https://opencode.ai/docs/troubleshooting/), so iskillo
+//!   only reads whether those two variables are set, and never writes it.
+//!   With `"disabled": true` there, OpenCode runs its own server without the
+//!   service's variables (`packages/cli/src/services/server-connection.ts`).
+//! - Precedence, for the same id (the folder name): Claude Code's folder,
+//!   then the Library, then OpenCode's own folder, the last one read winning
+//!   (https://opencode.ai/docs/skills/, "Precedence"; `config/plugin/skill.ts`).
 
 use crate::ShownPath;
 use crate::config_doc::{ConfigDoc, KeyEdit};
@@ -44,6 +70,40 @@ const FILES: [&str; 2] = ["opencode.json", "opencode.jsonc"];
 
 /// The file created when there's none.
 const NEW_FILE: &str = "opencode.jsonc";
+
+/// Claude Code's Skills folder, as OpenCode reads it (relative to the home or
+/// to a Project).
+pub(crate) const CLAUDE_SKILLS: &str = ".claude/skills";
+
+/// OpenCode's own Skills folder, relative to the home.
+pub(crate) const OWN_SKILLS: &str = ".config/opencode/skills";
+
+/// The background service's private settings, relative to the home (the
+/// file OpenCode's release channels `latest`, `dev`, `beta` and `next` use).
+pub(crate) const SERVICE_FILE: &str = ".config/opencode/service.json";
+
+/// The variables that stop OpenCode reading `.claude/skills`.
+const SKIP_CLAUDE_SKILLS: [&str; 2] = [
+    "OPENCODE_DISABLE_CLAUDE_CODE_SKILLS",
+    "OPENCODE_DISABLE_CLAUDE_CODE",
+];
+
+/// Whether the service settings `text` stop OpenCode reading `.claude/skills`.
+/// Reads nothing else in it: it holds the service's password.
+pub(crate) fn service_skips_claude_skills(text: &str) -> Result<bool, String> {
+    let settings: Value = crate::parse::json(text).map_err(|e| e.to_string())?;
+    // With the service disabled, OpenCode starts its own server without the
+    // service's variables (`server-connection.ts`: `disabled === true`).
+    if settings.get("disabled") == Some(&Value::Bool(true)) {
+        return Ok(false);
+    }
+    let env = settings.get("env").and_then(Value::as_object);
+    Ok(SKIP_CLAUDE_SKILLS.iter().any(|name| {
+        env.and_then(|env| env.get(*name))
+            .and_then(Value::as_str)
+            .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+    }))
+}
 
 const PERMISSIONS: &str = "permissions";
 const SKILL: &str = "skill";

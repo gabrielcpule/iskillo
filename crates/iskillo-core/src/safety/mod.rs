@@ -7,7 +7,7 @@ mod bytes;
 mod fetch;
 mod files;
 pub(crate) mod inventory;
-mod link;
+pub(crate) mod link;
 mod places;
 mod prose;
 mod reading;

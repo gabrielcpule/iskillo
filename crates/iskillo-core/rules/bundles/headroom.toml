@@ -1,0 +1,31 @@
+# headroom: context compression for AI coding tools.
+#
+# Verified against headroomlabs-ai/headroom at fd5e1f5c83481216073d89bcfcda3e2d152fa6dc
+# (v0.45.0, 2026-12-02; github.com/chopratejas/headroom serves the same commit):
+#
+# - README.md "Install": `uv tool install "headroom-ai[all]"` or
+#   `pip install "headroom-ai[all]"` ships the `headroom` program.
+# - .claude-plugin/marketplace.json: the marketplace `headroom-marketplace`
+#   lists the Plugins `headroom` (plugins/headroom-agent-hooks: SessionStart
+#   and PreToolUse hooks running `bin/headroom-hook.sh` or
+#   `headroom init hook ensure`), `headroom-skill` (the `headroom` Skill) and
+#   `headroom-snip` (hooks).
+# - headroom/cli/init.py `_init_claude`: `headroom init claude` installs
+#   `headroom@headroom-marketplace` and writes SessionStart and PreToolUse
+#   hooks into Claude Code's settings, each command marked
+#   `--marker headroom-init-claude` (`_CLAUDE_HOOK_MARKER`); Codex hooks are
+#   marked `headroom-init-codex`.
+# - headroom/cli/mcp.py `mcp_install`: `headroom mcp install` adds the MCP
+#   server `headroom` to each detected AI tool (it runs `headroom mcp serve`).
+
+id = "headroom"
+name = "headroom"
+description = "Shortens long tool output so your AI tool has more room to work."
+repository = "headroomlabs-ai/headroom"
+
+programs = ["headroom"]
+marketplaces = ["headroom-marketplace"]
+repositories = ["headroomlabs-ai/headroom", "chopratejas/headroom"]
+plugins = ["headroom@headroom-marketplace", "headroom-skill@headroom-marketplace", "headroom-snip@headroom-marketplace"]
+mcp_servers = ["headroom"]
+hook_commands = ['headroom-init-(claude|codex|copilot)', '\bheadroom init hook\b', 'headroom-hook\.sh']

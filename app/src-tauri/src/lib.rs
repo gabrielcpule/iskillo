@@ -1,7 +1,7 @@
 //! The iskillo desktop app. Tauri commands live in [`commands`]; each is a
 //! thin wrapper over `iskillo-core`'s facade, with no domain logic here.
 //! [`checks`] keeps the Safety Checks the app has run; [`explain`] runs
-//! Explain this on them; [`install`] installs from them; [`updates`] runs the launch-time update check;
+//! Explain this on them; [`install`] installs from them; [`updates`] runs the launch-time update checks (iskillo's own, and Item Updates);
 //! [`watch`] notices outside edits and tells the UI; [`bulk`] turns many Skills
 //! on or off as one change.
 
@@ -11,6 +11,7 @@ use tauri::{Emitter, Manager};
 #[cfg(test)]
 mod broken_settings;
 pub mod bulk;
+pub mod bundles;
 pub mod checks;
 pub mod commands;
 pub mod explain;
@@ -18,6 +19,7 @@ pub mod install;
 pub mod mcp;
 pub mod plugins;
 pub mod setup;
+pub mod uninstall;
 pub mod updates;
 pub mod watch;
 
@@ -54,14 +56,23 @@ pub fn run() {
                 }
             }
             let feed = updates::GitHubReleases::new(app.handle().clone());
+            let handle = app.handle().clone();
             tauri::async_runtime::spawn_blocking(move || {
                 updates.check_on_launch(iskillo.as_deref(), &feed);
+                // Item Updates after the app's own check, in the same
+                // background task: the UI never waits for either.
+                if let Some(iskillo) = &iskillo
+                    && updates::check_items_on_launch(iskillo).is_some()
+                {
+                    let _ = handle.emit(updates::ITEM_UPDATES_CHANGED, ());
+                }
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::core_version,
             commands::check_source,
+            commands::search,
             commands::read_checked_file,
             commands::detect_tools,
             commands::list_inventory,
@@ -81,10 +92,15 @@ pub fn run() {
             commands::get_settings,
             commands::save_settings,
             commands::update_status,
+            commands::item_updates,
+            commands::check_item_updates,
             commands::plan_install,
             commands::install,
+            commands::plan_uninstall,
+            commands::uninstall,
             plugins::list_plugins,
             plugins::set_plugin_state,
+            bundles::list_bundles,
             setup::check_setup,
             setup::fix_setup_finding,
             setup::first_launch,

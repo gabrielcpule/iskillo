@@ -5,12 +5,13 @@
 use crate::checks::{CheckFailure, CheckResult, Checks, ReadFailure};
 use crate::explain::{self, ExplainFailure};
 use crate::install::{self, InstallFailure};
+use crate::uninstall::{self, UninstallFailure};
 use crate::updates::{UpdateStatus, Updates};
 use iskillo_core::inventory::Listing;
 use iskillo_core::safety::FileContents;
-use iskillo_core::{ActivityEntry, Explanation, Harness, ItemDetail};
+use iskillo_core::{ActivityEntry, Explanation, Harness, ItemDetail, ItemUpdates, SearchResults};
 use iskillo_core::{Detection, Environment, Inventory, Iskillo, Projects, Scope, Sharing};
-use iskillo_core::{InstallChoices, InstallPlan};
+use iskillo_core::{InstallChoices, InstallPlan, UninstallPlan};
 use iskillo_core::{LoadedSettings, Plan, Settings, SettingsError, TurnError, WriteError};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -79,6 +80,17 @@ pub async fn check_source(
         .map_err(|e| CheckFailure::Other {
             message: e.to_string(),
         })?
+}
+
+/// Searches every catalog at once (skills.sh, the MCP Registry, the plugin
+/// marketplaces), off the UI thread. Each catalog's outcome comes back with
+/// the results, so one that failed never hides the others.
+#[tauri::command]
+pub async fn search(query: String, state: State<'_, AppState>) -> Result<SearchResults, String> {
+    let iskillo = state.iskillo.clone()?;
+    tauri::async_runtime::spawn_blocking(move || iskillo.search(&query))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Reads one file from a kept check's copy, read-only. Refuses any path that
@@ -188,6 +200,31 @@ fn save_settings_in(iskillo: &Iskillo, settings: Settings) -> Result<(), Setting
 #[tauri::command]
 pub fn update_status(state: State<'_, AppState>) -> UpdateStatus {
     state.updates.status()
+}
+
+/// The last Item Update check's results, without asking anything (see
+/// `Iskillo::item_updates`). `None` when there has been no check. Off the UI
+/// thread: it reads the inventory to name each result's rows.
+#[tauri::command]
+pub async fn item_updates(state: State<'_, AppState>) -> Result<Option<ItemUpdates>, String> {
+    let iskillo = state.iskillo.clone()?;
+    tauri::async_runtime::spawn_blocking(move || iskillo.item_updates())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Checks for Item Updates now, whatever the launch-time setting says (the
+/// user asked), keeps the results and returns them as `item_updates` would.
+/// Off the UI thread: it asks GitHub. Never applies an Update.
+#[tauri::command]
+pub async fn check_item_updates(state: State<'_, AppState>) -> Result<Option<ItemUpdates>, String> {
+    let iskillo = state.iskillo.clone()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        iskillo.check_item_updates().map_err(|e| e.to_string())?;
+        Ok(iskillo.item_updates())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The AI tools on this computer (see `Iskillo::detect_harnesses`).
@@ -545,6 +582,34 @@ pub async fn undo_activity(id: u64, state: State<'_, AppState>) -> Result<Activi
     tauri::async_runtime::spawn_blocking(move || iskillo.undo(id).map_err(|e| e.to_string()))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// The impact preview of uninstalling the Skill `item_id` (see
+/// `Iskillo::plan_uninstall`): every AI tool and file it changes, and what
+/// stays. Reads only; off the UI thread, since it reads every Project.
+#[tauri::command]
+pub async fn plan_uninstall(
+    item_id: String,
+    state: State<'_, AppState>,
+) -> Result<UninstallPlan, UninstallFailure> {
+    let iskillo = state.iskillo.clone().map_err(UninstallFailure::other)?;
+    tauri::async_runtime::spawn_blocking(move || uninstall::plan_uninstall(&iskillo, &item_id))
+        .await
+        .map_err(UninstallFailure::other)?
+}
+
+/// Uninstalls exactly what the preview `plan` showed (see
+/// `Iskillo::uninstall`): planned again, and refused as `changed-outside` if
+/// anything changed since. Returns the one Activity entry.
+#[tauri::command]
+pub async fn uninstall(
+    plan: UninstallPlan,
+    state: State<'_, AppState>,
+) -> Result<ActivityEntry, UninstallFailure> {
+    let iskillo = state.iskillo.clone().map_err(UninstallFailure::other)?;
+    tauri::async_runtime::spawn_blocking(move || uninstall::uninstall(&iskillo, &plan))
+        .await
+        .map_err(UninstallFailure::other)?
 }
 
 /// Plans installing a Skill from a kept check's copy (see
@@ -1214,6 +1279,83 @@ mod tests {
         assert_eq!(
             sent["steps"][0]["change"],
             json!({ "kind": "useEverywhere", "item": "csv-wrangler" })
+        );
+    }
+
+    #[test]
+    fn item_updates_reach_the_ui_in_the_shape_bridge_core_ts_expects() {
+        use iskillo_core::stand_in::CannedSources;
+        let home = FakeHome::machine();
+        let tree = json!({
+            "sha": "c".repeat(40),
+            "truncated": false,
+            "tree": [{ "path": "skills/release-notes", "type": "tree", "sha": "9".repeat(40) }],
+        });
+        // Every Skill's tree answers: a failed API request stops the rest.
+        let sources = CannedSources::new()
+            .answer(
+                "https://api.github.com/repos/acme-labs/agent-skills/git/trees/HEAD?recursive=1",
+                tree.to_string(),
+            )
+            .answer(
+                "https://api.github.com/repos/jordan-example/deploy-skills/git/trees/HEAD?recursive=1",
+                tree.to_string(),
+            );
+        let iskillo = Iskillo::new(Environment {
+            sources: Box::new(sources),
+            ..Environment::stand_in(home.path())
+        })
+        .expect("opens");
+        iskillo.check_item_updates().expect("checks");
+
+        let sent = serde_json::to_value(iskillo.item_updates()).expect("serializes");
+
+        assert_eq!(sent["checkedAt"], iskillo_core::stand_in::NOW);
+        let items = sent["items"].as_array().expect("a list");
+        let release_notes = items
+            .iter()
+            .find(|u| u["item"]["name"] == "release-notes")
+            .expect("release-notes");
+        assert_eq!(
+            release_notes["item"],
+            json!({ "kind": "skill", "name": "release-notes", "repository": "acme-labs/agent-skills" })
+        );
+        assert_eq!(
+            release_notes["state"],
+            json!({ "state": "available", "latest": "9".repeat(40) })
+        );
+        assert_eq!(
+            release_notes["link"],
+            "https://github.com/acme-labs/agent-skills/tree/HEAD/skills/release-notes"
+        );
+        assert_eq!(release_notes["foundAt"], iskillo_core::stand_in::NOW);
+        assert_eq!(
+            release_notes["itemIds"],
+            json!(["npx-skills:acme-labs/agent-skills/release-notes"])
+        );
+        let commit_helper = items
+            .iter()
+            .find(|u| u["item"] == json!({ "kind": "plugin", "key": "commit-helper@acme-tools" }))
+            .expect("commit-helper");
+        // Offline for the marketplace: unknown, with the reason the UI counts.
+        assert_eq!(
+            commit_helper["state"],
+            json!({ "state": "unknown", "reason": "unreachable" })
+        );
+
+        let detail = item_detail_in(
+            &iskillo,
+            "npx-skills:acme-labs/agent-skills/release-notes",
+            None,
+        )
+        .expect("found");
+        assert_eq!(
+            serde_json::to_value(&detail).expect("serializes")["update"],
+            json!({
+                "kind": "available",
+                "version": null,
+                "link": "https://github.com/acme-labs/agent-skills/tree/HEAD/skills/release-notes",
+            })
         );
     }
 

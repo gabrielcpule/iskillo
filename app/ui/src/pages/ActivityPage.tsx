@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { listActivity, type ActivityEntry } from "../bridge/core";
-import { entryWords, isInstall, useChanges } from "../changes";
+import { entryWords, isInstall, isUninstall, useChanges } from "../changes";
 import { copy } from "../copy";
 import { PageFrame } from "../shell/PageFrame";
 
@@ -47,6 +47,7 @@ export function ActivityPage() {
 
 /** A change iskillo stopped partway through: an install says so its own way. */
 function unfinishedWords(steps: ActivityEntry["steps"]): string {
+  if (isUninstall(steps)) return copy.change.uninstallUnfinished(steps[0]?.change.item ?? "");
   if (isInstall(steps)) return copy.change.installUnfinished(steps[0]?.change.item ?? "");
   return copy.change.unfinished(entryWords(steps));
 }

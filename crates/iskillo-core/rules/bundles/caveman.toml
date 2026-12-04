@@ -1,0 +1,41 @@
+# caveman: makes the AI tool answer in fewer words and read less.
+#
+# Verified against JuliusBrussee/caveman at 41d4d9afb04a62a4ced3285326998b44895493b1
+# (v5.1.0, 2026-11-29):
+#
+# - README.md "Install": `npx @caveman-ai/cli@latest`; the program is
+#   `caveman` (`caveman status`, `caveman off browse`). The Skills alone:
+#   `npx skills add JuliusBrussee/caveman -g`. The Claude Code Plugin:
+#   `claude plugin install caveman@caveman`.
+# - .claude-plugin/plugin.json: the Plugin `caveman` runs hooks on
+#   SessionStart, SubagentStart, UserPromptSubmit and SessionEnd
+#   (`src/hooks/caveman-activate.js`, `caveman-mode-tracker.js`,
+#   `caveman-stats.js`).
+# - INSTALL.md: without the Plugin the installer writes the same hooks into
+#   Claude Code's settings; Codex gets one entry in `~/.codex/hooks.json`
+#   running files in `~/.codex/caveman/`; `--with-mcp-shrink` adds the MCP
+#   server `caveman-shrink`.
+# - INSTALL.md "Uninstall" and installer/install.js `OPENCODE_PLUGIN_REL`:
+#   for OpenCode it installs the folder Plugin `~/.config/opencode/plugins/caveman/`
+#   (listed in `opencode.json` `plugin`), which OpenCode lists by its folder
+#   name `caveman`, and copies the Skills in `OPENCODE_SKILL_DIRS`.
+# - skills/*/SKILL.md: the Skills it ships. Only the names that say caveman
+#   are listed; the rest are found through the repository. skills/registry.json
+#   marks investigate-first, lean-build, migration, safe-refactor,
+#   surgical-patch and verify-and-stop `native`: installer/install.js copies
+#   none of them into a Claude Code, Codex or OpenCode Skills folder (they come
+#   only with `npx skills add`, found through the repository), and names that
+#   plain may be the user's own, so they aren't listed by name.
+
+id = "caveman"
+name = "caveman"
+description = "Makes your AI tool answer in fewer words and read less."
+repository = "JuliusBrussee/caveman"
+
+programs = ["caveman"]
+marketplaces = ["caveman"]
+repositories = ["JuliusBrussee/caveman"]
+plugins = ["caveman@caveman", "caveman"]
+skills = ["caveman", "caveman-commit", "caveman-compress", "caveman-discover", "caveman-evidence-review", "caveman-explore", "caveman-help", "caveman-learn", "caveman-manage", "caveman-optimize", "caveman-review", "caveman-setup", "caveman-stats", "cavecrew", "megacave", "ultracave"]
+mcp_servers = ["caveman-shrink"]
+hook_commands = ['caveman-(activate|mode-tracker|stats)', '[/\\]caveman[/\\]']

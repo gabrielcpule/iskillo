@@ -755,12 +755,12 @@ impl Iskillo {
     /// The older Just-me file beside the Project's `.claude/settings.json`,
     /// when Claude Code keeps the current one elsewhere (at the repository
     /// root): it still reads that one, under the root's.
-    fn claude_beside_file(&self, project: &Path) -> Option<ShownPath> {
+    pub(crate) fn claude_beside_file(&self, project: &Path) -> Option<ShownPath> {
         let beside = project::claude_beside_settings(project);
         (self.claude_local_file(project).path != beside).then(|| self.shown(beside))
     }
 
-    fn codex_file(&self) -> ShownPath {
+    pub(crate) fn codex_file(&self) -> ShownPath {
         self.shown(join(
             self.home(),
             description(Harness::Codex).skill_switches,
@@ -1461,7 +1461,7 @@ pub(crate) fn remove_overrides(edited: &mut Edited, keys: &[String]) -> Result<(
 /// Removes this Skill's own path rules from Codex's `config.toml`, last first
 /// so indexes stay valid: every one, or with `only_off` only those that turn
 /// it off.
-fn drop_codex_path_rules(
+pub(crate) fn drop_codex_path_rules(
     edited: &mut Edited,
     item: &Item,
     only_off: bool,
@@ -1492,7 +1492,7 @@ fn drop_codex_path_rules(
 }
 
 /// The Skill's id in OpenCode: the folder name it loads it from.
-fn opencode_id(entry: &HarnessEntry) -> String {
+pub(crate) fn opencode_id(entry: &HarnessEntry) -> String {
     entry
         .seen_at
         .first()

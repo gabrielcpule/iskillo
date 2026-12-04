@@ -5,12 +5,14 @@
 //! passed in, so tests can drive it over the core's stand-ins.
 
 mod activity;
+mod bundles;
 mod check_setup;
 mod list;
 mod mcp;
 mod plugins;
 mod projects;
 mod render;
+mod search;
 mod tools;
 
 use clap::{Parser, Subcommand, ValueEnum};
@@ -36,6 +38,16 @@ enum Command {
         /// https://github.com/owner/repo/tree/main/skills/name
         url: String,
         /// Print the full Safety Report as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Search skills.sh, the official MCP Registry and Claude Code's and
+    /// Codex's plugin marketplaces at once. Sends only the query; installs
+    /// nothing. A GitHub link is printed back, ready for `iskillo check`.
+    Search {
+        /// What to look for, or a GitHub link.
+        query: String,
+        /// Print the results as JSON.
         #[arg(long)]
         json: bool,
     },
@@ -74,6 +86,18 @@ enum Command {
         #[arg(long, value_name = "PATH")]
         project: Option<PathBuf>,
     },
+    /// List the tools recognised as Bundles everywhere (or in one project),
+    /// each with its parts: skills, MCP servers and plugins with their state,
+    /// and the programs, hooks and instruction lines iskillo doesn't manage.
+    /// Reads only; looks for programs without running them.
+    Bundles {
+        /// Print the bundles as JSON.
+        #[arg(long)]
+        json: bool,
+        /// List the bundles as they are in this project folder.
+        #[arg(long, value_name = "PATH")]
+        project: Option<PathBuf>,
+    },
     /// List your projects: the folders Claude Code, Codex and OpenCode were
     /// used in, plus the ones you added, most recent first. Reads only.
     Projects {
@@ -96,6 +120,17 @@ enum Command {
         /// Print the entries as JSON.
         #[arg(long)]
         json: bool,
+    },
+    /// Uninstall a skill from your library and every AI tool: its folder
+    /// (kept in iskillo's data folder for Undo), its lock record, its links
+    /// and its settings. Skills another installer or a plugin owns are
+    /// refused. Use --dry-run first to see everything it changes.
+    Uninstall {
+        /// The skill's name, as `iskillo list` shows it.
+        skill: String,
+        /// Show what would change, and change nothing.
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Undo one change from `iskillo activity`, and only that change.
     Undo {
@@ -203,6 +238,14 @@ where
             }
             Err(e) => fail(err, e),
         },
+        Command::Uninstall { skill, dry_run } => match iskillo.plan_uninstall(&skill) {
+            Ok(preview) if dry_run => finish(activity::uninstall_preview(out, &preview), err),
+            Ok(preview) => match iskillo.uninstall(&preview) {
+                Ok(entry) => finish(activity::applied(out, &entry), err),
+                Err(e) => fail(err, e),
+            },
+            Err(e) => fail(err, e),
+        },
         Command::Undo { entry } => match iskillo.undo(entry) {
             Ok(entry) => finish(activity::undone(out, &entry), err),
             Err(e) => fail(err, e),
@@ -215,6 +258,17 @@ where
                     .and_then(|text| writeln!(out, "{text}"))
             } else {
                 plugins::render(out, &found)
+            };
+            finish(written, err)
+        }
+        Command::Bundles { json, project } => {
+            let found = iskillo.bundles(scope_of(project.as_deref()));
+            let written = if json {
+                serde_json::to_string_pretty(&found)
+                    .map_err(std::io::Error::other)
+                    .and_then(|text| writeln!(out, "{text}"))
+            } else {
+                bundles::render(out, &found)
             };
             finish(written, err)
         }
@@ -257,6 +311,17 @@ where
                     1
                 }
             }
+        }
+        Command::Search { query, json } => {
+            let results = iskillo.search(&query);
+            let written = if json {
+                serde_json::to_string_pretty(&results)
+                    .map_err(std::io::Error::other)
+                    .and_then(|text| writeln!(out, "{text}"))
+            } else {
+                search::render(out, &results)
+            };
+            finish(written, err)
         }
         Command::CheckSetup { json } => {
             let check = iskillo.check_my_setup();

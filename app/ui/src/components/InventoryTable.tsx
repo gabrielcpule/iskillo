@@ -3,6 +3,7 @@ import type { GroupCount, HarnessEntry, Inventory, InventoryItem, InventoryProbl
 import { copy } from "../copy";
 import type { HarnessId } from "../harness";
 import { switchable } from "../skillFilters";
+import { useUpdateAvailable } from "../itemUpdates";
 import type { BulkTurn } from "./BulkConfirm";
 import { GroupSwitch } from "./GroupSwitch";
 import { HarnessShape } from "./HarnessShape";
@@ -213,6 +214,7 @@ function Row({ item, source, harnesses, onTurn, onFollowEverywhere, pending, isN
   }, [isNew]);
   const description = [item.category && categoryWords(item.category), item.description].filter(Boolean).join(" · ");
   const itemHref = useContext(ItemHrefContext);
+  const hasUpdate = useUpdateAvailable(item.id);
   const managed = item.harnesses.some((e) => e.placement === "managedElsewhere");
   // The AI tools that can't see it and say why.
   const unseenNotes = harnesses.filter((h) => !item.harnesses.some((e) => e.harness === h) && item.unseen?.some((u) => u.harness === h));
@@ -228,6 +230,7 @@ function Row({ item, source, harnesses, onTurn, onFollowEverywhere, pending, isN
         <div className="setup-name">
           {itemHref ? <a className="setup-name-link" href={itemHref(item)}>{item.name}</a> : item.name}
           {isNew && <span className="pill-new">{copy.install.justInstalled}</span>}
+          {hasUpdate && <span className="pill-update">{copy.itemUpdates.marker}</span>}
         </div>
         {description && (
           <div className="setup-desc" title={description}>

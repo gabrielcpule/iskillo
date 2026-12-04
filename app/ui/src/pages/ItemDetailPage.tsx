@@ -5,9 +5,11 @@ import { useChanges } from "../changes";
 import { HarnessShape } from "../components/HarnessShape";
 import { ListingNote, SharingIcon, sourceWords } from "../components/InventoryTable";
 import { copy } from "../copy";
+import { UninstallDialog } from "../dialogs/UninstallDialog";
 import type { HarnessId } from "../harness";
 import { hrefFor } from "../routes";
 import { PageFrame } from "../shell/PageFrame";
+import { ReviewUpdateDialog } from "../dialogs/ReviewUpdateDialog";
 
 type Loaded = { state: "loading" } | { state: "found"; detail: ItemDetail } | { state: "failed"; failure: DetailFailure };
 
@@ -15,12 +17,15 @@ const words = copy.detail;
 
 /**
  * An item's page (Item detail A, matrix first): a header with what it is and
- * where it came from ("Review update" when an Update is known), then an AI
+ * where it came from ("Review update" when an Update is known, opening the
+ * v0.2 placeholder; "Auto-updates via Claude Code" for a plugin Claude Code
+ * keeps current), then an AI
  * tool × place grid of switches (Everywhere, each project, worktrees
  * following their project), arrow keys moving between cells. Column headers
  * carry only Compatibility; how it gets to each AI tool is a plain note
  * below. Inherited cells are outlined and only a project's own settings carry
- * text. Uninstall waits at the foot (#33), Pin under Advanced (#26).
+ * text. Uninstall, with its impact preview, is at the foot (#33); Pin
+ * under Advanced (#26).
  */
 export function ItemDetailPage({ params }: PageProps) {
   const id = params.get("id") ?? "";
@@ -76,6 +81,7 @@ function Detail({ detail, crumbs }: { detail: ItemDetail; crumbs: ReactNode }) {
   const changes = useChanges();
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [saveAs, setSaveAs] = useState<Sharing>("justMe");
+  const [reviewing, setReviewing] = useState(false);
   const busy = (key: string, change: Promise<void>) => {
     setPending((now) => new Set(now).add(key));
     void change.finally(() =>
@@ -119,12 +125,17 @@ function Detail({ detail, crumbs }: { detail: ItemDetail; crumbs: ReactNode }) {
             {item.description && <p className="detail-lede">{item.description}</p>}
             <p className="detail-meta">{meta}.</p>
           </div>
-          {detail.update && (
+          {detail.update?.kind === "available" && (
             <div className="detail-head-actions">
-              <a className="btn btn-primary" href={hrefFor("updates")}>
+              <button type="button" className="btn btn-primary" onClick={() => setReviewing(true)}>
                 {words.reviewUpdate}
-              </a>
+              </button>
               <p className="detail-hint">{words.updateHint(detail.update.version)}</p>
+            </div>
+          )}
+          {detail.update?.kind === "autoUpdates" && (
+            <div className="detail-head-actions">
+              <p className="detail-hint">{words.autoUpdates}</p>
             </div>
           )}
         </header>
@@ -159,6 +170,7 @@ function Detail({ detail, crumbs }: { detail: ItemDetail; crumbs: ReactNode }) {
           <Uninstall detail={detail} />
         </section>
       </div>
+      {reviewing && detail.update?.kind === "available" && <ReviewUpdateDialog name={item.name} version={detail.update.version} link={detail.update.link} onClose={() => setReviewing(false)} />}
     </PageFrame>
   );
 }
@@ -458,24 +470,56 @@ function reachWords(reach: Reach, harness: HarnessId, detail: ItemDetail): strin
   }
 }
 
-/** The page foot: Uninstall (#33) waits here, or the installer that owns the item. */
+/**
+ * The page foot: Uninstall for a library skill, opening the impact preview;
+ * otherwise who to uninstall it with (its installer, its plugin) or why it
+ * isn't something iskillo uninstalls.
+ */
 function Uninstall({ detail }: { detail: ItemDetail }) {
   const hint = useId();
+  const [asking, setAsking] = useState(false);
   const managed = detail.managedElsewhere;
+  const inLibrary = detail.source.kind === "npxSkills" || detail.source.kind === "library";
   const [label, text] =
     managed?.kind === "installer"
       ? [words.uninstallWithOrchestra, words.uninstallWithOrchestraHint]
       : managed?.kind === "plugin"
         ? [words.uninstallWithPlugin(managed.plugin), words.uninstallWithPluginHint(managed.plugin)]
-        : [words.uninstall, `${words.removeHint} ${words.uninstallSoon}`];
+        : inLibrary
+          ? [words.uninstall, words.removeHint]
+          : [words.uninstall, detail.source.kind === "project" ? words.uninstallProjectsOwn : words.uninstallNotInLibrary];
+  if (!inLibrary || managed) {
+    return (
+      <>
+        <p id={hint} className="detail-hint">
+          {text}
+        </p>
+        <button type="button" className="btn btn-danger-quiet" aria-disabled="true" aria-describedby={hint}>
+          {label}
+        </button>
+      </>
+    );
+  }
   return (
     <>
       <p id={hint} className="detail-hint">
         {text}
       </p>
-      <button type="button" className="btn btn-danger-quiet" aria-disabled="true" aria-describedby={hint}>
+      <button type="button" className="btn btn-danger-quiet" aria-haspopup="dialog" aria-describedby={hint} onClick={() => setAsking(true)}>
         {label}
       </button>
+      {asking && (
+        <UninstallDialog
+          itemId={detail.item.id}
+          name={detail.item.name}
+          onClose={() => setAsking(false)}
+          onDone={() => {
+            setAsking(false);
+            window.location.hash = hrefFor("setup");
+            document.getElementById("main")?.focus();
+          }}
+        />
+      )}
     </>
   );
 }

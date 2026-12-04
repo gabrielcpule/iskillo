@@ -36,6 +36,8 @@ export type FakeCoreOptions = {
   projectInventories?: Record<string, unknown>;
   /** What list_plugins answers everywhere (see ./plugins.ts); set_plugin_state flips these. */
   plugins?: unknown;
+  /** What list_bundles answers everywhere; a switch on a card (set_skill_state, set_mcp_state, set_plugin_state for one of its parts) flips its state there. */
+  bundles?: unknown;
   /** What list_plugins answers for each project folder. */
   projectPlugins?: Record<string, unknown>;
   /** What item_detail answers about each item, by id, besides its rows (built from the inventories); an item without facts is not found. */
@@ -50,6 +52,16 @@ export type FakeCoreOptions = {
   refuseFix?: Record<string, unknown>;
   /** What plan_skills_state says a bulk change also switches (skills not asked for; see AlsoChanged in bridge/core.ts). */
   bulkAlso?: unknown[];
+  /** What plan_uninstall answers, by item id (see fixtures/uninstall-plans.json); an item without one is refused as not found. uninstall takes the item out of the inventory, and undoing it puts it back. */
+  uninstallPlans?: Record<string, unknown>;
+  /** plan_uninstall rejects with this UninstallFailure. */
+  refusePlanUninstall?: Record<string, unknown>;
+  /** uninstall rejects with this UninstallFailure, once. */
+  refuseUninstall?: Record<string, unknown>;
+  /** What item_updates answers (the last Item Update check, see ItemUpdates in bridge/core.ts); null (never checked) by default. */
+  itemUpdates?: unknown;
+  /** What check_item_updates answers; item_updates answers it from then on. A string rejects with it. */
+  checkedUpdates?: unknown;
 };
 
 /** A switch another tool or a person sets outside iskillo. */
@@ -86,6 +98,7 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
       type PluginItem = { id: string; name: string; harness: string; state: string; noSwitch: string | null; project?: Setting };
       type PluginGroup = { plugins: PluginItem[]; counts: { harness: string; on: number; of: number }[] };
       type PluginList = { groups: PluginGroup[] };
+      type BundlePart = { kind: string; item?: Item; server?: Item; plugin?: PluginItem };
       /** What undoing an entry puts back. */
       type Restore = { where: string | null; itemId: string; harness: string; state: string; setHere: string | null };
       const w = window as unknown as Record<string, unknown>;
@@ -98,7 +111,11 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
         plugins: structuredClone(options.plugins ?? null) as PluginList | null,
         projectPlugins: structuredClone(options.projectPlugins ?? {}) as Record<string, PluginList>,
         pluginRestore: new Map<number, { where: string | null; id: string; state: string; setHere: string | null }>(),
+        bundles: structuredClone(options.bundles ?? null) as { bundles: { parts: BundlePart[] }[] } | null,
         bulkRestore: new Map<number, Restore[]>(),
+        uninstallRestore: new Map<number, { group: Group; item: Item; at: number }>(),
+        refuseUninstall: options.refuseUninstall ?? null,
+        itemUpdates: structuredClone(options.itemUpdates ?? null) as unknown,
       };
       const pluginsAt = (where: string | null) => (where ? state.projectPlugins[where] : state.plugins);
       const findPlugin = (list: PluginList | null | undefined, id: unknown) => {
@@ -111,7 +128,7 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
         c.on = group.plugins.filter((p) => p.noSwitch === null && p.state === "on").length;
       };
       // Check my setup: a fix takes its Finding out, and undoing it puts it back.
-      type Fixable = { id: string; kind: { skills?: string[] }; fix: { turnOff: { harness: string; file: unknown }[] } | null };
+      type Fixable = { id: string; kind: { kind: string; skills?: string[]; extraLinks?: string[]; linkedIn?: string[] }; fix: { turnOff: { harness: string; file: unknown }[] } | null };
       const setup = structuredClone(options.setupCheck) as { findings: Fixable[] } | string | undefined;
       const fixed = new Map<number, { finding: Fixable; at: number }>();
       let letCheckGo: () => void = () => undefined;
@@ -194,6 +211,32 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
           }
           if (cmd === "plugin:event|unlisten") return Promise.resolve(null);
           const where = typeof args.project === "string" ? args.project : null;
+          if (cmd === "list_bundles") return state.bundles ? Promise.resolve(structuredClone(state.bundles)) : Promise.reject("no fake bundles");
+          if (state.bundles && (cmd === "set_skill_state" || cmd === "set_mcp_state" || cmd === "set_plugin_state")) {
+            // A switch on a bundle's card: the part's state flips everywhere it's listed.
+            const id = String(cmd === "set_plugin_state" ? args.pluginId : args.itemId);
+            const harness = String(args.harness);
+            const on = Boolean(args.on);
+            let name: string | null = null;
+            for (const bundle of state.bundles.bundles)
+              for (const part of bundle.parts) {
+                const thing = part.item ?? part.server;
+                if (thing?.id === id) {
+                  const h = thing.harnesses.find((e) => e.harness === harness);
+                  if (h) h.state = on ? "on" : "off";
+                  name = thing.name;
+                }
+                if (part.plugin?.id === id) {
+                  part.plugin.state = on ? "on" : "off";
+                  name = part.plugin.name;
+                }
+              }
+            if (name !== null) {
+              const made = record(harness, on ? "turnOn" : "turnOff", name, where, null, { where, itemId: "", harness, state: "", setHere: null });
+              state.restore.delete(made.id);
+              return later(() => made, options.delayMs ?? 0);
+            }
+          }
           if (cmd === "list_inventory") {
             const found = inventoryAt(where);
             return found ? Promise.resolve(structuredClone(found)) : Promise.reject(`no fake inventory for ${where}`);
@@ -398,6 +441,12 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
               return structuredClone(stored);
             }, options.delayMs ?? 0);
           }
+          if (cmd === "item_updates") return Promise.resolve(structuredClone(state.itemUpdates));
+          if (cmd === "check_item_updates") {
+            if (typeof options.checkedUpdates === "string") return Promise.reject(options.checkedUpdates);
+            state.itemUpdates = structuredClone(options.checkedUpdates ?? null);
+            return later(() => structuredClone(state.itemUpdates), options.delayMs ?? 0);
+          }
           if (cmd === "first_launch") return Promise.resolve(Boolean(options.firstLaunch) && !localStorage.getItem("fake-walkthrough-closed"));
           if (cmd === "close_walkthrough") {
             localStorage.setItem("fake-walkthrough-closed", "yes");
@@ -412,10 +461,46 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             if (!finding?.fix) return Promise.reject({ kind: "other", message: "your setup changed since this was found, so nothing was written; check again" });
             findings.splice(at, 1);
             const id = Math.max(0, ...state.entries.map((e) => e.id)) + 1;
-            const steps = finding.fix.turnOff.flatMap((t) => (finding.kind.skills ?? []).map((item) => ({ harness: t.harness, change: { kind: "turnOff", item }, file: t.file, sharing: null })));
+            // Fix duplicates removes and makes links in OpenCode's own skills folder; the others turn skills off.
+            const links = (kind: string, items: string[] | undefined) => (items ?? []).map((item) => ({ harness: "opencode", change: { kind, item }, file: { path: `/home/u/.config/opencode/skills/${item}`, shown: `~/.config/opencode/skills/${item}` }, sharing: null }));
+            const steps =
+              finding.kind.kind === "seenTwice"
+                ? [...links("unlink", finding.kind.extraLinks), ...links("link", finding.kind.linkedIn)]
+                : finding.fix.turnOff.flatMap((t) => (finding.kind.skills ?? []).map((item) => ({ harness: t.harness, change: { kind: "turnOff", item }, file: t.file, sharing: null })));
             const made: Entry = { id, at: new Date().toISOString(), summary: "Fix.", steps, files: finding.fix.turnOff.map((t) => ({ file: t.file, format: "json", backup: null, written: null })), undoneAt: null };
             state.entries.unshift(made);
             fixed.set(id, { finding, at });
+            return Promise.resolve(structuredClone(made));
+          }
+          if (cmd === "plan_uninstall") {
+            if (options.refusePlanUninstall) return Promise.reject(options.refusePlanUninstall);
+            const plan = (options.uninstallPlans ?? {})[String(args.itemId)];
+            const there = findItem(state.inventory, (i) => i.id === args.itemId);
+            return plan && there ? later(() => structuredClone(plan), options.delayMs ?? 0) : Promise.reject({ kind: "not-found" });
+          }
+          if (cmd === "uninstall") {
+            if (state.refuseUninstall) {
+              const refusal = state.refuseUninstall;
+              state.refuseUninstall = null;
+              return Promise.reject(refusal);
+            }
+            type Shown = { itemId: string; plan: { summary: string; steps: Step[]; files: { file: unknown; format: string }[] } };
+            const shown = args.plan as Shown;
+            const found = findItem(state.inventory, (i) => i.id === shown.itemId);
+            if (!found) return Promise.reject({ kind: "not-found" });
+            const at = found.group.items.indexOf(found.item);
+            found.group.items.splice(at, 1);
+            const id = Math.max(0, ...state.entries.map((e) => e.id)) + 1;
+            const made: Entry = {
+              id,
+              at: new Date().toISOString(),
+              summary: shown.plan.summary,
+              steps: structuredClone(shown.plan.steps),
+              files: shown.plan.files.map((f, n) => ({ file: f.file, format: f.format, backup: `backups/${id}/${n}.before`, written: `backups/${id}/${n}.after` })),
+              undoneAt: null,
+            };
+            state.entries.unshift(made);
+            state.uninstallRestore.set(id, { group: found.group, item: found.item, at });
             return Promise.resolve(structuredClone(made));
           }
           if (cmd === "undo_activity") {
@@ -428,7 +513,10 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             const restore = state.restore.get(made.id);
             const pluginRestore = state.pluginRestore.get(made.id);
             const bulkRestore = state.bulkRestore.get(made.id);
-            if (bulkRestore) {
+            const uninstalled = state.uninstallRestore.get(made.id);
+            if (uninstalled) {
+              uninstalled.group.items.splice(uninstalled.at, 0, uninstalled.item);
+            } else if (bulkRestore) {
               for (const r of bulkRestore) {
                 const found = findItem(inventoryAt(r.where), (i) => i.id === r.itemId);
                 if (!found) continue;
@@ -451,6 +539,8 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
               }
             } else {
               for (const step of made.steps) {
+                // Links made or removed (Fix duplicates) switch nothing.
+                if (step.change.kind !== "turnOn" && step.change.kind !== "turnOff") continue;
                 const found = findItem(state.inventory, (i) => i.name === step.change.item);
                 if (found) setState(found.group, found.item, step.harness, step.change.kind !== "turnOn");
               }

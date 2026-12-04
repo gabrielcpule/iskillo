@@ -1,8 +1,9 @@
 //! What a front end watches to notice outside edits (story 70): every file
 //! and Skills folder the inventory reads, for every Harness, plus the
-//! Library's lock file. Another installer (`npx skills`, Orchestra) or a
-//! person may change any of them while iskillo is open; when one changes, the
-//! front end reads the inventory again.
+//! Library's lock file and the hook and instruction files Bundles read.
+//! Another installer (`npx skills`, Orchestra) or a person may change any of
+//! them while iskillo is open; when one changes, the front end reads the
+//! inventory again.
 //!
 //! Paths for Harnesses that aren't set up yet are listed too: their files may
 //! appear later. The home folder itself is never listed.
@@ -49,7 +50,12 @@ pub(crate) fn watched_paths(home: &Path, xdg_state_home: Option<&Path>) -> Vec<W
                 join(home, crate::mcp::CLAUDE_STATE_FILE),
             ],
             Harness::Codex => vec![join(home, description.skill_switches)],
-            Harness::OpenCode => opencode::every_settings_file(home),
+            Harness::OpenCode => {
+                let mut files = opencode::every_settings_file(home);
+                // Whether OpenCode reads Claude Code's Skills folder.
+                files.push(join(home, opencode::SERVICE_FILE));
+                files
+            }
         };
         for file in files {
             add(file, WatchedKind::File);
@@ -62,6 +68,10 @@ pub(crate) fn watched_paths(home: &Path, xdg_state_home: Option<&Path>) -> Vec<W
     // listed above).
     for folder in crate::plugins::watched_folders(home) {
         add(folder, WatchedKind::Folder);
+    }
+    // Hook and instruction files a Bundle's outside parts are in.
+    for file in crate::bundles::watched_files(home, None) {
+        add(file, WatchedKind::File);
     }
     add(library::lock_path(home, xdg_state_home), WatchedKind::File);
     shown(home, paths)
@@ -100,6 +110,9 @@ pub(crate) fn project_paths(home: &Path, project: &Path, platform: Platform) -> 
     }
     for (path, kind) in crate::plugins::watched_in_project(project) {
         add(path, kind);
+    }
+    for file in crate::bundles::watched_files(home, Some(project)) {
+        add(file, WatchedKind::File);
     }
     // A folder that is a link (a committed link to `/`, or to the Project's
     // own top) is watched only for appearing or going: never walked. What it

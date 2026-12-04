@@ -10,11 +10,13 @@
 mod activity;
 mod atomic;
 mod bulk;
+pub mod bundles;
 mod clock;
 mod config_doc;
 mod data_lock;
 mod detail;
 mod detect;
+mod duplicates;
 mod environment;
 mod error;
 mod explain;
@@ -27,6 +29,7 @@ mod http;
 mod install;
 mod installed_scan;
 pub mod inventory;
+mod item_updates;
 mod library;
 pub mod mcp;
 mod opencode;
@@ -37,6 +40,7 @@ mod process_runner;
 mod projects;
 mod read;
 pub mod safety;
+mod search;
 mod settings;
 mod setup_check;
 mod setup_scan;
@@ -44,6 +48,7 @@ mod source;
 pub mod stand_in;
 mod toml_doc;
 mod turn;
+mod uninstall;
 mod watch;
 mod writes;
 
@@ -73,10 +78,18 @@ pub use install::{
 };
 pub use installed_scan::SkipReason;
 pub use inventory::{Inventory, Scope};
+pub use item_updates::{
+    ITEM_UPDATES_FILE, ITEM_UPDATES_INTERVAL, ItemUpdate, ItemUpdates, ItemUpdatesError,
+    MOST_API_REQUESTS, MOST_VERSION_CHARS, UnknownReason, Updatable, UpdateState,
+};
 pub use plan::{Change, FileWrite, FolderWrite, Plan, PlanNote, Sharing, Step};
 pub use process_runner::ProcessHarnessRunner;
 pub use projects::{FoundIn, PROJECTS_FILE, Project, ProjectError, Projects, Worktree};
 pub use safety::{CheckError, CheckedCopy, SafetyCheck, SafetyReport};
+pub use search::{
+    Catalog, CatalogOutcome, CatalogResult, CatalogSearch, CheckTarget, NotCheckedReason,
+    ResultCompatibility, ResultKind, SearchCompatibility, SearchResults, UnsupportedReason,
+};
 pub use settings::{LoadedSettings, SETTINGS_FILE, Settings, SettingsError, SettingsProblem};
 pub use setup_check::{
     Covered, FixBlocked, FixTarget, ItemRef, NotCheckedItem, NotCovered, SetupCheck, SetupFinding,
@@ -84,6 +97,9 @@ pub use setup_check::{
 };
 pub use source::{ALLOWED_HOSTS, SourceClient, SourceError, is_allowed};
 pub use turn::TurnError;
+pub use uninstall::{
+    BrokenLink, KeptReason, KeptSetting, UninstallError, UninstallHarness, UninstallPlan,
+};
 pub use watch::{WatchedKind, WatchedPath};
 pub use writes::WriteError;
 

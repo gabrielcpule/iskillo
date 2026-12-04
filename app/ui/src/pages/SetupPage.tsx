@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { listInventory, listProjects, pinProject, type Inventory, type Project, type Projects } from "../bridge/core";
 import { useChanges } from "../changes";
 import { ItemHrefContext, switchKey, type OnFollowEverywhere, type OnTurn } from "../components/InventoryTable";
 import { SkillsView } from "../components/SkillsView";
+import { AvailableUpdatesContext, availableIds, useItemUpdates } from "../itemUpdates";
 import { McpTable, type OnTurnMcp } from "../components/McpTable";
 import { hrefForItem } from "../routes";
 import { PluginsPanel, usePlugins } from "../components/PluginsTable";
+import { BundlesPanel, useBundles } from "../components/BundlesView";
 import { copy } from "../copy";
 import { AddProjectDialog } from "../dialogs/AddProjectDialog";
 import type { PageProps } from "../App";
-import { NotBuiltYet, PageFrame } from "../shell/PageFrame";
+import { PageFrame } from "../shell/PageFrame";
 
 type Loaded =
   | { state: "loading" }
@@ -43,6 +45,9 @@ export function SetupPage({ params }: Partial<PageProps> = {}) {
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [adding, setAdding] = useState(false);
   const plugins = usePlugins(changes.version, project);
+  const [updates] = useItemUpdates();
+  const available = useMemo(() => availableIds(updates.state === "found" ? updates.updates : null), [updates]);
+  const bundles = useBundles(changes.version, project);
   const busy = (key: string, change: Promise<void>) => {
     setPending((now) => new Set(now).add(key));
     void change.finally(() =>
@@ -68,6 +73,7 @@ export function SetupPage({ params }: Partial<PageProps> = {}) {
   const skillCount = loaded.state === "found" ? loaded.inventory.skills.reduce((n, g) => n + g.items.length, 0) : null;
   const mcpCount = loaded.state === "found" && loaded.inventory.mcpServers ? loaded.inventory.mcpServers.reduce((n, g) => n + g.items.length, 0) : null;
   const pluginCount = plugins.state === "found" ? plugins.plugins.groups.reduce((n, g) => n + g.plugins.length, 0) : null;
+  const bundleCount = bundles.state === "found" ? bundles.bundles.bundles.length : null;
   const harnesses = loaded.state === "found" ? loaded.inventory.harnesses : [];
   const pin = (p: Project) => void pinProject(p.folder.path, !p.pinned).then((found) => setProjects({ state: "found", projects: found }));
 
@@ -154,13 +160,14 @@ export function SetupPage({ params }: Partial<PageProps> = {}) {
             )}
           </header>
 
-          <Tabs current={tab} onChange={setTab} counts={{ skills: skillCount, mcp: mcpCount, plugins: pluginCount }} />
+          <Tabs current={tab} onChange={setTab} counts={{ skills: skillCount, mcp: mcpCount, plugins: pluginCount, bundles: bundleCount }} />
 
           <div role="tabpanel" id={`setup-panel-${tab}`} aria-labelledby={`setup-tab-${tab}`} className="setup-panel">
+            <AvailableUpdatesContext.Provider value={available}>
             {tab === "plugins" ? (
               <PluginsPanel loaded={plugins} project={project} />
-            ) : tab !== "skills" && tab !== "mcp" ? (
-              <NotBuiltYet />
+            ) : tab === "bundles" ? (
+              <BundlesPanel loaded={bundles} project={project} />
             ) : (
               <>
                 {loaded.state === "loading" && (
@@ -182,6 +189,7 @@ export function SetupPage({ params }: Partial<PageProps> = {}) {
                 {loaded.state === "found" && tab === "mcp" && <McpTable key={project ?? EVERYWHERE} inventory={loaded.inventory} onTurn={onTurnMcp} pending={pending} />}
               </>
             )}
+            </AvailableUpdatesContext.Provider>
           </div>
         </section>
       </div>

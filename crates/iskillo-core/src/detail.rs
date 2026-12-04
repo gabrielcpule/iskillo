@@ -14,12 +14,15 @@
 //! - How it gets to each Harness ([`Reach`]), for the plain-language notes.
 //! - Who else manages it ([`ManagedElsewhere`]): another installer, or its
 //!   Plugin.
+//! - What the last Item Update check found ([`crate::item_updates`]), read
+//!   from its kept results; nothing is fetched here.
 //!
 //! Built from the inventory on every call; reads only.
 
 use crate::detect::join;
 use crate::inventory::claude_code::INSTALLED_PLUGINS;
 use crate::inventory::{HarnessEntry, Inventory, Item, Placement, Scope, Source, UnseenReason};
+use crate::item_updates::{Updatable, UpdateState};
 use crate::library;
 use crate::read::Fence;
 use crate::safety::inventory::frontmatter;
@@ -39,9 +42,10 @@ pub struct ItemDetail {
     pub group_id: String,
     /// The version installed, when its Source records one.
     pub version: Option<Version>,
-    /// A newer version, when one is known. Nothing looks for Item Updates
-    /// yet, so this is always `None` for now; the page shows "Review
-    /// update" when it's set.
+    /// What the last Item Update check found (see
+    /// [`Iskillo::check_item_updates`]): a newer version, for which the page
+    /// shows "Review update", or that Claude Code updates it by itself.
+    /// `None` when nothing is known.
     pub update: Option<Update>,
     /// Set when something other than iskillo installed it and keeps it
     /// updated. It can still be turned on and off here unless its cells'
@@ -71,11 +75,20 @@ pub struct Version {
     pub updated_at: Option<String>,
 }
 
-/// A newer version of an Item.
+/// What is known about an Item's Updates.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Update {
-    pub version: Option<String>,
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Update {
+    /// Its Source has a newer version: `version` for a Plugin (a Skill's is
+    /// a folder hash, not shown), and where to see the Source.
+    #[serde(rename_all = "camelCase")]
+    Available {
+        version: Option<String>,
+        link: Option<String>,
+    },
+    /// Claude Code updates it by itself (its Plugin's marketplace
+    /// auto-updates), so there's nothing to review here.
+    AutoUpdates,
 }
 
 /// Something other than iskillo that manages an Item. The UI words each one.
@@ -287,7 +300,16 @@ impl Iskillo {
                 &source,
                 &item,
             ),
-            update: None,
+            update: self
+                .kept_update_for(&source, &item)
+                .and_then(|kept| match kept.state {
+                    UpdateState::Available { latest } => Some(Update::Available {
+                        version: matches!(kept.item, Updatable::Plugin { .. }).then_some(latest),
+                        link: kept.link,
+                    }),
+                    UpdateState::AutoUpdates => Some(Update::AutoUpdates),
+                    _ => None,
+                }),
             managed_elsewhere: managed_elsewhere(&source),
             harnesses,
             compatibility,

@@ -40,15 +40,25 @@ pub struct Environment {
     /// settings.
     /// Nothing a Harness needs to run is kept here.
     pub data_dir: PathBuf,
+    /// The folders programs are looked for in (the `PATH`), to recognise a
+    /// Bundle's program: only whether a file of that name exists is checked;
+    /// nothing found there is ever read or run. `~/.local/bin` and
+    /// `~/.cargo/bin` are always looked in as well.
+    pub program_folders: Vec<PathBuf>,
     /// How long a change waits for another iskillo process (another window,
     /// or the CLI) to finish its own change in the data folder before it's
     /// refused as [`WriteError::Busy`](crate::WriteError::Busy).
     pub busy_wait: Duration,
+    /// How long a search waits for the catalogs before it reports the ones
+    /// that haven't answered as not answering in time.
+    pub search_wait: Duration,
 }
 
 /// [`Environment::busy_wait`] unless a test changes it: long enough for any
 /// other change to finish, short enough not to feel stuck.
 pub(crate) const BUSY_WAIT: Duration = Duration::from_secs(5);
+/// How long a search waits for the catalogs (see [`Environment::search_wait`]).
+pub(crate) const SEARCH_WAIT: Duration = Duration::from_secs(12);
 
 impl Environment {
     /// An environment over `home` on the current platform, with stand-ins that
@@ -71,7 +81,10 @@ impl Environment {
             xdg_data_home: None,
             // Inside the fake home, so tests never read the real system folder.
             claude_code_system: home.as_ref().join("etc").join("claude-code"),
+            // No real `PATH`: tests name their program folders.
+            program_folders: Vec::new(),
             busy_wait: BUSY_WAIT,
+            search_wait: SEARCH_WAIT,
         }
     }
 }
@@ -109,9 +122,29 @@ impl Environment {
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from),
             claude_code_system: claude_code_system(platform),
+            program_folders: program_folders(platform),
             busy_wait: BUSY_WAIT,
+            search_wait: SEARCH_WAIT,
         })
     }
+}
+
+/// The folders in `PATH`, plus, on macOS, Homebrew's: an app started from
+/// the Dock gets a short `PATH` without them.
+fn program_folders(platform: Platform) -> Vec<PathBuf> {
+    let mut folders: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|path| std::env::split_paths(&path).collect())
+        .unwrap_or_default();
+    if platform == Platform::MacOs {
+        for brew in ["/opt/homebrew/bin", "/usr/local/bin"] {
+            let brew = PathBuf::from(brew);
+            if !folders.contains(&brew) {
+                folders.push(brew);
+            }
+        }
+    }
+    folders.retain(|folder| folder.is_absolute());
+    folders
 }
 
 /// iskillo's data folder on `platform`: an `iskillo` folder in the OS's

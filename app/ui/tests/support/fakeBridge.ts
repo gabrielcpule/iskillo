@@ -35,6 +35,8 @@ export type AppFake = {
   saveFailure?: Record<string, unknown>;
   /** What update_status answers. */
   updateStatus?: unknown;
+  /** What search answers, per query; any other query finds nothing anywhere. */
+  search?: Record<string, { value: unknown } | { pending: true } | { failure: unknown }>;
 };
 
 export const DEFAULT_SETTINGS = { settings: { explainHarness: null, checkForUpdates: true }, problem: null };
@@ -94,6 +96,13 @@ export async function fakeBridge(page: Page, answers: Record<string, FakeAnswer>
           return Promise.resolve(null);
         }
         if (cmd === "update_status") return Promise.resolve(structuredClone(app.updateStatus));
+        if (cmd === "search") {
+          const query = String(args.query);
+          const answer = app.search?.[query] ?? { value: { query, link: null, notCheckable: false, results: [], catalogs: [] } };
+          if ("pending" in answer) return new Promise(() => {});
+          if ("failure" in answer) return Promise.reject(answer.failure);
+          return Promise.resolve(structuredClone(answer.value));
+        }
         if (cmd === "core_version") return Promise.resolve("0.1.0");
         return Promise.reject(new Error(`unknown command ${cmd}`));
       },

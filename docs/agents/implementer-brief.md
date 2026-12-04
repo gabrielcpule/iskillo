@@ -1,0 +1,62 @@
+# Implementer and reviewer brief
+
+Give this file to every iskillo implementer subagent. Reviewers get **Start**, **Safety** and **Reviewing**. Context: [handoff.md](handoff.md).
+
+## Start
+
+Read `AGENTS.md`, the issue with its comments (`gh issue view <n> --repo gabrielcpule/iskillo --comments`), `GLOSSARY.md`, the relevant ADRs in `docs/adr/`, and the relevant part of `docs/superpowers/specs/2026-11-23-iskillo-design.md`. The UI reference is branch `prototype/ui` (d9464e3). Read its screens with `git show d9464e3:<path>`.
+
+## Git
+
+- Work on branch `ticket/<n>-<slug>` from `origin/integration/v0.1`.
+- Never push to `main`, never force-push, never merge into `integration/v0.1`. Open no PRs and close no issues; the coordinator does those.
+- Commits end with the Co-Authored-By line the session gives you.
+- CI budget: one Linux+UI run per round. Push intermediate commits with `[skip ci]`, and the final push without it.
+- Before the final push, run:
+  - `cargo fmt --all --check`;
+  - `cargo clippy --workspace --all-targets --locked -- -D warnings` on the newest stable (a throwaway toolchain installed with `--no-self-update` is fine; remove it after);
+  - the full `cargo test --workspace --locked --no-fail-fast`;
+  - and if the UI changed, `pnpm typecheck && pnpm build && pnpm test` in `app/ui`.
+- Keep build target dirs on a disk with room. Set `CARGO_BUILD_JOBS` if other builds share the machine.
+- If a guard refuses a command, split it into plain commands. Never reword it or wrap it in a script to get past the guard.
+
+## Build
+
+- **TDD:** write a failing test first, through the `Iskillo` facade on a `FakeHome` with `Environment::stand_in`. Check files on disk and returned values, never internal calls. Report which tests went in after the code.
+- **Every write** is `plan_*` → `Plan` → `apply`, through `writes.rs` (data-folder lock, Project fence, `atomic.rs`), and is logged to Activity with a byte-exact Undo.
+- **No file contents** in any error, Finding or UI string. Parse only through `crate::parse`.
+- **Paths:** keep expected strings in tests OS-neutral (`MAIN_SEPARATOR`). JSON-escaped Windows paths (`C:\\…`) need care.
+- **Platform gates:** a helper used only by `#[cfg(not(windows))]` / `#[cfg(unix)]` tests needs the same gate, or Windows clippy fails on dead code.
+- **UI:** every string goes in `copy/en.ts`, in plain words. axe 0, focus kept, text ≥12px.
+- Update `AGENTS.md` for new modules or rules.
+
+## Safety
+
+- Never run iskillo writes against a real home. Use `env -i HOME=/tmp/<fake> …`.
+- No test reaches the network or runs a Harness.
+- Never run Claude Code, Codex or OpenCode, not even `--version`. Read them as text, or read their repos via `gh api` (for example `openai/codex`, `sst/opencode`).
+- Stop only processes you started, by PID. Don't touch servers you didn't start. Don't delete caches or files you didn't create.
+- Verify facts about other tools from primary sources (their source, docs, release notes), cite them in module docs, and never rely on memory.
+
+## Report
+
+Include:
+- branch + SHA, and the CI run id + result;
+- each acceptance criterion: met / not met;
+- decisions you made;
+- tests, saying which failed first;
+- what wasn't verified (for example Windows/macOS until the batch's all-OS run).
+
+## Reviewing (independent reviewers)
+
+- Review the diff adversarially: how does this fail in production? Look for:
+  - write paths that skip the fence or the lock;
+  - an Undo that isn't byte-exact;
+  - links and junctions, `..`, unbounded reads;
+  - secrets in errors or in files readable by other users;
+  - no-op "successes";
+  - writes the user wasn't shown.
+- Confirm every finding with a failing test or a concrete `file:line` trace. No speculation.
+- Use a throwaway worktree, and clean it up after. Change no branch, push nothing.
+- Return the verdict "Ready" or "Must-fix", then the must-fix list (each with `file:line`, scenario and fix), then nice-to-haves.
+- On a re-check, verify the fix and look for regressions it introduced. In batch 3, a fix broke dotfiles-linked Skills folders.

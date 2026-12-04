@@ -7,6 +7,8 @@ import type { HarnessId } from "../harness";
 import type { CheckFailure, CheckResult, FileContents, ReadFailure, Severity } from "./safety";
 import type { ExplainFailure, Explanation } from "./safety";
 import type { FolderWrite, InstallChoices, InstallFailure, InstallPlan } from "./install";
+import type { UninstallFailure, UninstallPlan } from "./uninstall";
+import type { SearchResults } from "./search";
 
 /** True inside the desktop app; false in a plain browser (the Vite dev server, UI tests). */
 export function inDesktopApp(): boolean {
@@ -293,8 +295,8 @@ export interface ItemDetail {
   source: Source;
   groupId: string;
   version: ItemVersion | null;
-  /** A newer version, when one is known; the page then offers "Review update". */
-  update: { version: string | null } | null;
+  /** What the last Item Update check found: a newer version (the page then offers "Review update"), or that Claude Code updates it by itself. Null when nothing is known. */
+  update: DetailUpdate | null;
   managedElsewhere: ManagedElsewhere | null;
   harnesses: HarnessId[];
   compatibility: { harness: HarnessId; compatibility: Compatibility }[];
@@ -381,6 +383,17 @@ export async function checkSource(link: string): Promise<CheckResult> {
   }
 }
 
+/**
+ * Searches every catalog at once (skills.sh, the MCP Registry, the plugin
+ * marketplaces), or null outside the desktop app. Never rejects for one
+ * catalog: each catalog's outcome comes back with the results. Rejects with
+ * the core's message only if the core couldn't open.
+ */
+export async function search(query: string): Promise<SearchResults | null> {
+  if (!inDesktopApp()) return null;
+  return invoke<SearchResults>("search", { query });
+}
+
 /** Reads one file from a check's copy, read-only. Rejects with a {@link ReadFailure}. */
 export async function readCheckedFile(id: string, path: string): Promise<FileContents> {
   try {
@@ -424,7 +437,10 @@ export async function explainCheck(id: string, harness: HarnessId | null = null)
  * What one step of a change does to an item. "useEverywhere" drops a
  * project's own setting; "setForProject" puts it back. Install adds the
  * skill to the library ("addToLibrary": its folder, or its lock record) and
- * links it into an AI tool ("link"); its undo reverses them.
+ * links it into an AI tool ("link"); its undo reverses them. Uninstall
+ * removes a library skill ("uninstall": its folder, or its lock record),
+ * its links ("unlink") and its settings ("clearSetting"); its undo puts them
+ * back ("reinstall", "link", "restoreSetting").
  */
 export type Change =
   | { kind: "turnOn"; item: string }
@@ -434,7 +450,11 @@ export type Change =
   | { kind: "addToLibrary"; item: string }
   | { kind: "removeFromLibrary"; item: string }
   | { kind: "link"; item: string }
-  | { kind: "unlink"; item: string };
+  | { kind: "unlink"; item: string }
+  | { kind: "uninstall"; item: string }
+  | { kind: "reinstall"; item: string }
+  | { kind: "clearSetting"; item: string }
+  | { kind: "restoreSetting"; item: string };
 
 /** Who a project setting reaches; null for the user's own settings (Everywhere). */
 export type Sharing = "justMe" | "sharedViaGit";
@@ -482,7 +502,7 @@ export interface ActivityEntry {
   steps: Step[];
   /** Every file it wrote ("Show files (N)"). */
   files: ActivityFile[];
-  /** The folders and links it added (Install); absent when none. */
+  /** The folders and links it added, removed or moved (Install, Uninstall); absent when none. */
   folders?: FolderWrite[];
   /** Set when iskillo stopped before finishing the change; absent otherwise. */
   unfinished?: boolean;
@@ -658,6 +678,37 @@ export async function install(checkId: string, plan: InstallPlan): Promise<Activ
   }
 }
 
+// --- Uninstall (plan_uninstall, uninstall; app/src-tauri/src/uninstall.rs) ---
+
+/**
+ * The impact preview of uninstalling the library skill `itemId`: every AI
+ * tool and file it changes, and what stays. Reads only. Rejects with an
+ * {@link UninstallFailure} ("installed-by" for another installer's skill).
+ */
+export async function planUninstall(itemId: string): Promise<UninstallPlan> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies UninstallFailure;
+  try {
+    return await invoke<UninstallPlan>("plan_uninstall", { itemId });
+  } catch (error) {
+    throw asFailure<UninstallFailure>(error);
+  }
+}
+
+/**
+ * Uninstalls exactly what the preview `plan` showed. Resolves with the one
+ * Activity entry (for Undo); rejects with an {@link UninstallFailure}
+ * ("changed-outside" when anything changed since the preview), and nothing
+ * is changed.
+ */
+export async function uninstall(plan: UninstallPlan): Promise<ActivityEntry> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies UninstallFailure;
+  try {
+    return await invoke<ActivityEntry>("uninstall", { plan });
+  } catch (error) {
+    throw asFailure<UninstallFailure>(error);
+  }
+}
+
 // --- Plugins (list_plugins, set_plugin_state; app/src-tauri/src/plugins.rs) ---
 
 /** How many of each part a plugin brings. */
@@ -721,6 +772,52 @@ export interface Plugins {
   problems: InventoryProblem[];
 }
 
+/** How iskillo knows a bundle's parts belong together. */
+export type BundleRecognised = { kind: "known"; repository: string } | { kind: "guessed"; clue: "pluginWithProgramAndHooks" | "includeAndProgram" };
+
+/** Where a hook a bundle brings is defined. */
+export type HookFrom = { kind: "plugin"; plugin: string } | { kind: "settings"; file: ShownPath };
+
+/** A line in an instruction file (CLAUDE.md, AGENTS.md): the file it includes, or a section's heading. */
+export type InstructionLine = { kind: "include"; file: string } | { kind: "section"; heading: string };
+
+/**
+ * One part of a bundle. Skills, MCP servers and plugins are the same entries
+ * the other tabs show, and switch with the same commands; programs, hooks and
+ * instruction lines are only shown, managed outside iskillo.
+ */
+export type BundlePart =
+  | { kind: "program"; name: string; at: ShownPath }
+  | { kind: "plugin"; plugin: Plugin }
+  | { kind: "skill"; item: InventoryItem }
+  | { kind: "mcpServer"; server: McpServer }
+  /** `event` is null when the file names an event no AI tool documents (it isn't shown). */
+  | { kind: "hook"; harness: HarnessId; event: string | null; from: HookFrom }
+  | { kind: "instructions"; harness: HarnessId; line: InstructionLine; file: ShownPath };
+
+/** One tool the user installed, such as headroom or RTK, with its parts. */
+export interface Bundle {
+  /** A known tool's id, like "rtk", or "guess:<name>". */
+  id: string;
+  name: string;
+  description: string | null;
+  recognised: BundleRecognised;
+  parts: BundlePart[];
+}
+
+export interface Bundles {
+  scope: Scope;
+  harnesses: HarnessId[];
+  bundles: Bundle[];
+  problems: InventoryProblem[];
+}
+
+/** The bundles everywhere, or in the project in `project`, or null outside the desktop app. */
+export async function listBundles(project: string | null = null): Promise<Bundles | null> {
+  if (!inDesktopApp()) return null;
+  return invoke<Bundles>("list_bundles", project ? { project } : {});
+}
+
 /** Each AI tool's plugins everywhere, or in the project in `project`, or null outside the desktop app. */
 export async function listPlugins(project: string | null = null): Promise<Plugins | null> {
   if (!inDesktopApp()) return null;
@@ -749,7 +846,14 @@ export type SkillsPlace = "library" | { harness: HarnessId };
 /** What a finding is about, with what the UI needs to word it (see findingWords.ts). */
 export type SetupFindingKind =
   | { kind: "mismatch"; offIn: HarnessId[]; onIn: HarnessId[]; skills: string[] }
-  | { kind: "seenTwice"; harness: HarnessId; skills: string[] }
+  /**
+   * For OpenCode: `extraLinks` are the skills whose extra link in its own folder the fix removes,
+   * `linkedIn` those it links into its own folder (found only in Claude Code's), `keptLinks` those whose
+   * extra link stays because another skills folder links through it, `otherNames` those
+   * listed under more than one folder name (left alone), and `readsClaudeFolder` whether the user
+   * still has to stop OpenCode reading Claude Code's folder themselves.
+   */
+  | { kind: "seenTwice"; harness: HarnessId; skills: string[]; extraLinks: string[]; linkedIn: string[]; keptLinks: string[]; otherNames: string[]; readsClaudeFolder: boolean }
   | { kind: "leftoverFolder"; folder: ShownPath; place: SkillsPlace }
   | { kind: "danglingLink"; link: ShownPath; target: string; place: SkillsPlace }
   | { kind: "unreadableFile"; file: ShownPath }
@@ -892,7 +996,7 @@ export async function undoActivity(id: number): Promise<ActivityEntry> {
 export interface Settings {
   /** The AI tool that runs Explain this; null picks the first found of Claude Code and Codex. */
   explainHarness: HarnessId | null;
-  /** Whether iskillo asks GitHub Releases for a newer version when it opens. */
+  /** Whether iskillo asks GitHub, when it opens, for a newer iskillo and for updates to the skills and plugins added from GitHub. */
   checkForUpdates: boolean;
 }
 
@@ -941,6 +1045,57 @@ export type UpdateStatus =
 export async function updateStatus(): Promise<UpdateStatus | null> {
   if (!inDesktopApp()) return null;
   return invoke<UpdateStatus>("update_status");
+}
+
+// --- Item Updates (item_updates, check_item_updates, item-updates-changed) --
+
+/** What Item detail knows about an item's Updates. */
+export type DetailUpdate = { kind: "available"; version: string | null; link: string | null } | { kind: "autoUpdates" };
+
+/** Which item a check result is about. */
+export type Updatable = { kind: "skill"; name: string; repository: string } | { kind: "plugin"; key: string };
+
+/** Whether an item has a newer version. "unknown" is shown as nothing, never as up to date. */
+export type UpdateState = { state: "available"; latest: string } | { state: "auto-updates" } | { state: "up-to-date" } | { state: "unknown"; reason: "unreachable" | "notComparable" };
+
+export interface ItemUpdate {
+  item: Updatable;
+  /** What is installed, as checked (a skill's folder hash, a plugin's version). */
+  installed: string;
+  state: UpdateState;
+  /** Where to see the source on GitHub. */
+  link: string | null;
+  /** When this state was found (RFC 3339): this check, or an earlier one whose result this offline check kept. */
+  foundAt?: string | null;
+  /** The My setup rows this result is about: a skill's row; a plugin's row and its skills' rows. */
+  itemIds?: string[];
+}
+
+export interface ItemUpdates {
+  /** When the check ran (RFC 3339). */
+  checkedAt: string;
+  items: ItemUpdate[];
+}
+
+/** The event the app sends when a background Item Update check kept new results. */
+export const ITEM_UPDATES_CHANGED = "item-updates-changed";
+
+/** The last Item Update check's results, without asking GitHub; null when there has been no check, or outside the desktop app. */
+export async function itemUpdates(): Promise<ItemUpdates | null> {
+  if (!inDesktopApp()) return null;
+  return invoke<ItemUpdates | null>("item_updates");
+}
+
+/** Asks GitHub for Item Updates now and resolves with the new results. Rejects with the core's message. Never applies an update. */
+export async function checkItemUpdates(): Promise<ItemUpdates | null> {
+  if (!inDesktopApp()) throw new Error("desktop only");
+  return invoke<ItemUpdates | null>("check_item_updates");
+}
+
+/** Calls `handler` each time a background check kept new results. Resolves with a function that stops listening. */
+export async function onItemUpdatesChanged(handler: () => void): Promise<() => void> {
+  if (!inDesktopApp()) return () => undefined;
+  return listen(ITEM_UPDATES_CHANGED, () => handler());
 }
 
 /** Where new versions of iskillo are published. */

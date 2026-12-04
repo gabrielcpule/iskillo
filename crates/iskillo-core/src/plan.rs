@@ -26,7 +26,8 @@ pub struct Plan {
     /// Exactly what apply writes: each file's text as it was read when
     /// planning, and the text it will have afterwards.
     pub files: Vec<FileWrite>,
-    /// The folders and links it adds or removes (Install, and its Undo).
+    /// The folders and links it adds, removes or moves (Install, Uninstall,
+    /// and their Undo).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub folders: Vec<FolderWrite>,
     /// For a plan that undoes an Activity entry, that entry's id. Applying it
@@ -179,8 +180,20 @@ pub enum Change {
     RemoveFromLibrary { item: String },
     /// Link the Library Skill named `item` into the Harness's own folder.
     Link { item: String },
-    /// Remove that link (undoing [`Change::Link`]).
+    /// Remove that link (undoing [`Change::Link`]), or a link to a Library
+    /// Skill being uninstalled.
     Unlink { item: String },
+    /// Uninstall the Library Skill named `item`: move its folder out of the
+    /// Library (into iskillo's data folder), or remove its lock record.
+    Uninstall { item: String },
+    /// Put the Library Skill named `item` back (undoing
+    /// [`Change::Uninstall`]).
+    Reinstall { item: String },
+    /// Remove the settings about the Skill named `item` from a file, as
+    /// Uninstall does: it's gone, so they'd be about nothing.
+    ClearSetting { item: String },
+    /// Put those settings back (undoing [`Change::ClearSetting`]).
+    RestoreSetting { item: String },
 }
 
 impl Change {
@@ -195,6 +208,10 @@ impl Change {
             Change::RemoveFromLibrary { item } => Change::AddToLibrary { item: item.clone() },
             Change::Link { item } => Change::Unlink { item: item.clone() },
             Change::Unlink { item } => Change::Link { item: item.clone() },
+            Change::Uninstall { item } => Change::Reinstall { item: item.clone() },
+            Change::Reinstall { item } => Change::Uninstall { item: item.clone() },
+            Change::ClearSetting { item } => Change::RestoreSetting { item: item.clone() },
+            Change::RestoreSetting { item } => Change::ClearSetting { item: item.clone() },
         }
     }
 
@@ -208,7 +225,11 @@ impl Change {
             | Change::AddToLibrary { item }
             | Change::RemoveFromLibrary { item }
             | Change::Link { item }
-            | Change::Unlink { item } => item,
+            | Change::Unlink { item }
+            | Change::Uninstall { item }
+            | Change::Reinstall { item }
+            | Change::ClearSetting { item }
+            | Change::RestoreSetting { item } => item,
         }
     }
 }
@@ -238,8 +259,12 @@ pub struct FileWrite {
     pub edits: Vec<KeyEdit>,
 }
 
-/// A folder or link a plan adds or removes. Install adds them; its Undo
-/// removes them, refusing if they changed since.
+/// A folder or link a plan adds, removes or moves. Install adds them; its
+/// Undo removes them, refusing if they changed since. Uninstall removes links
+/// and moves the Library folder aside into iskillo's data folder; its Undo
+/// moves the folder back and makes the links again. Fix duplicates adds and
+/// removes links (and makes the folder they go in); its Undo reverses them,
+/// refusing if they changed since.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum FolderWrite {
@@ -259,10 +284,39 @@ pub enum FolderWrite {
     /// Makes a link at `at` (a junction on Windows) to the folder `target`.
     #[serde(rename_all = "camelCase")]
     AddLink { at: ShownPath, target: PathBuf },
-    /// Removes the link at `at`, which must still point to `target`. The
+    /// Removes the link at `at`, which must still hold exactly `target`. The
     /// folder it points to stays.
     #[serde(rename_all = "camelCase")]
     RemoveLink { at: ShownPath, target: PathBuf },
+    /// Moves the folder `at`, which must still have the git tree hash `hash`,
+    /// into iskillo's data folder at `kept` (relative to the data folder,
+    /// with `/`), where it stays, exactly as it was, for the Undo. `kept` is
+    /// `None` in a plan: [`Iskillo::apply`](crate::Iskillo::apply) picks
+    /// `backups/<entry id>/folders/<n>-<name>` and the Activity entry records
+    /// it (Uninstall).
+    #[serde(rename_all = "camelCase")]
+    MoveAside {
+        at: ShownPath,
+        hash: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kept: Option<String>,
+    },
+    /// Moves the folder kept at `kept` in iskillo's data folder back to `at`,
+    /// where nothing may be by then; it must still have the git tree hash
+    /// `hash` (undoing [`FolderWrite::MoveAside`]).
+    #[serde(rename_all = "camelCase")]
+    MoveBack {
+        at: ShownPath,
+        hash: String,
+        kept: String,
+    },
+    /// Makes the empty folder `at`, for the links a change puts in it.
+    #[serde(rename_all = "camelCase")]
+    MakeFolder { at: ShownPath },
+    /// Removes the folder `at` if it's empty by then (undoing
+    /// [`FolderWrite::MakeFolder`]); one that holds anything stays.
+    #[serde(rename_all = "camelCase")]
+    RemoveEmptyFolder { at: ShownPath },
 }
 
 impl FolderWrite {
@@ -272,7 +326,11 @@ impl FolderWrite {
             FolderWrite::AddFolder { at, .. }
             | FolderWrite::RemoveFolder { at, .. }
             | FolderWrite::AddLink { at, .. }
-            | FolderWrite::RemoveLink { at, .. } => at,
+            | FolderWrite::RemoveLink { at, .. }
+            | FolderWrite::MoveAside { at, .. }
+            | FolderWrite::MoveBack { at, .. }
+            | FolderWrite::MakeFolder { at }
+            | FolderWrite::RemoveEmptyFolder { at } => at,
         }
     }
 }

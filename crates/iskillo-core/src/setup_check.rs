@@ -5,8 +5,10 @@
 //!   that see them, usually because those read the Library natively. Offered
 //!   with a fix that turns them off in the others too, one undoable change.
 //! - **Seen twice**: Skills a Harness reaches through more than one folder
-//!   (OpenCode, which reads both the Library and Claude Code's folder). A
-//!   Finding only; the fix is its own action.
+//!   (OpenCode, which reads its own folder, the Library and Claude Code's).
+//!   For OpenCode it offers Fix duplicates, the part iskillo can do safely
+//!   (see [`crate::duplicates`]), and says how the user stops OpenCode
+//!   reading Claude Code's folder themselves.
 //! - **Leftover folders**: folders in a Skills folder that no Harness loads
 //!   anything from.
 //! - **Rule Findings**: the Safety Check's own rules (`rules/safety/`), run
@@ -198,11 +200,26 @@ pub enum SetupFindingKind {
         on_in: Vec<Harness>,
         skills: Vec<String>,
     },
-    /// `harness` sees each of `skills` through more than one folder.
+    /// `harness` sees each of `skills` through more than one folder. The
+    /// rest is for OpenCode only (empty, and false, for the others).
     #[serde(rename_all = "camelCase")]
     SeenTwice {
         harness: Harness,
         skills: Vec<String>,
+        /// Skills whose extra link in OpenCode's own folder the fix removes.
+        extra_links: Vec<String>,
+        /// Skills OpenCode only finds in Claude Code's folder, which the fix
+        /// links into its own folder.
+        linked_in: Vec<String>,
+        /// Skills whose extra link the fix keeps, because another skills
+        /// folder's link runs through it.
+        kept_links: Vec<String>,
+        /// Skills OpenCode sees under more than one folder name, so lists
+        /// once under each; the fix leaves them alone.
+        other_names: Vec<String>,
+        /// Whether OpenCode still reads Claude Code's Skills folder, which
+        /// only the user can stop (the step the Finding guides them through).
+        reads_claude_folder: bool,
     },
     /// `folder` sits in the Skills folder `place` but has no `SKILL.md`, so
     /// the Harnesses that read `place` ignore it.
@@ -344,7 +361,11 @@ impl Iskillo {
     pub fn check_my_setup(&self) -> SetupCheck {
         let inventory = self.inventory(Scope::Global);
         let mut findings = mismatches(self, &inventory);
-        findings.extend(seen_twice(&inventory));
+        findings.extend(
+            seen_twice_with_plans(self, &inventory)
+                .into_iter()
+                .map(|(finding, _)| finding),
+        );
         findings.extend(leftover_folders(self.home(), &inventory));
         findings.extend(problems(self, &inventory));
         let scan = crate::setup_scan::scan(self, &inventory);
@@ -365,6 +386,13 @@ impl Iskillo {
     /// [`Iskillo::apply`].
     pub fn plan_setup_fix(&self, finding_id: &str) -> Result<Plan, SetupFixError> {
         let inventory = self.inventory(Scope::Global);
+        if finding_id.starts_with(SEEN_TWICE) {
+            return seen_twice_with_plans(self, &inventory)
+                .into_iter()
+                .find(|(f, _)| f.id == finding_id)
+                .and_then(|(_, planned)| planned)
+                .ok_or(SetupFixError::Gone);
+        }
         let (_, planned) = mismatches_with_plans(self, &inventory)
             .into_iter()
             .find(|(f, _)| f.id == finding_id)
@@ -565,8 +593,14 @@ fn mismatches_with_plans(
         .collect()
 }
 
-/// One Finding per Harness that reaches Skills through more than one folder.
-fn seen_twice(inventory: &Inventory) -> Vec<SetupFinding> {
+const SEEN_TWICE: &str = "seen-twice:";
+
+/// One Finding per Harness that reaches Skills through more than one folder,
+/// with its fix planned (OpenCode's Fix duplicates), if it has one.
+fn seen_twice_with_plans(
+    iskillo: &Iskillo,
+    inventory: &Inventory,
+) -> Vec<(SetupFinding, Option<Plan>)> {
     inventory
         .harnesses
         .iter()
@@ -578,28 +612,107 @@ fn seen_twice(inventory: &Inventory) -> Vec<SetupFinding> {
                 .collect();
             skills.sort();
             let count = skills.len();
-            (count > 0).then(|| SetupFinding {
-                id: format!("seen-twice:{}", ids(&[harness])),
+            if count == 0 {
+                return None;
+            }
+            let duplicates = match harness {
+                Harness::OpenCode => iskillo.opencode_duplicates(inventory),
+                _ => Default::default(),
+            };
+            let label = "Fix duplicates".to_owned();
+            let planned = duplicates.plan(format!("Fix duplicates in {harness}."));
+            // Changes with what the fix does, so it never does more than the
+            // Finding the user read.
+            let mut hasher = DefaultHasher::new();
+            (&duplicates.extra_links, &duplicates.linked_in).hash(&mut hasher);
+            let id = format!("{SEEN_TWICE}{}:{:016x}", ids(&[harness]), hasher.finish());
+            let mut explanation = if harness == Harness::OpenCode {
+                format!(
+                    "OpenCode reads its own skills folder, the skills library and Claude Code's skills folder, and finds {} in more than one of them. Under the same folder name it loads one copy, so nothing is broken; a skill linked in under another name is listed twice, once under each name.",
+                    if count == 1 { "this skill" } else { "these skills" },
+                )
+            } else {
+                format!(
+                    "{harness} reads more than one skills folder and finds {} in more than one of them, so it may list {} twice.",
+                    if count == 1 { "this skill" } else { "these skills" },
+                    if count == 1 { "it" } else { "them" },
+                )
+            };
+            if !duplicates.kept_links.is_empty() {
+                explanation.push_str(&format!(
+                    " The extra link to {} in OpenCode's folder stays: another skills folder links through it.",
+                    duplicates.kept_links.join(", ")
+                ));
+            }
+            if harness == Harness::OpenCode && duplicates.reads_claude {
+                explanation.push_str(&format!(" {CLAUDE_FOLDER_STEP}"));
+                if planned.is_some() && !duplicates.linked_in.is_empty() {
+                    explanation.push_str(" Run Fix duplicates first, or the skills OpenCode only finds in Claude Code's folder will disappear from OpenCode.");
+                }
+            }
+            let fix = planned.as_ref().map(|_| SetupFix {
+                label,
+                outcome: fix_outcome(&duplicates),
+                turn_off: Vec::new(),
+            });
+            let finding = SetupFinding {
+                id,
                 severity: Severity::CheckThis,
                 title: format!(
                     "{} {} up more than once in {harness}",
                     skill_count(count),
                     if count == 1 { "shows" } else { "show" },
                 ),
-                explanation: format!(
-                    "{harness} reads more than one skills folder, and some of them link to the same skills, so it sees {} two or more times. It may load the same instructions twice or pick the wrong copy.",
-                    if count == 1 { "this one" } else { "these" },
-                ),
+                explanation,
                 harnesses: vec![harness],
                 item: None,
                 location: None,
                 also_in: Vec::new(),
-                kind: SetupFindingKind::SeenTwice { harness, skills },
-                fix: None,
+                kind: SetupFindingKind::SeenTwice {
+                    harness,
+                    skills,
+                    extra_links: duplicates.extra_links.clone(),
+                    linked_in: duplicates.linked_in.clone(),
+                    kept_links: duplicates.kept_links.clone(),
+                    other_names: duplicates.other_names.clone(),
+                    reads_claude_folder: harness == Harness::OpenCode && duplicates.reads_claude,
+                },
+                fix,
                 fix_blocked: None,
-            })
+            };
+            Some((finding, planned))
         })
         .collect()
+}
+
+/// How the user stops OpenCode reading Claude Code's Skills folder, which
+/// iskillo never does for them (see [`crate::opencode`]).
+const CLAUDE_FOLDER_STEP: &str = "To have OpenCode find each skill once, stop it reading Claude Code's skills folder yourself: run `opencode service set env OPENCODE_DISABLE_CLAUDE_CODE_SKILLS 1`, then `opencode service restart`. This also hides every project's .claude/skills folder from OpenCode.";
+
+/// What Fix duplicates comes to, in English for the command line.
+fn fix_outcome(duplicates: &crate::duplicates::Duplicates) -> String {
+    let mut parts = Vec::new();
+    let extra = duplicates.extra_links.len();
+    if extra > 0 {
+        parts.push(format!(
+            "OpenCode will find {} in one folder fewer: the extra {} in its own folder, to the same {} in the skills library, {} removed.",
+            skill_count(extra),
+            if extra == 1 { "link" } else { "links" },
+            if extra == 1 { "skill" } else { "skills" },
+            if extra == 1 { "is" } else { "are" },
+        ));
+    }
+    let linked = duplicates.linked_in.len();
+    if linked > 0 {
+        parts.push(format!(
+            "{} OpenCode only finds in Claude Code's skills folder {} linked into its own folder too, so {} when you stop it reading Claude Code's folder.",
+            skill_count(linked),
+            if linked == 1 { "is" } else { "are" },
+            if linked == 1 { "it stays" } else { "they stay" },
+        ));
+    }
+    parts.push("Nothing gets turned off.".to_owned());
+    parts.join(" ")
 }
 
 /// Every Global Skills folder: whose it is, and the Harnesses in the
@@ -611,6 +724,13 @@ pub(crate) fn skills_folders(
     let mut folders: Vec<(PathBuf, SkillsPlace, Vec<Harness>)> = Vec::new();
     for &harness in &inventory.harnesses {
         for (n, folder) in description(harness).skill_folders.iter().enumerate() {
+            // Its service settings can stop OpenCode reading Claude Code's.
+            if harness == Harness::OpenCode
+                && !inventory.opencode_reads_claude
+                && *folder == crate::opencode::CLAUDE_SKILLS
+            {
+                continue;
+            }
             let path = join(home, folder);
             match folders.iter_mut().find(|(p, _, _)| *p == path) {
                 Some((_, _, readers)) => readers.push(harness),

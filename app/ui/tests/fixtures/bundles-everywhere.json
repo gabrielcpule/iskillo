@@ -1,0 +1,680 @@
+{
+  "scope": "global",
+  "harnesses": [
+    "claude",
+    "codex",
+    "opencode"
+  ],
+  "bundles": [
+    {
+      "id": "caveman",
+      "name": "caveman",
+      "description": "Makes your AI tool answer in fewer words and read less.",
+      "recognised": {
+        "kind": "known",
+        "repository": "JuliusBrussee/caveman"
+      },
+      "parts": [
+        {
+          "kind": "program",
+          "name": "caveman",
+          "at": {
+            "path": "/home/sam/opt/node/bin/caveman",
+            "shown": "~/opt/node/bin/caveman"
+          }
+        },
+        {
+          "kind": "plugin",
+          "plugin": {
+            "id": "opencode:caveman",
+            "key": "caveman",
+            "name": "caveman",
+            "marketplace": "files",
+            "harness": "opencode",
+            "description": null,
+            "version": null,
+            "folder": {
+              "path": "/home/sam/.config/opencode/plugins/caveman",
+              "shown": "~/.config/opencode/plugins/caveman"
+            },
+            "contents": {
+              "skills": 0,
+              "mcpServers": 0,
+              "commands": 0,
+              "agents": 0,
+              "hooks": 0
+            },
+            "hookEvents": [],
+            "runsCode": true,
+            "state": "on",
+            "stateUnknown": false,
+            "installed": {
+              "kind": "user"
+            },
+            "noSwitch": "openCodeIdUnknown"
+          }
+        },
+        {
+          "kind": "skill",
+          "item": {
+            "id": "npx-skills:JuliusBrussee/caveman/caveman",
+            "kind": "skill",
+            "name": "caveman",
+            "description": "Talk like caveman.",
+            "category": null,
+            "folder": {
+              "path": "/home/sam/.agents/skills/caveman",
+              "shown": "~/.agents/skills/caveman"
+            },
+            "harnesses": [
+              {
+                "harness": "claude",
+                "state": "on",
+                "placement": "linked",
+                "seenAt": [
+                  {
+                    "path": "/home/sam/.claude/skills/caveman",
+                    "shown": "~/.claude/skills/caveman"
+                  }
+                ]
+              },
+              {
+                "harness": "codex",
+                "state": "on",
+                "placement": "native",
+                "seenAt": [
+                  {
+                    "path": "/home/sam/.agents/skills/caveman",
+                    "shown": "~/.agents/skills/caveman"
+                  }
+                ]
+              },
+              {
+                "harness": "opencode",
+                "state": "on",
+                "placement": "native",
+                "seenAt": [
+                  {
+                    "path": "/home/sam/.agents/skills/caveman",
+                    "shown": "~/.agents/skills/caveman"
+                  },
+                  {
+                    "path": "/home/sam/.claude/skills/caveman",
+                    "shown": "~/.claude/skills/caveman"
+                  }
+                ]
+              }
+            ],
+            "unseen": []
+          }
+        },
+        {
+          "kind": "skill",
+          "item": {
+            "id": "npx-skills:JuliusBrussee/caveman/caveman-commit",
+            "kind": "skill",
+            "name": "caveman-commit",
+            "description": "Talk like caveman.",
+            "category": null,
+            "folder": {
+              "path": "/home/sam/.agents/skills/caveman-commit",
+              "shown": "~/.agents/skills/caveman-commit"
+            },
+            "harnesses": [
+              {
+                "harness": "claude",
+                "state": "on",
+                "placement": "linked",
+                "seenAt": [
+                  {
+                    "path": "/home/sam/.claude/skills/caveman-commit",
+                    "shown": "~/.claude/skills/caveman-commit"
+                  }
+                ]
+              },
+              {
+                "harness": "codex",
+                "state": "on",
+                "placement": "native",
+                "seenAt": [
+                  {
+                    "path": "/home/sam/.agents/skills/caveman-commit",
+                    "shown": "~/.agents/skills/caveman-commit"
+                  }
+                ]
+              },
+              {
+                "harness": "opencode",
+                "state": "on",
+                "placement": "native",
+                "seenAt": [
+                  {
+                    "path": "/home/sam/.agents/skills/caveman-commit",
+                    "shown": "~/.agents/skills/caveman-commit"
+                  },
+                  {
+                    "path": "/home/sam/.claude/skills/caveman-commit",
+                    "shown": "~/.claude/skills/caveman-commit"
+                  }
+                ]
+              }
+            ],
+            "unseen": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "graphify",
+      "name": "graphify",
+      "description": "Turns a folder into a knowledge graph your AI tool can ask about.",
+      "recognised": {
+        "kind": "known",
+        "repository": "Graphify-Labs/graphify"
+      },
+      "parts": [
+        {
+          "kind": "program",
+          "name": "graphify",
+          "at": {
+            "path": "/home/sam/.local/bin/graphify",
+            "shown": "~/.local/bin/graphify"
+          }
+        },
+        {
+          "kind": "skill",
+          "item": {
+            "id": "folder/graphify",
+            "kind": "skill",
+            "name": "graphify",
+            "description": "Turn a folder into a knowledge graph.",
+            "category": null,
+            "folder": {
+              "path": "/home/sam/.claude/skills/graphify",
+              "shown": "~/.claude/skills/graphify"
+            },
+            "harnesses": [
+              {
+                "harness": "claude",
+                "state": "on",
+                "placement": "ownFolder",
+                "seenAt": [
+                  {
+                    "path": "/home/sam/.claude/skills/graphify",
+                    "shown": "~/.claude/skills/graphify"
+                  }
+                ]
+              },
+              {
+                "harness": "opencode",
+                "state": "on",
+                "placement": "ownFolder",
+                "seenAt": [
+                  {
+                    "path": "/home/sam/.claude/skills/graphify",
+                    "shown": "~/.claude/skills/graphify"
+                  }
+                ]
+              }
+            ],
+            "unseen": [
+              {
+                "harness": "codex",
+                "reason": {
+                  "kind": "onlyIn",
+                  "folder": {
+                    "path": "/home/sam/.claude/skills",
+                    "shown": "~/.claude/skills"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "kind": "instructions",
+          "harness": "claude",
+          "line": {
+            "kind": "section",
+            "heading": "graphify"
+          },
+          "file": {
+            "path": "/home/sam/.claude/CLAUDE.md",
+            "shown": "~/.claude/CLAUDE.md"
+          }
+        }
+      ]
+    },
+    {
+      "id": "headroom",
+      "name": "headroom",
+      "description": "Shortens long tool output so your AI tool has more room to work.",
+      "recognised": {
+        "kind": "known",
+        "repository": "headroomlabs-ai/headroom"
+      },
+      "parts": [
+        {
+          "kind": "program",
+          "name": "headroom",
+          "at": {
+            "path": "/home/sam/.local/bin/headroom",
+            "shown": "~/.local/bin/headroom"
+          }
+        },
+        {
+          "kind": "plugin",
+          "plugin": {
+            "id": "claude:headroom-skill@headroom-marketplace",
+            "key": "headroom-skill@headroom-marketplace",
+            "name": "headroom-skill",
+            "marketplace": "headroom-marketplace",
+            "harness": "claude",
+            "description": null,
+            "version": "0.45.0",
+            "folder": {
+              "path": "/home/sam/.claude/plugins/cache/headroom-marketplace/headroom-skill/0.45.0",
+              "shown": "~/.claude/plugins/cache/headroom-marketplace/headroom-skill/0.45.0"
+            },
+            "contents": {
+              "skills": 1,
+              "mcpServers": 0,
+              "commands": 0,
+              "agents": 0,
+              "hooks": 0
+            },
+            "hookEvents": [],
+            "runsCode": false,
+            "state": "on",
+            "stateUnknown": false,
+            "installed": {
+              "kind": "user"
+            },
+            "noSwitch": null
+          }
+        },
+        {
+          "kind": "plugin",
+          "plugin": {
+            "id": "claude:headroom@headroom-marketplace",
+            "key": "headroom@headroom-marketplace",
+            "name": "headroom",
+            "marketplace": "headroom-marketplace",
+            "harness": "claude",
+            "description": null,
+            "version": "0.45.0",
+            "folder": {
+              "path": "/home/sam/.claude/plugins/cache/headroom-marketplace/headroom/0.45.0",
+              "shown": "~/.claude/plugins/cache/headroom-marketplace/headroom/0.45.0"
+            },
+            "contents": {
+              "skills": 0,
+              "mcpServers": 0,
+              "commands": 0,
+              "agents": 0,
+              "hooks": 2
+            },
+            "hookEvents": [
+              "SessionStart",
+              "PreToolUse"
+            ],
+            "runsCode": true,
+            "state": "on",
+            "stateUnknown": false,
+            "installed": {
+              "kind": "user"
+            },
+            "noSwitch": null
+          }
+        },
+        {
+          "kind": "skill",
+          "item": {
+            "id": "plugin:headroom-skill@headroom-marketplace/headroom",
+            "kind": "skill",
+            "name": "headroom",
+            "description": "Add headroom compress() to an app.",
+            "category": null,
+            "folder": {
+              "path": "/home/sam/.claude/plugins/cache/headroom-marketplace/headroom-skill/0.45.0/skills/headroom",
+              "shown": "~/.claude/plugins/cache/headroom-marketplace/headroom-skill/0.45.0/skills/headroom"
+            },
+            "harnesses": [
+              {
+                "harness": "claude",
+                "state": "on",
+                "placement": "managedElsewhere",
+                "seenAt": [
+                  {
+                    "path": "/home/sam/.claude/plugins/cache/headroom-marketplace/headroom-skill/0.45.0/skills/headroom",
+                    "shown": "~/.claude/plugins/cache/headroom-marketplace/headroom-skill/0.45.0/skills/headroom"
+                  }
+                ]
+              }
+            ],
+            "unseen": [
+              {
+                "harness": "codex",
+                "reason": {
+                  "kind": "plugin",
+                  "harness": "claude"
+                }
+              },
+              {
+                "harness": "opencode",
+                "reason": {
+                  "kind": "plugin",
+                  "harness": "claude"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "kind": "mcpServer",
+          "server": {
+            "id": "settings/headroom",
+            "kind": "mcpServer",
+            "name": "headroom",
+            "harnesses": [
+              {
+                "harness": "claude",
+                "state": "on",
+                "transport": {
+                  "kind": "command",
+                  "command": "headroom",
+                  "args": [
+                    "mcp",
+                    "serve"
+                  ],
+                  "env": []
+                },
+                "definedIn": {
+                  "path": "/home/sam/.claude.json",
+                  "shown": "~/.claude.json"
+                },
+                "managedBy": null,
+                "notPossible": "claudeCodeTurnsOffPerProject"
+              }
+            ]
+          }
+        },
+        {
+          "kind": "hook",
+          "harness": "claude",
+          "event": "PreToolUse",
+          "from": {
+            "kind": "plugin",
+            "plugin": "headroom"
+          }
+        },
+        {
+          "kind": "hook",
+          "harness": "claude",
+          "event": "SessionStart",
+          "from": {
+            "kind": "plugin",
+            "plugin": "headroom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "rtk",
+      "name": "RTK",
+      "description": "Shortens command output before your AI tool reads it.",
+      "recognised": {
+        "kind": "known",
+        "repository": "rtk-ai/rtk"
+      },
+      "parts": [
+        {
+          "kind": "program",
+          "name": "rtk",
+          "at": {
+            "path": "/home/sam/.cargo/bin/rtk",
+            "shown": "~/.cargo/bin/rtk"
+          }
+        },
+        {
+          "kind": "plugin",
+          "plugin": {
+            "id": "opencode:rtk",
+            "key": "rtk",
+            "name": "rtk",
+            "marketplace": "files",
+            "harness": "opencode",
+            "description": null,
+            "version": null,
+            "folder": {
+              "path": "/home/sam/.config/opencode/plugins/rtk.ts",
+              "shown": "~/.config/opencode/plugins/rtk.ts"
+            },
+            "contents": {
+              "skills": 0,
+              "mcpServers": 0,
+              "commands": 0,
+              "agents": 0,
+              "hooks": 0
+            },
+            "hookEvents": [],
+            "runsCode": true,
+            "state": "on",
+            "stateUnknown": false,
+            "installed": {
+              "kind": "user"
+            },
+            "noSwitch": null
+          }
+        },
+        {
+          "kind": "hook",
+          "harness": "claude",
+          "event": "PreToolUse",
+          "from": {
+            "kind": "settings",
+            "file": {
+              "path": "/home/sam/.claude/settings.json",
+              "shown": "~/.claude/settings.json"
+            }
+          }
+        },
+        {
+          "kind": "hook",
+          "harness": "codex",
+          "event": "PreToolUse",
+          "from": {
+            "kind": "settings",
+            "file": {
+              "path": "/home/sam/.codex/hooks.json",
+              "shown": "~/.codex/hooks.json"
+            }
+          }
+        },
+        {
+          "kind": "instructions",
+          "harness": "claude",
+          "line": {
+            "kind": "include",
+            "file": "RTK.md"
+          },
+          "file": {
+            "path": "/home/sam/.claude/CLAUDE.md",
+            "shown": "~/.claude/CLAUDE.md"
+          }
+        },
+        {
+          "kind": "instructions",
+          "harness": "codex",
+          "line": {
+            "kind": "include",
+            "file": "RTK.md"
+          },
+          "file": {
+            "path": "/home/sam/.codex/AGENTS.md",
+            "shown": "~/.codex/AGENTS.md"
+          }
+        }
+      ]
+    },
+    {
+      "id": "guess:lintel",
+      "name": "lintel",
+      "description": null,
+      "recognised": {
+        "kind": "guessed",
+        "clue": "includeAndProgram"
+      },
+      "parts": [
+        {
+          "kind": "program",
+          "name": "lintel",
+          "at": {
+            "path": "/home/sam/.local/bin/lintel",
+            "shown": "~/.local/bin/lintel"
+          }
+        },
+        {
+          "kind": "hook",
+          "harness": "claude",
+          "event": "Stop",
+          "from": {
+            "kind": "settings",
+            "file": {
+              "path": "/home/sam/.claude/settings.json",
+              "shown": "~/.claude/settings.json"
+            }
+          }
+        },
+        {
+          "kind": "instructions",
+          "harness": "claude",
+          "line": {
+            "kind": "include",
+            "file": "LINTEL.md"
+          },
+          "file": {
+            "path": "/home/sam/.claude/CLAUDE.md",
+            "shown": "~/.claude/CLAUDE.md"
+          }
+        }
+      ]
+    },
+    {
+      "id": "guess:tokenwise",
+      "name": "tokenwise",
+      "description": null,
+      "recognised": {
+        "kind": "guessed",
+        "clue": "pluginWithProgramAndHooks"
+      },
+      "parts": [
+        {
+          "kind": "program",
+          "name": "tokenwise",
+          "at": {
+            "path": "/home/sam/.claude/plugins/cache/tokenwise/tokenwise/1.0.0/bin/tokenwise",
+            "shown": "~/.claude/plugins/cache/tokenwise/tokenwise/1.0.0/bin/tokenwise"
+          }
+        },
+        {
+          "kind": "plugin",
+          "plugin": {
+            "id": "claude:tokenwise@tokenwise",
+            "key": "tokenwise@tokenwise",
+            "name": "tokenwise",
+            "marketplace": "tokenwise",
+            "harness": "claude",
+            "description": null,
+            "version": "1.0.0",
+            "folder": {
+              "path": "/home/sam/.claude/plugins/cache/tokenwise/tokenwise/1.0.0",
+              "shown": "~/.claude/plugins/cache/tokenwise/tokenwise/1.0.0"
+            },
+            "contents": {
+              "skills": 0,
+              "mcpServers": 0,
+              "commands": 0,
+              "agents": 0,
+              "hooks": 1
+            },
+            "hookEvents": [
+              "UserPromptSubmit"
+            ],
+            "runsCode": true,
+            "state": "on",
+            "stateUnknown": false,
+            "installed": {
+              "kind": "user"
+            },
+            "noSwitch": null
+          }
+        },
+        {
+          "kind": "skill",
+          "item": {
+            "id": "npx-skills:tokenwise-dev/tokenwise/tokenwise-tips",
+            "kind": "skill",
+            "name": "tokenwise-tips",
+            "description": "Spend fewer tokens.",
+            "category": null,
+            "folder": {
+              "path": "/home/sam/.agents/skills/tokenwise-tips",
+              "shown": "~/.agents/skills/tokenwise-tips"
+            },
+            "harnesses": [
+              {
+                "harness": "claude",
+                "state": "on",
+                "placement": "linked",
+                "seenAt": [
+                  {
+                    "path": "/home/sam/.claude/skills/tokenwise-tips",
+                    "shown": "~/.claude/skills/tokenwise-tips"
+                  }
+                ]
+              },
+              {
+                "harness": "codex",
+                "state": "on",
+                "placement": "native",
+                "seenAt": [
+                  {
+                    "path": "/home/sam/.agents/skills/tokenwise-tips",
+                    "shown": "~/.agents/skills/tokenwise-tips"
+                  }
+                ]
+              },
+              {
+                "harness": "opencode",
+                "state": "on",
+                "placement": "native",
+                "seenAt": [
+                  {
+                    "path": "/home/sam/.agents/skills/tokenwise-tips",
+                    "shown": "~/.agents/skills/tokenwise-tips"
+                  },
+                  {
+                    "path": "/home/sam/.claude/skills/tokenwise-tips",
+                    "shown": "~/.claude/skills/tokenwise-tips"
+                  }
+                ]
+              }
+            ],
+            "unseen": []
+          }
+        },
+        {
+          "kind": "hook",
+          "harness": "claude",
+          "event": "UserPromptSubmit",
+          "from": {
+            "kind": "plugin",
+            "plugin": "tokenwise"
+          }
+        }
+      ]
+    }
+  ],
+  "problems": []
+}

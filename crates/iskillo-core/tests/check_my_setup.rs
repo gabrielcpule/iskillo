@@ -336,7 +336,7 @@ fn an_item_whose_files_cant_be_read_is_reported_and_not_counted_as_checked() {
 }
 
 #[test]
-fn skills_opencode_sees_twice_are_reported_without_a_fix() {
+fn skills_opencode_sees_twice_are_reported_with_fix_duplicates() {
     let home = FakeHome::machine();
     let iskillo = open(&home);
 
@@ -353,7 +353,17 @@ fn skills_opencode_sees_twice_are_reported_without_a_fix() {
     assert_eq!(twice.title, "5 skills show up more than once in OpenCode");
     assert_eq!(twice.severity, Severity::CheckThis);
     assert_eq!(twice.harnesses, vec![Harness::OpenCode]);
-    assert_eq!(twice.fix, None, "the fix is its own action (#36)");
+    // Nothing to unlink on the machine (see tests/opencode_duplicates.rs);
+    // meeting-notes, only in Claude Code's folder, is linked in.
+    assert_eq!(
+        twice.fix.as_ref().map(|fix| fix.label.as_str()),
+        Some("Fix duplicates")
+    );
+    assert!(
+        twice.explanation.contains("opencode service restart"),
+        "{}",
+        twice.explanation
+    );
     let SetupFindingKind::SeenTwice { skills, .. } = &twice.kind else {
         unreachable!()
     };

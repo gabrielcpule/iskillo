@@ -16,7 +16,7 @@ function saved(settings: { explainHarness: string | null; checkForUpdates: boole
 }
 
 const explainGroup = (page: Page) => page.getByRole("radiogroup", { name: "AI tool for Explain this" });
-const updateSwitch = (page: Page) => page.getByRole("switch", { name: "Check for a new version when iskillo opens" });
+const updateSwitch = (page: Page) => page.getByRole("switch", { name: "Check for updates when iskillo opens" });
 
 async function expectAccessible(page: Page) {
   await page.waitForTimeout(300);
@@ -35,7 +35,7 @@ test("with nothing saved, Explain this picks automatically and the update check 
   await expect(group.getByRole("radio", { name: "Claude Code" })).not.toBeChecked();
   await expect(group.getByRole("radio", { name: "Codex" })).not.toBeChecked();
   await expect(updateSwitch(page)).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByText("Only asks GitHub which version is newest. Nothing about you or your setup is sent.")).toBeVisible();
+  await expect(page.getByText("Asks GitHub for the newest version of iskillo and of the skills and plugins you added from GitHub. GitHub sees which ones are asked about. Nothing else about you or your setup is sent, and nothing is updated without you.")).toBeVisible();
 });
 
 test("OpenCode is shown but can't be chosen, with the reason", async ({ page }) => {
