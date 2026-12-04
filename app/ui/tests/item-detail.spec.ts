@@ -183,12 +183,14 @@ test("an item Orchestra owns can be switched, but Uninstall is left to Orchestra
   await expect(uninstall).toHaveAccessibleDescription("Orchestra installed this skill, so uninstall it with Orchestra.");
 });
 
-test("a library skill's foot keeps Uninstall for later, below everything else", async ({ page }) => {
+test("a library skill's foot offers Uninstall, below everything else", async ({ page }) => {
   await openItem(page, RELEASE_NOTES);
 
   const foot = page.getByRole("region", { name: "Remove from everywhere" });
   await expect(foot).toContainText("To stop using it in one place, turn it off there instead.");
-  await expect(foot.getByRole("button", { name: "Uninstall…" })).toHaveAttribute("aria-disabled", "true");
+  const uninstall = foot.getByRole("button", { name: "Uninstall…" });
+  await expect(uninstall).not.toHaveAttribute("aria-disabled", "true");
+  await expect(uninstall).toHaveAttribute("aria-haspopup", "dialog");
   // It's the last thing on the page.
   const below = await foot.evaluate((el) => el.nextElementSibling === null && el.parentElement?.lastElementChild === el);
   expect(below).toBe(true);

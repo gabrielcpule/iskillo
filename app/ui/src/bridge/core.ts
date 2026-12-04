@@ -7,6 +7,7 @@ import type { HarnessId } from "../harness";
 import type { CheckFailure, CheckResult, FileContents, ReadFailure, Severity } from "./safety";
 import type { ExplainFailure, Explanation } from "./safety";
 import type { FolderWrite, InstallChoices, InstallFailure, InstallPlan } from "./install";
+import type { UninstallFailure, UninstallPlan } from "./uninstall";
 
 /** True inside the desktop app; false in a plain browser (the Vite dev server, UI tests). */
 export function inDesktopApp(): boolean {
@@ -424,7 +425,10 @@ export async function explainCheck(id: string, harness: HarnessId | null = null)
  * What one step of a change does to an item. "useEverywhere" drops a
  * project's own setting; "setForProject" puts it back. Install adds the
  * skill to the library ("addToLibrary": its folder, or its lock record) and
- * links it into an AI tool ("link"); its undo reverses them.
+ * links it into an AI tool ("link"); its undo reverses them. Uninstall
+ * removes a library skill ("uninstall": its folder, or its lock record),
+ * its links ("unlink") and its settings ("clearSetting"); its undo puts them
+ * back ("reinstall", "link", "restoreSetting").
  */
 export type Change =
   | { kind: "turnOn"; item: string }
@@ -434,7 +438,11 @@ export type Change =
   | { kind: "addToLibrary"; item: string }
   | { kind: "removeFromLibrary"; item: string }
   | { kind: "link"; item: string }
-  | { kind: "unlink"; item: string };
+  | { kind: "unlink"; item: string }
+  | { kind: "uninstall"; item: string }
+  | { kind: "reinstall"; item: string }
+  | { kind: "clearSetting"; item: string }
+  | { kind: "restoreSetting"; item: string };
 
 /** Who a project setting reaches; null for the user's own settings (Everywhere). */
 export type Sharing = "justMe" | "sharedViaGit";
@@ -482,7 +490,7 @@ export interface ActivityEntry {
   steps: Step[];
   /** Every file it wrote ("Show files (N)"). */
   files: ActivityFile[];
-  /** The folders and links it added (Install); absent when none. */
+  /** The folders and links it added, removed or moved (Install, Uninstall); absent when none. */
   folders?: FolderWrite[];
   /** Set when iskillo stopped before finishing the change; absent otherwise. */
   unfinished?: boolean;
@@ -655,6 +663,37 @@ export async function install(checkId: string, plan: InstallPlan): Promise<Activ
     return await invoke<ActivityEntry>("install", { checkId, plan });
   } catch (error) {
     throw asFailure<InstallFailure>(error);
+  }
+}
+
+// --- Uninstall (plan_uninstall, uninstall; app/src-tauri/src/uninstall.rs) ---
+
+/**
+ * The impact preview of uninstalling the library skill `itemId`: every AI
+ * tool and file it changes, and what stays. Reads only. Rejects with an
+ * {@link UninstallFailure} ("installed-by" for another installer's skill).
+ */
+export async function planUninstall(itemId: string): Promise<UninstallPlan> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies UninstallFailure;
+  try {
+    return await invoke<UninstallPlan>("plan_uninstall", { itemId });
+  } catch (error) {
+    throw asFailure<UninstallFailure>(error);
+  }
+}
+
+/**
+ * Uninstalls exactly what the preview `plan` showed. Resolves with the one
+ * Activity entry (for Undo); rejects with an {@link UninstallFailure}
+ * ("changed-outside" when anything changed since the preview), and nothing
+ * is changed.
+ */
+export async function uninstall(plan: UninstallPlan): Promise<ActivityEntry> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies UninstallFailure;
+  try {
+    return await invoke<ActivityEntry>("uninstall", { plan });
+  } catch (error) {
+    throw asFailure<UninstallFailure>(error);
   }
 }
 

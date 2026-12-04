@@ -146,7 +146,7 @@ fn apply_watched(
     }
 
     for folder in &plan.folders {
-        if !folders::still_possible(folder) {
+        if !folders::still_possible(folder, data_dir) {
             return Err(WriteError::ChangedSincePlanned {
                 file: folder.at().shown.clone(),
             });
@@ -213,13 +213,38 @@ fn apply_watched(
         });
     }
 
+    // A folder moved aside is kept with this entry's backups.
+    let plan_folders: Vec<FolderWrite> = plan
+        .folders
+        .iter()
+        .enumerate()
+        .map(|(n, folder)| match folder {
+            FolderWrite::MoveAside {
+                at,
+                hash,
+                kept: None,
+            } => {
+                let name = at
+                    .path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "folder".to_owned());
+                FolderWrite::MoveAside {
+                    at: at.clone(),
+                    hash: hash.clone(),
+                    kept: Some(format!("{backup_dir}/folders/{n}-{name}")),
+                }
+            }
+            other => other.clone(),
+        })
+        .collect();
     let mut entry = ActivityEntry {
         id,
         at: now.clone(),
         summary: plan.summary.clone(),
         steps: plan.steps.clone(),
         files,
-        folders: plan.folders.clone(),
+        folders: plan_folders.clone(),
         unfinished: true,
         undoing: false,
         undone_at: None,
@@ -252,7 +277,7 @@ fn apply_watched(
     };
 
     let mut done = Vec::new();
-    for write in in_order(plan) {
+    for write in in_order(plan, &plan_folders) {
         before_write();
         let result = match write {
             // Fenced again right before writing, as a link may have appeared
@@ -287,7 +312,7 @@ fn apply_watched(
                 })
             }),
             Pending::Folder(folder) => {
-                folders::perform(folder).map(|placed| done.push(Done::Folder(placed)))
+                folders::perform(folder, data_dir).map(|placed| done.push(Done::Folder(placed)))
             }
         };
         if let Err(e) = result {
@@ -348,7 +373,7 @@ enum Done<'a> {
 
 /// Everything `plan` writes, in the order that keeps Skills off wherever
 /// they're meant to be off (see the module docs).
-fn in_order(plan: &Plan) -> Vec<Pending<'_>> {
+fn in_order<'a>(plan: &'a Plan, folders: &'a [FolderWrite]) -> Vec<Pending<'a>> {
     let turns_off = |write: &FileWrite| {
         plan.undoes.is_none()
             && plan.steps.iter().any(|step| {
@@ -363,7 +388,7 @@ fn in_order(plan: &Plan) -> Vec<Pending<'_>> {
         .into_iter()
         .chain(first)
         .map(Pending::File)
-        .chain(plan.folders.iter().map(Pending::Folder))
+        .chain(folders.iter().map(Pending::Folder))
         .chain(rest.into_iter().map(Pending::File))
         .collect()
 }
@@ -388,16 +413,35 @@ pub(crate) fn plan_undo(data_dir: &Path, home: &Path, id: u64) -> Result<Plan, W
         let reversed = match folder.clone() {
             FolderWrite::AddFolder { at, hash, .. } => FolderWrite::RemoveFolder { at, hash },
             FolderWrite::AddLink { at, target } => FolderWrite::RemoveLink { at, target },
-            // Only Install adds folders, and Undo isn't undone.
-            FolderWrite::RemoveFolder { .. } | FolderWrite::RemoveLink { .. } => {
+            // Uninstall removes links and moves its folder aside.
+            FolderWrite::RemoveLink { at, target } => FolderWrite::AddLink { at, target },
+            FolderWrite::MoveAside {
+                at,
+                hash,
+                kept: Some(kept),
+            } => FolderWrite::MoveBack { at, hash, kept },
+            // Only Install's Undo removes folders, and Undo isn't undone.
+            FolderWrite::MoveAside { kept: None, .. }
+            | FolderWrite::RemoveFolder { .. }
+            | FolderWrite::MoveBack { .. } => {
                 return Err(changed());
             }
         };
-        if stopped && !folders::exists(&reversed.at().path) {
-            // It stopped before this one.
+        // It stopped before this one: nothing was added, removed or moved.
+        let not_reached = match &reversed {
+            FolderWrite::RemoveFolder { at, .. } | FolderWrite::RemoveLink { at, .. } => {
+                !folders::exists(&at.path)
+            }
+            FolderWrite::AddLink { at, target } => folders::is_link_to(&at.path, target),
+            FolderWrite::MoveBack { kept, .. } => {
+                !folders::exists(&folders::kept_path(data_dir, kept))
+            }
+            FolderWrite::AddFolder { .. } | FolderWrite::MoveAside { .. } => false,
+        };
+        if stopped && not_reached {
             continue;
         }
-        if !folders::still_possible(&reversed) {
+        if !folders::still_possible(&reversed, data_dir) {
             return Err(changed());
         }
         undo_folders.push(reversed);
@@ -921,6 +965,64 @@ mod tests {
         assert!(matches!(failed, Err(WriteError::Io { .. })), "{failed:?}");
         assert_eq!(files(&home, iskillo.data_dir()), before);
         assert!(iskillo.activity().expect("reads Activity").is_empty());
+    }
+
+    /// Uninstalls `legacy-deploy`, stopping dead right before write `stop`
+    /// (from 0). Whether it got that far.
+    fn uninstall_crashing_at(iskillo: &Iskillo, stop: usize) -> bool {
+        let plan = iskillo.plan_uninstall("legacy-deploy").expect("plans").plan;
+        let mut writes = 0;
+        let mut before_write = || {
+            if writes == stop {
+                std::panic::resume_unwind(Box::new("crash"));
+            }
+            writes += 1;
+        };
+        catch_unwind(AssertUnwindSafe(|| {
+            apply_watched(
+                iskillo.data_dir(),
+                iskillo.home(),
+                "now".to_owned(),
+                &plan,
+                &mut before_write,
+            )
+        }))
+        .is_err()
+    }
+
+    #[test]
+    fn a_crash_during_an_uninstall_leaves_an_activity_entry_whose_undo_puts_everything_back() {
+        for stop in 0..20 {
+            let home = FakeHome::builder()
+                .claude_code()
+                .codex()
+                .opencode()
+                .library()
+                .build();
+            let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+            let before = files(&home, iskillo.data_dir());
+            let links =
+                |home: &FakeHome| fs::read_link(home.join(".claude/skills/legacy-deploy")).ok();
+            let link = links(&home);
+            if !uninstall_crashing_at(&iskillo, stop) {
+                assert!(stop >= 5, "stopped at each write ({stop})");
+                return;
+            }
+
+            let activity = iskillo.activity().expect("reads Activity");
+            assert_eq!(activity.len(), 1, "stopped before write {stop}");
+            assert!(activity[0].unfinished);
+            let undone = iskillo.undo(activity[0].id);
+
+            assert!(undone.is_ok(), "stopped before write {stop}: {undone:?}");
+            assert_eq!(
+                files(&home, iskillo.data_dir()),
+                before,
+                "stopped before write {stop}"
+            );
+            assert_eq!(links(&home), link, "stopped before write {stop}");
+        }
+        panic!("never got to the end");
     }
 
     #[test]

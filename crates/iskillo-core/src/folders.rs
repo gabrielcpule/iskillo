@@ -10,6 +10,15 @@
 //! `skillFolderHash` in its lock (ADR 0001). The copy is checked against it
 //! before and after copying, and Undo removes a folder only while it still
 //! has it and holds nothing else (a link or an empty folder isn't hashed).
+//!
+//! Uninstall moves a Library Skill's folder aside, whole, into iskillo's data
+//! folder (`backups/<entry id>/folders/<n>-<name>`, see
+//! [`FolderWrite::MoveAside`]) instead of deleting it, and removes the links
+//! to it; its Undo moves the folder back (a rename, so every byte, mode and
+//! link inside it is as it was) and makes each link again with the target it
+//! had, relative or not. The move is checked by the folder's tree hash before
+//! and after, and refused rather than copied when the data folder is on
+//! another file system.
 
 use crate::plan::FolderWrite;
 use crate::writes::WriteError;
@@ -200,19 +209,29 @@ pub(crate) fn exists(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()
 }
 
-/// Whether `path` is a link (or a junction on Windows) to `target`.
+/// Whether `path` is a link (or a junction on Windows) to `target`. A
+/// relative `target` is read from the link's own folder, as the link is.
 pub(crate) fn is_link_to(path: &Path, target: &Path) -> bool {
     if !is_link(path) {
         return false;
     }
     let canonical = |p: &Path| dunce::canonicalize(p).ok();
-    match (canonical(path), canonical(target)) {
+    match (canonical(path), canonical(&target_of(path, target))) {
         (Some(a), Some(b)) => a == b,
         _ => fs::read_link(path).is_ok_and(|written| written == target),
     }
 }
 
-fn is_link(path: &Path) -> bool {
+/// Where a link at `at` written with `target` leads: a relative target is
+/// read from the link's own folder.
+fn target_of(at: &Path, target: &Path) -> PathBuf {
+    match at.parent() {
+        Some(parent) if target.is_relative() => parent.join(target),
+        _ => target.to_path_buf(),
+    }
+}
+
+pub(crate) fn is_link(path: &Path) -> bool {
     let symlink = fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
     #[cfg(windows)]
     let symlink = symlink || junction::exists(path).unwrap_or(false);
@@ -279,16 +298,42 @@ pub(crate) fn same_place(a: &Path, b: &Path) -> bool {
     real_path_to_be(a) == real_path_to_be(b)
 }
 
+/// Whether `folder` is a plain folder (not a link) with the git tree hash
+/// `hash`. Unlike [`is_unchanged`], links and empty folders inside it may be
+/// there too: a folder that's moved, not deleted, keeps them.
+fn has_hash(folder: &Path, hash: &str) -> bool {
+    !is_link(folder) && folder.is_dir() && tree_hash(folder).is_ok_and(|now| now == hash)
+}
+
+/// The absolute path of `kept`, a place in the data folder `data_dir`
+/// written with `/`.
+pub(crate) fn kept_path(data_dir: &Path, kept: &str) -> PathBuf {
+    kept.split('/')
+        .fold(data_dir.to_path_buf(), |path, part| path.join(part))
+}
+
 /// Whether `write` can be done now: what it adds isn't there yet, and what
-/// it removes is still exactly what was added.
-pub(crate) fn still_possible(write: &FolderWrite) -> bool {
+/// it removes is still exactly what was added. `data_dir` is iskillo's data
+/// folder, where a folder moved aside is kept.
+pub(crate) fn still_possible(write: &FolderWrite, data_dir: &Path) -> bool {
     match write {
         FolderWrite::AddFolder { at, .. } => !exists(&at.path),
         // Where the link's own folder is (now) the target's, the target
         // itself would be in the way.
-        FolderWrite::AddLink { at, target } => !exists(&at.path) && !same_place(&at.path, target),
+        FolderWrite::AddLink { at, target } => {
+            !exists(&at.path) && !same_place(&at.path, &target_of(&at.path, target))
+        }
         FolderWrite::RemoveFolder { at, hash } => is_unchanged(&at.path, hash),
         FolderWrite::RemoveLink { at, target } => is_link_to(&at.path, target),
+        FolderWrite::MoveAside { at, hash, kept } => {
+            has_hash(&at.path, hash)
+                && kept
+                    .as_deref()
+                    .is_none_or(|kept| !exists(&kept_path(data_dir, kept)))
+        }
+        FolderWrite::MoveBack { at, hash, kept } => {
+            !exists(&at.path) && has_hash(&kept_path(data_dir, kept), hash)
+        }
     }
 }
 
@@ -305,10 +350,21 @@ pub(crate) enum Done {
         at: PathBuf,
         target: PathBuf,
     },
+    /// A folder moved into the data folder, kept there for the Undo.
+    Kept {
+        from: PathBuf,
+        kept: PathBuf,
+    },
+    /// A kept folder moved back to where it was.
+    MovedBack {
+        at: PathBuf,
+        kept: PathBuf,
+    },
 }
 
-/// Does `write`. Assumes [`still_possible`] was checked.
-pub(crate) fn perform(write: &FolderWrite) -> Result<Done, WriteError> {
+/// Does `write`. Assumes [`still_possible`] was checked. `data_dir` is
+/// iskillo's data folder, where a folder moved aside is kept.
+pub(crate) fn perform(write: &FolderWrite, data_dir: &Path) -> Result<Done, WriteError> {
     let at = write.at();
     let io = |e: io::Error| WriteError::Io {
         file: at.shown.clone(),
@@ -375,7 +431,60 @@ pub(crate) fn perform(write: &FolderWrite) -> Result<Done, WriteError> {
                 target: target.clone(),
             })
         }
+        FolderWrite::MoveAside { at, hash, kept } => {
+            let kept = kept.as_deref().ok_or_else(|| WriteError::Invalid {
+                file: at.shown.clone(),
+                reason: "there's no place in the data folder to keep it".to_owned(),
+            })?;
+            let kept = kept_path(data_dir, kept);
+            let parent = kept.parent().ok_or_else(|| io(no_parent()))?;
+            fs::create_dir_all(parent).map_err(io)?;
+            moved(&at.path, &kept).map_err(io)?;
+            // Checked again now that nothing reaches it by its path.
+            if !has_hash(&kept, hash) {
+                let _ = crate::atomic::rename(&kept, &at.path);
+                return Err(WriteError::ChangedSince {
+                    file: at.shown.clone(),
+                });
+            }
+            Ok(Done::Kept {
+                from: at.path.clone(),
+                kept,
+            })
+        }
+        FolderWrite::MoveBack { at, hash, kept } => {
+            let kept = kept_path(data_dir, kept);
+            let parent = at.path.parent().ok_or_else(|| io(no_parent()))?;
+            fs::create_dir_all(parent).map_err(io)?;
+            moved(&kept, &at.path).map_err(io)?;
+            if !has_hash(&at.path, hash) {
+                let _ = crate::atomic::rename(&at.path, &kept);
+                return Err(WriteError::ChangedSince {
+                    file: at.shown.clone(),
+                });
+            }
+            Ok(Done::MovedBack {
+                at: at.path.clone(),
+                kept,
+            })
+        }
     }
+}
+
+/// Moves the folder `from` to `to` with one rename, so it's all there or
+/// all still where it was. Between file systems, where a rename can't work,
+/// it's refused (a copy wouldn't keep it exactly as it was).
+fn moved(from: &Path, to: &Path) -> io::Result<()> {
+    crate::atomic::rename(from, to).map_err(|e| {
+        #[cfg(unix)]
+        if e.raw_os_error() == Some(18) {
+            // EXDEV
+            return io::Error::other(
+                "iskillo's data folder is on another drive, so the folder can't be moved there whole",
+            );
+        }
+        e
+    })
 }
 
 /// Puts back what [`perform`] did, best effort. Whether it went back.
@@ -385,14 +494,25 @@ pub(crate) fn roll_back(done: Done) -> bool {
         Done::Linked(at) => remove_link(&at).is_ok(),
         Done::MovedAside { from, aside } => crate::atomic::rename(&aside, &from).is_ok(),
         Done::Unlinked { at, target } => make_link(&at, &target).is_ok(),
+        Done::Kept { from, kept } => crate::atomic::rename(&kept, &from).is_ok(),
+        Done::MovedBack { at, kept } => crate::atomic::rename(&at, &kept).is_ok(),
     }
 }
 
 /// Finishes what [`perform`] did once the whole change succeeded: a folder
 /// moved aside is deleted.
 pub(crate) fn finish(done: Done) {
-    if let Done::MovedAside { aside, .. } = done {
-        let _ = fs::remove_dir_all(aside);
+    match done {
+        Done::MovedAside { aside, .. } => {
+            let _ = fs::remove_dir_all(aside);
+        }
+        // The empty `folders` it was kept in goes too.
+        Done::MovedBack { kept, .. } => {
+            if let Some(parent) = kept.parent() {
+                let _ = fs::remove_dir(parent);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -474,8 +594,9 @@ fn copy_plain(from: &Path, into: &Path) -> io::Result<()> {
 fn make_link(at: &Path, target: &Path) -> io::Result<()> {
     #[cfg(unix)]
     return std::os::unix::fs::symlink(target, at);
+    // A junction's target is always absolute.
     #[cfg(windows)]
-    return junction::create(target, at);
+    return junction::create(target_of(at, target), at);
 }
 
 /// Removes the link at `at`, never what it points to.

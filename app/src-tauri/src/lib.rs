@@ -18,6 +18,7 @@ pub mod install;
 pub mod mcp;
 pub mod plugins;
 pub mod setup;
+pub mod uninstall;
 pub mod updates;
 pub mod watch;
 
@@ -83,6 +84,8 @@ pub fn run() {
             commands::update_status,
             commands::plan_install,
             commands::install,
+            commands::plan_uninstall,
+            commands::uninstall,
             plugins::list_plugins,
             plugins::set_plugin_state,
             setup::check_setup,

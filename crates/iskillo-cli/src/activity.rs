@@ -47,6 +47,10 @@ pub(crate) fn done(step: &Step) -> String {
         Change::RemoveFromLibrary { item } => ("Removed from your library:", item),
         Change::Link { item } => ("Linked", item),
         Change::Unlink { item } => ("Removed the link to", item),
+        Change::Uninstall { item } => ("Uninstalled", item),
+        Change::Reinstall { item } => ("Put back in your library:", item),
+        Change::ClearSetting { item } => ("Cleared the setting for", item),
+        Change::RestoreSetting { item } => ("Put back the setting for", item),
     };
     match step.harness {
         Some(harness) => format!("{verb} {item} in {harness} {}.", where_(step)),
@@ -191,4 +195,64 @@ fn time(at: &str) -> String {
         (Some(date), Some(clock)) if at.ends_with('Z') => format!("{date} {clock} UTC"),
         _ => at.to_owned(),
     }
+}
+
+/// `iskillo uninstall --dry-run`: the impact preview.
+pub(crate) fn uninstall_preview(
+    out: &mut dyn Write,
+    preview: &iskillo_core::UninstallPlan,
+) -> io::Result<()> {
+    writeln!(
+        out,
+        "Would {}",
+        preview.plan.summary.replacen("Uninstall", "uninstall", 1)
+    )?;
+    for harness in &preview.harnesses {
+        if harness.reads_library {
+            writeln!(
+                out,
+                "  {}: stops seeing it, because it's gone from your library.",
+                harness.harness
+            )?;
+        }
+    }
+    for step in &preview.plan.steps {
+        let who = step.harness.map_or("Library".to_owned(), |h| h.to_string());
+        let what = match &step.change {
+            Change::Uninstall { .. } if step.file == preview.folder => "removes",
+            Change::Uninstall { .. } => "removes its record from",
+            Change::Unlink { .. } => "removes the link",
+            _ => "clears its setting in",
+        };
+        writeln!(out, "  {who}: {what} {}", step.file.shown)?;
+    }
+    for broken in &preview.broken_links {
+        writeln!(
+            out,
+            "  Stops working in {}: the link {} will lead nowhere (iskillo leaves a project's own files alone).",
+            broken.project.as_deref().unwrap_or("a project"),
+            broken.link.shown
+        )?;
+    }
+    for kept in &preview.kept {
+        let why = match &kept.reason {
+            iskillo_core::KeptReason::SharedViaGit => {
+                "it's shared with your team via git".to_owned()
+            }
+            iskillo_core::KeptReason::OtherSkillsUseIt { skills } => {
+                format!("it's also about {}", skills.join(", "))
+            }
+            iskillo_core::KeptReason::OutsideProject => "it leads outside the project".to_owned(),
+        };
+        writeln!(
+            out,
+            "  Stays: {}'s setting in {} ({why}).",
+            kept.harness, kept.file.shown
+        )?;
+    }
+    writeln!(
+        out,
+        "Every file is backed up first, and the folder is kept in iskillo's data folder: you can undo this."
+    )?;
+    writeln!(out, "Nothing was changed.")
 }
