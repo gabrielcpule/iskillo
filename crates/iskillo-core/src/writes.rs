@@ -815,6 +815,9 @@ mod stopped;
 mod fenced_mid_change;
 
 #[cfg(test)]
+mod duplicates_stopped;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::stand_in::CannedSources;
