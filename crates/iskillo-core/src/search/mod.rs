@@ -88,11 +88,12 @@
 //!   reads Claude Code marketplaces and Plugin manifests, but not every part
 //!   or source of them, which iskillo doesn't check yet: "not checked".
 
+mod address;
 mod marketplaces;
 mod mcp_registry;
 mod skills_sh;
 
-use crate::safety::link::GitHubLink;
+use crate::safety::link::{GitHubLink, is_segment};
 use crate::{Harness, Iskillo, SourceClient};
 use serde::Serialize;
 
@@ -130,9 +131,12 @@ fn fetch_json<T: serde::de::DeserializeOwned>(
 pub struct SearchResults {
     /// The query as searched, trimmed.
     pub query: String,
-    /// When the query is a GitHub link: that link, to check as it is. No
-    /// catalog is asked then.
+    /// When the query is an address naming a GitHub repository (a link, a
+    /// git remote): the link its Safety Check takes. No catalog is asked.
     pub link: Option<String>,
+    /// The query is an address iskillo can't check (another host, a file):
+    /// no catalog is asked, and nothing is checked.
+    pub not_checkable: bool,
     /// What the catalogs found, taking turns between catalogs.
     pub results: Vec<CatalogResult>,
     /// Each catalog asked, with how it went.
@@ -246,51 +250,144 @@ pub enum UnsupportedReason {
 pub enum NotCheckedReason {
     /// Codex reads some Claude Code Plugins; iskillo doesn't check which.
     ClaudeCodePluginInCodex,
+    /// A Claude Code Plugin listed only in a Codex marketplace: whether
+    /// Claude Code can install it from elsewhere isn't checked.
+    ClaudeCodePluginInCodexMarketplace,
+    /// An MCP Server offered only in ways iskillo doesn't know.
+    UnknownTransport,
 }
 
 const HARNESSES: [Harness; 3] = [Harness::ClaudeCode, Harness::Codex, Harness::OpenCode];
 
+/// One catalog's search, run on its own thread.
+type Job = Box<dyn FnOnce(&dyn SourceClient) -> Result<Vec<CatalogResult>, String> + Send>;
+
 impl Iskillo {
     /// Searches every catalog for `query` at once: skills.sh, the official
     /// MCP Registry, and each Harness's Plugin marketplaces (the official
-    /// ones and the user's own). A query that is a GitHub link is returned
-    /// as [`SearchResults::link`] instead, and nothing is asked. Never fails
-    /// as a whole: each catalog's [`CatalogOutcome`] says how it went.
+    /// ones and the user's own). Never fails as a whole: each catalog's
+    /// [`CatalogOutcome`] says how it went, and one that hasn't answered by
+    /// [`Environment::search_wait`](crate::Environment::search_wait) is
+    /// reported as not answering in time.
+    ///
+    /// A query that looks like an address (a link, a git remote) is never
+    /// sent anywhere: one naming a GitHub repository comes back as
+    /// [`SearchResults::link`], any other as [`SearchResults::not_checkable`].
     pub fn search(&self, query: &str) -> SearchResults {
         let query = query.trim().to_owned();
         let mut results = SearchResults {
             query: query.clone(),
             link: None,
+            not_checkable: false,
             results: Vec::new(),
             catalogs: Vec::new(),
         };
         if query.is_empty() {
             return results;
         }
-        if GitHubLink::parse(&query).is_ok() {
-            results.link = Some(query);
+        if let Some(address) = address::read(&query) {
+            match address {
+                Some(link) => results.link = Some(link),
+                None => results.not_checkable = true,
+            }
             return results;
         }
-        let sources: &dyn SourceClient = self.environment.sources.as_ref();
         let home = self.environment.home.as_path();
-        let searched: Vec<Vec<(CatalogSearch, Vec<CatalogResult>)>> = std::thread::scope(|s| {
-            let jobs = vec![
-                s.spawn(|| vec![skills_sh::search(sources, &query)]),
-                s.spawn(|| vec![mcp_registry::search(sources, &query)]),
-                s.spawn(|| marketplaces::search(sources, home, Harness::ClaudeCode, &query)),
-                s.spawn(|| marketplaces::search(sources, home, Harness::Codex, &query)),
-            ];
-            jobs.into_iter()
-                .map(|job| job.join().unwrap_or_default())
-                .collect()
-        });
+        let mut jobs: Vec<(Catalog, Job)> = Vec::new();
+        let mut outcomes: Vec<Option<(CatalogSearch, Vec<CatalogResult>)>> = Vec::new();
+        {
+            let query = query.clone();
+            jobs.push((
+                Catalog::SkillsSh,
+                Box::new(move |sources| skills_sh::search(sources, &query)),
+            ));
+        }
+        if mcp_registry::too_short(&query) {
+            outcomes.push(Some((
+                CatalogSearch {
+                    catalog: Catalog::McpRegistry,
+                    outcome: CatalogOutcome::TooShort {
+                        least: mcp_registry::LEAST,
+                    },
+                },
+                Vec::new(),
+            )));
+        } else {
+            let query = query.clone();
+            jobs.push((
+                Catalog::McpRegistry,
+                Box::new(move |sources| mcp_registry::search(sources, &query)),
+            ));
+        }
+        for harness in [Harness::ClaudeCode, Harness::Codex] {
+            for marketplace in marketplaces::list(home, harness) {
+                let query = query.clone();
+                jobs.push((
+                    marketplace.catalog(harness),
+                    Box::new(move |sources| marketplace.search(sources, harness, &query)),
+                ));
+            }
+        }
+        // Each job on a thread of its own, holding its own handle on the
+        // environment: a catalog that misses the deadline is left behind.
+        let (sender, answers) = std::sync::mpsc::channel();
+        let catalogs: Vec<Catalog> = jobs.iter().map(|(catalog, _)| catalog.clone()).collect();
+        for (index, (_, job)) in jobs.into_iter().enumerate() {
+            let failed = sender.clone();
+            let sender = sender.clone();
+            let environment = std::sync::Arc::clone(&self.environment);
+            let spawned = std::thread::Builder::new()
+                .name("iskillo-search".to_owned())
+                .spawn(move || {
+                    let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        job(environment.sources.as_ref())
+                    }))
+                    .unwrap_or_else(|_| Err("it went wrong while searching".to_owned()));
+                    let _ = sender.send((index, found));
+                });
+            if spawned.is_err() {
+                let _ = failed.send((index, Err("it couldn't be started".to_owned())));
+            }
+        }
+        drop(sender);
+        let mut found: Vec<Option<Result<Vec<CatalogResult>, String>>> =
+            catalogs.iter().map(|_| None).collect();
+        let deadline = std::time::Instant::now() + self.environment.search_wait;
+        while found.iter().any(Option::is_none) {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            match answers.recv_timeout(left) {
+                Ok((index, answer)) => found[index] = Some(answer),
+                Err(_) => break,
+            }
+        }
+        for (catalog, answer) in catalogs.into_iter().zip(found) {
+            let answer = answer.unwrap_or_else(|| Err("it didn't answer in time".to_owned()));
+            outcomes.push(Some(outcome(catalog, answer)));
+        }
+        // Catalogs in a fixed order: skills.sh, the MCP Registry, then the
+        // marketplaces.
+        outcomes.sort_by_key(|o| o.as_ref().map(|(c, _)| order(&c.catalog)));
         let mut lists = Vec::new();
-        for (catalog, found) in searched.into_iter().flatten() {
+        for (catalog, found) in outcomes.into_iter().flatten() {
             results.catalogs.push(catalog);
             lists.push(found.into_iter());
         }
         results.results = taking_turns(lists);
         results
+    }
+}
+
+/// Where a catalog goes among the others (a stable sort keeps marketplaces
+/// in the order they were listed).
+fn order(catalog: &Catalog) -> u8 {
+    match catalog {
+        Catalog::SkillsSh => 0,
+        Catalog::McpRegistry => 1,
+        Catalog::Marketplace {
+            harness: Harness::ClaudeCode,
+            ..
+        } => 2,
+        Catalog::Marketplace { .. } => 3,
     }
 }
 
@@ -404,6 +501,10 @@ fn check_link(repo: &str, reference: Option<&str>, folder: Option<&str>) -> Chec
         .split('/')
         .filter(|p| !p.is_empty() && *p != ".")
         .collect();
+    // Every folder a plain name: no `..`, Windows path, `?`, `#` or `%`.
+    if !folder.iter().all(|p| is_segment(p)) {
+        return CheckTarget::NotOnGitHub;
+    }
     let reference = reference.filter(|r| !r.is_empty());
     if reference.is_some_and(|r| !github_name_path(r)) {
         // A pinned version a link can't name: checking another would mislead.
@@ -490,10 +591,20 @@ mod tests {
                 link: "https://github.com/a/b".into()
             }
         );
-        assert_eq!(
-            check_link("a/b", None, Some("../c")),
-            CheckTarget::NotOnGitHub
-        );
+        for folder in [
+            "../c",
+            "..\\..\\.ssh",
+            "C:\\Windows",
+            "ok?/../x",
+            "a#b",
+            "a%2Fb",
+        ] {
+            assert_eq!(
+                check_link("a/b", None, Some(folder)),
+                CheckTarget::NotOnGitHub,
+                "{folder}"
+            );
+        }
     }
 
     #[test]

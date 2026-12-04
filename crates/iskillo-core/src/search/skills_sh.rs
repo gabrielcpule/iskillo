@@ -2,8 +2,8 @@
 //! in [`super`]).
 
 use super::{
-    CatalogResult, CatalogSearch, CheckTarget, ResultKind, SearchCompatibility, check_link,
-    compatibility, encoded, github_repo, outcome,
+    CatalogResult, CheckTarget, ResultKind, SearchCompatibility, check_link, compatibility,
+    encoded, github_repo,
 };
 use crate::{Catalog, SourceClient};
 use serde::Deserialize;
@@ -27,11 +27,10 @@ struct Hit {
 pub(super) fn search(
     sources: &dyn SourceClient,
     query: &str,
-) -> (CatalogSearch, Vec<CatalogResult>) {
+) -> Result<Vec<CatalogResult>, String> {
     let url = format!("https://skills.sh/api/search?q={}", encoded(query));
-    let found = super::fetch_json::<Answer>(sources, &url)
-        .map(|answer| answer.skills.into_iter().map(result).collect());
-    outcome(Catalog::SkillsSh, found)
+    super::fetch_json::<Answer>(sources, &url)
+        .map(|answer| answer.skills.into_iter().map(result).collect())
 }
 
 fn result(hit: Hit) -> CatalogResult {

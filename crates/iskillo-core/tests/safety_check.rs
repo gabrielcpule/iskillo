@@ -123,6 +123,12 @@ fn refuses_links_that_are_not_github_repositories() {
         "https://github.com/brightline-labs",
         "https://github.com/brightline-labs/agent-skills/blob/main/README.md",
         "https://github.com/brightline-labs/agent-skills/tree/main/../../etc",
+        // Folders a Windows path could read outside the checked copy.
+        "https://github.com/brightline-labs/agent-skills/tree/main/..\\..\\.ssh",
+        "https://github.com/brightline-labs/agent-skills/tree/main/C:\\Windows",
+        "https://github.com/brightline-labs/agent-skills/tree/main/a%2F..%2F..",
+        "https://github.com/brightline-labs/agent-skills/tree/ma:in/skills",
+        "https://github.com/brightline-labs/agent-skills/tree/main/skills\u{7}x",
         "not a link",
     ] {
         let result = checker.iskillo.check_source(link);

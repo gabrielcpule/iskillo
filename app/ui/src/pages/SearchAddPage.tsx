@@ -7,6 +7,7 @@ import { copy } from "../copy";
 import type { HarnessId } from "../harness";
 import { hrefForCheck } from "../routes";
 import { PageFrame } from "../shell/PageFrame";
+import { readAddress } from "./searchAddress";
 
 const words = copy.searchAdd;
 
@@ -18,12 +19,8 @@ type Status =
   | { kind: "searching" }
   | { kind: "done"; results: SearchResults }
   | { kind: "desktopOnly" }
+  | { kind: "notCheckable" }
   | { kind: "error"; message: string };
-
-/** Looks like a GitHub link, so it opens its Safety Check instead of searching. */
-function isGitHubLink(text: string): boolean {
-  return /^(https?:\/\/)?(www\.)?github\.com\//i.test(text);
-}
 
 /**
  * Search and add: one search box across skills.sh, the MCP Registry and the
@@ -45,8 +42,12 @@ export function SearchAddPage({ params }: PageProps) {
       setEmpty(true);
       return;
     }
-    if (isGitHubLink(trimmed)) {
-      window.location.hash = hrefForCheck(trimmed);
+    // An address is never searched for: a GitHub one opens its check.
+    const address = readAddress(trimmed);
+    if (address) {
+      latest.current++;
+      if (address.kind === "github") window.location.hash = hrefForCheck(address.link);
+      else setStatus({ kind: "notCheckable" });
       return;
     }
     const request = ++latest.current;
@@ -56,6 +57,7 @@ export function SearchAddPage({ params }: PageProps) {
       if (request !== latest.current) return;
       if (results === null) setStatus({ kind: "desktopOnly" });
       else if (results.link) window.location.hash = hrefForCheck(results.link);
+      else if (results.notCheckable) setStatus({ kind: "notCheckable" });
       else setStatus({ kind: "done", results });
     } catch (error) {
       if (request !== latest.current) return;
@@ -124,6 +126,12 @@ function Body({ status, kind }: { status: Status; kind: Kind }) {
           {words.desktopOnly}
         </p>
       );
+    case "notCheckable":
+      return (
+        <p role="status" className="search-status">
+          {words.notCheckable}
+        </p>
+      );
     case "error":
       return (
         <p role="alert" className="field-error">
@@ -170,8 +178,9 @@ function Results({ results, kind }: { results: SearchResults; kind: Kind }) {
         </div>
       ) : (
         <ul className="search-results">
-          {shown.map((result) => (
-            <Result key={`${catalogKey(result.catalog)}:${result.kind}:${result.name}`} result={result} />
+          {shown.map((result, index) => (
+            // A marketplace can list one name twice, so the place counts too.
+            <Result key={`${catalogKey(result.catalog)}:${result.kind}:${result.name}:${index}`} result={result} />
           ))}
         </ul>
       )}
@@ -227,7 +236,7 @@ function Chip({ harness, compatibility }: { harness: HarnessId; compatibility: S
 }
 
 function whyWords(compatibility: SearchCompatibility, harness: HarnessId): string | null {
-  if (compatibility.level === "notChecked") return words.why.claudeCodePluginInCodex;
+  if (compatibility.level === "notChecked") return words.why[compatibility.reason];
   if (compatibility.level !== "unsupported") return null;
   const tool = copy.harness[harness];
   const reason = compatibility.reason;

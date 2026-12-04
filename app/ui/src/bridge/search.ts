@@ -16,7 +16,10 @@ export type UnsupportedReason = { kind: "cannotConnect" } | { kind: "otherFormat
 export type SearchCompatibility =
   | { level: "works" }
   | { level: "unsupported"; reason: UnsupportedReason }
-  | { level: "notChecked"; reason: "claudeCodePluginInCodex" };
+  | { level: "notChecked"; reason: NotCheckedReason };
+
+/** Why iskillo doesn't say whether a result works in an AI tool. */
+export type NotCheckedReason = "claudeCodePluginInCodex" | "claudeCodePluginInCodexMarketplace" | "unknownTransport";
 
 /** What choosing a result checks: a GitHub link, or nothing yet. */
 export type CheckTarget = { kind: "link"; link: string } | { kind: "notOnGitHub" };
@@ -38,6 +41,8 @@ export interface SearchResults {
   query: string;
   /** Set when the query was a GitHub link: check that link as it is. */
   link: string | null;
+  /** Set when the query was an address iskillo can't check; nothing was searched. */
+  notCheckable: boolean;
   results: CatalogResult[];
   catalogs: { catalog: Catalog; outcome: CatalogOutcome }[];
 }

@@ -1,6 +1,7 @@
 {
   "query": "pdf",
   "link": null,
+  "notCheckable": false,
   "results": [
     {
       "kind": "skill",

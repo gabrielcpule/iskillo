@@ -98,7 +98,7 @@ export async function fakeBridge(page: Page, answers: Record<string, FakeAnswer>
         if (cmd === "update_status") return Promise.resolve(structuredClone(app.updateStatus));
         if (cmd === "search") {
           const query = String(args.query);
-          const answer = app.search?.[query] ?? { value: { query, link: null, results: [], catalogs: [] } };
+          const answer = app.search?.[query] ?? { value: { query, link: null, notCheckable: false, results: [], catalogs: [] } };
           if ("pending" in answer) return new Promise(() => {});
           if ("failure" in answer) return Promise.reject(answer.failure);
           return Promise.resolve(structuredClone(answer.value));

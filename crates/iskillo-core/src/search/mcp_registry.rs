@@ -2,15 +2,15 @@
 //! (see the sources in [`super`]).
 
 use super::{
-    CatalogResult, CatalogSearch, CheckTarget, ResultKind, SearchCompatibility, UnsupportedReason,
-    check_link, compatibility, encoded, github_repo, outcome,
+    CatalogResult, CheckTarget, NotCheckedReason, ResultKind, SearchCompatibility,
+    UnsupportedReason, check_link, compatibility, encoded, github_repo,
 };
-use crate::{Catalog, CatalogOutcome, Harness, SourceClient};
+use crate::{Catalog, Harness, SourceClient};
 use serde::Deserialize;
 use serde_json::Value;
 
 /// The registry answers HTTP 422 to a shorter search.
-const LEAST: usize = 3;
+pub(super) const LEAST: usize = 3;
 /// The key of the registry's own metadata in `_meta`.
 const OFFICIAL: &str = "io.modelcontextprotocol.registry/official";
 
@@ -61,33 +61,28 @@ struct Transport {
     kind: String,
 }
 
+/// Whether the registry would refuse `query` as too short.
+pub(super) fn too_short(query: &str) -> bool {
+    query.chars().count() < LEAST
+}
+
 pub(super) fn search(
     sources: &dyn SourceClient,
     query: &str,
-) -> (CatalogSearch, Vec<CatalogResult>) {
-    if query.chars().count() < LEAST {
-        return (
-            CatalogSearch {
-                catalog: Catalog::McpRegistry,
-                outcome: CatalogOutcome::TooShort { least: LEAST },
-            },
-            Vec::new(),
-        );
-    }
+) -> Result<Vec<CatalogResult>, String> {
     let url = format!(
         "https://registry.modelcontextprotocol.io/v0.1/servers?search={}&version=latest&limit={}",
         encoded(query),
         super::PER_CATALOG
     );
-    let found = super::fetch_json::<Answer>(sources, &url).map(|answer| {
+    super::fetch_json::<Answer>(sources, &url).map(|answer| {
         answer
             .servers
             .into_iter()
             .filter(active)
             .map(|record| result(record.server))
             .collect()
-    });
-    outcome(Catalog::McpRegistry, found)
+    })
 }
 
 /// A deprecated latest version still comes back; only active ones are shown.
@@ -130,7 +125,12 @@ fn result(server: Server) -> CatalogResult {
         from: Some(server.name),
         installs: None,
         compatibility: compatibility(|harness| {
-            if transports.iter().any(|t| connects(harness, t)) {
+            if !transports.iter().any(|t| KNOWN.contains(t)) {
+                // No way to run it that iskillo knows: nothing was checked.
+                SearchCompatibility::NotChecked {
+                    reason: NotCheckedReason::UnknownTransport,
+                }
+            } else if transports.iter().any(|t| connects(harness, t)) {
                 SearchCompatibility::Works
             } else {
                 SearchCompatibility::Unsupported {
@@ -141,6 +141,9 @@ fn result(server: Server) -> CatalogResult {
         check,
     }
 }
+
+/// The transports [`connects`] knows.
+const KNOWN: [&str; 3] = ["stdio", "streamable-http", "sse"];
 
 /// Whether `harness` connects to a server over `transport`.
 fn connects(harness: Harness, transport: &str) -> bool {

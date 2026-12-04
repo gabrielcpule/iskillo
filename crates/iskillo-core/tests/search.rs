@@ -457,3 +457,217 @@ fn an_answer_too_large_to_read_fails_that_catalog_only() {
     }
     find(&results, "PDF Reader");
 }
+
+// --- Review fixes ---------------------------------------------------------
+
+/// A Source that answers every URL after `delay`, or panics.
+#[derive(Clone)]
+struct Slow {
+    delay: std::time::Duration,
+    panics: bool,
+    inner: CannedSources,
+}
+
+impl iskillo_core::SourceClient for Slow {
+    fn get(&self, url: &str) -> Result<Vec<u8>, iskillo_core::SourceError> {
+        if url.starts_with("https://skills.sh/") {
+            if self.panics {
+                panic!("a catalog went wrong");
+            }
+            std::thread::sleep(self.delay);
+        }
+        self.inner.get(url)
+    }
+}
+
+fn with_sources(home: &FakeHome, sources: impl iskillo_core::SourceClient + 'static) -> Iskillo {
+    Iskillo::new(Environment {
+        sources: Box::new(sources),
+        search_wait: std::time::Duration::from_millis(300),
+        ..Environment::stand_in(home.path())
+    })
+    .unwrap()
+}
+
+#[test]
+fn pasted_repository_addresses_are_never_sent_to_a_catalog() {
+    for (pasted, link) in [
+        (
+            "git@github.com:myorg/secret-repo.git",
+            Some("https://github.com/myorg/secret-repo"),
+        ),
+        (
+            "ssh://git@github.com/myorg/secret-repo.git",
+            Some("https://github.com/myorg/secret-repo"),
+        ),
+        (
+            "https://github.com/myorg/secret-repo/pull/3",
+            Some("https://github.com/myorg/secret-repo"),
+        ),
+        (
+            "https://github.com/myorg/secret-repo/blob/main/README.md",
+            Some("https://github.com/myorg/secret-repo"),
+        ),
+        (
+            "github.com/myorg/secret-repo/issues",
+            Some("https://github.com/myorg/secret-repo"),
+        ),
+        ("https://gitlab.com/myorg/secret-repo", None),
+        ("gitlab.com/myorg/secret-repo", None),
+        ("user@git.example.com:myorg/secret-repo.git", None),
+        ("file:///home/me/secret-repo", None),
+    ] {
+        let home = FakeHome::empty();
+        let sources = every_catalog();
+
+        let results = iskillo(&home, &sources).search(pasted);
+
+        assert!(
+            sources.requested().is_empty(),
+            "{pasted} was sent: {:?}",
+            sources.requested()
+        );
+        assert_eq!(results.link.as_deref(), link, "{pasted}");
+        assert_eq!(results.not_checkable, link.is_none(), "{pasted}");
+        assert!(results.results.is_empty() && results.catalogs.is_empty());
+    }
+}
+
+#[test]
+fn catalog_folders_that_arent_plain_names_make_no_check_link() {
+    let home = FakeHome::empty();
+    let server = |name: &str, subfolder: &str| {
+        serde_json::json!({ "server": { "name": name, "description": "pdf",
+            "repository": { "url": "https://github.com/x/y", "subfolder": subfolder },
+            "packages": [ { "transport": { "type": "stdio" } } ] } })
+    };
+    let answer = serde_json::json!({ "servers": [
+        server("io.github.x/a", "..\\..\\..\\..\\.ssh"),
+        server("io.github.x/b", "C:\\Windows"),
+        server("io.github.x/c", "ok?/../../../other/repo"),
+        server("io.github.x/d", "ok#frag"),
+        server("io.github.x/e", "a%2F..%2Fb"),
+        server("io.github.x/f", "servers/ok"),
+    ]});
+    let sources = CannedSources::new().answer(catalogs::MCP_REGISTRY, answer.to_string());
+
+    let results = iskillo(&home, &sources).search(QUERY);
+
+    for name in ["a", "b", "c", "d", "e"] {
+        assert_eq!(
+            find(&results, name).check,
+            CheckTarget::NotOnGitHub,
+            "{name}"
+        );
+    }
+    assert_eq!(
+        link(find(&results, "f")),
+        "https://github.com/x/y/tree/HEAD/servers/ok"
+    );
+}
+
+#[test]
+fn a_slow_catalog_is_reported_late_and_the_others_still_show() {
+    let home = FakeHome::empty();
+    let slow = Slow {
+        delay: std::time::Duration::from_secs(5),
+        panics: false,
+        inner: every_catalog(),
+    };
+    let started = std::time::Instant::now();
+
+    let results = with_sources(&home, slow).search(QUERY);
+
+    assert!(started.elapsed() < std::time::Duration::from_secs(3));
+    assert_eq!(
+        outcome(&results, &Catalog::SkillsSh),
+        &CatalogOutcome::Failed {
+            reason: "it didn't answer in time".to_owned()
+        }
+    );
+    find(&results, "PDF Reader");
+    find(&results, "pdf-studio");
+}
+
+#[test]
+fn a_catalog_that_goes_wrong_is_reported_not_dropped() {
+    let home = FakeHome::empty();
+    let broken = Slow {
+        delay: std::time::Duration::ZERO,
+        panics: true,
+        inner: every_catalog(),
+    };
+
+    let results = with_sources(&home, broken).search(QUERY);
+
+    assert!(matches!(
+        outcome(&results, &Catalog::SkillsSh),
+        CatalogOutcome::Failed { .. }
+    ));
+    find(&results, "PDF Reader");
+}
+
+#[test]
+fn a_claude_code_marketplace_codex_reads_works_in_claude_code_too() {
+    let home = FakeHome::empty();
+    home.write(
+        ".codex/config.toml",
+        "[marketplaces.team]\nsource_type = \"git\"\nsource = \"https://github.com/acme/team\"\n",
+    );
+    home.write(
+        ".codex/.tmp/marketplaces/team/.claude-plugin/marketplace.json",
+        r#"{"name":"team","plugins":[{"name":"pdfkit","source":"./plugins/pdfkit","description":"pdf"}]}"#,
+    );
+
+    let results = iskillo(&home, &CannedSources::new()).search("pdfkit");
+
+    let kit = find(&results, "pdfkit");
+    for harness in [Harness::ClaudeCode, Harness::Codex] {
+        assert_eq!(
+            compatibility(kit, harness),
+            &SearchCompatibility::Works,
+            "{harness}"
+        );
+    }
+}
+
+#[test]
+fn a_claude_code_plugin_in_a_codex_marketplace_isnt_called_unsupported_in_claude_code() {
+    let home = FakeHome::empty();
+    home.write(
+        ".codex/config.toml",
+        "[marketplaces.team]\nsource_type = \"git\"\nsource = \"https://github.com/acme/team\"\n",
+    );
+    home.write(
+        ".codex/.tmp/marketplaces/team/.agents/plugins/marketplace.json",
+        r#"{"name":"team","plugins":[{"name":"pdfkit","source":"./plugins/pdfkit"}]}"#,
+    );
+    home.write(
+        ".codex/.tmp/marketplaces/team/plugins/pdfkit/.claude-plugin/plugin.json",
+        r#"{"name":"pdfkit","description":"pdf tools"}"#,
+    );
+
+    let results = iskillo(&home, &CannedSources::new()).search("pdfkit");
+
+    assert!(matches!(
+        compatibility(find(&results, "pdfkit"), Harness::ClaudeCode),
+        SearchCompatibility::NotChecked { .. }
+    ));
+}
+
+#[test]
+fn an_mcp_server_with_no_known_way_to_run_is_not_checked_rather_than_unsupported() {
+    let home = FakeHome::empty();
+    let answer = r#"{"servers":[{"server":{"name":"io.github.x/odd","description":"pdf",
+        "remotes":[{"type":"websocket","url":"wss://x.example/ws"}]}}]}"#;
+    let sources = CannedSources::new().answer(catalogs::MCP_REGISTRY, answer);
+
+    let results = iskillo(&home, &sources).search(QUERY);
+
+    for harness in [Harness::ClaudeCode, Harness::Codex, Harness::OpenCode] {
+        assert!(matches!(
+            compatibility(find(&results, "odd"), harness),
+            SearchCompatibility::NotChecked { .. }
+        ));
+    }
+}

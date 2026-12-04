@@ -625,6 +625,8 @@ export const en = {
       cannotConnect: (tool: string) => `${tool} can't connect to it the ways it's offered.`,
       otherFormat: (tool: string, madeFor: string) => `It's a plugin for ${madeFor}; ${tool} can't use it.`,
       claudeCodePluginInCodex: "Codex reads some Claude Code plugins. iskillo doesn't check which yet.",
+      claudeCodePluginInCodexMarketplace: "A Codex marketplace lists it in Claude Code's plugin format. iskillo doesn't check whether Claude Code can use it yet.",
+      unknownTransport: "The registry doesn't say how to run it in a way iskillo knows.",
     },
     catalog: {
       skillsSh: "skills.sh",
@@ -642,6 +644,7 @@ export const en = {
     failed: (catalog: string, reason: string) => `Couldn't search ${catalog}: ${reason}`,
     tooShort: (catalog: string, least: number) => `${catalog} needs at least ${least} letters, so it wasn't searched.`,
     note: "Every result goes through a safety check before anything is installed. Installing never runs code.",
+    notCheckable: "That address can't be checked yet: paste a github.com/owner/repo link.",
     desktopOnly: "Search runs in the desktop app. You can still paste a GitHub link here to open its safety check.",
     failedToStart: (message: string) => `Search couldn't run: ${message}`,
   },

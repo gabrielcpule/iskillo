@@ -15,6 +15,13 @@ pub(crate) fn render(out: &mut dyn Write, results: &SearchResults) -> io::Result
         )?;
         return Ok(());
     }
+    if results.not_checkable {
+        writeln!(
+            out,
+            "That address can't be checked yet: paste a github.com/owner/repo link. It wasn't sent to any catalog."
+        )?;
+        return Ok(());
+    }
     if results.query.is_empty() {
         writeln!(out, "Type what you're looking for, or a GitHub link.")?;
         return Ok(());

@@ -119,6 +119,45 @@ test("pasting a GitHub link opens its Safety Check without searching", async ({ 
   expect(await callsTo(page, "search")).toEqual([]);
 });
 
+test("a pasted git remote or page of a GitHub repository opens that repository's Safety Check, asking no catalog", async ({ page }) => {
+  for (const pasted of ["git@github.com:brightline-labs/agent-skills.git", `${CLEAN_LINK}/pull/3`, `${CLEAN_LINK}/blob/main/README.md`]) {
+    await fakeBridge(page, { [CLEAN_LINK]: { fixture: knownClean } });
+    await page.goto("/#/add");
+
+    await searchFor(page, pasted);
+
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("web-design-guidelines");
+    expect(await callsTo(page, "search")).toEqual([]);
+  }
+});
+
+test("a pasted address off GitHub says it can't be checked yet and asks no catalog", async ({ page }) => {
+  await fakeBridge(page, {}, {}, { search: {} });
+  await page.goto("/#/add");
+
+  await searchFor(page, "git@gitlab.example.com:team/secret-repo.git");
+
+  await expect(page.getByRole("status")).toHaveText("That address can't be checked yet: paste a github.com/owner/repo link.");
+  expect(await callsTo(page, "search")).toEqual([]);
+});
+
+test("a marketplace listing the same name twice shows both", async ({ page }) => {
+  const twice: Results = structuredClone(pdf);
+  const plugin = twice.results.find((r) => r.kind === "plugin")!;
+  twice.results = [plugin, structuredClone(plugin)];
+  const warnings: string[] = [];
+  page.on("console", (m) => {
+    if (m.text().includes("same key")) warnings.push(m.text());
+  });
+  await fakeBridge(page, {}, {}, { search: { pdf: { value: twice } } });
+  await page.goto("/#/add");
+
+  await searchFor(page, "pdf");
+
+  await expect(result(page, plugin.name)).toHaveCount(2);
+  expect(warnings).toEqual([]);
+});
+
 test("while searching, it says which catalogs it's asking", async ({ page }) => {
   await fakeBridge(page, {}, {}, { search: { pdf: { pending: true } } });
   await page.goto("/#/add");

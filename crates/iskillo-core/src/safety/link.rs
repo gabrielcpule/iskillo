@@ -39,7 +39,7 @@ impl GitHubLink {
             Some("tree") | Some("commit") => {
                 let reference = parts.next().ok_or_else(not_github)?;
                 let path: Vec<&str> = parts.collect();
-                if path.iter().any(|p| *p == ".." || *p == ".") {
+                if !is_segment(reference) || !path.iter().all(|p| is_segment(p)) {
                     return Err(not_github());
                 }
                 let subfolder = (!path.is_empty()).then(|| path.join("/"));
@@ -54,6 +54,20 @@ impl GitHubLink {
             subfolder,
         })
     }
+}
+
+/// Whether `part` is one plain folder name (or ref) inside the repository:
+/// not `.` or `..`, and nothing a path or URL reads specially: no `\` or
+/// `:` (a Windows path or drive could lead outside the checked copy), no
+/// `?`, `#` or `%` (the link would show one folder and fetch another), no
+/// control character.
+pub(crate) fn is_segment(part: &str) -> bool {
+    !part.is_empty()
+        && part != "."
+        && part != ".."
+        && !part
+            .chars()
+            .any(|c| matches!(c, '\\' | ':' | '?' | '#' | '%') || c.is_control())
 }
 
 fn is_name(part: &str) -> bool {

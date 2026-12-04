@@ -3,8 +3,8 @@
 //! or fetched when there's none (see the sources in [`super`]).
 
 use super::{
-    CatalogResult, CatalogSearch, CheckTarget, NotCheckedReason, ResultKind, SearchCompatibility,
-    UnsupportedReason, check_link, compatibility, github_repo, matches_every_word, outcome,
+    CatalogResult, CheckTarget, NotCheckedReason, ResultKind, SearchCompatibility,
+    UnsupportedReason, check_link, compatibility, github_repo, matches_every_word,
 };
 use crate::detect::join;
 use crate::plugins::claude_code::KNOWN_MARKETPLACES;
@@ -40,7 +40,11 @@ const CODEX_MANIFESTS: [&str; 4] = [
 /// Claude Code's manifest, from a marketplace's root.
 const CLAUDE_MANIFEST: &str = ".claude-plugin/marketplace.json";
 /// The most Plugin manifests read from one marketplace for descriptions.
-const MOST_MANIFESTS: usize = 500;
+const MOST_MANIFESTS: usize = 200;
+/// The most marketplaces searched for one Harness.
+const MOST_MARKETPLACES: usize = 50;
+/// The most entries of one marketplace looked at.
+const MOST_ENTRIES: usize = 5000;
 
 struct Official {
     name: &'static str,
@@ -49,7 +53,7 @@ struct Official {
 }
 
 /// One marketplace to search.
-struct Marketplace {
+pub(super) struct Marketplace {
     name: String,
     /// Where its manifest comes from.
     from: From,
@@ -66,29 +70,34 @@ enum From {
     Fetch(&'static str),
 }
 
-pub(super) fn search(
-    sources: &dyn SourceClient,
-    home: &Path,
-    harness: Harness,
-    query: &str,
-) -> Vec<(CatalogSearch, Vec<CatalogResult>)> {
-    let marketplaces = match harness {
+/// `harness`'s marketplaces to search, at most [`MOST_MARKETPLACES`].
+pub(super) fn list(home: &Path, harness: Harness) -> Vec<Marketplace> {
+    let mut marketplaces = match harness {
         Harness::ClaudeCode => claude_marketplaces(home),
         Harness::Codex => codex_marketplaces(home),
         Harness::OpenCode => Vec::new(),
     };
+    marketplaces.truncate(MOST_MARKETPLACES);
     marketplaces
-        .into_iter()
-        .map(|marketplace| {
-            let catalog = Catalog::Marketplace {
-                harness,
-                name: marketplace.name.clone(),
-            };
-            let found = manifest(sources, &marketplace.from)
-                .map(|json| results(&marketplace, &json, harness, query));
-            outcome(catalog, found)
-        })
-        .collect()
+}
+
+impl Marketplace {
+    pub(super) fn catalog(&self, harness: Harness) -> Catalog {
+        Catalog::Marketplace {
+            harness,
+            name: self.name.clone(),
+        }
+    }
+
+    /// The Plugins in it that match `query`, or why it couldn't be read.
+    pub(super) fn search(
+        &self,
+        sources: &dyn SourceClient,
+        harness: Harness,
+        query: &str,
+    ) -> Result<Vec<CatalogResult>, String> {
+        manifest(sources, &self.from).map(|json| results(self, &json, harness, query))
+    }
 }
 
 /// Claude Code's: each in `known_marketplaces.json` with a copy, then the
@@ -271,11 +280,17 @@ fn results(
         .pointer("/metadata/pluginRoot")
         .and_then(Value::as_str)
         .map(str::to_owned);
+    // Codex also reads a Claude Code marketplace; its Plugins are Claude
+    // Code's own format then.
+    let claude_marketplace = harness == Harness::Codex
+        && matches!(&marketplace.from, From::Disk { manifest, .. }
+            if manifest.ends_with(Path::new(".claude-plugin").join("marketplace.json")));
     let mut manifests_read = 0;
     json.get("plugins")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
+        .take(MOST_ENTRIES)
         .filter_map(|entry| {
             let name = entry.get("name").and_then(Value::as_str)?.to_owned();
             let source = entry.get("source").unwrap_or(&Value::Null);
@@ -283,12 +298,16 @@ fn results(
             let mut description = text(entry, "description");
             let mut display = text(entry, "displayName");
             let mut words = words(entry);
+            let mut claude_manifest_only = false;
+            // Only an entry without a description sends iskillo to the
+            // Plugin's own manifest, and only so many per marketplace.
             if description.is_none()
                 && manifests_read < MOST_MANIFESTS
                 && let (From::Disk { root, .. }, Some(folder)) = (&marketplace.from, &inside)
             {
                 manifests_read += 1;
-                if let Some(manifest) = plugin_manifest(root, folder) {
+                if let Some((manifest, format)) = plugin_manifest(root, folder) {
+                    claude_manifest_only = format == Harness::ClaudeCode;
                     description = text(&manifest, "description").or_else(|| {
                         manifest
                             .pointer("/interface/shortDescription")
@@ -311,17 +330,28 @@ fn results(
             if !matches_every_word(query, &fields) {
                 return None;
             }
+            let compatibility = if claude_marketplace {
+                // Listed in Claude Code's format, which both read.
+                plugin_compatibility(Harness::ClaudeCode, |h| {
+                    (h == Harness::Codex).then_some(SearchCompatibility::Works)
+                })
+            } else if harness == Harness::Codex && claude_manifest_only {
+                plugin_compatibility(Harness::Codex, |h| {
+                    (h == Harness::ClaudeCode).then_some(SearchCompatibility::NotChecked {
+                        reason: NotCheckedReason::ClaudeCodePluginInCodexMarketplace,
+                    })
+                })
+            } else {
+                plugin_compatibility(harness, |_| None)
+            };
             Some(CatalogResult {
                 kind: ResultKind::Plugin,
                 name,
                 description,
-                catalog: Catalog::Marketplace {
-                    harness,
-                    name: marketplace.name.clone(),
-                },
+                catalog: marketplace.catalog(harness),
                 from: None,
                 installs: None,
-                compatibility: plugin_compatibility(harness),
+                compatibility,
                 check: check_target(marketplace, source, inside.as_deref()),
             })
         })
@@ -374,16 +404,20 @@ fn inside_folder(source: &Value, plugin_root: Option<&str>) -> Option<String> {
 
 /// The Plugin's own manifest in the marketplace's copy (Codex's, then
 /// Claude Code's), read only inside that copy.
-fn plugin_manifest(root: &Path, folder: &str) -> Option<Value> {
+fn plugin_manifest(root: &Path, folder: &str) -> Option<(Value, Harness)> {
     let plugin = in_root(root, folder).or_else(|| (folder == ".").then(|| root.to_path_buf()))?;
-    [".codex-plugin/plugin.json", ".claude-plugin/plugin.json"]
-        .iter()
-        .find_map(|rel| {
-            crate::plugins::read::json_in(root, &join(&plugin, rel))
-                .ok()
-                .flatten()
-        })
-        .filter(Value::is_object)
+    [
+        (".codex-plugin/plugin.json", Harness::Codex),
+        (".claude-plugin/plugin.json", Harness::ClaudeCode),
+    ]
+    .iter()
+    .find_map(|(rel, format)| {
+        crate::plugins::read::json_in(root, &join(&plugin, rel))
+            .ok()
+            .flatten()
+            .filter(Value::is_object)
+            .map(|manifest| (manifest, *format))
+    })
 }
 
 /// What a Plugin's Safety Check fetches: the folder in the marketplace's
@@ -410,14 +444,21 @@ fn check_target(marketplace: &Marketplace, source: &Value, inside: Option<&str>)
     }
 }
 
-fn plugin_compatibility(made_for: Harness) -> Vec<super::ResultCompatibility> {
-    compatibility(|harness| match (made_for, harness) {
-        (made_for, harness) if made_for == harness => SearchCompatibility::Works,
-        (Harness::ClaudeCode, Harness::Codex) => SearchCompatibility::NotChecked {
-            reason: NotCheckedReason::ClaudeCodePluginInCodex,
-        },
-        (made_for, _) => SearchCompatibility::Unsupported {
-            reason: UnsupportedReason::OtherFormat { made_for },
-        },
+/// A Plugin made for `made_for`'s Compatibility, with `instead` overriding
+/// it in a Harness where it says something.
+fn plugin_compatibility(
+    made_for: Harness,
+    instead: impl Fn(Harness) -> Option<SearchCompatibility>,
+) -> Vec<super::ResultCompatibility> {
+    compatibility(|harness| {
+        instead(harness).unwrap_or_else(|| match (made_for, harness) {
+            (made_for, harness) if made_for == harness => SearchCompatibility::Works,
+            (Harness::ClaudeCode, Harness::Codex) => SearchCompatibility::NotChecked {
+                reason: NotCheckedReason::ClaudeCodePluginInCodex,
+            },
+            (made_for, _) => SearchCompatibility::Unsupported {
+                reason: UnsupportedReason::OtherFormat { made_for },
+            },
+        })
     })
 }

@@ -76,6 +76,20 @@ fn search_prints_a_github_link_back_for_check() {
 }
 
 #[test]
+fn search_says_an_address_off_github_cant_be_checked_and_asks_nobody() {
+    let sources = CannedSources::new();
+    let (code, out, _) = iskillo(
+        &["search", "git@gitlab.example.com:team/secret.git"],
+        sources.clone(),
+    );
+
+    assert_eq!(code, 0);
+    assert!(out.contains("can't be checked yet"), "{out}");
+    assert!(!out.contains("secret"), "{out}");
+    assert!(sources.requested().is_empty());
+}
+
+#[test]
 fn search_json_is_the_core_results() {
     let (code, out, err) = iskillo(
         &["search", catalogs::QUERY, "--json"],

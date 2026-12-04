@@ -44,11 +44,16 @@ pub struct Environment {
     /// or the CLI) to finish its own change in the data folder before it's
     /// refused as [`WriteError::Busy`](crate::WriteError::Busy).
     pub busy_wait: Duration,
+    /// How long a search waits for the catalogs before it reports the ones
+    /// that haven't answered as not answering in time.
+    pub search_wait: Duration,
 }
 
 /// [`Environment::busy_wait`] unless a test changes it: long enough for any
 /// other change to finish, short enough not to feel stuck.
 pub(crate) const BUSY_WAIT: Duration = Duration::from_secs(5);
+/// How long a search waits for the catalogs (see [`Environment::search_wait`]).
+pub(crate) const SEARCH_WAIT: Duration = Duration::from_secs(12);
 
 impl Environment {
     /// An environment over `home` on the current platform, with stand-ins that
@@ -72,6 +77,7 @@ impl Environment {
             // Inside the fake home, so tests never read the real system folder.
             claude_code_system: home.as_ref().join("etc").join("claude-code"),
             busy_wait: BUSY_WAIT,
+            search_wait: SEARCH_WAIT,
         }
     }
 }
@@ -110,6 +116,7 @@ impl Environment {
                 .map(PathBuf::from),
             claude_code_system: claude_code_system(platform),
             busy_wait: BUSY_WAIT,
+            search_wait: SEARCH_WAIT,
         })
     }
 }
