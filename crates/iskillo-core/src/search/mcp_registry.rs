@@ -79,18 +79,14 @@ pub(super) fn search(
         encoded(query),
         super::PER_CATALOG
     );
-    let found = sources
-        .get(&url)
-        .map_err(|e| e.to_string())
-        .and_then(|body| crate::parse::json_bytes::<Answer>(&body).map_err(String::from))
-        .map(|answer| {
-            answer
-                .servers
-                .into_iter()
-                .filter(active)
-                .map(|record| result(record.server))
-                .collect()
-        });
+    let found = super::fetch_json::<Answer>(sources, &url).map(|answer| {
+        answer
+            .servers
+            .into_iter()
+            .filter(active)
+            .map(|record| result(record.server))
+            .collect()
+    });
     outcome(Catalog::McpRegistry, found)
 }
 

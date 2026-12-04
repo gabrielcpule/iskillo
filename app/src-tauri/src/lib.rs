@@ -62,6 +62,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::core_version,
             commands::check_source,
+            commands::search,
             commands::read_checked_file,
             commands::detect_tools,
             commands::list_inventory,

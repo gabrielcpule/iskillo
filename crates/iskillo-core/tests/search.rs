@@ -443,3 +443,17 @@ fn search_requests_carry_no_user_paths() {
         assert!(!url.contains(&home_path), "{url} names the home folder");
     }
 }
+
+#[test]
+fn an_answer_too_large_to_read_fails_that_catalog_only() {
+    let home = FakeHome::empty();
+    let sources = every_catalog().answer(catalogs::SKILLS_SH, vec![b' '; 9 * 1024 * 1024]);
+
+    let results = iskillo(&home, &sources).search(QUERY);
+
+    match outcome(&results, &Catalog::SkillsSh) {
+        CatalogOutcome::Failed { reason } => assert!(reason.contains("larger than"), "{reason}"),
+        other => panic!("{other:?}"),
+    }
+    find(&results, "PDF Reader");
+}

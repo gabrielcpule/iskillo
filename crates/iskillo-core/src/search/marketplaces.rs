@@ -228,7 +228,11 @@ fn in_root(root: &Path, rel: &str) -> Option<PathBuf> {
         .split(['/', '\\'])
         .filter(|p| !p.is_empty() && *p != ".")
         .collect();
-    if parts.is_empty() || parts.contains(&"..") || rel.starts_with('/') {
+    // `..`, an absolute path or a Windows drive (`C:`) would lead out.
+    if parts.is_empty()
+        || parts.iter().any(|p| *p == ".." || p.contains(':'))
+        || rel.starts_with(['/', '\\'])
+    {
         return None;
     }
     Some(
@@ -245,7 +249,7 @@ fn manifest(sources: &dyn SourceClient, from: &From) -> Result<Value, String> {
             .map_err(|refused| format!("couldn't read its copy: {refused}"))?
             .ok_or_else(|| "its copy isn't on this computer".to_owned())?,
         From::Fetch(url) => {
-            let body = sources.get(url).map_err(|e| e.to_string())?;
+            let body = super::fetch(sources, url)?;
             String::from_utf8(body).map_err(|_| "its answer isn't text".to_owned())?
         }
     };

@@ -99,6 +99,31 @@ use serde::Serialize;
 /// The most results shown from one catalog.
 const PER_CATALOG: usize = 30;
 
+/// The largest catalog answer read (the official Claude Code marketplace,
+/// the largest, is about 200 KB).
+const MOST_ANSWER: usize = 8 * 1024 * 1024;
+
+/// The body at `url`, or why not; refused past [`MOST_ANSWER`].
+fn fetch(sources: &dyn SourceClient, url: &str) -> Result<Vec<u8>, String> {
+    let body = sources.get(url).map_err(|e| e.to_string())?;
+    if body.len() > MOST_ANSWER {
+        return Err(format!(
+            "its answer is larger than {} MB",
+            MOST_ANSWER / 1024 / 1024
+        ));
+    }
+    Ok(body)
+}
+
+/// The JSON answer at `url`, as `T`, or why not (never quoting it).
+fn fetch_json<T: serde::de::DeserializeOwned>(
+    sources: &dyn SourceClient,
+    url: &str,
+) -> Result<T, String> {
+    let body = fetch(sources, url)?;
+    crate::parse::json_bytes(&body).map_err(String::from)
+}
+
 /// What one search found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

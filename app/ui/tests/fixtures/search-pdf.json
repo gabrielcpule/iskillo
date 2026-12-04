@@ -1,0 +1,314 @@
+{
+  "query": "pdf",
+  "link": null,
+  "results": [
+    {
+      "kind": "skill",
+      "name": "pdf-tools",
+      "description": null,
+      "catalog": {
+        "kind": "skillsSh"
+      },
+      "from": "brightline-labs/agent-skills",
+      "installs": 18400,
+      "compatibility": [
+        {
+          "harness": "claude",
+          "compatibility": {
+            "level": "works"
+          }
+        },
+        {
+          "harness": "codex",
+          "compatibility": {
+            "level": "works"
+          }
+        },
+        {
+          "harness": "opencode",
+          "compatibility": {
+            "level": "works"
+          }
+        }
+      ],
+      "check": {
+        "kind": "link",
+        "link": "https://github.com/brightline-labs/agent-skills"
+      }
+    },
+    {
+      "kind": "mcpServer",
+      "name": "PDF Reader",
+      "description": "Reads PDF files page by page.",
+      "catalog": {
+        "kind": "mcpRegistry"
+      },
+      "from": "io.github.acme-labs/pdf-reader",
+      "installs": null,
+      "compatibility": [
+        {
+          "harness": "claude",
+          "compatibility": {
+            "level": "works"
+          }
+        },
+        {
+          "harness": "codex",
+          "compatibility": {
+            "level": "works"
+          }
+        },
+        {
+          "harness": "opencode",
+          "compatibility": {
+            "level": "works"
+          }
+        }
+      ],
+      "check": {
+        "kind": "link",
+        "link": "https://github.com/acme-labs/mcp-servers/tree/HEAD/servers/pdf"
+      }
+    },
+    {
+      "kind": "plugin",
+      "name": "pdf-studio",
+      "description": "Edit and annotate PDF files.",
+      "catalog": {
+        "kind": "marketplace",
+        "harness": "claude",
+        "name": "claude-plugins-official"
+      },
+      "from": null,
+      "installs": null,
+      "compatibility": [
+        {
+          "harness": "claude",
+          "compatibility": {
+            "level": "works"
+          }
+        },
+        {
+          "harness": "codex",
+          "compatibility": {
+            "level": "notChecked",
+            "reason": "claudeCodePluginInCodex"
+          }
+        },
+        {
+          "harness": "opencode",
+          "compatibility": {
+            "level": "unsupported",
+            "reason": {
+              "kind": "otherFormat",
+              "madeFor": "claude"
+            }
+          }
+        }
+      ],
+      "check": {
+        "kind": "link",
+        "link": "https://github.com/anthropics/claude-plugins-official/tree/HEAD/plugins/pdf-studio"
+      }
+    },
+    {
+      "kind": "plugin",
+      "name": "pdf-viewer",
+      "description": null,
+      "catalog": {
+        "kind": "marketplace",
+        "harness": "codex",
+        "name": "openai-curated"
+      },
+      "from": null,
+      "installs": null,
+      "compatibility": [
+        {
+          "harness": "claude",
+          "compatibility": {
+            "level": "unsupported",
+            "reason": {
+              "kind": "otherFormat",
+              "madeFor": "codex"
+            }
+          }
+        },
+        {
+          "harness": "codex",
+          "compatibility": {
+            "level": "works"
+          }
+        },
+        {
+          "harness": "opencode",
+          "compatibility": {
+            "level": "unsupported",
+            "reason": {
+              "kind": "otherFormat",
+              "madeFor": "codex"
+            }
+          }
+        }
+      ],
+      "check": {
+        "kind": "link",
+        "link": "https://github.com/openai/plugins/tree/HEAD/plugins/pdf-viewer"
+      }
+    },
+    {
+      "kind": "skill",
+      "name": "pdf-export",
+      "description": null,
+      "catalog": {
+        "kind": "skillsSh"
+      },
+      "from": "fastship-dev/deploy-helper",
+      "installs": 4,
+      "compatibility": [
+        {
+          "harness": "claude",
+          "compatibility": {
+            "level": "works"
+          }
+        },
+        {
+          "harness": "codex",
+          "compatibility": {
+            "level": "works"
+          }
+        },
+        {
+          "harness": "opencode",
+          "compatibility": {
+            "level": "works"
+          }
+        }
+      ],
+      "check": {
+        "kind": "link",
+        "link": "https://github.com/fastship-dev/deploy-helper"
+      }
+    },
+    {
+      "kind": "mcpServer",
+      "name": "pdf-cloud",
+      "description": "Converts documents to PDF in the cloud.",
+      "catalog": {
+        "kind": "mcpRegistry"
+      },
+      "from": "com.pdfcloud/pdf-cloud",
+      "installs": null,
+      "compatibility": [
+        {
+          "harness": "claude",
+          "compatibility": {
+            "level": "works"
+          }
+        },
+        {
+          "harness": "codex",
+          "compatibility": {
+            "level": "unsupported",
+            "reason": {
+              "kind": "cannotConnect"
+            }
+          }
+        },
+        {
+          "harness": "opencode",
+          "compatibility": {
+            "level": "unsupported",
+            "reason": {
+              "kind": "cannotConnect"
+            }
+          }
+        }
+      ],
+      "check": {
+        "kind": "notOnGitHub"
+      }
+    },
+    {
+      "kind": "plugin",
+      "name": "pdf-forms",
+      "description": "Fill in PDF forms.",
+      "catalog": {
+        "kind": "marketplace",
+        "harness": "claude",
+        "name": "claude-plugins-official"
+      },
+      "from": null,
+      "installs": null,
+      "compatibility": [
+        {
+          "harness": "claude",
+          "compatibility": {
+            "level": "works"
+          }
+        },
+        {
+          "harness": "codex",
+          "compatibility": {
+            "level": "notChecked",
+            "reason": "claudeCodePluginInCodex"
+          }
+        },
+        {
+          "harness": "opencode",
+          "compatibility": {
+            "level": "unsupported",
+            "reason": {
+              "kind": "otherFormat",
+              "madeFor": "claude"
+            }
+          }
+        }
+      ],
+      "check": {
+        "kind": "notOnGitHub"
+      }
+    }
+  ],
+  "catalogs": [
+    {
+      "catalog": {
+        "kind": "skillsSh"
+      },
+      "outcome": {
+        "kind": "searched",
+        "found": 2
+      }
+    },
+    {
+      "catalog": {
+        "kind": "mcpRegistry"
+      },
+      "outcome": {
+        "kind": "searched",
+        "found": 2
+      }
+    },
+    {
+      "catalog": {
+        "kind": "marketplace",
+        "harness": "claude",
+        "name": "claude-plugins-official"
+      },
+      "outcome": {
+        "kind": "searched",
+        "found": 2
+      }
+    },
+    {
+      "catalog": {
+        "kind": "marketplace",
+        "harness": "codex",
+        "name": "openai-curated"
+      },
+      "outcome": {
+        "kind": "searched",
+        "found": 1
+      }
+    }
+  ]
+}

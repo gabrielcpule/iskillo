@@ -29,10 +29,7 @@ pub(super) fn search(
     query: &str,
 ) -> (CatalogSearch, Vec<CatalogResult>) {
     let url = format!("https://skills.sh/api/search?q={}", encoded(query));
-    let found = sources
-        .get(&url)
-        .map_err(|e| e.to_string())
-        .and_then(|body| crate::parse::json_bytes::<Answer>(&body).map_err(String::from))
+    let found = super::fetch_json::<Answer>(sources, &url)
         .map(|answer| answer.skills.into_iter().map(result).collect());
     outcome(Catalog::SkillsSh, found)
 }

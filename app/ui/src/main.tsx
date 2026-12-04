@@ -17,6 +17,7 @@ import "./styles/activity.css";
 import "./styles/detail.css";
 import "./styles/install.css";
 import "./styles/check.css";
+import "./styles/search.css";
 import { App } from "./App";
 
 createRoot(document.getElementById("root")!).render(
