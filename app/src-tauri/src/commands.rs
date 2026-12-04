@@ -1251,10 +1251,16 @@ mod tests {
             "truncated": false,
             "tree": [{ "path": "skills/release-notes", "type": "tree", "sha": "9".repeat(40) }],
         });
-        let sources = CannedSources::new().answer(
-            "https://api.github.com/repos/acme-labs/agent-skills/git/trees/HEAD?recursive=1",
-            tree.to_string(),
-        );
+        // Every Skill's tree answers: a failed API request stops the rest.
+        let sources = CannedSources::new()
+            .answer(
+                "https://api.github.com/repos/acme-labs/agent-skills/git/trees/HEAD?recursive=1",
+                tree.to_string(),
+            )
+            .answer(
+                "https://api.github.com/repos/jordan-example/deploy-skills/git/trees/HEAD?recursive=1",
+                tree.to_string(),
+            );
         let iskillo = Iskillo::new(Environment {
             sources: Box::new(sources),
             ..Environment::stand_in(home.path())
@@ -1282,6 +1288,7 @@ mod tests {
             release_notes["link"],
             "https://github.com/acme-labs/agent-skills/tree/HEAD/skills/release-notes"
         );
+        assert_eq!(release_notes["foundAt"], iskillo_core::stand_in::NOW);
         assert_eq!(
             release_notes["itemIds"],
             json!(["npx-skills:acme-labs/agent-skills/release-notes"])
