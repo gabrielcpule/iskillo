@@ -97,6 +97,17 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Uninstall a skill from your library and every AI tool: its folder
+    /// (kept in iskillo's data folder for Undo), its lock record, its links
+    /// and its settings. Skills another installer or a plugin owns are
+    /// refused. Use --dry-run first to see everything it changes.
+    Uninstall {
+        /// The skill's name, as `iskillo list` shows it.
+        skill: String,
+        /// Show what would change, and change nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Undo one change from `iskillo activity`, and only that change.
     Undo {
         /// The entry's number, such as 3 for #3.
@@ -201,6 +212,14 @@ where
                 };
                 finish(written, err)
             }
+            Err(e) => fail(err, e),
+        },
+        Command::Uninstall { skill, dry_run } => match iskillo.plan_uninstall(&skill) {
+            Ok(preview) if dry_run => finish(activity::uninstall_preview(out, &preview), err),
+            Ok(preview) => match iskillo.uninstall(&preview) {
+                Ok(entry) => finish(activity::applied(out, &entry), err),
+                Err(e) => fail(err, e),
+            },
             Err(e) => fail(err, e),
         },
         Command::Undo { entry } => match iskillo.undo(entry) {

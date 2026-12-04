@@ -5,6 +5,7 @@ import { useChanges } from "../changes";
 import { HarnessShape } from "../components/HarnessShape";
 import { ListingNote, SharingIcon, sourceWords } from "../components/InventoryTable";
 import { copy } from "../copy";
+import { UninstallDialog } from "../dialogs/UninstallDialog";
 import type { HarnessId } from "../harness";
 import { hrefFor } from "../routes";
 import { PageFrame } from "../shell/PageFrame";
@@ -20,7 +21,8 @@ const words = copy.detail;
  * following their project), arrow keys moving between cells. Column headers
  * carry only Compatibility; how it gets to each AI tool is a plain note
  * below. Inherited cells are outlined and only a project's own settings carry
- * text. Uninstall waits at the foot (#33), Pin under Advanced (#26).
+ * text. Uninstall, with its impact preview, is at the foot (#33); Pin
+ * under Advanced (#26).
  */
 export function ItemDetailPage({ params }: PageProps) {
   const id = params.get("id") ?? "";
@@ -458,24 +460,56 @@ function reachWords(reach: Reach, harness: HarnessId, detail: ItemDetail): strin
   }
 }
 
-/** The page foot: Uninstall (#33) waits here, or the installer that owns the item. */
+/**
+ * The page foot: Uninstall for a library skill, opening the impact preview;
+ * otherwise who to uninstall it with (its installer, its plugin) or why it
+ * isn't something iskillo uninstalls.
+ */
 function Uninstall({ detail }: { detail: ItemDetail }) {
   const hint = useId();
+  const [asking, setAsking] = useState(false);
   const managed = detail.managedElsewhere;
+  const inLibrary = detail.source.kind === "npxSkills" || detail.source.kind === "library";
   const [label, text] =
     managed?.kind === "installer"
       ? [words.uninstallWithOrchestra, words.uninstallWithOrchestraHint]
       : managed?.kind === "plugin"
         ? [words.uninstallWithPlugin(managed.plugin), words.uninstallWithPluginHint(managed.plugin)]
-        : [words.uninstall, `${words.removeHint} ${words.uninstallSoon}`];
+        : inLibrary
+          ? [words.uninstall, words.removeHint]
+          : [words.uninstall, detail.source.kind === "project" ? words.uninstallProjectsOwn : words.uninstallNotInLibrary];
+  if (!inLibrary || managed) {
+    return (
+      <>
+        <p id={hint} className="detail-hint">
+          {text}
+        </p>
+        <button type="button" className="btn btn-danger-quiet" aria-disabled="true" aria-describedby={hint}>
+          {label}
+        </button>
+      </>
+    );
+  }
   return (
     <>
       <p id={hint} className="detail-hint">
         {text}
       </p>
-      <button type="button" className="btn btn-danger-quiet" aria-disabled="true" aria-describedby={hint}>
+      <button type="button" className="btn btn-danger-quiet" aria-haspopup="dialog" aria-describedby={hint} onClick={() => setAsking(true)}>
         {label}
       </button>
+      {asking && (
+        <UninstallDialog
+          itemId={detail.item.id}
+          name={detail.item.name}
+          onClose={() => setAsking(false)}
+          onDone={() => {
+            setAsking(false);
+            window.location.hash = hrefFor("setup");
+            document.getElementById("main")?.focus();
+          }}
+        />
+      )}
     </>
   );
 }

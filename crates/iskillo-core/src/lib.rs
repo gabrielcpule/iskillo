@@ -44,6 +44,7 @@ mod source;
 pub mod stand_in;
 mod toml_doc;
 mod turn;
+mod uninstall;
 mod watch;
 mod writes;
 
@@ -84,6 +85,9 @@ pub use setup_check::{
 };
 pub use source::{ALLOWED_HOSTS, SourceClient, SourceError, is_allowed};
 pub use turn::TurnError;
+pub use uninstall::{
+    BrokenLink, KeptReason, KeptSetting, UninstallError, UninstallHarness, UninstallPlan,
+};
 pub use watch::{WatchedKind, WatchedPath};
 pub use writes::WriteError;
 

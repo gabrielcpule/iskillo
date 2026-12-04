@@ -50,6 +50,12 @@ export type FakeCoreOptions = {
   refuseFix?: Record<string, unknown>;
   /** What plan_skills_state says a bulk change also switches (skills not asked for; see AlsoChanged in bridge/core.ts). */
   bulkAlso?: unknown[];
+  /** What plan_uninstall answers, by item id (see fixtures/uninstall-plans.json); an item without one is refused as not found. uninstall takes the item out of the inventory, and undoing it puts it back. */
+  uninstallPlans?: Record<string, unknown>;
+  /** plan_uninstall rejects with this UninstallFailure. */
+  refusePlanUninstall?: Record<string, unknown>;
+  /** uninstall rejects with this UninstallFailure, once. */
+  refuseUninstall?: Record<string, unknown>;
 };
 
 /** A switch another tool or a person sets outside iskillo. */
@@ -99,6 +105,8 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
         projectPlugins: structuredClone(options.projectPlugins ?? {}) as Record<string, PluginList>,
         pluginRestore: new Map<number, { where: string | null; id: string; state: string; setHere: string | null }>(),
         bulkRestore: new Map<number, Restore[]>(),
+        uninstallRestore: new Map<number, { group: Group; item: Item; at: number }>(),
+        refuseUninstall: options.refuseUninstall ?? null,
       };
       const pluginsAt = (where: string | null) => (where ? state.projectPlugins[where] : state.plugins);
       const findPlugin = (list: PluginList | null | undefined, id: unknown) => {
@@ -418,6 +426,37 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             fixed.set(id, { finding, at });
             return Promise.resolve(structuredClone(made));
           }
+          if (cmd === "plan_uninstall") {
+            if (options.refusePlanUninstall) return Promise.reject(options.refusePlanUninstall);
+            const plan = (options.uninstallPlans ?? {})[String(args.itemId)];
+            const there = findItem(state.inventory, (i) => i.id === args.itemId);
+            return plan && there ? later(() => structuredClone(plan), options.delayMs ?? 0) : Promise.reject({ kind: "not-found" });
+          }
+          if (cmd === "uninstall") {
+            if (state.refuseUninstall) {
+              const refusal = state.refuseUninstall;
+              state.refuseUninstall = null;
+              return Promise.reject(refusal);
+            }
+            type Shown = { itemId: string; plan: { summary: string; steps: Step[]; files: { file: unknown; format: string }[] } };
+            const shown = args.plan as Shown;
+            const found = findItem(state.inventory, (i) => i.id === shown.itemId);
+            if (!found) return Promise.reject({ kind: "not-found" });
+            const at = found.group.items.indexOf(found.item);
+            found.group.items.splice(at, 1);
+            const id = Math.max(0, ...state.entries.map((e) => e.id)) + 1;
+            const made: Entry = {
+              id,
+              at: new Date().toISOString(),
+              summary: shown.plan.summary,
+              steps: structuredClone(shown.plan.steps),
+              files: shown.plan.files.map((f, n) => ({ file: f.file, format: f.format, backup: `backups/${id}/${n}.before`, written: `backups/${id}/${n}.after` })),
+              undoneAt: null,
+            };
+            state.entries.unshift(made);
+            state.uninstallRestore.set(id, { group: found.group, item: found.item, at });
+            return Promise.resolve(structuredClone(made));
+          }
           if (cmd === "undo_activity") {
             if (options.refuseUndo) return Promise.reject(options.refuseUndo);
             const refound = fixed.get(Number(args.id));
@@ -428,7 +467,10 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             const restore = state.restore.get(made.id);
             const pluginRestore = state.pluginRestore.get(made.id);
             const bulkRestore = state.bulkRestore.get(made.id);
-            if (bulkRestore) {
+            const uninstalled = state.uninstallRestore.get(made.id);
+            if (uninstalled) {
+              uninstalled.group.items.splice(uninstalled.at, 0, uninstalled.item);
+            } else if (bulkRestore) {
               for (const r of bulkRestore) {
                 const found = findItem(inventoryAt(r.where), (i) => i.id === r.itemId);
                 if (!found) continue;

@@ -5,12 +5,13 @@
 use crate::checks::{CheckFailure, CheckResult, Checks, ReadFailure};
 use crate::explain::{self, ExplainFailure};
 use crate::install::{self, InstallFailure};
+use crate::uninstall::{self, UninstallFailure};
 use crate::updates::{UpdateStatus, Updates};
 use iskillo_core::inventory::Listing;
 use iskillo_core::safety::FileContents;
 use iskillo_core::{ActivityEntry, Explanation, Harness, ItemDetail};
 use iskillo_core::{Detection, Environment, Inventory, Iskillo, Projects, Scope, Sharing};
-use iskillo_core::{InstallChoices, InstallPlan};
+use iskillo_core::{InstallChoices, InstallPlan, UninstallPlan};
 use iskillo_core::{LoadedSettings, Plan, Settings, SettingsError, TurnError, WriteError};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -545,6 +546,34 @@ pub async fn undo_activity(id: u64, state: State<'_, AppState>) -> Result<Activi
     tauri::async_runtime::spawn_blocking(move || iskillo.undo(id).map_err(|e| e.to_string()))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// The impact preview of uninstalling the Skill `item_id` (see
+/// `Iskillo::plan_uninstall`): every AI tool and file it changes, and what
+/// stays. Reads only; off the UI thread, since it reads every Project.
+#[tauri::command]
+pub async fn plan_uninstall(
+    item_id: String,
+    state: State<'_, AppState>,
+) -> Result<UninstallPlan, UninstallFailure> {
+    let iskillo = state.iskillo.clone().map_err(UninstallFailure::other)?;
+    tauri::async_runtime::spawn_blocking(move || uninstall::plan_uninstall(&iskillo, &item_id))
+        .await
+        .map_err(UninstallFailure::other)?
+}
+
+/// Uninstalls exactly what the preview `plan` showed (see
+/// `Iskillo::uninstall`): planned again, and refused as `changed-outside` if
+/// anything changed since. Returns the one Activity entry.
+#[tauri::command]
+pub async fn uninstall(
+    plan: UninstallPlan,
+    state: State<'_, AppState>,
+) -> Result<ActivityEntry, UninstallFailure> {
+    let iskillo = state.iskillo.clone().map_err(UninstallFailure::other)?;
+    tauri::async_runtime::spawn_blocking(move || uninstall::uninstall(&iskillo, &plan))
+        .await
+        .map_err(UninstallFailure::other)?
 }
 
 /// Plans installing a Skill from a kept check's copy (see

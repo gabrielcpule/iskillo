@@ -46,12 +46,18 @@ export interface InstallOutcome {
   sharedSettings: number;
 }
 
-/** A folder or link a change adds or removes. */
+/**
+ * A folder or link a change adds, removes or moves. Uninstall moves the
+ * library folder aside into iskillo's data folder ("moveAside", kept at
+ * `kept` once applied); its undo moves it back ("moveBack").
+ */
 export type FolderWrite =
   | { kind: "addFolder"; at: ShownPath; from: string; hash: string }
   | { kind: "removeFolder"; at: ShownPath; hash: string }
   | { kind: "addLink"; at: ShownPath; target: string }
-  | { kind: "removeLink"; at: ShownPath; target: string };
+  | { kind: "removeLink"; at: ShownPath; target: string }
+  | { kind: "moveAside"; at: ShownPath; hash: string; kept?: string }
+  | { kind: "moveBack"; at: ShownPath; hash: string; kept: string };
 
 /** A file a plan writes. */
 export interface PlanFile {
