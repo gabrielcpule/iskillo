@@ -64,6 +64,8 @@ export type FakeCoreOptions = {
   checkedUpdates?: unknown;
   /** make_available rejects with this TurnFailure. */
   refuseMakeAvailable?: Record<string, unknown>;
+  /** make_available leaves these skills alone (by id), with the core's reason for each. */
+  skipMakeAvailable?: Record<string, Record<string, unknown>>;
 };
 
 /** A switch another tool or a person sets outside iskillo. */
@@ -512,7 +514,13 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             type Unseen = Item & { unseen?: { harness: string; reason: { kind: string } }[] };
             const made: { group: Group; item: Item; unseen: unknown[] }[] = [];
             const steps: Step[] = [];
+            const skipped: { itemId: string; reason: Record<string, unknown> }[] = [];
             for (const asked of args.itemIds as string[]) {
+              const skip = options.skipMakeAvailable?.[asked];
+              if (skip) {
+                skipped.push({ itemId: asked, reason: skip });
+                continue;
+              }
               const found = findItem(state.inventory, (i) => i.id === asked);
               const item = found?.item as Unseen | undefined;
               if (!found || !item || !item.unseen?.some((u) => u.harness === "codex" && u.reason.kind === "orchestraFolder")) continue;
@@ -528,7 +536,7 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             const entry: Entry = { id, at: new Date().toISOString(), summary: "Make available in Codex.", steps, files: [{ file: codexConfig, format: "toml", backup: null, written: null }], undoneAt: null };
             state.entries.unshift(entry);
             state.madeAvailable.set(id, made);
-            return Promise.resolve(structuredClone({ entry, skipped: [] }));
+            return Promise.resolve(structuredClone({ entry, skipped }));
           }
           if (cmd === "undo_activity") {
             if (options.refuseUndo) return Promise.reject(options.refuseUndo);

@@ -5,7 +5,7 @@
 // it again, and a toast says what happened, with Undo. `version` also moves
 // on when the app's file watcher notices an outside edit.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { fixSetupFinding, followEverywhere as followEverywhereSetting, makeAvailableInCodex, onSetupChanged, setMcpState, setPluginState, setSkillState, setSkillsState, undoActivity, type ActivityEntry, type PlanNote, type Sharing, type SkillTurn, type Step, type TurnFailure } from "./bridge/core";
+import { fixSetupFinding, followEverywhere as followEverywhereSetting, makeAvailableInCodex, onSetupChanged, setMcpState, setPluginState, setSkillState, setSkillsState, undoActivity, type ActivityEntry, type MakeAvailableSkip, type PlanNote, type Sharing, type SkillTurn, type Step, type TurnFailure } from "./bridge/core";
 import { copy } from "./copy";
 import { ShareDialog } from "./dialogs/ShareDialog";
 import type { HarnessId } from "./harness";
@@ -14,7 +14,7 @@ import type { HarnessId } from "./harness";
 export type ToastAction = { label: string; run: () => void };
 
 /** What the toast shows: a change (with Undo), an undo, or a failure (maybe with another way to make the change). */
-type NewToast = { kind: "changed"; entry: ActivityEntry } | { kind: "undone"; text: string } | { kind: "failed"; text: string; action?: ToastAction };
+type NewToast = { kind: "changed"; entry: ActivityEntry; notes?: string[] } | { kind: "undone"; text: string } | { kind: "failed"; text: string; action?: ToastAction };
 export type ToastMessage = NewToast & { id: number };
 
 /** A project change the AI tool can save only in a file the team shares, waiting for the user to say so. */
@@ -84,12 +84,13 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
 
   const run = useCallback(
     /** Resolves true when the change was made. */
-    async (change: () => Promise<ActivityEntry>, from?: HTMLElement | null, asShared?: () => void): Promise<boolean> => {
+    async (change: () => Promise<ActivityEntry | Made>, from?: HTMLElement | null, asShared?: () => void): Promise<boolean> => {
       try {
-        const entry = await change();
+        const made = await change();
+        const { entry, notes } = "entry" in made ? made : { entry: made, notes: undefined };
         if (from) origins.current.set(entry.id, from);
         setVersion((v) => v + 1);
-        show({ kind: "changed", entry });
+        show({ kind: "changed", entry, notes });
         return true;
       } catch (error) {
         // Read the setup again either way: after an outside edit, this shows its current state.
@@ -145,7 +146,7 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
   );
 
   const makeAvailable = useCallback<Changes["makeAvailable"]>(
-    (itemIds, from) => run(() => makeAvailableInCodex(itemIds).then((made) => made.entry), from),
+    (itemIds, from) => run(() => makeAvailableInCodex(itemIds).then((made) => ({ entry: made.entry, notes: leftAloneWords(made.skipped) })), from),
     [run],
   );
 
@@ -283,6 +284,21 @@ function duplicatesWords(steps: Step[]): string {
 }
 
 /** Whether these are Make available's steps: skills linked into Codex's own folder (and kept off), nothing from the library. */
+/** A change and what the toast says besides its own words. */
+type Made = { entry: ActivityEntry; notes?: string[] };
+
+/** The skills Make available left alone, each with why, for the toast. */
+function leftAloneWords(skipped: MakeAvailableSkip[]): string[] {
+  if (skipped.length === 0) return [];
+  const why = copy.makeAvailable.why;
+  const which = skipped.map(({ reason }) => {
+    const because =
+      reason.kind === "inTheWay" ? why.inTheWay(reason.at.shown) : reason.kind === "sameFolderName" ? why.sameFolderName(reason.other) : why[reason.kind];
+    return copy.makeAvailable.leftAloneBecause(reason.item, because);
+  });
+  return [copy.makeAvailable.leftAlone(skipped.length, which)];
+}
+
 function isMakeAvailable(steps: Step[]): boolean {
   return !isInstall(steps) && steps.some((s) => s.harness === "codex" && s.change.kind === "link") && steps.every((s) => s.harness === "codex" && (s.change.kind === "link" || s.change.kind === "turnOff"));
 }

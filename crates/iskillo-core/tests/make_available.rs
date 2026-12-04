@@ -375,8 +375,33 @@ fn something_put_in_its_place_after_the_preview_is_refused() {
 
     let refused = iskillo.make_available(&plan);
 
-    assert!(refused.is_err(), "{refused:?}");
+    assert!(
+        matches!(
+            refused,
+            Err(MakeAvailableError::Skill(
+                CantMakeAvailable::InTheWay { .. }
+            ))
+        ),
+        "{refused:?}"
+    );
     assert!(!is_link(&home.join(".codex/skills/chart-maker")));
+    assert!(iskillo.made_available().is_empty());
+    assert!(iskillo.activity().unwrap().is_empty());
+}
+
+#[test]
+fn a_group_that_would_now_be_made_available_differently_is_refused_in_plain_words() {
+    let (home, iskillo) = machine();
+    let plan = iskillo.plan_make_available(&ids(&[CHART, CSV])).unwrap();
+    home.write(".codex/skills/chart-maker/SKILL.md", "---\nname: x\n---\n");
+
+    let refused = iskillo.make_available(&plan);
+
+    assert_eq!(refused, Err(MakeAvailableError::SetupChangedSincePlanned));
+    let said = MakeAvailableError::SetupChangedSincePlanned.to_string();
+    assert!(!said.contains(&plan.plan.summary), "{said}");
+    assert!(said.contains("changed after this was shown"), "{said}");
+    assert!(!is_link(&home.join(".codex/skills/csv-wrangler")));
     assert!(iskillo.made_available().is_empty());
     assert!(iskillo.activity().unwrap().is_empty());
 }
@@ -521,4 +546,69 @@ fn iskillos_own_uninstall_drops_the_record_of_a_link_it_removes_in_the_same_chan
     assert_eq!(iskillo.activity().unwrap().len(), 1);
     iskillo.undo(entry.id).expect("undoes");
     assert_eq!(iskillo.made_available().len(), 1);
+}
+
+// --- A home reached through a link (/home -> /usr/home, an automount) --------
+
+/// iskillo opened on a link to `home`, as on a machine whose home folder is
+/// reached through one.
+#[cfg(unix)]
+fn through_a_link(home: &FakeHome) -> (tempfile::TempDir, Iskillo) {
+    let outer = tempfile::tempdir().unwrap();
+    let linked = outer.path().join("home-link");
+    std::os::unix::fs::symlink(home.path(), &linked).unwrap();
+    let iskillo = Iskillo::new(Environment::stand_in(&linked)).expect("opens");
+    (outer, iskillo)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_home_reached_through_a_link_still_gets_the_fix_and_loses_the_record() {
+    let (home, _) = machine();
+    let (_outer, iskillo) = through_a_link(&home);
+    make_available(&iskillo, &[CHART]);
+    orchestra_uninstalls_chart_maker(&home);
+
+    let finding = dangling_finding(&iskillo, "chart-maker");
+
+    assert!(finding.fix.is_some(), "no fix offered: {finding:?}");
+    let plan = iskillo.plan_setup_fix(&finding.id).expect("plans the fix");
+    iskillo.apply(&plan).expect("fixes it");
+    let link = home.join(".codex/skills/chart-maker");
+    assert!(!link.exists() && !is_link(&link), "no dangling link left");
+    assert!(iskillo.made_available().is_empty(), "no record left");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_home_reached_through_a_link_still_drops_the_record_on_uninstall() {
+    let (home, _) = machine();
+    let (outer, iskillo) = through_a_link(&home);
+    home.link_dir(
+        ".codex/skills/legacy-deploy",
+        LinkTarget::InHome(".agents/skills/legacy-deploy"),
+    );
+    // Recorded under the home as iskillo was given it, through the link.
+    let link = outer.path().join("home-link/.codex/skills/legacy-deploy");
+    let record = serde_json::json!({
+        "codex": {
+            link.to_string_lossy(): {
+                "skill": "legacy-deploy",
+                "target": fs::read_link(&link).unwrap().to_string_lossy(),
+                "installer": "orchestra",
+            }
+        }
+    });
+    fs::create_dir_all(iskillo.data_dir()).unwrap();
+    fs::write(
+        iskillo.data_dir().join(MADE_AVAILABLE_FILE),
+        serde_json::to_string_pretty(&record).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(iskillo.made_available().len(), 1);
+
+    let plan = iskillo.plan_uninstall("legacy-deploy").expect("plans");
+    iskillo.uninstall(&plan).expect("uninstalls");
+
+    assert!(iskillo.made_available().is_empty(), "no record left");
 }

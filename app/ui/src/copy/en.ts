@@ -1103,7 +1103,16 @@ export const en = {
     hint: "Links it from Orchestra's folder into Codex's skills folder, turned off. Orchestra still owns and updates it. Undo in Activity.",
     made: (what: string) => `Made ${what} available in Codex, turned off there. Orchestra still owns and updates it.`,
     madeMany: (n: number) => `Made ${n} skills available in Codex, turned off there. Orchestra still owns and updates them.`,
-    leftAlone: (n: number) => `${n} ${n === 1 ? "skill was" : "skills were"} left alone: open ${n === 1 ? "it" : "each"} to see why.`,
+    // A group change that left some skills alone: each with why.
+    leftAlone: (n: number, which: string[]) => `${n} ${n === 1 ? "skill was" : "skills were"} left alone: ${which.join("; ")}.`,
+    leftAloneBecause: (skill: string, why: string) => `${skill}, because ${why}`,
+    why: {
+      notFound: "iskillo can't find it",
+      alreadyInCodex: "Codex already sees it",
+      notAnotherInstallers: "it isn't a skill another installer keeps where Codex doesn't look",
+      inTheWay: (at: string) => `something is already at ${at}`,
+      sameFolderName: (other: string) => `it has the same folder name as ${other}`,
+    },
     undone: (what: string) => `Undone: Codex doesn't see ${what} any more.`,
     undoneMany: (n: number) => `Undone: Codex doesn't see those ${n} skills any more.`,
     // The fix for a link iskillo made whose skill its owner uninstalled.

@@ -76,6 +76,24 @@ test("in My setup, a group Codex can't see is made available as one change", asy
   await expect(groupRow(page, /Orchestra/).getByRole("button", { name: "Make available in Codex: all 3 skills in Orchestra" })).toBeVisible();
 });
 
+test("a group with skills left alone says which and why in the toast", async ({ page }) => {
+  await fakeCore(page, {
+    inventory: CODEX_INVENTORY,
+    skipMakeAvailable: {
+      "orchestra/csv-wrangler": { kind: "inTheWay", item: "csv-wrangler", at: { path: "/home/sam/.codex/skills/csv-wrangler", shown: "~/.codex/skills/csv-wrangler" } },
+      "orchestra/flaky-test-hunter": { kind: "sameFolderName", item: "flaky-test-hunter", other: "chart-maker" },
+    },
+  });
+  await page.goto("/#/setup");
+
+  await groupRow(page, /Orchestra/).getByRole("button", { name: /available in Codex/ }).click();
+
+  await expect(toast(page)).toContainText("Made chart-maker available in Codex, turned off there.");
+  await expect(toast(page)).toContainText("2 skills were left alone: csv-wrangler, because something is already at ~/.codex/skills/csv-wrangler; flaky-test-hunter, because it has the same folder name as chart-maker.");
+  await expect(page.getByRole("switch", { name: "chart-maker in Codex" })).toHaveAttribute("aria-checked", "false");
+  await expect(page.getByRole("switch", { name: "csv-wrangler in Codex" })).toHaveCount(0);
+});
+
 test("a refusal is said in the toast and changes nothing", async ({ page }) => {
   await fakeCore(page, { inventory: CODEX_INVENTORY, refuseMakeAvailable: { kind: "other", message: "something is already at ~/.codex/skills/chart-maker, so chart-maker wasn't linked there Nothing was changed." } });
   await page.goto("/#/setup");

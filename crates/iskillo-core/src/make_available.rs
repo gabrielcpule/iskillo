@@ -164,6 +164,12 @@ pub enum MakeAvailableError {
     Unreadable { file: String, reason: String },
     #[error("{file} changed after this was planned, so nothing was changed. Look again and retry.")]
     ChangedSincePlanned { file: String },
+    /// The setup changed after the preview was shown, so the same Skills
+    /// would now be made available differently (or not at all).
+    #[error(
+        "Your setup changed after this was shown, so nothing was made available. Look again and retry."
+    )]
+    SetupChangedSincePlanned,
     #[error(transparent)]
     Write(WriteError),
 }
@@ -354,9 +360,7 @@ impl Iskillo {
         let writing = self.start_writing()?;
         let fresh = self.plan_make_available(&shown.asked)?;
         if !fresh.plan.same_change_as(&shown.plan) {
-            return Err(MakeAvailableError::ChangedSincePlanned {
-                file: shown.plan.summary.clone(),
-            });
+            return Err(MakeAvailableError::SetupChangedSincePlanned);
         }
         Ok(self.apply_holding(&writing, &fresh.plan)?)
     }
@@ -396,7 +400,7 @@ impl Iskillo {
         // A junction's stored target is spelled its own way on Windows.
         let same = |made: &Path| now == made || dunce::simplified(&now) == dunce::simplified(made);
         self.made_available().into_iter().find(|made| {
-            made.link.path == link
+            same_link(&made.link.path, link)
                 && folders::is_link(link)
                 && same(&made.target)
                 && !folders::exists(&made.target)
@@ -464,7 +468,7 @@ impl Iskillo {
         let recorded = self.made_available();
         let mut record = self.record_edited().ok()?;
         for made in recorded {
-            if removed.contains(&made.link.path.as_path()) {
+            if removed.iter().any(|at| same_link(&made.link.path, at)) {
                 record_link(&mut record, &made.link.path, None).ok()?;
             }
         }
@@ -576,4 +580,20 @@ fn file_write(edited: &Edited) -> FileWrite {
         after: Some(edited.doc.text()),
         edits: edited.edits.clone(),
     }
+}
+
+/// Whether `a` and `b` name the same link however the home was reached
+/// (`/home` may be a link to `/usr/home`, or automounted): the same name in
+/// the same real folder. The link itself is never followed.
+fn same_link(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    let real_parent = |path: &Path| {
+        path.parent()
+            .and_then(|parent| dunce::canonicalize(parent).ok())
+    };
+    a.file_name() == b.file_name()
+        && a.file_name().is_some()
+        && matches!((real_parent(a), real_parent(b)), (Some(x), Some(y)) if x == y)
 }

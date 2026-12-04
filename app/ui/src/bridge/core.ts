@@ -550,9 +550,17 @@ export async function setSkillState(itemId: string, harness: HarnessId, on: bool
 // --- Make available in Codex (app/src-tauri/src/make_available.rs) ----------
 
 /** A skill asked for that Make available left alone, with the core's reason. */
+/** Why one skill can't be made available in Codex (the core's CantMakeAvailable). */
+export type CantMakeAvailable =
+  | { kind: "notFound"; item: string }
+  | { kind: "alreadyInCodex"; item: string }
+  | { kind: "notAnotherInstallers"; item: string }
+  | { kind: "inTheWay"; item: string; at: ShownPath }
+  | { kind: "sameFolderName"; item: string; other: string };
+
 export interface MakeAvailableSkip {
   itemId: string;
-  reason: { kind: string; item: string };
+  reason: CantMakeAvailable;
 }
 
 /** Make available's change: its Activity entry (for Undo) and the skills it left alone. */

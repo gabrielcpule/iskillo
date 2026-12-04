@@ -44,6 +44,7 @@ fn failure(error: MakeAvailableError) -> TurnFailure {
                 file,
             }
         }
+        MakeAvailableError::SetupChangedSincePlanned => TurnFailure::ChangedSinceShown,
         other => TurnFailure::Other {
             message: other.to_string(),
         },
@@ -100,6 +101,14 @@ mod tests {
                 .as_str()
                 .unwrap()
                 .contains("Codex already sees")
+        );
+    }
+
+    #[test]
+    fn a_setup_that_changed_since_it_was_shown_is_said_so() {
+        assert_eq!(
+            failure(MakeAvailableError::SetupChangedSincePlanned),
+            TurnFailure::ChangedSinceShown
         );
     }
 }
