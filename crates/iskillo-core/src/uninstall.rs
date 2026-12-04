@@ -33,7 +33,12 @@
 //!   ([`Iskillo::states_changed`]);
 //! - a link to the folder in a Project's own files: it's the Project's (maybe
 //!   committed), so iskillo leaves it, and the preview says it will lead
-//!   nowhere.
+//!   nowhere;
+//! - a frozen copy pinned from it for an AI tool ([`crate::pins`],
+//!   [`UninstallPlan::pinned`]): it's the user's choice to keep that version,
+//!   a folder of its own that keeps working without the Library, so it stays
+//!   (and stays pinned). Claude Code's settings under its folder name are
+//!   the copy's too, so they're kept as about another Skill.
 //!
 //! Only Skills in the Library are uninstalled here. One that Orchestra
 //! installed is uninstalled with Orchestra, one that comes with a Plugin with
@@ -80,6 +85,11 @@ pub struct UninstallPlan {
     pub broken_links: Vec<BrokenLink>,
     /// Settings about it that stay, and why.
     pub kept: Vec<KeptSetting>,
+    /// Frozen copies pinned from it (see [`crate::pins`]), which stay where
+    /// they are: they're the user's choice to keep that version, and they
+    /// keep working.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pinned: Vec<PinnedCopy>,
     /// The steps and the exact writes. Its first step is the Library folder.
     pub plan: Plan,
 }
@@ -94,6 +104,14 @@ pub struct UninstallHarness {
     pub reads_library: bool,
     /// The links it reaches the Skill through, which go.
     pub links: Vec<ShownPath>,
+}
+
+/// A pinned copy of the Skill that the uninstall leaves.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PinnedCopy {
+    pub harness: Harness,
+    pub copy: ShownPath,
 }
 
 /// A link to the Skill's folder that iskillo leaves.
@@ -590,6 +608,11 @@ impl Iskillo {
             harnesses,
             broken_links,
             kept,
+            pinned: self
+                .pinned_harnesses(&item.folder.path)
+                .into_iter()
+                .map(|(harness, copy)| PinnedCopy { harness, copy })
+                .collect(),
             plan,
         })
     }

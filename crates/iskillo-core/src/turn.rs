@@ -1284,7 +1284,11 @@ fn opencode_rule_into(
 
 /// `[[skills.config]]` rules for the Skill, added to `edited` (see
 /// [`Iskillo::codex_switch`]).
-fn codex_switch_into(edited: &mut Edited, item: &Item, on: bool) -> Result<(), TurnError> {
+pub(crate) fn codex_switch_into(
+    edited: &mut Edited,
+    item: &Item,
+    on: bool,
+) -> Result<(), TurnError> {
     let unreadable = unreadable(&edited.file);
     drop_codex_path_rules(edited, item, on)?;
     let toml = edited.doc.toml().expect("a TOML document");

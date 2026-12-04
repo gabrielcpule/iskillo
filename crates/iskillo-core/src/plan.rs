@@ -194,6 +194,13 @@ pub enum Change {
     ClearSetting { item: String },
     /// Put those settings back (undoing [`Change::ClearSetting`]).
     RestoreSetting { item: String },
+    /// Pin a frozen copy of the Library Skill named `item` for the Harness
+    /// (see [`crate::pins`]): its link is replaced by the copy, or the copy
+    /// goes into the Harness's own folder.
+    Pin { item: String },
+    /// Take that copy away again and let the Library reach the Harness
+    /// (undoing [`Change::Pin`]).
+    Unpin { item: String },
 }
 
 impl Change {
@@ -212,6 +219,8 @@ impl Change {
             Change::Reinstall { item } => Change::Uninstall { item: item.clone() },
             Change::ClearSetting { item } => Change::RestoreSetting { item: item.clone() },
             Change::RestoreSetting { item } => Change::ClearSetting { item: item.clone() },
+            Change::Pin { item } => Change::Unpin { item: item.clone() },
+            Change::Unpin { item } => Change::Pin { item: item.clone() },
         }
     }
 
@@ -229,7 +238,9 @@ impl Change {
             | Change::Uninstall { item }
             | Change::Reinstall { item }
             | Change::ClearSetting { item }
-            | Change::RestoreSetting { item } => item,
+            | Change::RestoreSetting { item }
+            | Change::Pin { item }
+            | Change::Unpin { item } => item,
         }
     }
 }

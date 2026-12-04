@@ -317,6 +317,10 @@ pub enum UnseenReason {
     /// It's only in `folder`, which this Harness doesn't read.
     #[serde(rename_all = "camelCase")]
     OnlyIn { folder: ShownPath },
+    /// The Harness uses a frozen copy pinned at `copy` instead (see
+    /// [`crate::pins`]): that copy is an Item of its own.
+    #[serde(rename_all = "camelCase")]
+    Pinned { copy: ShownPath },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -336,6 +340,10 @@ pub enum Placement {
     Linked,
     /// A plain folder in the Harness's own folder.
     OwnFolder,
+    /// A frozen copy of a Library Skill that iskillo pinned for this Harness
+    /// (see [`crate::pins`]): a plain folder in its own folder that Library
+    /// updates don't reach.
+    Pinned,
     /// Something else turns it on and off, such as its Plugin. Shown, never
     /// switched here.
     ManagedElsewhere,
@@ -396,6 +404,9 @@ pub(crate) struct Paths<'a> {
     /// Files as a change being planned leaves them, read instead of what's
     /// there now. Empty for the setup as it is.
     pub(crate) planned: &'a [FileWrite],
+    /// iskillo's data folder, where Pin records are kept (see
+    /// [`crate::pins`]).
+    pub(crate) data_dir: &'a Path,
 }
 
 impl Paths<'_> {
@@ -519,6 +530,7 @@ pub(crate) fn build(paths: &Paths<'_>, scope: Scope) -> Inventory {
     if opencode::global_skills(paths, opencode_reads_claude, &mut found, &mut problems) {
         harnesses.push(Harness::OpenCode);
     }
+    let pins = crate::pins::mark(paths, &mut found, &mut problems);
     if let Scope::Project(folder) = &scope {
         let folder = folder::canonical(folder).unwrap_or_else(|_| folder.clone());
         project::add_skills(
@@ -533,6 +545,7 @@ pub(crate) fn build(paths: &Paths<'_>, scope: Scope) -> Inventory {
     }
     let mut skills = group(&harnesses, found);
     explain_unseen(paths.home, &harnesses, &mut skills);
+    crate::pins::explain(paths.home, &pins, &harnesses, &mut skills);
     let seen_twice = harnesses
         .iter()
         .map(|&harness| SeenTwice {

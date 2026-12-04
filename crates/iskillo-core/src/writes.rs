@@ -26,7 +26,10 @@
 //! taken out last); then a change
 //! that adds folders writes the switches that turn off first, then the
 //! folders and links, then the rest (other switches and the lock); Undo
-//! removes the folders first, then puts the files back.
+//! removes the folders first, then puts the files back, except that an Undo
+//! with folders writes a switch that turns a Skill off before them (undoing
+//! Unpin, the Library entry goes off in Codex before the pinned copy is
+//! back).
 //!
 //! Step 4 is there so a change that stopped halfway (iskillo killed, the
 //! computer off) can be undone: the entry records each file as the change
@@ -145,8 +148,8 @@ fn apply_watched(
         }
     }
 
-    for folder in &plan.folders {
-        if !folders::still_possible(folder, data_dir) {
+    for (n, folder) in plan.folders.iter().enumerate() {
+        if !folders::still_possible_after(folder, &plan.folders[..n], data_dir) {
             return Err(WriteError::ChangedSincePlanned {
                 file: folder.at().shown.clone(),
             });
@@ -385,8 +388,11 @@ enum Done<'a> {
 /// Everything `plan` writes, in the order that keeps Skills off wherever
 /// they're meant to be off (see the module docs).
 fn in_order<'a>(plan: &'a Plan, folders: &'a [FolderWrite]) -> Vec<Pending<'a>> {
+    // An Undo with folders too (Unpin's puts a pinned copy back): its own
+    // switch that turns a Skill off goes before the folders, so the copy
+    // never comes back while the Library entry is still on.
     let turns_off = |write: &FileWrite| {
-        plan.undoes.is_none()
+        (plan.undoes.is_none() || !plan.folders.is_empty())
             && plan.steps.iter().any(|step| {
                 step.file.path == write.file.path && matches!(step.change, Change::TurnOff { .. })
             })
@@ -452,7 +458,7 @@ pub(crate) fn plan_undo(data_dir: &Path, home: &Path, id: u64) -> Result<Plan, W
         if stopped && folders::already_done(&reversed, data_dir) {
             continue;
         }
-        if !folders::still_possible(&reversed, data_dir) {
+        if !folders::still_possible_after(&reversed, &undo_folders, data_dir) {
             return Err(changed());
         }
         undo_folders.push(reversed);
@@ -816,6 +822,9 @@ mod fenced_mid_change;
 
 #[cfg(test)]
 mod duplicates_stopped;
+
+#[cfg(test)]
+mod pin_stopped;
 
 #[cfg(test)]
 mod tests {

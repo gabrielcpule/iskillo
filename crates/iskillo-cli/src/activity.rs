@@ -51,6 +51,8 @@ pub(crate) fn done(step: &Step) -> String {
         Change::Reinstall { item } => ("Put back in your library:", item),
         Change::ClearSetting { item } => ("Cleared the setting for", item),
         Change::RestoreSetting { item } => ("Put back the setting for", item),
+        Change::Pin { item } => ("Pinned a copy of", item),
+        Change::Unpin { item } => ("Unpinned", item),
     };
     match step.harness {
         Some(harness) => format!("{verb} {item} in {harness} {}.", where_(step)),
