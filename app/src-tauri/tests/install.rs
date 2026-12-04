@@ -246,10 +246,9 @@ fn refusals_reach_the_ui_as_kinds_it_can_word() {
             "folder": format!("~{sep}.agents{sep}skills{sep}web-design-guidelines"),
         })
     );
-    assert_eq!(
-        failure(&plugin_id),
-        json!({ "kind": "plugin-not-yet", "plugin": "deploy-helper" })
-    );
+    let plugin = install::plan_install(&app.iskillo, &app.checks, &plugin_id, &on())
+        .expect("a Plugin is planned as a Plugin");
+    assert_eq!(serde_json::to_value(&plugin).unwrap()["kind"], "plugin");
 
     let nested_id = app.checks.run(&app.iskillo, &nested.link()).unwrap().id;
     let refused = |id: &str, choices: &InstallChoices| {

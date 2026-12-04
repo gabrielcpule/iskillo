@@ -3,7 +3,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoAxeViolations, textUnder12px } from "./support/a11y";
 import { CLEAN_LINK, RISKY_LINK } from "./support/fakeBridge";
-import { PROJECT, RISKY_SKILL_LINK, callsTo, checkPath, fakeInstall } from "./support/fakeInstall";
+import { MCP_LINK, PROJECT, RISKY_SKILL_LINK, callsTo, checkPath, fakeInstall } from "./support/fakeInstall";
 
 const bar = (page: Page) => page.getByRole("region", { name: "Install decision" });
 const dialog = (page: Page) => page.getByRole("dialog");
@@ -42,7 +42,7 @@ test("the dialog asks Where, then which AI tools, then Turn on, then says what w
   await expect(dialog(page).getByRole("button", { name: "Install and turn on" })).toBeEnabled();
   // The footer planned the defaults first; the dialog asks for them with Turn on.
   const asked = (await callsTo(page, "plan_install")).map((c) => c.args);
-  expect(asked).toContainEqual({ checkId: "check-1", choices: { skill: null, project: null, harnesses: null, turnOn: true, riskAcknowledged: false } });
+  expect(asked).toContainEqual({ checkId: "check-1", choices: { skill: null, plugin: null, mcpServer: null, project: null, harnesses: null, turnOn: true, riskAcknowledged: false } });
 });
 
 test("unticking a native AI tool says iskillo turns it off there", async ({ page }) => {
@@ -256,15 +256,68 @@ test("a check that is no longer kept asks to check again", async ({ page }) => {
   await expect(dialog(page).getByRole("button", { name: "Install and turn on" })).toBeDisabled();
 });
 
-test("a plugin says installing plugins comes later, and nothing can be installed", async ({ page }) => {
+test("a plugin installs for the AI tools that can load it, exactly as checked, and OpenCode says why it's left out", async ({ page }) => {
   await fakeInstall(page);
   await page.goto(checkPath(RISKY_LINK));
   await bar(page).getByRole("button", { name: "Install, keep it off" }).click();
+  await expect(outcome(page).first()).toBeVisible();
 
-  await expect(dialog(page).getByRole("alert")).toContainText("deploy-helper is a plugin. Installing plugins comes in a later version");
-  await expect(dialog(page).getByRole("button", { name: "Install, keep it off" })).toBeDisabled();
-  await dialog(page).getByRole("button", { name: "Cancel" }).click();
-  await expect(bar(page).getByRole("button", { name: "Install, keep it off" })).toBeFocused();
+  await expect(dialog(page).getByRole("heading", { name: "Install deploy-helper" })).toBeVisible();
+  await expect(dialog(page).locator(".install-lede")).toContainText("Plugin from github.com/fastship-dev/deploy-helper, exactly as checked, at commit");
+  await expect(tool(page, "Claude Code")).toBeChecked();
+  await expect(tool(page, "Codex")).toBeChecked();
+  await expect(tool(page, "OpenCode")).not.toBeChecked();
+  await expect(dialog(page)).toContainText("OpenCode can't load this.");
+  await expect(outcome(page)).toHaveText(["Every project gets it, in Claude Code and Codex.", "It stays off until you turn it on."]);
+  await dialog(page).getByText(/Show steps and files/).click();
+  await expect(dialog(page).locator(".install-review")).toContainText("Copy deploy-helper in, exactly as checked");
+  await expect(dialog(page).locator(".install-review")).toContainText("~/.claude/iskillo-marketplace/deploy-helper");
+  await expect(turnOn(page)).toBeDisabled();
+
+  await dialog(page).getByRole("button", { name: "Install, keep it off" }).click();
+
+  await expect(page).toHaveURL(/#\/setup\?highlight=claude%3Adeploy-helper%40iskillo&tab=plugins/);
+  await expect(page.locator(".toast")).toContainText("Installed deploy-helper.");
+  const [sent] = await callsTo(page, "install");
+  expect(sent.args).toMatchObject({ plan: { kind: "plugin", itemId: "claude:deploy-helper@iskillo" } });
+});
+
+test("an MCP server installs its exact version and says it needs setup, never asking for the secret", async ({ page }) => {
+  await fakeInstall(page);
+  await page.goto(checkPath(MCP_LINK));
+  await bar(page).getByRole("button", { name: "Install and turn on" }).click();
+  await expect(outcome(page).first()).toBeVisible();
+
+  await expect(dialog(page).getByRole("heading", { name: "Install forecast" })).toBeVisible();
+  await expect(dialog(page).locator(".install-lede")).toContainText("MCP server from github.com/brightline-labs/forecast-mcp, version 1.4.2 of its package, exactly as checked");
+  await expect(outcome(page)).toHaveText([
+    "Every project gets it, in all 3 AI tools.",
+    "It starts turned on.",
+    "Needs setup: set FORECAST_API_KEY in your environment, then restart Claude Code, Codex and OpenCode. iskillo writes only a reference to it, never the value.",
+  ]);
+  await expect(dialog(page).getByRole("textbox")).toHaveCount(0);
+
+  await turnOn(page).click();
+
+  await expect(tool(page, "Claude Code")).not.toBeChecked();
+  await expect(dialog(page)).toContainText("Claude Code can't keep an MCP server off everywhere, so it only gets it turned on.");
+  await expect(outcome(page).first()).toHaveText("Every project gets it, in Codex and OpenCode.");
+
+  await dialog(page).getByRole("button", { name: "Install, keep it off" }).click();
+
+  await expect(page).toHaveURL(/tab=mcp/);
+  await expect(page.locator(".toast")).toContainText("Installed forecast.");
+});
+
+test("the MCP server's Install dialog is accessible, with no text under 12px", async ({ page }) => {
+  await fakeInstall(page);
+  await page.goto(checkPath(MCP_LINK));
+  await bar(page).getByRole("button", { name: "Install and turn on" }).click();
+  await expect(outcome(page).last()).toContainText("Needs setup");
+  await dialog(page).getByText(/Show steps and files/).click();
+
+  await expectNoAxeViolations(page);
+  expect(await textUnder12px(page)).toEqual([]);
 });
 
 test("the Install dialog is accessible, with no text under 12px, in a project with the review table open", async ({ page }) => {

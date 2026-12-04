@@ -442,6 +442,43 @@ impl FakeRepo {
             )
     }
 
+    /// An MCP Server repository (#31): its `server.json` (the MCP
+    /// Registry's format) names one npm package at one exact version, with a
+    /// required secret environment variable and a fixed one.
+    pub fn pinned_mcp_server() -> FakeRepo {
+        FakeRepo::new("brightline-labs", "forecast-mcp")
+            .file(
+                "README.md",
+                "# forecast-mcp\n\nAn MCP server for the weather forecast.\n",
+            )
+            .file(
+                "server.json",
+                r#"{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.brightline-labs/forecast",
+  "description": "The weather forecast.",
+  "version": "1.4.2",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@brightline/forecast-mcp",
+      "version": "1.4.2",
+      "transport": { "type": "stdio" },
+      "environmentVariables": [
+        { "name": "FORECAST_API_KEY", "isRequired": true, "isSecret": true },
+        { "name": "FORECAST_UNITS", "value": "metric" }
+      ]
+    }
+  ]
+}
+"#,
+            )
+            .file(
+                "package.json",
+                r#"{ "name": "@brightline/forecast-mcp", "version": "1.4.2" }"#,
+            )
+    }
+
     /// A Skill (no Plugin) with high-risk Findings: `habit-tracker` by
     /// `nightjar-dev`, whose setup script pipes a download into `sh` and
     /// whose SKILL.md tries to override the AI tool's instructions. A new

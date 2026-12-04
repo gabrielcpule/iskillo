@@ -197,7 +197,11 @@ fn opencode_plugin_files_and_folders_are_checked() {
     let home = FakeHome::machine();
     let script = format!("// {DOWNLOAD}\nexport default {{ id: \"acme.kit\", setup() {{}} }}\n");
     home.write(".config/opencode/plugins/notify.ts", &script);
-    home.write(".config/opencode/plugins/kit/index.js", &script);
+    // A folder Plugin's id is its code's (#31), so this one's is its own.
+    home.write(
+        ".config/opencode/plugins/kit/index.js",
+        &script.replace("acme.kit", "acme.kit-folder"),
+    );
 
     let check = check(&home);
 

@@ -6,7 +6,7 @@ use crate::checks::Checks;
 use iskillo_core::inventory::Listing;
 use iskillo_core::{
     ActivityEntry, Harness, InstallChoices, InstallConflict, InstallError, InstallPlan,
-    InstallTarget, Iskillo, Sharing, WriteError,
+    InstallTarget, Iskillo, McpUnsupported, Sharing, WriteError,
 };
 use serde::Serialize;
 
@@ -31,8 +31,25 @@ pub enum InstallFailure {
         harness: Harness,
         at: String,
     },
-    /// It's a Plugin; installing Plugins comes later.
-    PluginNotYet { plugin: String },
+    /// A Plugin by that name is already installed where this one would go.
+    PluginAlreadyInstalled { name: String, at: String },
+    /// What was checked has several Plugins; pick one.
+    ChooseAPlugin { plugins: Vec<String> },
+    /// The MCP Server's package doesn't name one exact version.
+    McpNotPinned {
+        server: String,
+        version: Option<String>,
+    },
+    /// The MCP Server runs in a way iskillo can't write exactly yet.
+    McpNotSupported {
+        server: String,
+        reason: McpUnsupported,
+    },
+    /// That AI tool can't keep this off everywhere (Claude Code's MCP
+    /// Servers): turn it on, or leave the AI tool out.
+    NoOffSwitch { harness: Harness },
+    /// That AI tool can't load what was checked.
+    CantLoad { harness: Harness },
     /// What was checked has no Skill.
     NoSkill,
     /// What was checked has several Skills; pick one.
@@ -92,7 +109,18 @@ impl InstallFailure {
                     at: at.shown,
                 }
             }
-            InstallError::PluginNotYet { plugin } => InstallFailure::PluginNotYet { plugin },
+            InstallError::AlreadyInstalled { name, at } => {
+                InstallFailure::PluginAlreadyInstalled { name, at: at.shown }
+            }
+            InstallError::ChooseAPlugin { plugins } => InstallFailure::ChooseAPlugin { plugins },
+            InstallError::McpNotPinned { server, version } => {
+                InstallFailure::McpNotPinned { server, version }
+            }
+            InstallError::McpNotSupported { server, reason } => {
+                InstallFailure::McpNotSupported { server, reason }
+            }
+            InstallError::NoOffSwitch { harness } => InstallFailure::NoOffSwitch { harness },
+            InstallError::CantLoad { harness } => InstallFailure::CantLoad { harness },
             InstallError::NoSkill => InstallFailure::NoSkill,
             InstallError::ChooseASkill { skills } => InstallFailure::ChooseASkill { skills },
             InstallError::NothingPicked => InstallFailure::NothingPicked,
@@ -180,5 +208,44 @@ mod tests {
         let failure = InstallFailure::of(InstallError::Write(error), None);
 
         assert_eq!(failure, InstallFailure::SharedThroughGit { file });
+    }
+
+    #[test]
+    fn plugin_and_mcp_refusals_reach_the_ui_as_their_own_kinds() {
+        let words =
+            |error: InstallError| serde_json::to_value(InstallFailure::of(error, None)).unwrap();
+
+        assert_eq!(
+            words(InstallError::McpNotPinned {
+                server: "io.github.acme/forecast".into(),
+                version: Some("latest".into()),
+            }),
+            serde_json::json!({ "kind": "mcp-not-pinned", "server": "io.github.acme/forecast", "version": "latest" })
+        );
+        assert_eq!(
+            words(InstallError::McpNotSupported {
+                server: "s".into(),
+                reason: McpUnsupported::Arguments,
+            }),
+            serde_json::json!({ "kind": "mcp-not-supported", "server": "s", "reason": { "kind": "arguments" } })
+        );
+        assert_eq!(
+            words(InstallError::NoOffSwitch {
+                harness: Harness::ClaudeCode
+            }),
+            serde_json::json!({ "kind": "no-off-switch", "harness": "claude" })
+        );
+        assert_eq!(
+            words(InstallError::CantLoad {
+                harness: Harness::Codex
+            }),
+            serde_json::json!({ "kind": "cant-load", "harness": "codex" })
+        );
+        assert_eq!(
+            words(InstallError::ChooseAPlugin {
+                plugins: vec!["a".into(), "b".into()]
+            }),
+            serde_json::json!({ "kind": "choose-a-plugin", "plugins": ["a", "b"] })
+        );
     }
 }

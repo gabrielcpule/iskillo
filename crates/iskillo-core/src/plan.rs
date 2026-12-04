@@ -194,6 +194,12 @@ pub enum Change {
     ClearSetting { item: String },
     /// Put those settings back (undoing [`Change::ClearSetting`]).
     RestoreSetting { item: String },
+    /// Add the Plugin or MCP Server named `item` to a Harness: its files, its
+    /// definition, or the marketplace iskillo installs Claude Code Plugins
+    /// from (Install, #31).
+    AddItem { item: String },
+    /// Take it out again (undoing [`Change::AddItem`]).
+    RemoveItem { item: String },
 }
 
 impl Change {
@@ -212,6 +218,8 @@ impl Change {
             Change::Reinstall { item } => Change::Uninstall { item: item.clone() },
             Change::ClearSetting { item } => Change::RestoreSetting { item: item.clone() },
             Change::RestoreSetting { item } => Change::ClearSetting { item: item.clone() },
+            Change::AddItem { item } => Change::RemoveItem { item: item.clone() },
+            Change::RemoveItem { item } => Change::AddItem { item: item.clone() },
         }
     }
 
@@ -229,7 +237,9 @@ impl Change {
             | Change::Uninstall { item }
             | Change::Reinstall { item }
             | Change::ClearSetting { item }
-            | Change::RestoreSetting { item } => item,
+            | Change::RestoreSetting { item }
+            | Change::AddItem { item }
+            | Change::RemoveItem { item } => item,
         }
     }
 }

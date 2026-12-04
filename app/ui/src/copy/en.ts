@@ -246,6 +246,9 @@ export const en = {
     given: (names: string) => `given ${names}`,
     sends: (names: string) => `sends ${names}`,
     tokenFrom: (name: string) => `token from $${name}`,
+    needsSetup: "Needs setup",
+    needsSetupWhy: (variables: string[]) =>
+      `Reads ${variables.join(", ")} from your environment. If ${variables.length === 1 ? "it isn't" : "they aren't"} set, set ${variables.length === 1 ? "it" : "them"} in your shell profile or system settings, then restart the AI tool.`,
     hidden: "values hidden",
     unknown: "Set up in your claude.ai account",
     managedBy: {
@@ -845,6 +848,12 @@ export const en = {
   install: {
     title: (name: string) => `Install ${name}`,
     lede: (link: string) => `Skill from ${link}, exactly as checked, at commit `,
+    ledeFor: {
+      skill: (link: string) => `Skill from ${link}, exactly as checked, at commit `,
+      plugin: (link: string) => `Plugin from ${link}, exactly as checked, at commit `,
+      mcpServer: (link: string, version: string | null) =>
+        `MCP server from ${link}${version ? `, version ${version} of its package` : ""}, exactly as checked, at commit `,
+    },
     where: "Where",
     everywhere: "Everywhere",
     onlyInOneProject: "Only in one project",
@@ -860,6 +869,8 @@ export const en = {
       `Codex has one setting for this skill, used everywhere, so it can't keep it to ${project}. Tick it to use it everywhere in Codex, or leave it unticked to keep Codex out.`,
     noteNoJustMe:
       "OpenCode can't keep a project setting just for you: it only reads the project's own files, which your team gets through git. Ticked, this setting is shared via git.",
+    noteCantLoad: (tool: string) => `${tool} can't load this.`,
+    noteNoOffSwitch: (tool: string) => `${tool} can't keep an MCP server off everywhere, so it only gets it turned on.`,
     turnOn: "Turn on right after installing",
     turnOnHelp: "Turn this off to install it and try it later.",
     turnOnRisky: "It starts off because the safety check found high risks. You can turn it on later from My setup.",
@@ -877,7 +888,11 @@ export const en = {
       link: "Link it in from your library",
       turnOffEverywhere: (project: string | null) => (project ? `Turn it off everywhere except ${project}` : "Turn it off"),
       turnOn: (project: string | null) => (project ? `Turn it on for ${project}` : "Turn it on"),
+      addItem: (item: string, isFolder: boolean) => (isFolder ? `Copy ${item} in, exactly as checked` : `Add ${item} to its settings`),
     },
+    // An MCP server's secrets are never written: it reads them from the environment.
+    needsSetup: (variables: string[], tools: string[]) =>
+      `Needs setup: set ${listOf(variables)} in your environment, then restart ${listOf(tools)}. iskillo writes only ${variables.length === 1 ? "a reference to it" : "references to them"}, never the value.`,
     outcome: {
       getsIt: (project: string | null, tools: string[], all: boolean) => {
         const list = all ? "all 3 AI tools" : listOf(tools);
@@ -905,8 +920,22 @@ export const en = {
       changedOutside: (what: string) => `${what} changed outside iskillo, so nothing was installed. Here's the plan as it is now; try again if it still looks right.`,
       alreadyInstalled: (name: string, folder: string) => `${name} is already in your library (${folder}). Replacing it comes in a later version.`,
       alreadyInHarness: (name: string, tool: string, at: string) => `${tool} already has something called ${name} (${at}), so nothing was installed.`,
-      pluginNotYet: (plugin: string) => `${plugin} is a plugin. Installing plugins comes in a later version; for now you can only install skills.`,
-      noSkill: "There's no skill in what was checked, so there's nothing to install here yet.",
+      pluginAlreadyInstalled: (name: string, at: string) => `${name} is already installed (${at}). Replacing it comes in a later version.`,
+      choosePlugin: (plugins: string[]) => `What was checked has several plugins (${plugins.join(", ")}). Installing one of several comes in a later version.`,
+      mcpNotPinned: (server: string, version: string | null) =>
+        `${server} doesn't name one exact version of its package${version ? ` (it says ${version})` : ""}, so iskillo can't install exactly what was checked.`,
+      mcpNotSupported: (server: string, reason: string) => `iskillo can't install ${server} yet: ${reason}.`,
+      mcpUnsupported: {
+        noWayToRun: "it has no package iskillo can run and no remote address",
+        registry: (registry: string) => `its package comes from ${registry}, and iskillo installs only npm and PyPI packages so far`,
+        arguments: "its package needs command-line arguments, which iskillo doesn't write yet",
+        template: "a value in it is filled in from parts iskillo doesn't fill in yet",
+        unsafeName: "a name in it isn't one iskillo can write safely",
+        notHttps: "its remote address isn't an https:// address",
+      },
+      noOffSwitch: (tool: string) => `${tool} can't keep an MCP server off everywhere. Turn it on, or leave ${tool} out.`,
+      cantLoad: (tool: string) => `${tool} can't load this. Leave ${tool} out.`,
+      noSkill: "There's nothing iskillo can install in what was checked yet: no skill, plugin or MCP server it can install exactly.",
       chooseSkill: "Pick which skill to install.",
       nestedSkills: (skill: string, nested: string[]) =>
         `${skill}'s folder also holds other skills (${nested.join(", ")}). Codex would load those even while ${skill} is off, so iskillo can't install it yet.`,
