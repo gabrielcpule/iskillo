@@ -217,6 +217,7 @@ export function InstallDialog({
         <p className="install-lede">
           {lede}
           <code title={report.source.commit}>{report.source.commit.slice(0, 7)}</code>.
+          {kind === "mcpServer" && plan && <> {copy.install.mcpNotChecked(plan.version != null)}</>}
         </p>
 
         <section className="install-sec install-where">

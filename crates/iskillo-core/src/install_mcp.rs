@@ -88,6 +88,10 @@ pub enum McpUnsupported {
     UnsafeName,
     /// Its remote endpoint isn't an `https://` address.
     NotHttps,
+    /// The package it names (or that version of it) isn't the one in what
+    /// was checked: the checked repository's own `package.json` (npm) or
+    /// `pyproject.toml` (PyPI) doesn't name it at that version.
+    NotTheCheckedPackage,
 }
 
 impl McpUnsupported {
@@ -106,6 +110,9 @@ impl McpUnsupported {
             McpUnsupported::Template => "a value in it is put together from parts".to_owned(),
             McpUnsupported::UnsafeName => "a name in it can't be written safely".to_owned(),
             McpUnsupported::NotHttps => "its address isn't an https:// address".to_owned(),
+            McpUnsupported::NotTheCheckedPackage => {
+                "the package its server.json names isn't the one in what was checked".to_owned()
+            }
         }
     }
 }
@@ -128,6 +135,9 @@ pub(crate) enum Runs {
         program: &'static str,
         args: Vec<String>,
         version: String,
+        /// `npm` or `pypi`, and the package's name there.
+        registry: &'static str,
+        identifier: String,
     },
     Remote {
         sse: bool,
@@ -176,6 +186,15 @@ impl McpCandidate {
             (Runs::Remote { headers, .. }, Harness::Codex) => headers
                 .iter()
                 .all(|(name, value)| codex_header(name, value).is_some()),
+            // `env_vars` passes a variable through under its own name only.
+            (Runs::Package { .. }, Harness::Codex) => {
+                self.env.iter().all(|(name, value)| match value {
+                    InputValue::Fixed(_) => true,
+                    InputValue::FromEnv { prefix, variable } => {
+                        prefix.is_empty() && variable == name
+                    }
+                })
+            }
             _ => true,
         }
     }
@@ -194,7 +213,74 @@ pub(crate) fn candidate(copy: &CheckedCopy) -> Result<Option<McpCandidate>, Inst
     let Some(json) = json else {
         return Ok(None);
     };
-    read_candidate(&json).map(Some)
+    let candidate = read_candidate(&json)?;
+    if let Runs::Package {
+        registry,
+        identifier,
+        version,
+        ..
+    } = &candidate.runs
+        && !is_the_checked_package(root, registry, identifier, version)
+    {
+        return Err(InstallError::McpNotSupported {
+            server: text(&json, "name").unwrap_or_default(),
+            reason: McpUnsupported::NotTheCheckedPackage,
+        });
+    }
+    Ok(Some(candidate))
+}
+
+/// Whether the checked repository in `root` is the package `server.json`
+/// names, at that version: its own `package.json` (npm) or
+/// `pyproject.toml` `[project]` (PyPI, names compared as PEP 503
+/// normalizes them) says so. Only then is what runs the code the Safety
+/// Check read, as far as iskillo can tell: the registry's copy and its
+/// dependencies were not checked.
+fn is_the_checked_package(root: &Path, registry: &str, identifier: &str, version: &str) -> bool {
+    match registry {
+        "npm" => {
+            let Ok(Some(package)) = plugin_read::json_in(root, &root.join("package.json")) else {
+                return false;
+            };
+            text(&package, "name").as_deref() == Some(identifier)
+                && text(&package, "version").as_deref() == Some(version)
+        }
+        "pypi" => {
+            let file = root.join("pyproject.toml");
+            if !crate::plugins::inside(root, &file) {
+                return false;
+            }
+            let Ok(Some(text)) = plugin_read::shipped(&file) else {
+                return false;
+            };
+            let Ok(table) = crate::parse::toml_table(&text) else {
+                return false;
+            };
+            let project = table.get("project").and_then(|p| p.as_table());
+            let field = |key: &str| {
+                project
+                    .and_then(|p| p.get(key))
+                    .and_then(|v| v.as_str())
+                    .map(str::to_owned)
+            };
+            let normalized = |name: &str| {
+                let mut out = String::new();
+                for c in name.chars() {
+                    if matches!(c, '-' | '_' | '.') {
+                        if !out.ends_with('-') {
+                            out.push('-');
+                        }
+                    } else {
+                        out.push(c.to_ascii_lowercase());
+                    }
+                }
+                out
+            };
+            field("name").is_some_and(|name| normalized(&name) == normalized(identifier))
+                && field("version").as_deref() == Some(version)
+        }
+        _ => false,
+    }
 }
 
 fn read_candidate(json: &Value) -> Result<McpCandidate, InstallError> {
@@ -300,7 +386,7 @@ fn read_package(name: &str, package: &Value) -> Result<McpCandidate, NotUsable> 
     }
     let version = text(package, "version");
     let version = match version {
-        Some(v) if is_exact_version(&v) => v,
+        Some(v) if is_exact_version(&registry, &v) => v,
         other => return Err(NotPinned(other.map(|v| shown_word(&v)))),
     };
     for key in ["packageArguments", "runtimeArguments"] {
@@ -333,6 +419,8 @@ fn read_package(name: &str, package: &Value) -> Result<McpCandidate, NotUsable> 
             program,
             args: pinned(&identifier, &version),
             version,
+            registry: if program == "npx" { "npm" } else { "pypi" },
+            identifier,
         },
         env,
     })
@@ -495,9 +583,40 @@ fn is_header_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
 }
 
-/// One exact version: digits first, then only letters, digits, `.`, `-` and
-/// `+`, and no part that stands for many (`x`, `*`) or "latest".
-pub(crate) fn is_exact_version(version: &str) -> bool {
+/// One exact version of a package from `registry`. For npm, a full semantic
+/// version, `MAJOR.MINOR.PATCH` with an optional `-prerelease` and
+/// `+build`: npm reads `10` or `1.2` as a range (`>=1.2.0 <1.3.0-0`,
+/// <https://docs.npmjs.com/cli/v11/configuring-npm/package-json#dependencies>,
+/// node-semver's "X-Ranges"). For PyPI, `==1.2` is that one version
+/// (PEP 440), so any plain version counts.
+pub(crate) fn is_exact_version(registry: &str, version: &str) -> bool {
+    if registry == "npm" {
+        let (core, rest) = match version.find(['-', '+']) {
+            Some(at) => (&version[..at], &version[at..]),
+            None => (version, ""),
+        };
+        let parts: Vec<&str> = core.split('.').collect();
+        let number = |p: &&str| {
+            !p.is_empty()
+                && p.chars().all(|c| c.is_ascii_digit())
+                && (p.len() == 1 || !p.starts_with('0'))
+        };
+        let tail_ok = rest.is_empty()
+            || (rest.len() > 1
+                && rest[1..].split(['.', '-', '+']).all(|part| {
+                    !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric())
+                }));
+        return parts.len() == 3
+            && parts.iter().all(number)
+            && tail_ok
+            && is_plain_version(version);
+    }
+    is_plain_version(version)
+}
+
+/// Digits first, then only letters, digits, `.`, `-` and `+`, and no part
+/// that stands for many (`x`, `*`) or "latest".
+fn is_plain_version(version: &str) -> bool {
     !version.is_empty()
         && version.len() <= 64
         && version.starts_with(|c: char| c.is_ascii_digit())
@@ -687,6 +806,33 @@ impl Iskillo {
             return Err(InstallError::NoOffSwitch {
                 harness: Harness::ClaudeCode,
             });
+        }
+
+        // A server by that name the Harness already has here, wherever it's
+        // defined (the user's, a Project's, a Plugin's, the organization's,
+        // OpenCode's older shape): a new one would replace it or share its
+        // off switch, changing an Item this install isn't about.
+        let scope = match &project {
+            Some(project) => Scope::Project(project.path.clone()),
+            None => Scope::Global,
+        };
+        let here = self.inventory(scope);
+        for choice in &picked {
+            let existing = here
+                .mcp_servers
+                .iter()
+                .flat_map(|group| &group.items)
+                .filter(|server| server.name == name)
+                .find_map(|server| server.entry(choice.harness));
+            if let Some(entry) = existing {
+                return Err(InstallError::AlreadyInHarness {
+                    name,
+                    harness: choice.harness,
+                    at: entry.defined_in.clone().unwrap_or_else(|| {
+                        self.shown(join(self.home(), crate::mcp::CLAUDE_STATE_FILE))
+                    }),
+                });
+            }
         }
 
         let mut planned = Planned::new(name.clone(), ItemKind::McpServer);
@@ -904,14 +1050,22 @@ mod tests {
 
     #[test]
     fn only_one_exact_version_counts_as_pinned() {
-        for exact in ["1.4.2", "0.1.0-beta.1", "2.0.0+build.5", "1.2.3rc1", "10"] {
-            assert!(is_exact_version(exact), "{exact}");
+        for exact in ["1.4.2", "0.1.0-beta.1", "2.0.0+build.5", "1.2.3-rc1"] {
+            assert!(is_exact_version("npm", exact), "{exact}");
+        }
+        // npm reads these as ranges.
+        for range in ["10", "1.2", "1.2.3rc1", "01.2.3", "1.2.3-", "1.2.3.4"] {
+            assert!(!is_exact_version("npm", range), "{range}");
+        }
+        for exact in ["1.4.2", "1.2", "10", "1.2.3rc1"] {
+            assert!(is_exact_version("pypi", exact), "{exact}");
         }
         for loose in [
             "latest", "^1.2.3", "~1.2", ">=1.0", "1.x", "1.*", "", "1.2.", "v1.2.3", "1 - 2",
             "1.2.3||2", "1..2", "*",
         ] {
-            assert!(!is_exact_version(loose), "{loose}");
+            assert!(!is_exact_version("npm", loose), "{loose}");
+            assert!(!is_exact_version("pypi", loose), "{loose}");
         }
     }
 

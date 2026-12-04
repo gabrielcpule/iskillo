@@ -289,7 +289,8 @@ test("an MCP server installs its exact version and says it needs setup, never as
   await expect(outcome(page).first()).toBeVisible();
 
   await expect(dialog(page).getByRole("heading", { name: "Install forecast" })).toBeVisible();
-  await expect(dialog(page).locator(".install-lede")).toContainText("MCP server from github.com/brightline-labs/forecast-mcp, version 1.4.2 of its package, exactly as checked");
+  await expect(dialog(page).locator(".install-lede")).toContainText("MCP server from github.com/brightline-labs/forecast-mcp, version 1.4.2 of its package. The safety check read this repository at commit");
+  await expect(dialog(page).locator(".install-lede")).toContainText("That download and the packages it needs weren't checked");
   await expect(outcome(page)).toHaveText([
     "Every project gets it, in all 3 AI tools.",
     "It starts turned on.",

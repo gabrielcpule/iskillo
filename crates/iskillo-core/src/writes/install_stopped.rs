@@ -31,7 +31,12 @@ fn opencode_plugin() -> FakeRepo {
 }
 
 fn mcp_server() -> FakeRepo {
-    FakeRepo::new("acme", "forecast-mcp").file(
+    FakeRepo::new("acme", "forecast-mcp")
+        .file(
+            "package.json",
+            r#"{ "name": "@acme/forecast", "version": "1.0.0" }"#,
+        )
+        .file(
         "server.json",
         r#"{ "name": "io.github.acme/forecast", "packages": [ { "registryType": "npm", "identifier": "@acme/forecast", "version": "1.0.0", "environmentVariables": [ { "name": "FORECAST_KEY", "isSecret": true } ] } ] }"#,
     )

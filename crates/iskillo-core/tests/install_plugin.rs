@@ -256,7 +256,9 @@ fn in_a_project_claude_code_turns_it_on_there_just_for_me() {
 }
 
 #[test]
-fn in_a_project_shared_via_git_is_counted_for_the_question() {
+fn in_a_project_claude_code_cant_share_it_via_git() {
+    // Teammates would get the switch without iskillo's marketplace, which
+    // only this computer has.
     let repo = notes_plugin();
     let (home, iskillo, check) = machine_with(&repo);
     let choices = InstallChoices {
@@ -266,9 +268,28 @@ fn in_a_project_shared_via_git_is_counted_for_the_question() {
         ..InstallChoices::default()
     };
 
-    let plan = iskillo.plan_install(&check.copy, &choices).expect("plans");
-
-    assert_eq!(plan.outcome.shared_settings, 1);
+    assert_eq!(
+        iskillo.plan_install(&check.copy, &choices).unwrap_err(),
+        InstallError::SharingNotPossible {
+            harness: Harness::ClaudeCode,
+            sharing: Sharing::SharedViaGit
+        }
+    );
+    let plan = iskillo
+        .plan_install(
+            &check.copy,
+            &InstallChoices {
+                harnesses: None,
+                ..choices
+            },
+        )
+        .expect("plans just for me");
+    let claude = plan
+        .targets
+        .iter()
+        .find(|t| t.harness == Harness::ClaudeCode)
+        .unwrap();
+    assert_eq!(claude.sharing_choices, vec![Sharing::JustMe]);
 }
 
 // --- Codex ---------------------------------------------------------------------
@@ -331,6 +352,24 @@ fn a_codex_plugin_without_a_version_goes_in_local() {
             .is_file()
     );
     assert!(!home.join(".claude/iskillo-marketplace").exists());
+}
+
+#[test]
+fn an_empty_codex_folder_left_by_a_stopped_undo_doesnt_block_installing_again() {
+    let repo = notes_plugin();
+    let (home, iskillo, check) = machine_with(&repo);
+    std::fs::create_dir_all(home.join(".codex/plugins/cache/iskillo/meeting-notes")).unwrap();
+    let choices = InstallChoices {
+        harnesses: pick(&[(Harness::Codex, None)]),
+        ..everywhere(true)
+    };
+
+    install(&iskillo, &check, &choices);
+
+    assert!(
+        home.join(".codex/plugins/cache/iskillo/meeting-notes/2.1.0/.claude-plugin/plugin.json")
+            .is_file()
+    );
 }
 
 // --- OpenCode ------------------------------------------------------------------

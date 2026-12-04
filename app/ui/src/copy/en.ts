@@ -852,8 +852,13 @@ export const en = {
       skill: (link: string) => `Skill from ${link}, exactly as checked, at commit `,
       plugin: (link: string) => `Plugin from ${link}, exactly as checked, at commit `,
       mcpServer: (link: string, version: string | null) =>
-        `MCP server from ${link}${version ? `, version ${version} of its package` : ""}, exactly as checked, at commit `,
+        `MCP server from ${link}${version ? `, version ${version} of its package` : ""}. The safety check read this repository at commit `,
     },
+    // What the safety check didn't read, for an MCP server.
+    mcpNotChecked: (isPackage: boolean) =>
+      isPackage
+        ? "Its AI tools download the package from its registry when they start it. That download and the packages it needs weren't checked, only this repository, whose own package file names the same version."
+        : "It runs on someone else's server. Nothing on that server was checked, only this repository.",
     where: "Where",
     everywhere: "Everywhere",
     onlyInOneProject: "Only in one project",
@@ -932,6 +937,7 @@ export const en = {
         template: "a value in it is filled in from parts iskillo doesn't fill in yet",
         unsafeName: "a name in it isn't one iskillo can write safely",
         notHttps: "its remote address isn't an https:// address",
+        notTheCheckedPackage: "the package its server.json names isn't the one in this repository (its own package.json or pyproject.toml names another package or version)",
       },
       noOffSwitch: (tool: string) => `${tool} can't keep an MCP server off everywhere. Turn it on, or leave ${tool} out.`,
       cantLoad: (tool: string) => `${tool} can't load this. Leave ${tool} out.`,

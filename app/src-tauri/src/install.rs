@@ -230,6 +230,13 @@ mod tests {
             serde_json::json!({ "kind": "mcp-not-supported", "server": "s", "reason": { "kind": "arguments" } })
         );
         assert_eq!(
+            words(InstallError::McpNotSupported {
+                server: "s".into(),
+                reason: McpUnsupported::NotTheCheckedPackage,
+            })["reason"],
+            serde_json::json!({ "kind": "notTheCheckedPackage" })
+        );
+        assert_eq!(
             words(InstallError::NoOffSwitch {
                 harness: Harness::ClaudeCode
             }),

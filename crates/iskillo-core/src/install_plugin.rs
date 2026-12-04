@@ -450,8 +450,8 @@ impl Iskillo {
 
     /// Claude Code: the folder into iskillo's marketplace, the marketplace's
     /// catalogue, its registration in the user's settings, and the switch
-    /// (in the user's settings everywhere; in a Project, on in its file for
-    /// `sharing`, and nothing when it stays off).
+    /// (in the user's settings everywhere; in a Project, on in its Just-me
+    /// file, and nothing when it stays off).
     fn plan_claude_plugin(
         &self,
         planned: &mut Planned,
@@ -592,7 +592,10 @@ impl Iskillo {
         let harness = Harness::Codex;
         let name = &chosen.name;
         let base = join(self.home(), CODEX_CACHE).join(MARKETPLACE).join(name);
-        if folders::exists(&base) {
+        // An empty folder (an Undo stopped before tidying it away) holds no
+        // Plugin.
+        let empty = std::fs::read_dir(&base).is_ok_and(|mut entries| entries.next().is_none());
+        if folders::exists(&base) && !empty {
             return Err(InstallError::AlreadyInstalled {
                 name: name.clone(),
                 at: self.shown(base),
@@ -671,12 +674,14 @@ impl Iskillo {
 }
 
 /// How a Harness can save a Plugin's switch in a Project: Claude Code Just
-/// me or Shared via git, Codex Shared via git (the user's file has no
-/// per-Project Plugin key), OpenCode not at all here.
+/// me only (shared via git, teammates would get the switch without
+/// iskillo's marketplace, which only this computer has), Codex Shared via
+/// git (the user's file has no per-Project Plugin key), OpenCode not at all
+/// here.
 fn sharing_choices(harness: Harness, in_project: bool) -> Vec<Sharing> {
     match (harness, in_project) {
         (_, false) | (Harness::OpenCode, true) => Vec::new(),
-        (Harness::ClaudeCode, true) => vec![Sharing::JustMe, Sharing::SharedViaGit],
+        (Harness::ClaudeCode, true) => vec![Sharing::JustMe],
         (Harness::Codex, true) => vec![Sharing::SharedViaGit],
     }
 }

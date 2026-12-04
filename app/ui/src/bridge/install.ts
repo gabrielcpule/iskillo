@@ -130,7 +130,8 @@ export type McpUnsupported =
   | { kind: "arguments" }
   | { kind: "template" }
   | { kind: "unsafeName" }
-  | { kind: "notHttps" };
+  | { kind: "notHttps" }
+  | { kind: "notTheCheckedPackage" };
 
 /** Why an install wasn't planned or made; nothing was written. */
 export type InstallFailure =
