@@ -547,6 +547,35 @@ export async function setSkillState(itemId: string, harness: HarnessId, on: bool
   }
 }
 
+// --- Make available in Codex (app/src-tauri/src/make_available.rs) ----------
+
+/** A skill asked for that Make available left alone, with the core's reason. */
+export interface MakeAvailableSkip {
+  itemId: string;
+  reason: { kind: string; item: string };
+}
+
+/** Make available's change: its Activity entry (for Undo) and the skills it left alone. */
+export interface MadeAvailable {
+  entry: ActivityEntry;
+  skipped: MakeAvailableSkip[];
+}
+
+/**
+ * Makes skills another installer (Orchestra) keeps where Codex doesn't look
+ * available in Codex: each linked from its owner's folder into Codex's own
+ * skills folder, kept off there, as one change with one Undo. Rejects with a
+ * {@link TurnFailure} when none can be, and nothing is changed.
+ */
+export async function makeAvailableInCodex(itemIds: string[]): Promise<MadeAvailable> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies TurnFailure;
+  try {
+    return await invoke<MadeAvailable>("make_available", { itemIds });
+  } catch (error) {
+    throw asFailure<TurnFailure>(error);
+  }
+}
+
 // --- Bulk Turn on / Turn off (app/src-tauri/src/bulk.rs) ----------------------
 
 /** One skill in one AI tool, for a bulk change. */
@@ -855,7 +884,7 @@ export type SetupFindingKind =
    */
   | { kind: "seenTwice"; harness: HarnessId; skills: string[]; extraLinks: string[]; linkedIn: string[]; keptLinks: string[]; otherNames: string[]; readsClaudeFolder: boolean }
   | { kind: "leftoverFolder"; folder: ShownPath; place: SkillsPlace }
-  | { kind: "danglingLink"; link: ShownPath; target: string; place: SkillsPlace }
+  | { kind: "danglingLink"; link: ShownPath; target: string; place: SkillsPlace; madeAvailable?: string }
   | { kind: "unreadableFile"; file: ShownPath }
   | { kind: "notChecked"; items: NotCheckedItem[] }
   | { kind: "rule"; behaviour: string };

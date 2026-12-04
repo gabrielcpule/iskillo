@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { focusWhenShown, useChanges } from "../changes";
 import type { Inventory } from "../bridge/core";
 import { copy } from "../copy";
 import type { HarnessId } from "../harness";
@@ -6,7 +7,7 @@ import { useSetupCheckWhen } from "../setupCheck";
 import { changedHere, filterGroups, filtering, findingsOf, hasFindings, NO_FILTERS, toolsShown, type Filters, type FindingsOf } from "../skillFilters";
 import { BulkBar } from "./BulkBar";
 import { useBulkTurn } from "./BulkConfirm";
-import { InventoryTable, type OnFollowEverywhere, type OnTurn } from "./InventoryTable";
+import { InventoryTable, type OnFollowEverywhere, type OnMakeAvailable, type OnTurn } from "./InventoryTable";
 import { SkillFilters } from "./SkillFilters";
 
 /**
@@ -19,6 +20,18 @@ export function SkillsView({ inventory, project, projectName, version, onTurn, o
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [tool, setTool] = useState<HarnessId | null>(null);
   const bulk = useBulkTurn(project, projectName);
+  const changes = useChanges();
+  // Everywhere only: making a skill available in Codex is for every project.
+  const makeAvailable: OnMakeAvailable | undefined =
+    project === null
+      ? (ids, from) => {
+          const cell = from.closest<HTMLElement>("[data-group-cell]")?.dataset.groupCell;
+          void changes.makeAvailable(ids, from).then((made) => {
+            // The button turns into Codex's group switch: focus goes to it.
+            if (made && cell) focusWhenShown(`[data-group-cell="${CSS.escape(cell)}"] button`, from);
+          });
+        }
+      : undefined;
   // "Has findings" uses Check my setup's latest result, running it when asked for.
   const check = useSetupCheckWhen(version, filters.hasFindings);
   const findings: FindingsOf | null = useMemo(() => (check.check ? findingsOf(check.check) : null), [check.check]);
@@ -80,6 +93,7 @@ export function SkillsView({ inventory, project, projectName, version, onTurn, o
           selection={{ selected, onSelect: select }}
           bulk={bulk}
           openAll={narrowed}
+          onMakeAvailable={makeAvailable}
         />
       )}
     </>

@@ -1093,6 +1093,27 @@ export const en = {
     uninstallWithPluginHint: (plugin: string) => `This skill comes with the ${plugin} plugin, so it goes when the plugin is uninstalled.`,
     openItem: (item: string) => `Open ${item}`,
   },
+  // Make available in Codex (#37): link a skill Orchestra keeps where Codex doesn't look into Codex's own skills folder.
+  makeAvailable: {
+    action: "Make available in Codex",
+    // On a skill's page, the button in Codex's Everywhere cell.
+    cellLabel: (skill: string) => `Make available in Codex: ${skill}`,
+    // On a group row in My setup.
+    groupLabel: (group: string, n: number) => `Make available in Codex: ${n === 1 ? "the skill" : `all ${n} skills`} in ${group}`,
+    hint: "Links it from Orchestra's folder into Codex's skills folder, turned off. Orchestra still owns and updates it. Undo in Activity.",
+    made: (what: string) => `Made ${what} available in Codex, turned off there. Orchestra still owns and updates it.`,
+    madeMany: (n: number) => `Made ${n} skills available in Codex, turned off there. Orchestra still owns and updates them.`,
+    leftAlone: (n: number) => `${n} ${n === 1 ? "skill was" : "skills were"} left alone: open ${n === 1 ? "it" : "each"} to see why.`,
+    undone: (what: string) => `Undone: Codex doesn't see ${what} any more.`,
+    undoneMany: (n: number) => `Undone: Codex doesn't see those ${n} skills any more.`,
+    // The fix for a link iskillo made whose skill its owner uninstalled.
+    linkRemoved: (skill: string) => `Removed the link to ${skill} from Codex's skills folder.`,
+    linkRemovedUndone: (skill: string) => `Undone: the link to ${skill} is back in Codex's skills folder.`,
+    danglingDetail: (skill: string, target: string) => `iskillo linked ${skill} into Codex's skills folder. Its owner uninstalled it, so the link points to ${target}, which isn't there any more, and Codex warns about it.`,
+    danglingFix: "Remove the link",
+    danglingOutcome: (skill: string) => `The link iskillo made for ${skill} goes, with Codex's setting for it.`,
+    danglingStep: (link: string) => `Remove the link ${link}`,
+  },
 };
 
 export type Copy = typeof en;
