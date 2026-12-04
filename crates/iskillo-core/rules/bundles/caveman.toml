@@ -1,0 +1,32 @@
+# caveman: makes the AI tool answer in fewer words and read less.
+#
+# Verified against JuliusBrussee/caveman at 41d4d9afb04a62a4ced3285326998b44895493b1
+# (v5.1.0, 2026-11-29):
+#
+# - README.md "Install": `npx @caveman-ai/cli@latest`; the program is
+#   `caveman` (`caveman status`, `caveman off browse`). The Skills alone:
+#   `npx skills add JuliusBrussee/caveman -g`. The Claude Code Plugin:
+#   `claude plugin install caveman@caveman`.
+# - .claude-plugin/plugin.json: the Plugin `caveman` runs hooks on
+#   SessionStart, SubagentStart, UserPromptSubmit and SessionEnd
+#   (`src/hooks/caveman-activate.js`, `caveman-mode-tracker.js`,
+#   `caveman-stats.js`).
+# - INSTALL.md: without the Plugin the installer writes the same hooks into
+#   Claude Code's settings; Codex gets one entry in `~/.codex/hooks.json`
+#   running files in `~/.codex/caveman/`; `--with-mcp-shrink` adds the MCP
+#   server `caveman-shrink`.
+# - skills/*/SKILL.md: the Skills it ships. Only the names that say caveman
+#   are listed; the rest are found through the repository.
+
+id = "caveman"
+name = "caveman"
+description = "Makes your AI tool answer in fewer words and read less."
+repository = "JuliusBrussee/caveman"
+
+programs = ["caveman"]
+marketplaces = ["caveman"]
+repositories = ["JuliusBrussee/caveman"]
+plugins = ["caveman@caveman"]
+skills = ["caveman", "caveman-commit", "caveman-compress", "caveman-discover", "caveman-evidence-review", "caveman-explore", "caveman-help", "caveman-learn", "caveman-manage", "caveman-optimize", "caveman-review", "caveman-setup", "caveman-stats", "cavecrew", "megacave", "ultracave"]
+mcp_servers = ["caveman-shrink"]
+hook_commands = ['caveman-(activate|mode-tracker|stats)', '[/\\]caveman[/\\]']

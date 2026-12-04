@@ -585,6 +585,8 @@ fn only_one_module_hands_a_files_text_to_a_parser() {
         // is for whoever edits them, and they hold nothing of the user's.
         "crates/iskillo-core/src/safety/rules.rs",
         "crates/iskillo-core/src/safety/signals.rs",
+        // iskillo's own Bundle definitions, compiled in the same way.
+        "crates/iskillo-core/src/bundles/definitions.rs",
     ];
 
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

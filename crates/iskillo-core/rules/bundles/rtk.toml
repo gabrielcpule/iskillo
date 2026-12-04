@@ -1,0 +1,30 @@
+# RTK (Rust Token Killer): shortens command output before the AI tool reads it.
+#
+# Verified against rtk-ai/rtk at c089965bb45fab320403b5f560969d92b22b4f65
+# (2026-12-01):
+#
+# - README.md "Works in your agent": `rtk init -g` (Claude Code),
+#   `--codex`, `--opencode` install a hook or a Plugin; the program is `rtk`.
+# - src/hooks/constants.rs: the hook commands are `rtk hook claude`,
+#   `rtk hook codex` (and `rtk hook cursor`, `rtk hook trae`, …); older
+#   releases ran `~/.claude/hooks/rtk-rewrite.sh`.
+# - src/hooks/init/claude.rs `run_default_mode`: writes `~/.claude/RTK.md`,
+#   adds an `@RTK.md` line to `~/.claude/CLAUDE.md`, and a PreToolUse hook
+#   to `~/.claude/settings.json` (a Project's own `.claude/settings.json`
+#   and `CLAUDE.md` without `-g`).
+# - src/hooks/init/codex.rs: `~/.codex/hooks.json` gets `rtk hook codex`;
+#   `~/.codex/RTK.md` is included from `~/.codex/AGENTS.md` by its absolute
+#   path.
+# - src/hooks/init/opencode.rs and hooks/opencode/rtk.ts: OpenCode gets the
+#   Plugin file `~/.config/opencode/plugins/rtk.ts`, whose id is `rtk`.
+
+id = "rtk"
+name = "RTK"
+description = "Shortens command output before your AI tool reads it."
+repository = "rtk-ai/rtk"
+
+programs = ["rtk"]
+repositories = ["rtk-ai/rtk"]
+plugins = ["rtk"]
+hook_commands = ['(^|[\s/"])rtk hook\b', 'rtk-rewrite\.sh', 'rtk-hook-gemini\.sh']
+instruction_includes = ["RTK.md"]

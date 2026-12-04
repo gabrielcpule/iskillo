@@ -1,0 +1,28 @@
+# graphify: turns a folder into a knowledge graph the AI tool can query.
+#
+# Verified against Graphify-Labs/graphify at 32836e2b92d7e5e65f709f6d920e4c13af5e59f6
+# (v0.9.126, 2026-12-03):
+#
+# - README.md "Install": `uv tool install graphifyy` (or pipx) ships the
+#   `graphify` program; `graphify install` sets up Claude Code.
+# - graphify/install.py `_PLATFORM_CONFIG`: the Skill `graphify` goes to
+#   `~/.claude/skills/graphify`, `~/.codex/skills/graphify`,
+#   `~/.config/opencode/skills/graphify` (or `~/.agents/skills/graphify` for
+#   `--platform agents`); for Claude Code a `## graphify` section is added
+#   to `~/.claude/CLAUDE.md` (`_CLAUDE_MD_MARKER`).
+# - .claude-plugin/marketplace.json and plugin.json: the marketplace
+#   `graphify` has the Plugin `graphify`, with the Skill, hooks running
+#   `graphify hook-guard`, and the MCP server `graphify`.
+
+id = "graphify"
+name = "graphify"
+description = "Turns a folder into a knowledge graph your AI tool can ask about."
+repository = "Graphify-Labs/graphify"
+
+programs = ["graphify"]
+repositories = ["Graphify-Labs/graphify"]
+plugins = ["graphify@graphify"]
+skills = ["graphify"]
+mcp_servers = ["graphify"]
+hook_commands = ['\bgraphify hook']
+instruction_headings = ["graphify"]

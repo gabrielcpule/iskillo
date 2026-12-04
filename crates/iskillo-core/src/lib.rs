@@ -10,6 +10,7 @@
 mod activity;
 mod atomic;
 mod bulk;
+pub mod bundles;
 mod clock;
 mod config_doc;
 mod data_lock;

@@ -13,6 +13,7 @@
 //! All names in the fixture are invented. [`names`] lists the ones tests refer
 //! to. [`github`] is a fake GitHub for Safety Check tests.
 
+pub mod bundles;
 pub mod github;
 mod link;
 mod machine;
