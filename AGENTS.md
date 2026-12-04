@@ -50,6 +50,10 @@ Never run a writing command (`iskillo off|on|undo`, the app's switches) against 
 
 Core tests drive the facade against a `FakeHome` with `Environment::stand_in(home.path())` and check files on disk and returned values, never internal calls. No test may reach the network or run a Harness. CI (`.github/workflows/ci.yml`) runs fmt, build, test and clippy, plus a UI job (typecheck, build, Playwright + axe-core). `ticket/**` pushes run on Linux only; `verify/**` pushes and non-draft pull requests run on Linux, macOS and Windows; draft pull requests and other branches run nothing. Push a batch to `verify/<name>` and wait for every OS before moving the integration branch. UI tests run in a browser and stand in for Tauri's IPC where they need a command. The Safety Check tests answer from `app/ui/tests/fixtures/*.json`, which are exactly what the commands return for `FakeRepo::known_risky()` / `known_clean()`; after changing the engine or the commands, regenerate them with `UPDATE_UI_FIXTURES=1 cargo test -p iskillo-app --test ui_fixtures` (that test fails when they drift). The MCP servers tab's tests answer from `app/ui/tests/fixtures/mcp-*.json`, the core's inventory for `FakeHome::machine()`; regenerate them with `UPDATE_UI_FIXTURES=1 cargo test -p iskillo-app --test ui_mcp_fixtures`.
 
+## Continuing the v0.1 build
+
+Start with `docs/agents/handoff.md`: where the build stands, the next batches, the coordinator loop (implementers → review → re-check → `batch/<n>` → `verify/batch-<n>` → one PR to `main`), CI budget, the owner's preferences and how to set up a fresh machine. Every implementer and reviewer subagent gets `docs/agents/implementer-brief.md`.
+
 ## Agent skills
 
 ### Issue tracker
