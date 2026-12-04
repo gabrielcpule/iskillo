@@ -475,10 +475,10 @@ pub(crate) fn perform(write: &FolderWrite, data_dir: &Path) -> Result<Done, Writ
 /// all still where it was. Between file systems, where a rename can't work,
 /// it's refused (a copy wouldn't keep it exactly as it was).
 fn moved(from: &Path, to: &Path) -> io::Result<()> {
+    // EXDEV on Unix, ERROR_NOT_SAME_DEVICE on Windows.
+    const OTHER_DRIVE: i32 = if cfg!(windows) { 17 } else { 18 };
     crate::atomic::rename(from, to).map_err(|e| {
-        #[cfg(unix)]
-        if e.raw_os_error() == Some(18) {
-            // EXDEV
+        if e.raw_os_error() == Some(OTHER_DRIVE) {
             return io::Error::other(
                 "iskillo's data folder is on another drive, so the folder can't be moved there whole",
             );
