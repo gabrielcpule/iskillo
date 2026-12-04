@@ -130,7 +130,8 @@ function Impact({ plan }: { plan: UninstallPlan }) {
 function rowsOf(plan: UninstallPlan): Row[] {
   const rows: Row[] = [];
   for (const step of plan.plan.steps.filter((s) => s.harness === null)) {
-    rows.push({ harness: null, text: step.file.path === plan.folder.path ? words.removeFolder(plan.skill) : words.removeRecord, file: step.file.shown });
+    const text = step.change.kind === "unlink" ? words.removeLibraryLink : step.file.path === plan.folder.path ? words.removeFolder(plan.skill) : words.removeRecord;
+    rows.push({ harness: null, text, file: step.file.shown });
   }
   for (const affected of plan.harnesses) {
     const tool = copy.harness[affected.harness];
@@ -185,6 +186,10 @@ function failureWords(failure: UninstallFailure): string {
       return words.comesWithPlugin(failure.item, failure.plugin);
     case "not-in-library":
       return words.notInLibrary(failure.item);
+    case "not-a-folder":
+      return words.notAFolder(failure.item);
+    case "nested-skills":
+      return words.nestedSkills(failure.item, copy.check.list(failure.nested));
     case "changed-outside":
       return words.changedOutside(failure.file);
     case "desktop-only":

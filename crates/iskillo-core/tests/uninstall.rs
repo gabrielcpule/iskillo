@@ -303,6 +303,72 @@ fn a_setting_another_skill_shares_is_kept_and_named() {
     assert!(!home.join(".agents/skills/legacy-deploy").exists());
 }
 
+#[test]
+fn a_link_to_it_inside_the_library_goes_too_and_comes_back_with_undo() {
+    let (home, iskillo) = machine();
+    home.link_dir(
+        ".agents/skills/deploy-alias",
+        LinkTarget::Relative("legacy-deploy"),
+    );
+    let before = snapshot(&home, iskillo.data_dir());
+
+    let plan = uninstall(&iskillo, LEGACY_ID);
+
+    assert!(!is_link(&home.join(".agents/skills/deploy-alias")));
+    let step = plan
+        .plan
+        .steps
+        .iter()
+        .find(|step| step.file.path.ends_with("deploy-alias"))
+        .expect("a step for the link");
+    assert!(
+        matches!(step.change, Change::Unlink { .. }),
+        "{:?}",
+        step.change
+    );
+    assert_eq!(step.harness, None, "it's the Library's own link");
+    let id = iskillo.activity().expect("reads Activity")[0].id;
+    iskillo.undo(id).expect("undoes");
+    assert_eq!(
+        fs::read_link(home.join(".agents/skills/deploy-alias")).unwrap(),
+        PathBuf::from("legacy-deploy")
+    );
+    let after = snapshot(&home, iskillo.data_dir());
+    let links = |snap: &[(PathBuf, String)]| {
+        snap.iter()
+            .filter(|(_, what)| what.starts_with("link to"))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(links(&after), links(&before));
+}
+
+#[test]
+fn a_name_two_library_skills_share_is_refused_as_ambiguous() {
+    let (home, iskillo) = machine();
+    home.write(
+        ".agents/skills/deploy-copy/SKILL.md",
+        "---\nname: legacy-deploy\ndescription: A copy.\n---\n",
+    );
+    let before = snapshot(&home, iskillo.data_dir());
+
+    let refused = iskillo.plan_uninstall(LEGACY);
+
+    match refused {
+        Err(UninstallError::Ambiguous { item, ids }) => {
+            assert_eq!(item, LEGACY);
+            assert_eq!(ids.len(), 2, "{ids:?}");
+            assert!(ids.iter().any(|id| id == LEGACY_ID), "{ids:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(
+        iskillo.plan_uninstall(LEGACY_ID).is_ok(),
+        "its id still names it"
+    );
+    assert_eq!(snapshot(&home, iskillo.data_dir()), before);
+}
+
 // --- Undo ------------------------------------------------------------------------
 
 #[test]

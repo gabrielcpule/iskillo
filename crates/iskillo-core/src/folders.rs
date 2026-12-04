@@ -20,6 +20,7 @@
 //! and after, and refused rather than copied when the data folder is on
 //! another file system.
 
+use crate::detect::ShownPath;
 use crate::plan::FolderWrite;
 use crate::writes::WriteError;
 use std::collections::BTreeMap;
@@ -362,9 +363,48 @@ pub(crate) enum Done {
     },
 }
 
+/// A folder write that stopped: why, and what it had done by then, which
+/// the change's roll-back puts back (or, if it can't, leaves in Activity for
+/// the Undo). A folder that has moved is always in `done`, never only in an
+/// error: once moved, the Activity entry is what says where it is.
+pub(crate) struct Stopped {
+    pub(crate) error: WriteError,
+    pub(crate) done: Option<Done>,
+}
+
+impl From<WriteError> for Stopped {
+    fn from(error: WriteError) -> Self {
+        Stopped { error, done: None }
+    }
+}
+
+/// Called with (where it went, where it was) right after a folder moves.
+#[cfg(test)]
+type MoveHook = Box<dyn FnMut(&Path, &Path)>;
+
+#[cfg(test)]
+thread_local! {
+    static AFTER_MOVING: std::cell::RefCell<Option<MoveHook>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Test seam: `hook` runs once, right after the next folder moves in this
+/// thread, as another program might act at that moment.
+#[cfg(test)]
+pub(crate) fn after_moving(hook: impl FnMut(&Path, &Path) + 'static) {
+    AFTER_MOVING.with(|h| *h.borrow_mut() = Some(Box::new(hook)));
+}
+
+fn just_moved(_to: &Path, _from: &Path) {
+    #[cfg(test)]
+    if let Some(mut hook) = AFTER_MOVING.with(|h| h.borrow_mut().take()) {
+        hook(_to, _from);
+    }
+}
+
 /// Does `write`. Assumes [`still_possible`] was checked. `data_dir` is
 /// iskillo's data folder, where a folder moved aside is kept.
-pub(crate) fn perform(write: &FolderWrite, data_dir: &Path) -> Result<Done, WriteError> {
+pub(crate) fn perform(write: &FolderWrite, data_dir: &Path) -> Result<Done, Stopped> {
     let at = write.at();
     let io = |e: io::Error| WriteError::Io {
         file: at.shown.clone(),
@@ -377,7 +417,7 @@ pub(crate) fn perform(write: &FolderWrite, data_dir: &Path) -> Result<Done, Writ
                 reason: format!("{what} isn't what was checked"),
             };
             if tree_hash(from).map_err(io)? != *hash {
-                return Err(changed("the checked copy"));
+                return Err(changed("the checked copy").into());
             }
             let parent = at.path.parent().ok_or_else(|| io(no_parent()))?;
             fs::create_dir_all(parent).map_err(io)?;
@@ -388,12 +428,12 @@ pub(crate) fn perform(write: &FolderWrite, data_dir: &Path) -> Result<Done, Writ
                 .map_err(io)?;
             copy_plain(from, temp.path()).map_err(io)?;
             if tree_hash(temp.path()).map_err(io)? != *hash {
-                return Err(changed("the copy"));
+                return Err(changed("the copy").into());
             }
             let temp = temp.keep();
             if let Err(e) = crate::atomic::rename(&temp, &at.path) {
                 let _ = fs::remove_dir_all(&temp);
-                return Err(io(e));
+                return Err(io(e).into());
             }
             Ok(Done::Added(at.path.clone()))
         }
@@ -412,17 +452,19 @@ pub(crate) fn perform(write: &FolderWrite, data_dir: &Path) -> Result<Done, Writ
                 .keep();
             fs::remove_dir(&aside).map_err(io)?;
             crate::atomic::rename(&at.path, &aside).map_err(io)?;
-            // Checked again now that nothing reaches it by its path.
-            if !is_unchanged(&aside, hash) {
-                let _ = crate::atomic::rename(&aside, &at.path);
-                return Err(WriteError::ChangedSince {
-                    file: at.shown.clone(),
-                });
-            }
-            Ok(Done::MovedAside {
+            just_moved(&aside, &at.path);
+            let done = Done::MovedAside {
                 from: at.path.clone(),
                 aside,
-            })
+            };
+            // Checked again now that nothing reaches it by its path. Changed,
+            // it's moved back with the rest of the change.
+            match &done {
+                Done::MovedAside { aside, .. } if !is_unchanged(aside, hash) => {
+                    Err(changed_with(at, done))
+                }
+                _ => Ok(done),
+            }
         }
         FolderWrite::RemoveLink { at, target } => {
             remove_link(&at.path).map_err(io)?;
@@ -440,34 +482,49 @@ pub(crate) fn perform(write: &FolderWrite, data_dir: &Path) -> Result<Done, Writ
             let parent = kept.parent().ok_or_else(|| io(no_parent()))?;
             fs::create_dir_all(parent).map_err(io)?;
             moved(&at.path, &kept).map_err(io)?;
-            // Checked again now that nothing reaches it by its path.
-            if !has_hash(&kept, hash) {
-                let _ = crate::atomic::rename(&kept, &at.path);
-                return Err(WriteError::ChangedSince {
-                    file: at.shown.clone(),
-                });
-            }
-            Ok(Done::Kept {
+            just_moved(&kept, &at.path);
+            // Checked again now that nothing reaches it by its path. Changed,
+            // it's moved back with the rest of the change; if it can't be
+            // (something is in its place by then), the entry stays,
+            // unfinished, and its Undo finds it here.
+            let unchanged = has_hash(&kept, hash);
+            let done = Done::Kept {
                 from: at.path.clone(),
                 kept,
-            })
+            };
+            if unchanged {
+                Ok(done)
+            } else {
+                Err(changed_with(at, done))
+            }
         }
         FolderWrite::MoveBack { at, hash, kept } => {
             let kept = kept_path(data_dir, kept);
             let parent = at.path.parent().ok_or_else(|| io(no_parent()))?;
             fs::create_dir_all(parent).map_err(io)?;
             moved(&kept, &at.path).map_err(io)?;
-            if !has_hash(&at.path, hash) {
-                let _ = crate::atomic::rename(&at.path, &kept);
-                return Err(WriteError::ChangedSince {
-                    file: at.shown.clone(),
-                });
-            }
-            Ok(Done::MovedBack {
+            just_moved(&at.path, &kept);
+            let unchanged = has_hash(&at.path, hash);
+            let done = Done::MovedBack {
                 at: at.path.clone(),
                 kept,
-            })
+            };
+            if unchanged {
+                Ok(done)
+            } else {
+                Err(changed_with(at, done))
+            }
         }
+    }
+}
+
+/// The folder at `at` changed while it moved: stopped, with what was done.
+fn changed_with(at: &ShownPath, done: Done) -> Stopped {
+    Stopped {
+        error: WriteError::ChangedSince {
+            file: at.shown.clone(),
+        },
+        done: Some(done),
     }
 }
 

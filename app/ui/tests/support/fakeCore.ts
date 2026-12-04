@@ -52,6 +52,8 @@ export type FakeCoreOptions = {
   bulkAlso?: unknown[];
   /** What plan_uninstall answers, by item id (see fixtures/uninstall-plans.json); an item without one is refused as not found. uninstall takes the item out of the inventory, and undoing it puts it back. */
   uninstallPlans?: Record<string, unknown>;
+  /** plan_uninstall rejects with this UninstallFailure. */
+  refusePlanUninstall?: Record<string, unknown>;
   /** uninstall rejects with this UninstallFailure, once. */
   refuseUninstall?: Record<string, unknown>;
 };
@@ -425,6 +427,7 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             return Promise.resolve(structuredClone(made));
           }
           if (cmd === "plan_uninstall") {
+            if (options.refusePlanUninstall) return Promise.reject(options.refusePlanUninstall);
             const plan = (options.uninstallPlans ?? {})[String(args.itemId)];
             const there = findItem(state.inventory, (i) => i.id === args.itemId);
             return plan && there ? later(() => structuredClone(plan), options.delayMs ?? 0) : Promise.reject({ kind: "not-found" });

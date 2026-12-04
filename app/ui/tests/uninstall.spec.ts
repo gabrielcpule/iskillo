@@ -101,3 +101,22 @@ test("a file changed since the preview changes nothing, says so and shows the pr
   await expect(impact(page)).toBeVisible();
   await expectNoAxeViolations(page);
 });
+
+test("a link to it inside the library is named as going too", async ({ page }) => {
+  const plan = structuredClone(PLANS[RELEASE_NOTES]) as { plan: { steps: unknown[] } };
+  const alias = { path: "/home/sam/.agents/skills/notes-alias", shown: "~/.agents/skills/notes-alias" };
+  plan.plan.steps.splice(2, 0, { harness: null, change: { kind: "unlink", item: "release-notes" }, file: alias, sharing: null });
+  await openUninstall(page, RELEASE_NOTES, { uninstallPlans: { [RELEASE_NOTES]: plan } });
+
+  const row = impact(page).getByRole("listitem").nth(2);
+  await expect(row).toContainText("Remove this other name for it in your library, a link that would lead nowhere");
+  await expect(row).toContainText("~/.agents/skills/notes-alias");
+});
+
+test("a folder that holds other skills is refused, naming them", async ({ page }) => {
+  await openUninstall(page, RELEASE_NOTES, { refusePlanUninstall: { kind: "nested-skills", item: "release-notes", nested: ["lint", "format"] } });
+
+  await expect(dialog(page).getByRole("alert")).toContainText("release-notes's folder also holds lint and format, which uninstalling it would remove too");
+  await expect(dialog(page).getByRole("button", { name: "Uninstall from everywhere" })).toBeDisabled();
+  await expectNoAxeViolations(page);
+});

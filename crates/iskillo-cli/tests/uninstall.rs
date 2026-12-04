@@ -68,3 +68,22 @@ fn a_skill_orchestra_installed_is_refused() {
     assert_eq!(code, 1);
     assert!(stderr.contains("Uninstall it with Orchestra"), "{stderr}");
 }
+
+#[test]
+fn a_name_two_library_skills_share_is_refused_naming_their_ids() {
+    let home = FakeHome::machine();
+    home.write(
+        ".agents/skills/deploy-copy/SKILL.md",
+        "---\nname: legacy-deploy\ndescription: A copy.\n---\n",
+    );
+
+    let (code, _, stderr) = iskillo(&home, &["uninstall", "legacy-deploy"]);
+
+    assert_eq!(code, 1);
+    assert!(
+        stderr.contains("more than one skill in your library is called legacy-deploy"),
+        "{stderr}"
+    );
+    assert!(home.join(".agents/skills/legacy-deploy").exists());
+    assert!(home.join(".agents/skills/deploy-copy").exists());
+}

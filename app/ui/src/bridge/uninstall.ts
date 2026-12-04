@@ -55,6 +55,8 @@ export type UninstallFailure =
   | { kind: "installed-by"; item: string; installer: "orchestra" }
   | { kind: "comes-with-plugin"; item: string; plugin: string }
   | { kind: "not-in-library"; item: string; folder: ShownPath }
+  | { kind: "not-a-folder"; item: string }
+  | { kind: "nested-skills"; item: string; nested: string[] }
   | { kind: "changed-outside"; file: string }
   | { kind: "other"; message: string }
   | { kind: "desktop-only" };

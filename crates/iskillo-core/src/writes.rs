@@ -312,7 +312,18 @@ fn apply_watched(
                 })
             }),
             Pending::Folder(folder) => {
-                folders::perform(folder, data_dir).map(|placed| done.push(Done::Folder(placed)))
+                match folders::perform(folder, data_dir) {
+                    Ok(placed) => {
+                        done.push(Done::Folder(placed));
+                        Ok(())
+                    }
+                    // What it did before it stopped is put back (or kept in
+                    // Activity) with the rest.
+                    Err(stopped) => {
+                        done.extend(stopped.done.map(Done::Folder));
+                        Err(stopped.error)
+                    }
+                }
             }
         };
         if let Err(e) = result {
@@ -415,11 +426,18 @@ pub(crate) fn plan_undo(data_dir: &Path, home: &Path, id: u64) -> Result<Plan, W
             FolderWrite::AddLink { at, target } => FolderWrite::RemoveLink { at, target },
             // Uninstall removes links and moves its folder aside.
             FolderWrite::RemoveLink { at, target } => FolderWrite::AddLink { at, target },
+            // A change that stopped may have stopped because the folder
+            // changed as it moved: what's kept in the data folder is still
+            // what was at its place, so that's what goes back.
             FolderWrite::MoveAside {
                 at,
                 hash,
                 kept: Some(kept),
-            } => FolderWrite::MoveBack { at, hash, kept },
+            } => {
+                let now = || folders::tree_hash(&folders::kept_path(data_dir, &kept)).ok();
+                let hash = if stopped { now().unwrap_or(hash) } else { hash };
+                FolderWrite::MoveBack { at, hash, kept }
+            }
             // Only Install's Undo removes folders, and Undo isn't undone.
             FolderWrite::MoveAside { kept: None, .. }
             | FolderWrite::RemoveFolder { .. }
@@ -965,6 +983,52 @@ mod tests {
         assert!(matches!(failed, Err(WriteError::Io { .. })), "{failed:?}");
         assert_eq!(files(&home, iskillo.data_dir()), before);
         assert!(iskillo.activity().expect("reads Activity").is_empty());
+    }
+
+    #[test]
+    fn a_folder_that_changes_while_an_uninstall_moves_it_stays_kept_until_undo_puts_it_back() {
+        let home = FakeHome::builder()
+            .claude_code()
+            .codex()
+            .opencode()
+            .library()
+            .build();
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+        let skill = fs::read(home.join(".agents/skills/legacy-deploy/SKILL.md")).unwrap();
+        let plan = iskillo.plan_uninstall("legacy-deploy").expect("plans").plan;
+        // Another program writes into the folder as it's moved, then makes
+        // it again where it was, so it can't be moved back.
+        folders::after_moving(|kept, at| {
+            fs::write(kept.join("NEW.md"), "written while it moved").unwrap();
+            fs::create_dir_all(at).unwrap();
+            fs::write(at.join("SKILL.md"), "another skill").unwrap();
+        });
+
+        let failed = iskillo.apply(&plan);
+
+        assert!(
+            matches!(failed, Err(WriteError::ChangedSince { .. })),
+            "{failed:?}"
+        );
+        let activity = iskillo.activity().expect("reads Activity");
+        assert_eq!(activity.len(), 1, "the entry stays, pointing at the folder");
+        assert!(activity[0].unfinished);
+        let id = activity[0].id;
+        // A later change doesn't take its place in the data folder.
+        let later = iskillo
+            .plan_uninstall("release-notes")
+            .map(|p| iskillo.apply(&p.plan));
+        assert!(matches!(later, Ok(Ok(_))), "{later:?}");
+        // Once what's in the way is gone, Undo puts the folder back.
+        fs::remove_dir_all(home.join(".agents/skills/legacy-deploy")).unwrap();
+        let undone = iskillo.undo(id);
+
+        assert!(undone.is_ok(), "{undone:?}");
+        assert_eq!(
+            fs::read(home.join(".agents/skills/legacy-deploy/SKILL.md")).unwrap(),
+            skill
+        );
+        assert!(home.join(".agents/skills/legacy-deploy/NEW.md").exists());
     }
 
     /// Uninstalls `legacy-deploy`, stopping dead right before write `stop`

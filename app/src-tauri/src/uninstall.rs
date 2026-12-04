@@ -20,6 +20,10 @@ pub enum UninstallFailure {
     ComesWithPlugin { item: String, plugin: String },
     /// It isn't in the Library (a plain folder, or a Project's own Skill).
     NotInLibrary { item: String, folder: ShownPath },
+    /// Its place in the Library is a link, not its folder.
+    NotAFolder { item: String },
+    /// Its folder holds other Skills, which would go too.
+    NestedSkills { item: String, nested: Vec<String> },
     /// A file or the folder changed outside iskillo after the preview: look
     /// again and retry.
     ChangedOutside { file: String },
@@ -39,6 +43,10 @@ impl From<UninstallError> for UninstallFailure {
             }
             UninstallError::NotInLibrary { item, folder } => {
                 UninstallFailure::NotInLibrary { item, folder }
+            }
+            UninstallError::NotAFolder { item, .. } => UninstallFailure::NotAFolder { item },
+            UninstallError::NestedSkills { item, nested } => {
+                UninstallFailure::NestedSkills { item, nested }
             }
             UninstallError::ChangedSincePlanned { file }
             | UninstallError::Write(WriteError::ChangedSincePlanned { file })
@@ -87,5 +95,18 @@ mod tests {
 
         assert_eq!(json["kind"], "installed-by");
         assert_eq!(json["installer"], "orchestra");
+    }
+
+    #[test]
+    fn a_folder_holding_other_skills_reaches_the_ui_naming_them() {
+        let failure = UninstallFailure::from(UninstallError::NestedSkills {
+            item: "toolbox".to_owned(),
+            nested: vec!["lint".to_owned()],
+        });
+
+        let json = serde_json::to_value(&failure).unwrap();
+
+        assert_eq!(json["kind"], "nested-skills");
+        assert_eq!(json["nested"], serde_json::json!(["lint"]));
     }
 }

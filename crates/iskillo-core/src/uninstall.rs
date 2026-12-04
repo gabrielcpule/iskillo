@@ -11,7 +11,9 @@
 //! - removes every link (a junction on Windows) to that folder in each AI
 //!   tool's own Skills folder (`~/.claude/skills`, `~/.codex/skills`,
 //!   `~/.config/opencode/skills`), with [`FolderWrite::RemoveLink`], keeping
-//!   each link's target as written so the Undo makes it again exactly;
+//!   each link's target as written so the Undo makes it again exactly, and
+//!   every link to it inside the Library itself (another name for it there),
+//!   which is the Library's own: its step has no AI tool;
 //! - removes the settings that are only about it, which would otherwise be
 //!   about nothing: Claude Code's `"on"`/`"off"` under its keys in
 //!   `skillOverrides`, Everywhere and in each Project's Just-me files; Codex's
@@ -153,6 +155,11 @@ pub enum UninstallError {
         .nested.join(", ")
     )]
     NestedSkills { item: String, nested: Vec<String> },
+    #[error(
+        "more than one skill in your library is called {item}, so name the one to uninstall by its id: {}",
+        .ids.join(", ")
+    )]
+    Ambiguous { item: String, ids: Vec<String> },
     #[error("couldn't read {file}: {reason}")]
     Unreadable { file: String, reason: String },
     #[error(
@@ -163,14 +170,15 @@ pub enum UninstallError {
     Write(#[from] WriteError),
 }
 
-impl From<TurnError> for UninstallError {
-    fn from(error: TurnError) -> Self {
-        match error {
+impl UninstallError {
+    /// A settings file `file` that couldn't be read or edited, naming it.
+    fn in_file(file: &str) -> impl Fn(TurnError) -> UninstallError + '_ {
+        move |error| match error {
             TurnError::SettingsUnreadable { file, reason } => {
                 UninstallError::Unreadable { file, reason }
             }
             other => UninstallError::Unreadable {
-                file: String::new(),
+                file: file.to_owned(),
                 reason: other.to_string(),
             },
         }
@@ -228,25 +236,34 @@ impl Iskillo {
         let inventory = self.inventory(Scope::Global);
         let in_library =
             |source: &Source| matches!(source, Source::NpxSkills { .. } | Source::Library);
-        let mut found: Option<(&Source, &Item)> = None;
+        // An id names one Skill. A name may be several: a Library Skill wins
+        // (another is refused as what it is), and two in the Library are
+        // refused rather than guessed between.
+        let mut by_id: Option<(&Source, &Item)> = None;
+        let mut named: Vec<(&Source, &Item)> = Vec::new();
         for group in &inventory.skills {
             for item in &group.items {
-                let better = match found {
-                    None => item.id == asked || item.name == asked,
-                    // An id wins; by name, a Library Skill does.
-                    Some((source, other)) => {
-                        other.id != asked
-                            && (item.id == asked
-                                || (item.name == asked
-                                    && in_library(&group.source)
-                                    && !in_library(source)))
-                    }
-                };
-                if better {
-                    found = Some((&group.source, item));
+                if item.id == asked && by_id.is_none() {
+                    by_id = Some((&group.source, item));
+                } else if item.name == asked {
+                    named.push((&group.source, item));
                 }
             }
         }
+        let library: Vec<(&Source, &Item)> = named
+            .iter()
+            .copied()
+            .filter(|(source, _)| in_library(source))
+            .collect();
+        if by_id.is_none() && library.len() > 1 {
+            return Err(UninstallError::Ambiguous {
+                item: asked.to_owned(),
+                ids: library.iter().map(|(_, item)| item.id.clone()).collect(),
+            });
+        }
+        let found = by_id
+            .or_else(|| library.first().copied())
+            .or_else(|| named.first().copied());
         let (source, item) = found.ok_or_else(|| UninstallError::NotFound(asked.to_owned()))?;
         let not_in_library = || UninstallError::NotInLibrary {
             item: item.name.clone(),
@@ -337,7 +354,12 @@ impl Iskillo {
         }
 
         // Links in each AI tool's own Skills folders go first, then the folder.
-        let mut links: Vec<(Harness, ShownPath)> = Vec::new();
+        // A link to it inside the Library itself (another name for it) is the
+        // Library's own (no AI tool's): it goes too, or it would lead nowhere.
+        let mut links: Vec<(Option<Harness>, ShownPath)> = links_to(&library_folder, &folder.path)
+            .into_iter()
+            .map(|link| (None, self.shown(link)))
+            .collect();
         let mut looked: Vec<PathBuf> = Vec::new();
         for harness in HARNESSES {
             for rel in description(harness).skill_folders {
@@ -349,7 +371,7 @@ impl Iskillo {
                 }
                 looked.push(skills.clone());
                 for link in links_to(&skills, &folder.path) {
-                    links.push((harness, self.shown(link)));
+                    links.push((Some(harness), self.shown(link)));
                 }
             }
         }
@@ -360,7 +382,7 @@ impl Iskillo {
                 target,
             });
             planned.step(
-                Some(*harness),
+                *harness,
                 Change::Unlink {
                     item: item.name.clone(),
                 },
@@ -401,8 +423,9 @@ impl Iskillo {
         let mut kept: Vec<KeptSetting> = Vec::new();
         let claude_keys = self.claude_keys(item, &name);
         let claude_user = self.shown(join(&home, description(Harness::ClaudeCode).skill_switches));
-        let mut edited = self.open_edited(claude_user, Format::Json, None)?;
-        clear_claude(&mut edited, &claude_keys)?;
+        let mut edited = self.open_for_uninstall(claude_user, Format::Json, None)?;
+        clear_claude(&mut edited, &claude_keys)
+            .map_err(UninstallError::in_file(&edited.file.shown))?;
         candidates.push(Candidate::new(Harness::ClaudeCode, None, edited));
         for (project_name, project) in &projects {
             let fence = Fence::of(&home, project);
@@ -425,8 +448,10 @@ impl Iskillo {
                     });
                     continue;
                 }
-                let mut edited = self.open_edited(file, Format::Json, Some(Sharing::JustMe))?;
-                clear_claude(&mut edited, &claude_keys)?;
+                let mut edited =
+                    self.open_for_uninstall(file, Format::Json, Some(Sharing::JustMe))?;
+                clear_claude(&mut edited, &claude_keys)
+                    .map_err(UninstallError::in_file(&edited.file.shown))?;
                 let mut candidate = Candidate::new(Harness::ClaudeCode, None, edited);
                 candidate.project = Some((project_name.clone(), project_shown.clone()));
                 candidates.push(candidate);
@@ -435,8 +460,9 @@ impl Iskillo {
             let shared = self.claude_shared_file(project);
             if fence.check(&shared.path).is_ok() {
                 let mut edited =
-                    self.open_edited(shared, Format::Json, Some(Sharing::SharedViaGit))?;
-                clear_claude(&mut edited, &claude_keys)?;
+                    self.open_for_uninstall(shared, Format::Json, Some(Sharing::SharedViaGit))?;
+                clear_claude(&mut edited, &claude_keys)
+                    .map_err(UninstallError::in_file(&edited.file.shown))?;
                 if !edited.edits.is_empty() {
                     kept.push(KeptSetting {
                         harness: Harness::ClaudeCode,
@@ -450,9 +476,13 @@ impl Iskillo {
                 if fence.check(&path).is_err() {
                     continue;
                 }
-                let mut edited =
-                    self.open_edited(self.shown(path), Format::Jsonc, Some(Sharing::SharedViaGit))?;
-                clear_opencode(&mut edited, &self.opencode_ids(item, &name))?;
+                let mut edited = self.open_for_uninstall(
+                    self.shown(path),
+                    Format::Jsonc,
+                    Some(Sharing::SharedViaGit),
+                )?;
+                clear_opencode(&mut edited, &self.opencode_ids(item, &name))
+                    .map_err(UninstallError::in_file(&edited.file.shown))?;
                 if !edited.edits.is_empty() {
                     kept.push(KeptSetting {
                         harness: Harness::OpenCode,
@@ -463,12 +493,14 @@ impl Iskillo {
                 }
             }
         }
-        let mut edited = self.open_edited(self.codex_file(), Format::Toml, None)?;
-        drop_codex_path_rules(&mut edited, item, false)?;
+        let mut edited = self.open_for_uninstall(self.codex_file(), Format::Toml, None)?;
+        drop_codex_path_rules(&mut edited, item, false)
+            .map_err(UninstallError::in_file(&edited.file.shown))?;
         candidates.push(Candidate::new(Harness::Codex, None, edited));
         for path in opencode::settings_files(&home) {
-            let mut edited = self.open_edited(self.shown(path), Format::Jsonc, None)?;
-            clear_opencode(&mut edited, &self.opencode_ids(item, &name))?;
+            let mut edited = self.open_for_uninstall(self.shown(path), Format::Jsonc, None)?;
+            clear_opencode(&mut edited, &self.opencode_ids(item, &name))
+                .map_err(UninstallError::in_file(&edited.file.shown))?;
             candidates.push(Candidate::new(Harness::OpenCode, None, edited));
         }
 
@@ -674,6 +706,20 @@ fn file_write(edited: &Edited) -> FileWrite {
     }
 }
 
+impl Iskillo {
+    /// [`Iskillo::open_edited`], naming `file` if it can't be read.
+    fn open_for_uninstall(
+        &self,
+        file: ShownPath,
+        format: Format,
+        sharing: Option<Sharing>,
+    ) -> Result<Edited, UninstallError> {
+        let shown = file.shown.clone();
+        self.open_edited(file, format, sharing)
+            .map_err(UninstallError::in_file(&shown))
+    }
+}
+
 /// The links (or junctions) in `skills` that lead to `folder`, by name.
 fn links_to(skills: &Path, folder: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(skills) else {
@@ -727,4 +773,23 @@ fn clear_opencode(edited: &mut Edited, ids: &[String]) -> Result<(), TurnError> 
         edited.edits.extend(edits);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_settings_refusal_names_its_file() {
+        let file = "~/.config/opencode/opencode.jsonc";
+        let error = UninstallError::in_file(file)(TurnError::ValueFromEnv {
+            file: file.to_owned(),
+        });
+
+        let said = error.to_string();
+        assert!(
+            said.starts_with(&format!("couldn't read {file}: ")),
+            "{said}"
+        );
+    }
 }
