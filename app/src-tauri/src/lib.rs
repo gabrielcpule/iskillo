@@ -11,6 +11,7 @@ use tauri::{Emitter, Manager};
 #[cfg(test)]
 mod broken_settings;
 pub mod bulk;
+pub mod bundles;
 pub mod checks;
 pub mod commands;
 pub mod explain;
@@ -99,6 +100,7 @@ pub fn run() {
             commands::uninstall,
             plugins::list_plugins,
             plugins::set_plugin_state,
+            bundles::list_bundles,
             setup::check_setup,
             setup::fix_setup_finding,
             setup::first_launch,

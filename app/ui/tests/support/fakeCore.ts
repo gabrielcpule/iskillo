@@ -36,6 +36,8 @@ export type FakeCoreOptions = {
   projectInventories?: Record<string, unknown>;
   /** What list_plugins answers everywhere (see ./plugins.ts); set_plugin_state flips these. */
   plugins?: unknown;
+  /** What list_bundles answers everywhere; a switch on a card (set_skill_state, set_mcp_state, set_plugin_state for one of its parts) flips its state there. */
+  bundles?: unknown;
   /** What list_plugins answers for each project folder. */
   projectPlugins?: Record<string, unknown>;
   /** What item_detail answers about each item, by id, besides its rows (built from the inventories); an item without facts is not found. */
@@ -96,6 +98,7 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
       type PluginItem = { id: string; name: string; harness: string; state: string; noSwitch: string | null; project?: Setting };
       type PluginGroup = { plugins: PluginItem[]; counts: { harness: string; on: number; of: number }[] };
       type PluginList = { groups: PluginGroup[] };
+      type BundlePart = { kind: string; item?: Item; server?: Item; plugin?: PluginItem };
       /** What undoing an entry puts back. */
       type Restore = { where: string | null; itemId: string; harness: string; state: string; setHere: string | null };
       const w = window as unknown as Record<string, unknown>;
@@ -108,6 +111,7 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
         plugins: structuredClone(options.plugins ?? null) as PluginList | null,
         projectPlugins: structuredClone(options.projectPlugins ?? {}) as Record<string, PluginList>,
         pluginRestore: new Map<number, { where: string | null; id: string; state: string; setHere: string | null }>(),
+        bundles: structuredClone(options.bundles ?? null) as { bundles: { parts: BundlePart[] }[] } | null,
         bulkRestore: new Map<number, Restore[]>(),
         uninstallRestore: new Map<number, { group: Group; item: Item; at: number }>(),
         refuseUninstall: options.refuseUninstall ?? null,
@@ -207,6 +211,32 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
           }
           if (cmd === "plugin:event|unlisten") return Promise.resolve(null);
           const where = typeof args.project === "string" ? args.project : null;
+          if (cmd === "list_bundles") return state.bundles ? Promise.resolve(structuredClone(state.bundles)) : Promise.reject("no fake bundles");
+          if (state.bundles && (cmd === "set_skill_state" || cmd === "set_mcp_state" || cmd === "set_plugin_state")) {
+            // A switch on a bundle's card: the part's state flips everywhere it's listed.
+            const id = String(cmd === "set_plugin_state" ? args.pluginId : args.itemId);
+            const harness = String(args.harness);
+            const on = Boolean(args.on);
+            let name: string | null = null;
+            for (const bundle of state.bundles.bundles)
+              for (const part of bundle.parts) {
+                const thing = part.item ?? part.server;
+                if (thing?.id === id) {
+                  const h = thing.harnesses.find((e) => e.harness === harness);
+                  if (h) h.state = on ? "on" : "off";
+                  name = thing.name;
+                }
+                if (part.plugin?.id === id) {
+                  part.plugin.state = on ? "on" : "off";
+                  name = part.plugin.name;
+                }
+              }
+            if (name !== null) {
+              const made = record(harness, on ? "turnOn" : "turnOff", name, where, null, { where, itemId: "", harness, state: "", setHere: null });
+              state.restore.delete(made.id);
+              return later(() => made, options.delayMs ?? 0);
+            }
+          }
           if (cmd === "list_inventory") {
             const found = inventoryAt(where);
             return found ? Promise.resolve(structuredClone(found)) : Promise.reject(`no fake inventory for ${where}`);

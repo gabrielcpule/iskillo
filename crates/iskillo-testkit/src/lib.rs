@@ -15,6 +15,7 @@
 //! fakes the catalogs Search and add asks.
 
 pub mod catalogs;
+pub mod bundles;
 pub mod github;
 mod link;
 mod machine;

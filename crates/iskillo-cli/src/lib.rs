@@ -5,6 +5,7 @@
 //! passed in, so tests can drive it over the core's stand-ins.
 
 mod activity;
+mod bundles;
 mod check_setup;
 mod list;
 mod mcp;
@@ -82,6 +83,18 @@ enum Command {
         #[arg(long)]
         json: bool,
         /// List the plugins each AI tool loads in this project folder.
+        #[arg(long, value_name = "PATH")]
+        project: Option<PathBuf>,
+    },
+    /// List the tools recognised as Bundles everywhere (or in one project),
+    /// each with its parts: skills, MCP servers and plugins with their state,
+    /// and the programs, hooks and instruction lines iskillo doesn't manage.
+    /// Reads only; looks for programs without running them.
+    Bundles {
+        /// Print the bundles as JSON.
+        #[arg(long)]
+        json: bool,
+        /// List the bundles as they are in this project folder.
         #[arg(long, value_name = "PATH")]
         project: Option<PathBuf>,
     },
@@ -245,6 +258,17 @@ where
                     .and_then(|text| writeln!(out, "{text}"))
             } else {
                 plugins::render(out, &found)
+            };
+            finish(written, err)
+        }
+        Command::Bundles { json, project } => {
+            let found = iskillo.bundles(scope_of(project.as_deref()));
+            let written = if json {
+                serde_json::to_string_pretty(&found)
+                    .map_err(std::io::Error::other)
+                    .and_then(|text| writeln!(out, "{text}"))
+            } else {
+                bundles::render(out, &found)
             };
             finish(written, err)
         }
