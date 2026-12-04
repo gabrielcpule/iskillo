@@ -8,7 +8,6 @@ use super::{Problem, Source};
 use crate::ShownPath;
 use crate::detect::join;
 use crate::library::{self, SkillLock};
-use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Orchestra's store, relative to the home: `<category>/<skill>` folders, or
@@ -114,7 +113,7 @@ pub(crate) fn read_lock(
     problems: &mut Vec<Problem>,
 ) -> Option<SkillLock> {
     let file = library::lock_path(home, xdg_state_home);
-    let text = match fs::read_to_string(&file) {
+    let text = match crate::read::settings(&file) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
         Err(e) => {

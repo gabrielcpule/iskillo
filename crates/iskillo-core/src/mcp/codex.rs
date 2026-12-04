@@ -5,11 +5,12 @@
 
 use super::{
     Found, ManagedBy, McpEntry, McpNotPossible, McpProjectSetting, McpProjectSwitch, McpSource,
-    Paths, Protocol, Transport, command_transport, read_text, same_folder, shown, unreadable,
-    url_transport,
+    Paths, Protocol, Transport, Unmasked, command_transport, read_text_in, same_folder, shown,
+    unreadable, url_transport,
 };
 use crate::detect::{description, join};
 use crate::inventory::{Problem, State};
+use crate::read::Fence;
 use crate::{Harness, Sharing};
 use std::path::{Path, PathBuf};
 use toml::{Table, Value};
@@ -53,6 +54,7 @@ fn plugin_servers(home: &Path, project: Option<&Path>, problems: &mut Vec<Proble
                     harness: HARNESS,
                     state: plugin.state,
                     transport: super::claude_code::transport(&def),
+                    unmasked: super::claude_code::unmasked(&def),
                     defined_in: Some(shown(home, &file)),
                     managed_by: Some(ManagedBy::Plugin {
                         plugin: plugin.name.clone(),
@@ -90,6 +92,7 @@ fn own_servers(
                     harness: HARNESS,
                     state: state_of(def),
                     transport: transport(def),
+                    unmasked: unmasked(def),
                     defined_in: Some(user_file.clone()),
                     managed_by: None,
                     not_possible: None,
@@ -100,7 +103,8 @@ fn own_servers(
     };
 
     let project_path = join(project, PROJECT_CONFIG);
-    let project_config = read_toml(home, &project_path, problems).unwrap_or_default();
+    let project_config =
+        read_toml_in(home, &Fence::of(home, project), &project_path, problems).unwrap_or_default();
     let project_file = shown(home, &project_path);
     let project_servers = servers_in(&project_config);
     let trusted = trusted(&user, project);
@@ -140,6 +144,7 @@ fn own_servers(
                 harness: HARNESS,
                 state,
                 transport: transport(def),
+                unmasked: unmasked(def),
                 defined_in: Some(user_file.clone()),
                 managed_by: None,
                 not_possible: not_trusted,
@@ -180,6 +185,7 @@ fn own_servers(
                 harness: HARNESS,
                 state,
                 transport: transport(&merged),
+                unmasked: unmasked(&merged),
                 defined_in: Some(project_file.clone()),
                 managed_by: None,
                 not_possible: not_trusted,
@@ -272,8 +278,60 @@ fn transport(def: &Table) -> Transport {
     }
 }
 
+/// A Codex server definition, unmasked, as a `.mcp.json` server object:
+/// `command`, `args`, `env` (with the names `env_vars` passes through), or
+/// `url` and `headers` (with the variables `env_http_headers` reads them
+/// from).
+fn unmasked(def: &Table) -> Unmasked {
+    let json = |value: &Value| serde_json::to_value(value).unwrap_or(serde_json::Value::Null);
+    let table = |key: &str| -> serde_json::Map<String, serde_json::Value> {
+        def.get(key)
+            .and_then(Value::as_table)
+            .into_iter()
+            .flatten()
+            .map(|(name, value)| (name.clone(), json(value)))
+            .collect()
+    };
+    let mut server = serde_json::Map::new();
+    if let Some(url) = def.get("url") {
+        let mut headers = table("http_headers");
+        headers.extend(table("env_http_headers"));
+        server.insert("type".to_owned(), "http".into());
+        server.insert("url".to_owned(), json(url));
+        server.insert("headers".to_owned(), headers.into());
+    } else if let Some(command) = def.get("command") {
+        let mut env = table("env");
+        for name in def
+            .get("env_vars")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            env.entry(name.to_owned()).or_insert_with(|| "".into());
+        }
+        server.insert("command".to_owned(), json(command));
+        if let Some(args) = def.get("args") {
+            server.insert("args".to_owned(), json(args));
+        }
+        server.insert("env".to_owned(), env.into());
+    }
+    Unmasked::of(server)
+}
+
 pub(crate) fn read_toml(home: &Path, path: &Path, problems: &mut Vec<Problem>) -> Option<Table> {
-    let text = read_text(home, path, problems)?;
+    read_toml_in(home, &Fence::none(), path, problems)
+}
+
+/// [`read_toml`], refused when `path` is a file of the Project in `fence`
+/// that leads outside it.
+fn read_toml_in(
+    home: &Path,
+    fence: &Fence,
+    path: &Path,
+    problems: &mut Vec<Problem>,
+) -> Option<Table> {
+    let text = read_text_in(home, fence, path, problems)?;
     match crate::parse::toml_table(&text) {
         Ok(table) => Some(table),
         Err(e) => {

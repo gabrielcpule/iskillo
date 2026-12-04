@@ -6,11 +6,12 @@
 
 use super::{
     Found, McpEntry, McpNotPossible, McpProjectSetting, McpProjectSwitch, McpSource, Paths,
-    Protocol, Transport, command_transport, names_of, read_text, shown, strings, unreadable,
-    url_transport,
+    Protocol, Transport, Unmasked, command_transport, names_of, read_text_in, shown, strings,
+    unreadable, url_transport,
 };
 use crate::inventory::{Problem, State};
 use crate::opencode as settings;
+use crate::read::Fence;
 use crate::{Harness, Sharing, ShownPath};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -100,12 +101,13 @@ pub(crate) fn definitions(settings: &Value) -> (Vec<Definition>, Vec<(String, bo
 /// replaces an earlier one of the same name), each with the file it's in.
 pub(crate) fn merged(
     home: &Path,
+    fence: &Fence,
     files: &[PathBuf],
     problems: &mut Vec<Problem>,
 ) -> Vec<(Definition, PathBuf)> {
     let mut merged: Vec<(Definition, PathBuf)> = Vec::new();
     for file in files {
-        let Some(text) = read_text(home, file, problems) else {
+        let Some(text) = read_text_in(home, fence, file, problems) else {
             continue;
         };
         let doc = match settings::parse(&text) {
@@ -147,11 +149,17 @@ pub(super) fn servers(
 ) -> Vec<Found> {
     let home = paths.home;
     // The Skills adapter already reports a settings file it can't read.
-    let global = merged(home, &settings::settings_files(home), &mut Vec::new());
+    let global = merged(
+        home,
+        &Fence::none(),
+        &settings::settings_files(home),
+        &mut Vec::new(),
+    );
     let entry = |def: &Definition, file: &ShownPath, project| McpEntry {
         harness: HARNESS,
         state: def.state(),
         transport: transport(&def.def),
+        unmasked: unmasked(&def.def),
         defined_in: Some(file.clone()),
         managed_by: None,
         not_possible: None,
@@ -169,7 +177,12 @@ pub(super) fn servers(
             })
             .collect();
     };
-    let own = merged(home, &settings::project_settings_files(project), problems);
+    let own = merged(
+        home,
+        &Fence::of(home, project),
+        &settings::project_settings_files(project),
+        problems,
+    );
     let mut found = Vec::new();
     for (def, file) in &global {
         if own.iter().any(|(d, _)| d.name == def.name) {
@@ -221,6 +234,36 @@ pub(super) fn servers(
         });
     }
     found
+}
+
+/// An OpenCode server definition, unmasked, as a `.mcp.json` server object.
+fn unmasked(def: &Value) -> Unmasked {
+    let mut server = serde_json::Map::new();
+    let mut put = |key: &str, value: Option<&Value>| {
+        if let Some(value) = value {
+            server.insert(key.to_owned(), value.clone());
+        }
+    };
+    match def.get("type").and_then(Value::as_str) {
+        Some("remote") => {
+            put("type", Some(&Value::from("http")));
+            put("url", def.get("url"));
+            put("headers", def.get("headers"));
+        }
+        _ => match def
+            .get("command")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+        {
+            Some([program, args @ ..]) => {
+                put("command", Some(program));
+                put("args", Some(&Value::from(args.to_vec())));
+                put("env", def.get("environment"));
+            }
+            _ => put("command", def.get("command")),
+        },
+    }
+    Unmasked::of(server)
 }
 
 /// `local`: a `command` array (the program, then its arguments) and an

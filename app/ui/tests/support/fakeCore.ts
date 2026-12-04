@@ -48,6 +48,8 @@ export type FakeCoreOptions = {
   firstLaunch?: boolean;
   /** fix_setup_finding rejects with this TurnFailure. */
   refuseFix?: Record<string, unknown>;
+  /** What plan_skills_state says a bulk change also switches (skills not asked for; see AlsoChanged in bridge/core.ts). */
+  bulkAlso?: unknown[];
 };
 
 /** A switch another tool or a person sets outside iskillo. */
@@ -96,6 +98,7 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
         plugins: structuredClone(options.plugins ?? null) as PluginList | null,
         projectPlugins: structuredClone(options.projectPlugins ?? {}) as Record<string, PluginList>,
         pluginRestore: new Map<number, { where: string | null; id: string; state: string; setHere: string | null }>(),
+        bulkRestore: new Map<number, Restore[]>(),
       };
       const pluginsAt = (where: string | null) => (where ? state.projectPlugins[where] : state.plugins);
       const findPlugin = (list: PluginList | null | undefined, id: unknown) => {
@@ -152,6 +155,13 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
         state.restore.set(id, restore);
         return structuredClone(made);
       };
+      // In a project, a change an AI tool can save only in the project's shared
+      // file waits for the user to choose Shared via git, as the core's does.
+      const sharedFiles = { claude: ".claude/settings.json", codex: ".codex/config.toml", opencode: "opencode.json" } as const;
+      const waitsForShared = (where: string | null, harness: string, setting: Setting | undefined, args: Record<string, unknown>) =>
+        where && setting?.switch.kind === "saves" && setting.switch.sharing === "sharedViaGit" && typeof args.sharing !== "string"
+          ? { kind: "choose-shared", harness, file: `${where}/${sharedFiles[harness as "claude"]}` }
+          : null;
       // Tauri events: the page listens through plugin:event|listen with a
       // callback id; the test sends an event with __emit (see emitSetupChanged).
       const callbacks = new Map<number, (message: unknown) => void>();
@@ -237,6 +247,9 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             if (options.outsideEditOnTurn) editOutside(options.outsideEditOnTurn);
             if (options.refuseTurn) return Promise.reject(options.refuseTurn);
             if (options.refuseJustMeTurn && args.sharing !== "sharedViaGit") return Promise.reject(options.refuseJustMeTurn);
+            const asked = findItem(inventoryAt(where), (i) => i.id === args.itemId);
+            const waits = waitsForShared(where, String(args.harness), asked?.item.harnesses.find((e) => e.harness === args.harness)?.project, args);
+            if (waits) return Promise.reject(waits);
             return later(() => {
               const found = findItem(inventoryAt(where), (i) => i.id === args.itemId);
               if (!found) throw `there's no skill ${String(args.itemId)}`;
@@ -255,9 +268,70 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
               return options.turnNotes ? { ...made, notes: structuredClone(options.turnNotes) } : made;
             }, options.delayMs ?? 0);
           }
+          if (cmd === "plan_skills_state" || cmd === "set_skills_state") {
+            // A bulk change, worked out as the core does: each skill as its
+            // own switch would be, skipped (with why) or already that way.
+            const on = Boolean(args.on);
+            const turns = (args.turns ?? []) as { itemId: string; harness: string; sharing?: string }[];
+            const inv = inventoryAt(where);
+            const preview = { plan: { fake: { turns, on, where } }, changes: [] as unknown[], unchanged: [] as unknown[], skipped: [] as unknown[], shared: [] as unknown[], also: structuredClone(options.bulkAlso ?? []) };
+            const todo: { group: Group; item: Item; h: HEntry; harness: string; sharing: string | null }[] = [];
+            for (const turn of turns) {
+              const found = findItem(inv, (i) => i.id === turn.itemId);
+              const tool = tools[turn.harness as "claude"];
+              const base = { itemId: turn.itemId, name: found?.item.name ?? turn.itemId, harness: turn.harness };
+              const skip = (message: string) => preview.skipped.push({ ...base, reason: { kind: "other", message } });
+              if (!found) skip(`there's no skill ${turn.itemId}`);
+              else {
+                const h = found.item.harnesses.find((e) => e.harness === turn.harness);
+                if (!h) skip(`${tool.name} doesn't load ${found.item.name}`);
+                else if (h.placement === "managedElsewhere") skip(`${found.item.name} is managed elsewhere (it comes with a plugin, which turns it on and off)`);
+                else if (where && h.project && h.project.switch.kind !== "saves") skip(`${tool.name} can't turn ${found.item.name} on or off for one project: its skill switches apply everywhere`);
+                else if ((h.state === "on") === on) preview.unchanged.push(base);
+                else if (where && options.refuseJustMeTurn && turn.harness === "claude" && turn.sharing !== "sharedViaGit") preview.skipped.push({ ...base, reason: options.refuseJustMeTurn });
+                else {
+                  const sharing = where && h.project ? (turn.sharing ?? h.project.switch.sharing ?? null) : null;
+                  const name = turn.harness === "opencode" ? "opencode.jsonc" : ".claude/settings.json";
+                  const file = { path: `${where}/${name}`, shown: `${where}/${name}` };
+                  // As the core (#57): a team file is written only when Shared via git was chosen.
+                  if (sharing === "sharedViaGit" && turn.sharing !== "sharedViaGit") preview.skipped.push({ ...base, reason: { kind: "choose-shared", harness: turn.harness, file: file.shown } });
+                  else {
+                    preview.changes.push(base);
+                    if (sharing === "sharedViaGit" && !preview.shared.some((f) => (f as { path: string }).path === file.path)) preview.shared.push(file);
+                    todo.push({ group: found.group, item: found.item, h, harness: turn.harness, sharing });
+                  }
+                }
+              }
+            }
+            if (cmd === "plan_skills_state") return later(() => structuredClone(preview), options.delayMs ?? 0);
+            if (options.refuseTurn) return Promise.reject(options.refuseTurn);
+            const shown = JSON.stringify(args.shown);
+            if (shown !== JSON.stringify(preview.plan)) return Promise.reject({ kind: "changed-since-shown" });
+            if (todo.length === 0) return Promise.reject({ kind: "nothing-to-change" });
+            return later(() => {
+              const restores: Restore[] = [];
+              const steps: Step[] = [];
+              for (const t of todo) {
+                restores.push({ where, itemId: t.item.id, harness: t.harness, state: t.h.state, setHere: t.h.project?.setHere ?? null });
+                if (where && t.h.project) t.h.project.setHere = (on ? "on" : "off") === t.h.project.everywhere ? null : t.sharing;
+                setState(t.group, t.item, t.harness, on);
+                const tool = tools[t.harness as "claude"];
+                const file = where ? { path: `${where}/.claude/settings.local.json`, shown: `${where}/.claude/settings.local.json` } : tool.file;
+                steps.push({ harness: t.harness, change: { kind: on ? "turnOn" : "turnOff", item: t.item.name }, file, sharing: t.sharing, ...(where ? { project: { path: where, shown: where } } : {}) } as never);
+              }
+              const id = Math.max(0, ...state.entries.map((e) => e.id)) + 1;
+              const made: Entry = { id, at: new Date().toISOString(), summary: `Turn ${on ? "on" : "off"} ${todo.length} skills.`, steps, files: [], undoneAt: null };
+              state.entries.unshift(made);
+              state.bulkRestore.set(id, restores);
+              return structuredClone(made);
+            }, options.delayMs ?? 0);
+          }
           if (cmd === "set_mcp_state") {
             if (options.refuseTurn) return Promise.reject(options.refuseTurn);
             if (options.refuseJustMeTurn && args.sharing !== "sharedViaGit") return Promise.reject(options.refuseJustMeTurn);
+            const asked = findItem(inventoryAt(where), (i) => i.id === args.itemId)?.item.harnesses.find((e) => e.harness === args.harness);
+            const waits = asked && !asked.managedBy && !asked.notPossible ? waitsForShared(where, String(args.harness), asked.project, args) : null;
+            if (waits) return Promise.reject(waits);
             return later(() => {
               const found = findItem(inventoryAt(where), (i) => i.id === args.itemId);
               if (!found) throw { kind: "other", message: `there's no MCP server ${String(args.itemId)}` };
@@ -282,6 +356,10 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             const harness = String(args.harness);
             const h = found.item.harnesses.find((e) => e.harness === harness)!;
             if (!h.project?.setHere) return Promise.reject(`${found.item.name} already follows the Everywhere setting`);
+            // Taking it out of the team's file waits for the choice, as the core's does.
+            if (where && h.project.setHere === "sharedViaGit" && typeof args.sharing !== "string") {
+              return Promise.reject({ kind: "choose-shared", harness, file: `${where}/${sharedFiles[harness as "claude"]}` });
+            }
             const restore: Restore = { where, itemId: found.item.id, harness, state: h.state, setHere: h.project.setHere };
             const sharing = h.project.setHere;
             h.project.setHere = null;
@@ -295,6 +373,9 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
           if (cmd === "set_plugin_state") {
             if (options.refuseJustMeTurn && args.sharing !== "sharedViaGit") return Promise.reject(options.refuseJustMeTurn);
             if (options.refuseTurn) return Promise.reject(options.refuseTurn);
+            const asked = findPlugin(pluginsAt(where), args.pluginId)?.plugin;
+            const waits = asked && !asked.noSwitch ? waitsForShared(where, asked.harness, asked.project, args) : null;
+            if (waits) return Promise.reject(waits);
             return later(() => {
               const found = findPlugin(pluginsAt(where), args.pluginId);
               if (!found) throw `there's no plugin ${String(args.pluginId)}`;
@@ -346,7 +427,16 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             if (made.undoneAt) return Promise.reject(`Activity entry ${made.id} was already undone`);
             const restore = state.restore.get(made.id);
             const pluginRestore = state.pluginRestore.get(made.id);
-            if (pluginRestore) {
+            const bulkRestore = state.bulkRestore.get(made.id);
+            if (bulkRestore) {
+              for (const r of bulkRestore) {
+                const found = findItem(inventoryAt(r.where), (i) => i.id === r.itemId);
+                if (!found) continue;
+                const h = found.item.harnesses.find((e) => e.harness === r.harness)!;
+                if (h.project) h.project.setHere = r.setHere;
+                setState(found.group, found.item, r.harness, r.state === "on");
+              }
+            } else if (pluginRestore) {
               const found = findPlugin(pluginsAt(pluginRestore.where), pluginRestore.id);
               if (found) {
                 if (found.plugin.project) found.plugin.project.setHere = pluginRestore.setHere;

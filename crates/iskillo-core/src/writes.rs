@@ -6,12 +6,16 @@
 //!    made, and refuses otherwise (another tool or a person changed it);
 //! 2. checks each new text is valid in the file's format;
 //! 3. backs up each file, before and after, in iskillo's data folder;
-//! 4. writes each file atomically (a temporary file in the same folder, then
-//!    a rename), following a settings file that is a link to its target;
-//! 5. reads each file back and checks it parses and is exactly what was
-//!    planned, putting every file back if not;
-//! 6. records the change in Activity (or, for an Undo plan, marks the entry
-//!    undone).
+//! 4. logs the change in Activity as started (`unfinished`; for an Undo
+//!    plan, marks the entry `undoing`);
+//! 5. writes each file atomically (a temporary file in the same folder, then
+//!    a rename), following a settings file that is a link to its target,
+//!    unless it's a Project's file that leads outside the Project (see
+//!    [`crate::read::Fence`]): that's refused in step 1 and again right
+//!    before writing, at Undo too;
+//! 6. reads each file back and checks it parses and is exactly what was
+//!    planned, putting every file back (and taking the entry out) if not;
+//! 7. marks the entry finished (or, for an Undo plan, undone).
 //!
 //! A plan's folders and links (see [`crate::folders`]) are checked in step 1
 //! (what it adds isn't there yet; what it removes is exactly what was added);
@@ -22,9 +26,18 @@
 //! taken out last); then a change
 //! that adds folders writes the switches that turn off first, then the
 //! folders and links, then the rest (other switches and the lock); Undo
-//! removes the folders first, then puts the files back. A change that adds
-//! folders is also in Activity, marked unfinished, before it starts, so one
-//! that stopped halfway can be undone.
+//! removes the folders first, then puts the files back.
+//!
+//! Step 4 is there so a change that stopped halfway (iskillo killed, the
+//! computer off) can be undone: the entry records each file as the change
+//! reaches it (saved right before writing it), and its Undo looks only at
+//! those, so a file it never wrote stays as whoever changed it since left it.
+//! It also clears away a folder copy the change left half made or moved
+//! aside. An Undo records each file it put back (saved right after), so one
+//! that stopped is finished by undoing again, even where it had to reverse
+//! keys rather than restore bytes. A change that fails and can't all be put
+//! back stays in Activity, unfinished. The caller holds the data folder's
+//! lock (`data_lock`) for all of it.
 //!
 //! Undo of an entry restores the exact bytes from its backup when the file
 //! hasn't changed since. When later changes touched the same file, it
@@ -34,13 +47,14 @@
 //! setting still depends on it.
 
 use crate::Harness;
+use crate::ShownPath;
 use crate::activity::{ActivityEntry, ActivityFile, ActivityLog};
 use crate::config_doc::{self, ConfigDoc, Format, KeyEdit};
 use crate::folders;
 use crate::git_ignore;
 use crate::plan::{Change, FileWrite, FolderWrite, Plan, Sharing, Step};
+use crate::read::{Fence, Refused};
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// Why a plan couldn't be applied, or an entry couldn't be undone. In every
@@ -63,6 +77,10 @@ pub enum WriteError {
         "{file} is shared through git, so it can't hold a Just-me setting. Nothing was changed."
     )]
     SharedThroughGit { file: String },
+    #[error(
+        "{file} is in the project but leads outside it through a link, so iskillo won't write there. Nothing was changed."
+    )]
+    OutsideProject { file: String },
     #[error("the new {file} wouldn't be valid ({reason}), so nothing was written")]
     Invalid { file: String, reason: String },
     #[error("couldn't write {file}: {reason}")]
@@ -73,30 +91,57 @@ pub enum WriteError {
     AlreadyUndone(u64),
     #[error("couldn't read the Activity log {file}: {reason}")]
     ActivityUnreadable { file: String, reason: String },
+    #[error(
+        "another iskillo window or command is making a change right now, so nothing was changed. Try again in a moment."
+    )]
+    Busy,
+    #[error(
+        "iskillo's data folder {folder} can't be locked ({reason}), so changes are refused: without the lock, two iskillo windows or commands could overwrite each other's changes. Nothing was changed."
+    )]
+    CantLock { folder: String, reason: String },
 }
 
 /// Applies `plan` (see the module docs), stamping Activity with `now`.
+/// `home` is the user's home, for where each Project's files must stay.
 pub(crate) fn apply(
     data_dir: &Path,
+    home: &Path,
     now: String,
     plan: &Plan,
 ) -> Result<ActivityEntry, WriteError> {
-    apply_watched(data_dir, now, plan, &mut || {})
+    apply_watched(data_dir, home, now, plan, &mut || {})
 }
 
 /// [`apply`], calling `before_write` right before each thing it does to the
-/// user's files, so tests can stop it there as a crash would.
+/// user's files (and, in an Undo, right before recording each file as put
+/// back), so tests can stop it there as a crash would.
 fn apply_watched(
     data_dir: &Path,
+    home: &Path,
     now: String,
     plan: &Plan,
     before_write: &mut dyn FnMut(),
 ) -> Result<ActivityEntry, WriteError> {
+    let fences = fences(home, &plan.steps);
     let mut log = ActivityLog::load(data_dir)?;
+    // The folders an entry that stopped halfway added, whose leftovers its
+    // Undo clears away.
+    let mut leftovers = Vec::new();
+    // An earlier Undo of it stopped halfway: its record of the files it put
+    // back stays, whatever happens to this one.
+    let mut was_undoing = false;
     if let Some(id) = plan.undoes {
         let entry = log.entry(id).ok_or(WriteError::EntryNotFound(id))?;
         if entry.undone_at.is_some() {
             return Err(WriteError::AlreadyUndone(id));
+        }
+        was_undoing = entry.undoing;
+        if entry.unfinished || entry.undoing {
+            for folder in &entry.folders {
+                if let FolderWrite::AddFolder { at, hash, .. } = folder {
+                    leftovers.push((at.path.clone(), hash.clone()));
+                }
+            }
         }
     }
 
@@ -108,6 +153,7 @@ fn apply_watched(
         }
     }
     for write in &plan.files {
+        fenced_write(&fences, write)?;
         if read_optional(&write.file.path)? != write.before {
             return Err(WriteError::ChangedSincePlanned {
                 file: write.file.shown.clone(),
@@ -138,6 +184,9 @@ fn apply_watched(
             (id, format!("backups/{id}"))
         }
     };
+    // Only a change that stopped before it was logged can have left
+    // anything here (the data folder is locked): none of it is anyone's.
+    let _ = fs::remove_dir_all(log.backup_path(&backup_dir));
     let mut files = Vec::new();
     for (n, write) in plan.files.iter().enumerate() {
         let name = write
@@ -159,6 +208,8 @@ fn apply_watched(
             edits: write.edits.clone(),
             backup: snapshot(&write.before, "before")?,
             written: snapshot(&write.after, "after")?,
+            not_reached: plan.undoes.is_none(),
+            undone: false,
         });
     }
 
@@ -170,36 +221,78 @@ fn apply_watched(
         files,
         folders: plan.folders.clone(),
         unfinished: true,
+        undoing: false,
         undone_at: None,
         notes: plan.notes.clone(),
     };
-    let announced = plan.undoes.is_none() && !plan.folders.is_empty();
-    if announced {
-        log.push(entry.clone());
-        log.save()?;
+    // In Activity before the first write, so a change that stops halfway
+    // can be undone, and an Undo that stops can be finished.
+    match plan.undoes {
+        Some(id) => log.set_undoing(id, true),
+        None => log.push(entry.clone()),
     }
+    log.save()?;
+    // After a failure: a change put back entirely leaves Activity as it was;
+    // one that couldn't be stays, unfinished or being undone, so it can still
+    // be undone or finished. A file an Undo put back and then restored again
+    // no longer counts as put back; an Undo tried again after one that
+    // stopped stays being undone, keeping what the earlier try put back.
+    let take_back = |log: &mut ActivityLog, rolled: RolledBack| {
+        match plan.undoes {
+            Some(id) => {
+                for path in &rolled.files {
+                    log.update_file(id, path, |file| file.undone = false);
+                }
+                log.set_undoing(id, !rolled.all || was_undoing);
+            }
+            None if rolled.all => log.remove(id),
+            None => log.mark_unfinished(id),
+        }
+        let _ = log.save();
+    };
 
     let mut done = Vec::new();
     for write in in_order(plan) {
         before_write();
         let result = match write {
-            Pending::File(write) => {
-                let written = put(&write.file.path, write.after.as_deref())
+            // Fenced again right before writing, as a link may have appeared
+            // since. Refused there, the file was never touched: there's
+            // nothing of it to put back, so a change put back otherwise
+            // leaves Activity as it was.
+            Pending::File(write) => fenced_write(&fences, write).and_then(|()| {
+                let path = &write.file.path;
+                // Recorded before writing: once the change got this far, its
+                // Undo looks at the file (and finds it either way, as each
+                // write is atomic).
+                let reached = match plan.undoes {
+                    None => {
+                        log.update_file(id, path, |file| file.not_reached = false);
+                        log.save()
+                    }
+                    Some(_) => Ok(()),
+                };
+                let written = reached
+                    .and_then(|()| put(path, write.after.as_deref()))
                     .and_then(|()| check_written(write));
                 // Even a failed write may have to be put back.
                 done.push(Done::File(write));
-                written
-            }
+                // Recorded after writing: an Undo finished later skips it.
+                written.and_then(|()| match plan.undoes {
+                    Some(_) => {
+                        before_write();
+                        log.update_file(id, path, |file| file.undone = true);
+                        log.save()
+                    }
+                    None => Ok(()),
+                })
+            }),
             Pending::Folder(folder) => {
                 folders::perform(folder).map(|placed| done.push(Done::Folder(placed)))
             }
         };
         if let Err(e) = result {
-            roll_back(done);
-            if announced {
-                log.remove(id);
-                let _ = log.save();
-            }
+            let rolled = roll_back(done, &fences);
+            take_back(&mut log, rolled);
             return Err(e);
         }
     }
@@ -211,6 +304,10 @@ fn apply_watched(
             .ok_or(WriteError::EntryNotFound(id)),
         None => {
             entry.unfinished = false;
+            entry
+                .files
+                .iter_mut()
+                .for_each(|file| file.not_reached = false);
             log.remove(id);
             log.push(entry.clone());
             Ok(entry)
@@ -224,14 +321,14 @@ fn apply_watched(
                     folders::finish(placed);
                 }
             }
+            for (at, hash) in &leftovers {
+                folders::clear_leftovers(at, hash);
+            }
             Ok(entry)
         }
         Err(e) => {
-            roll_back(done);
-            if announced {
-                log.remove(id);
-                let _ = log.save();
-            }
+            let rolled = roll_back(done, &fences);
+            take_back(&mut log, rolled);
             Err(e)
         }
     }
@@ -271,13 +368,18 @@ fn in_order(plan: &Plan) -> Vec<Pending<'_>> {
         .collect()
 }
 
-/// Works out the plan that undoes Activity entry `id`.
-pub(crate) fn plan_undo(data_dir: &Path, id: u64) -> Result<Plan, WriteError> {
+/// Works out the plan that undoes Activity entry `id`. `home` is the user's
+/// home, for where each Project's files must stay.
+pub(crate) fn plan_undo(data_dir: &Path, home: &Path, id: u64) -> Result<Plan, WriteError> {
     let log = ActivityLog::load(data_dir)?;
     let entry = log.entry(id).ok_or(WriteError::EntryNotFound(id))?;
+    let fences = fences(home, &entry.steps);
     if entry.undone_at.is_some() {
         return Err(WriteError::AlreadyUndone(id));
     }
+    // It, or an earlier Undo of it, stopped halfway: what's already as it
+    // was before is left alone.
+    let stopped = entry.unfinished || entry.undoing;
     let mut undo_folders = Vec::new();
     for folder in entry.folders.iter().rev() {
         let changed = || WriteError::ChangedSince {
@@ -291,7 +393,7 @@ pub(crate) fn plan_undo(data_dir: &Path, id: u64) -> Result<Plan, WriteError> {
                 return Err(changed());
             }
         };
-        if entry.unfinished && !folders::exists(&reversed.at().path) {
+        if stopped && !folders::exists(&reversed.at().path) {
             // It stopped before this one.
             continue;
         }
@@ -302,6 +404,11 @@ pub(crate) fn plan_undo(data_dir: &Path, id: u64) -> Result<Plan, WriteError> {
     }
     let mut files = Vec::new();
     for file in &entry.files {
+        // The change stopped before it wrote this file, or an earlier Undo
+        // already put it back: whatever it holds now isn't this change's.
+        if file.not_reached || (entry.undoing && file.undone) {
+            continue;
+        }
         // An installed Skill's switch that can't be put back was switched.
         let switched = entry.steps.iter().find_map(|step| match &step.change {
             Change::TurnOn { item } | Change::TurnOff { item }
@@ -319,6 +426,7 @@ pub(crate) fn plan_undo(data_dir: &Path, id: u64) -> Result<Plan, WriteError> {
                 file: file.file.shown.clone(),
             })
         };
+        fenced(&fences, &file.file)?;
         let current = read_optional(&file.file.path)?;
         let before = || {
             file.backup
@@ -326,8 +434,8 @@ pub(crate) fn plan_undo(data_dir: &Path, id: u64) -> Result<Plan, WriteError> {
                 .map(|relative| read_backup(&log.backup_path(relative)))
                 .transpose()
         };
-        if entry.unfinished && current == before()? {
-            // It stopped before this one.
+        if stopped && current == before()? {
+            // It (or its Undo) stopped before this one.
             continue;
         }
         let written = file
@@ -341,6 +449,17 @@ pub(crate) fn plan_undo(data_dir: &Path, id: u64) -> Result<Plan, WriteError> {
         } else {
             // Later changes touched it: reverse only this entry's keys.
             let doc = ConfigDoc::parse(file.format, current.as_deref()).map_err(|_| changed())?;
+            // An earlier Undo put its keys back but stopped before it could
+            // record that: every key already holds its value from before.
+            let already_back = entry.undoing
+                && !file.edits.is_empty()
+                && file
+                    .edits
+                    .iter()
+                    .all(|edit| edit.element.is_none() && doc.get(&edit.path) == edit.before);
+            if already_back {
+                continue;
+            }
             for edit in file.edits.iter().rev() {
                 doc.reverse(edit).map_err(|_| changed())?;
             }
@@ -450,9 +569,10 @@ fn reversed(edit: &KeyEdit) -> KeyEdit {
 }
 
 /// Writes `bytes` to `path` atomically: into a temporary file in the same
-/// folder, flushed to disk, then renamed over `path`. A link is followed, so
-/// the file it points to is replaced and the link stays. Keeps the file's
-/// permissions.
+/// folder, flushed to disk, then renamed over `path` (see [`crate::atomic`]:
+/// on Windows, also while another program is reading it). A link is
+/// followed, so the file it points to is replaced and the link stays. Keeps
+/// the file's permissions.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), WriteError> {
     let io = |e: std::io::Error| WriteError::Io {
         file: path.display().to_string(),
@@ -463,18 +583,7 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), WriteError> 
         .parent()
         .ok_or_else(|| io(std::io::Error::other("no parent folder")))?;
     fs::create_dir_all(folder).map_err(io)?;
-    let mut temp = tempfile::Builder::new()
-        .prefix(".iskillo-")
-        .suffix(".tmp")
-        .tempfile_in(folder)
-        .map_err(io)?;
-    temp.write_all(bytes).map_err(io)?;
-    temp.as_file().sync_all().map_err(io)?;
-    if let Ok(metadata) = fs::metadata(&target) {
-        fs::set_permissions(temp.path(), metadata.permissions()).map_err(io)?;
-    }
-    temp.persist(&target).map_err(|e| io(e.error))?;
-    Ok(())
+    crate::atomic::replace_file(&target, bytes).map_err(io)
 }
 
 /// Where writing to `path` really lands: the target of a link, else `path`.
@@ -483,6 +592,74 @@ fn real_path(path: &Path) -> std::io::Result<PathBuf> {
         Ok(metadata) if metadata.file_type().is_symlink() => fs::canonicalize(path),
         _ => Ok(path.to_path_buf()),
     }
+}
+
+/// The fences around the Projects `steps` change (see [`Fence`]).
+fn fences(home: &Path, steps: &[Step]) -> Vec<Fence> {
+    let mut projects: Vec<&Path> = Vec::new();
+    for step in steps {
+        if let Some(project) = &step.project
+            && !projects.contains(&project.path.as_path())
+        {
+            projects.push(&project.path);
+        }
+    }
+    projects
+        .into_iter()
+        .map(|project| Fence::of(home, project))
+        .collect()
+}
+
+/// Refuses `file` when it's a Project's file that leads outside the Project.
+fn fenced(fences: &[Fence], file: &ShownPath) -> Result<(), WriteError> {
+    for fence in fences {
+        fence.check(&file.path).map_err(|refused| match refused {
+            Refused::LeadsOutside => WriteError::OutsideProject {
+                file: file.shown.clone(),
+            },
+            other => WriteError::Io {
+                file: file.shown.clone(),
+                reason: other.to_string(),
+            },
+        })?;
+    }
+    Ok(())
+}
+
+/// [`put`] for one of a plan's files, once [`fenced`] allows it: checked
+/// again right before writing, as a link may have appeared since.
+fn put_fenced(fences: &[Fence], write: &FileWrite, text: Option<&str>) -> Result<(), WriteError> {
+    fenced_write(fences, write)?;
+    put(&write.file.path, text)
+}
+
+/// [`fenced`] for one of a plan's files. A line in git's exclude list is
+/// never written through a link (the file, or its `info` folder): git's
+/// folder may be someone else's, and its files may lead anywhere.
+fn fenced_write(fences: &[Fence], write: &FileWrite) -> Result<(), WriteError> {
+    fenced(fences, &write.file)?;
+    if write.format == Format::Lines {
+        let path = &write.file.path;
+        let linked = |at: &Path| fs::symlink_metadata(at).is_ok_and(|m| m.is_symlink());
+        if linked(path) || path.parent().is_some_and(linked) {
+            return Err(WriteError::OutsideProject {
+                file: write.file.shown.clone(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// The first of `plan`'s files that is a Project's file leading outside
+/// the Project (see [`Fence`]), with why, so planning refuses it rather
+/// than [`apply`].
+pub(crate) fn outside_project(home: &Path, plan: &Plan) -> Option<(String, String)> {
+    let fences = fences(home, &plan.steps);
+    plan.files.iter().find_map(|write| {
+        fenced_write(&fences, write)
+            .err()
+            .map(|_| (write.file.shown.clone(), Refused::LeadsOutside.to_string()))
+    })
 }
 
 /// Writes `text` to `path`, or removes the file when `text` is `None`.
@@ -519,38 +696,55 @@ fn check_written(write: &FileWrite) -> Result<(), WriteError> {
     Ok(())
 }
 
+/// What [`roll_back`] managed.
+struct RolledBack {
+    /// Whether everything went back.
+    all: bool,
+    /// The files that went back.
+    files: Vec<PathBuf>,
+}
+
 /// Puts everything written back as it was before the plan, last first, best
-/// effort.
-fn roll_back(done: Vec<Done<'_>>) {
+/// effort, never outside a Project.
+fn roll_back(done: Vec<Done<'_>>, fences: &[Fence]) -> RolledBack {
+    let mut rolled = RolledBack {
+        all: true,
+        files: Vec::new(),
+    };
     for done in done.into_iter().rev() {
-        match done {
+        let back = match done {
             Done::File(write) => {
-                let _ = put(&write.file.path, write.before.as_deref());
+                let back = put_fenced(fences, write, write.before.as_deref()).is_ok();
+                if back {
+                    rolled.files.push(write.file.path.clone());
+                }
+                back
             }
             Done::Folder(placed) => folders::roll_back(placed),
-        }
+        };
+        rolled.all &= back;
     }
+    rolled
 }
 
-/// A file's text, or `None` when it doesn't exist.
+/// A file's text, or `None` when it doesn't exist. Read through
+/// [`crate::read`]: only a regular file, up to a settings file's limit.
 pub(crate) fn read_optional(path: &Path) -> Result<Option<String>, WriteError> {
-    match fs::read(path) {
-        Ok(bytes) => String::from_utf8(bytes)
-            .map(Some)
-            .map_err(|_| WriteError::Io {
-                file: path.display().to_string(),
-                reason: "it isn't UTF-8 text".to_owned(),
-            }),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(WriteError::Io {
-            file: path.display().to_string(),
-            reason: e.to_string(),
-        }),
-    }
+    crate::read::text(path, crate::read::settings_limit(path)).map_err(|refused| WriteError::Io {
+        file: path.display().to_string(),
+        reason: refused.to_string(),
+    })
 }
 
+/// A backup iskillo made, of any file it writes (Claude Code's state file is
+/// the largest).
 fn read_backup(path: &Path) -> Result<String, WriteError> {
-    read_optional(path)?.ok_or_else(|| WriteError::Io {
+    let backup =
+        crate::read::text(path, crate::read::CLAUDE_STATE).map_err(|refused| WriteError::Io {
+            file: path.display().to_string(),
+            reason: refused.to_string(),
+        })?;
+    backup.ok_or_else(|| WriteError::Io {
         file: path.display().to_string(),
         reason: "the backup is missing".to_owned(),
     })
@@ -558,6 +752,12 @@ fn read_backup(path: &Path) -> Result<String, WriteError> {
 
 #[cfg(test)]
 mod just_me_order;
+
+#[cfg(test)]
+mod stopped;
+
+#[cfg(test)]
+mod fenced_mid_change;
 
 #[cfg(test)]
 mod tests {
@@ -613,6 +813,7 @@ mod tests {
         let applied = catch_unwind(AssertUnwindSafe(|| {
             apply_watched(
                 iskillo.data_dir(),
+                iskillo.home(),
                 "now".to_owned(),
                 &plan,
                 &mut before_write,

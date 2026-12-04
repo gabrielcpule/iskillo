@@ -84,6 +84,9 @@ fn turn_in(
     };
     let plan = plan_it(iskillo).map_err(|error| match error {
         PluginTurnError::SharedThroughGit { file } => TurnFailure::SharedThroughGit { file },
+        PluginTurnError::SharedNotChosen { harness, file } => {
+            TurnFailure::ChooseShared { harness, file }
+        }
         other => TurnFailure::Other {
             message: other.to_string(),
         },

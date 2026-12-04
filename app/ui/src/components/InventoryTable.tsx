@@ -2,6 +2,9 @@ import { createContext, useContext, useEffect, useId, useRef, useState } from "r
 import type { GroupCount, HarnessEntry, Inventory, InventoryItem, InventoryProblem, Listing, Source, SourceGroup } from "../bridge/core";
 import { copy } from "../copy";
 import type { HarnessId } from "../harness";
+import { switchable } from "../skillFilters";
+import type { BulkTurn } from "./BulkConfirm";
+import { GroupSwitch } from "./GroupSwitch";
 import { HarnessShape } from "./HarnessShape";
 
 /** Groups bigger than this start collapsed, so 150 skills still read at a glance. */
@@ -24,11 +27,17 @@ export function switchKey(itemId: string, harness: HarnessId): string {
   return `${itemId}|${harness}`;
 }
 
+/** Rows picked for a bulk change, by item id. */
+export type Selection = { selected: ReadonlySet<string>; onSelect: (ids: string[], on: boolean) => void };
+
 /**
  * The switchboard list: items grouped by Source, one column per AI tool.
  * Each group row says "x of y on" per AI tool and folds open or closed.
  * Each item's switch turns it on or off; items managed elsewhere show their
- * state but can't be switched here. Group switches are read only for now.
+ * state but can't be switched here. With `bulk`, a group row's "x of y on" is
+ * a switch for every skill shown in it (see GroupSwitch); with `selection`,
+ * a checkbox column (kept in view with the names as the table scrolls
+ * sideways) picks rows for the selection bar.
  */
 export function InventoryTable({
   inventory,
@@ -36,6 +45,9 @@ export function InventoryTable({
   onFollowEverywhere,
   pending,
   highlight,
+  selection,
+  bulk,
+  openAll,
 }: {
   inventory: Inventory;
   onTurn?: OnTurn;
@@ -43,6 +55,10 @@ export function InventoryTable({
   pending?: ReadonlySet<string>;
   /** The item just installed: its group stays open and its row is marked. */
   highlight?: string | null;
+  selection?: Selection;
+  bulk?: BulkTurn;
+  /** Every group open, whatever was folded (while filters narrow the list). */
+  openAll?: boolean;
 }) {
   const groups = inventory.skills;
   const [collapsed, setCollapsed] = useState<Set<string>>(
@@ -69,9 +85,14 @@ export function InventoryTable({
     <>
       {onTurn && <p className="setup-hint muted">{copy.setup.switchHint}</p>}
       <div className="setup-table-wrap">
-        <table className="setup-table">
+        <table className={`setup-table${selection ? " has-select" : ""}`}>
           <thead>
             <tr>
+              {selection && (
+                <th scope="col" className="setup-c-check">
+                  <span className="sr-only">{copy.bulk.selectColumn}</span>
+                </th>
+              )}
               <th scope="col" className="setup-c-name">
                 {copy.setup.columns.name}
               </th>
@@ -91,7 +112,7 @@ export function InventoryTable({
             </tr>
           </thead>
           {groups.map((group) => (
-            <Group key={group.id} group={group} harnesses={inventory.harnesses} open={!collapsed.has(group.id)} onToggle={() => toggle(group.id)} onTurn={onTurn} onFollowEverywhere={onFollowEverywhere} pending={pending} highlight={highlight} />
+            <Group key={group.id} group={group} harnesses={inventory.harnesses} open={openAll || !collapsed.has(group.id)} onToggle={() => toggle(group.id)} onTurn={onTurn} onFollowEverywhere={onFollowEverywhere} pending={pending} highlight={highlight} selection={selection} bulk={bulk} />
           ))}
         </table>
       </div>
@@ -100,11 +121,18 @@ export function InventoryTable({
   );
 }
 
-function Group({ group, harnesses, open, onToggle, onTurn, onFollowEverywhere, pending, highlight }: { group: SourceGroup; harnesses: HarnessId[]; open: boolean; onToggle: () => void; onTurn?: OnTurn; onFollowEverywhere?: OnFollowEverywhere; pending?: ReadonlySet<string>; highlight?: string | null }) {
+function Group({ group, harnesses, open, onToggle, onTurn, onFollowEverywhere, pending, highlight, selection, bulk }: { group: SourceGroup; harnesses: HarnessId[]; open: boolean; onToggle: () => void; onTurn?: OnTurn; onFollowEverywhere?: OnFollowEverywhere; pending?: ReadonlySet<string>; highlight?: string | null; selection?: Selection; bulk?: BulkTurn }) {
   const { label, detail } = sourceWords(group.source, group.id);
+  const ids = group.items.map((i) => i.id);
+  const picked = selection ? ids.filter((id) => selection.selected.has(id)).length : 0;
   return (
     <tbody>
       <tr className="setup-group">
+        {selection && (
+          <td className="setup-c-check">
+            <Checkbox label={copy.bulk.selectGroup(label)} checked={picked === ids.length} mixed={picked > 0 && picked < ids.length} onChange={(on) => selection.onSelect(ids, on)} />
+          </td>
+        )}
         <th scope="rowgroup" className="setup-c-name">
           <button type="button" className="setup-group-btn" aria-expanded={open} onClick={onToggle}>
             <span className={`setup-caret ${open ? "is-open" : ""}`} aria-hidden="true">
@@ -126,19 +154,35 @@ function Group({ group, harnesses, open, onToggle, onTurn, onFollowEverywhere, p
             )}
           </span>
         </th>
-        {harnesses.map((h) => (
-          <td key={h} className="setup-c-h">
-            <GroupState count={group.counts.find((c) => c.harness === h)} unseen={group.items[0]?.unseen?.some((u) => u.harness === h) ? unseenWords(group.items[0], h) : undefined} />
-          </td>
-        ))}
+        {harnesses.map((h) => {
+          const switchableHere = bulk && onTurn ? group.items.filter((i) => switchable(i.harnesses.find((e) => e.harness === h))) : [];
+          return (
+            <td key={h} className="setup-c-h">
+              {bulk && switchableHere.length > 0 ? (
+                <GroupSwitch group={label} harness={h} items={switchableHere} bulk={bulk} />
+              ) : (
+                <GroupState count={group.counts.find((c) => c.harness === h)} unseen={group.items[0]?.unseen?.some((u) => u.harness === h) ? unseenWords(group.items[0], h) : undefined} />
+              )}
+            </td>
+          );
+        })}
         <td className="setup-c-note" />
       </tr>
-      {open && group.items.map((item) => <Row key={item.id} item={item} source={group.source} harnesses={harnesses} onTurn={onTurn} onFollowEverywhere={onFollowEverywhere} pending={pending} isNew={item.id === highlight} />)}
+      {open && group.items.map((item) => <Row key={item.id} item={item} source={group.source} harnesses={harnesses} onTurn={onTurn} onFollowEverywhere={onFollowEverywhere} pending={pending} isNew={item.id === highlight} selection={selection} />)}
     </tbody>
   );
 }
 
-/** "x of y on", with a read-only group switch: on, off or mixed. */
+/** A native checkbox; `mixed` shows a group that's partly picked. */
+function Checkbox({ label, checked, mixed = false, onChange }: { label: string; checked: boolean; mixed?: boolean; onChange: (on: boolean) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = mixed;
+  }, [mixed]);
+  return <input ref={ref} type="checkbox" className="select-box" aria-label={label} checked={checked} onChange={(event) => onChange(event.target.checked)} />;
+}
+
+/** "x of y on", with a read-only group switch (on, off or mixed), where nothing in the group can be switched here. */
 function GroupState({ count, unseen }: { count: GroupCount | undefined; unseen?: string }) {
   if (!count || (count.of === 0 && count.managedElsewhere > 0)) {
     return <span className="muted setup-managed">{copy.setup.managedElsewhere}</span>;
@@ -162,7 +206,7 @@ function GroupState({ count, unseen }: { count: GroupCount | undefined; unseen?:
   );
 }
 
-function Row({ item, source, harnesses, onTurn, onFollowEverywhere, pending, isNew }: { item: InventoryItem; source: Source; harnesses: HarnessId[]; onTurn?: OnTurn; onFollowEverywhere?: OnFollowEverywhere; pending?: ReadonlySet<string>; isNew?: boolean }) {
+function Row({ item, source, harnesses, onTurn, onFollowEverywhere, pending, isNew, selection }: { item: InventoryItem; source: Source; harnesses: HarnessId[]; onTurn?: OnTurn; onFollowEverywhere?: OnFollowEverywhere; pending?: ReadonlySet<string>; isNew?: boolean; selection?: Selection }) {
   const rowRef = useRef<HTMLTableRowElement>(null);
   useEffect(() => {
     if (isNew) rowRef.current?.scrollIntoView({ block: "center" });
@@ -172,8 +216,14 @@ function Row({ item, source, harnesses, onTurn, onFollowEverywhere, pending, isN
   const managed = item.harnesses.some((e) => e.placement === "managedElsewhere");
   // The AI tools that can't see it and say why.
   const unseenNotes = harnesses.filter((h) => !item.harnesses.some((e) => e.harness === h) && item.unseen?.some((u) => u.harness === h));
+  const picked = selection?.selected.has(item.id) ?? false;
   return (
-    <tr ref={rowRef} className={isNew ? "setup-row is-new" : "setup-row"}>
+    <tr ref={rowRef} className={`setup-row${isNew ? " is-new" : ""}${picked ? " is-picked" : ""}`}>
+      {selection && (
+        <td className="setup-c-check">
+          <Checkbox label={copy.bulk.selectRow(item.name)} checked={picked} onChange={(on) => selection.onSelect([item.id], on)} />
+        </td>
+      )}
       <td className="setup-c-name">
         <div className="setup-name">
           {itemHref ? <a className="setup-name-link" href={itemHref(item)}>{item.name}</a> : item.name}

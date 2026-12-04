@@ -40,12 +40,13 @@
 //! - OpenCode 1.x has no per-Plugin switch; iskillo targets 2.x, like its
 //!   Skill switches (see [`crate::opencode`]).
 
-use super::turn::{Edited, PluginTurnError, cant_edit};
+use super::turn::{Edited, PluginTurnError, cant_edit_for};
 use super::{Contents, Found, Installed, NoSwitch, Plugin, masked, read};
 use crate::config_doc::{ConfigDoc, Format, KeyEdit};
 use crate::detect::join;
 use crate::inventory::folder;
 use crate::inventory::{NotPossible, Problem, ProjectSetting, ProjectSwitch, State};
+use crate::read::Fence;
 use crate::{Harness, Iskillo, Sharing, ShownPath, opencode};
 use serde_json::Value;
 use std::fs;
@@ -250,7 +251,7 @@ fn declared_id(file: &Path) -> Option<String> {
     static ID: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"\bid\b").expect("a valid pattern"));
 
-    let text = read::text(file).ok()??;
+    let text = read::shipped(file).ok()??;
     if ["`", "\\", "/*", "...", "\u{2028}", "\u{2029}", "__proto__"]
         .iter()
         .any(|doubt| text.contains(doubt))
@@ -370,10 +371,14 @@ fn directives(
         };
         files.push((from, replaced.to_path_buf()));
     }
+    let fence = match project {
+        Some(project) => Fence::of(home, project),
+        None => Fence::none(),
+    };
     for (from, file) in files {
         let text = match replace {
             Some((replaced, text)) if replaced == file => Ok(text.to_owned()),
-            _ => read::text(&file).map(Option::unwrap_or_default),
+            _ => read::text_in(&fence, &file).map(Option::unwrap_or_default),
         };
         match text.and_then(|text| directives_in(&text, &file)) {
             Ok(found) => all.extend(found.into_iter().map(|d| (from, d))),
@@ -641,7 +646,8 @@ pub(crate) fn switch(
     let mut edited = Edited::open(target(iskillo.home(), project), Format::Jsonc, sharing)?;
     let list = vec![PLUGINS.to_owned()];
     if on {
-        let edits = drop_off(&edited.doc, &plugin.name).map_err(|_| cant_edit(&edited.file))?;
+        let edits = drop_off(&edited.doc, &plugin.name)
+            .map_err(|reason| cant_edit_for(&edited.file, &reason))?;
         edited.edits.extend(edits);
         if edited.doc.get(&list) == Some(Value::Array(Vec::new())) {
             edited.set(&list, None)?;
@@ -651,7 +657,7 @@ pub(crate) fn switch(
         let edit = edited
             .doc
             .push_element(&list, off)
-            .map_err(|_| cant_edit(&edited.file))?;
+            .map_err(|reason| cant_edit_for(&edited.file, &reason))?;
         edited.edits.push(edit);
     }
     Ok(edited)

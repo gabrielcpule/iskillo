@@ -67,6 +67,29 @@ pub enum McpTurnError {
     OffInSharedSettings { server: String },
     #[error("couldn't read {file}: {reason}")]
     SettingsUnreadable { file: String, reason: String },
+    /// The setting the switch would change takes its value from `{env:…}`,
+    /// which only OpenCode fills in. The file was read fine.
+    #[error(
+        "{file} takes this setting from {{env:…}}, which only OpenCode fills in, so iskillo left it alone. Nothing was written. Change it in the file yourself."
+    )]
+    ValueFromEnv { file: String },
+    /// The plan would leave every file as it is (see
+    /// [`crate::TurnError::NothingToChange`]).
+    #[error(
+        "turning {server} {} in {harness} would change no file iskillo writes, so nothing was written",
+        if *.on { "on" } else { "off" }
+    )]
+    NothingToChange {
+        server: String,
+        harness: Harness,
+        on: bool,
+    },
+    /// The change would be saved in `file`, shared with the team through
+    /// git, and the user didn't choose Shared via git.
+    #[error(
+        "{harness} saves this project setting in {file}, which is shared through git, so teammates would get it too. Nothing was written."
+    )]
+    SharedNotChosen { harness: Harness, file: String },
     /// The Project's Just-me file is tracked by git, so whatever it holds
     /// reaches the team; save Shared via git instead.
     #[error(
@@ -204,6 +227,7 @@ impl Iskillo {
         on: bool,
     ) -> Result<Plan, McpTurnError> {
         self.plan_mcp(server, harness, scope, on, None)
+            .and_then(|plan| self.mcp_inside_projects(plan))
     }
 
     /// Like [`Iskillo::plan_mcp_turn`] in a Project, saving as `sharing`.
@@ -218,6 +242,16 @@ impl Iskillo {
         sharing: Sharing,
     ) -> Result<Plan, McpTurnError> {
         self.plan_mcp(server, harness, scope, on, Some(sharing))
+            .and_then(|plan| self.mcp_inside_projects(plan))
+    }
+
+    /// `plan`, unless one of its files is a Project's file that leads
+    /// outside the Project (see [`crate::read::Fence`]).
+    fn mcp_inside_projects(&self, plan: Plan) -> Result<Plan, McpTurnError> {
+        match crate::writes::outside_project(self.home(), &plan) {
+            Some((file, reason)) => Err(McpTurnError::SettingsUnreadable { file, reason }),
+            None => Ok(plan),
+        }
     }
 
     fn plan_mcp(
@@ -226,7 +260,7 @@ impl Iskillo {
         harness: Harness,
         scope: Scope,
         on: bool,
-        sharing: Option<Sharing>,
+        chosen: Option<Sharing>,
     ) -> Result<Plan, McpTurnError> {
         let inventory = self.inventory(scope.clone());
         let (found, entry) = find(&inventory, server, harness)?;
@@ -275,13 +309,14 @@ impl Iskillo {
                     });
                 }
             };
-            return Ok(plan(
+            let plan = plan(
                 format!("Turn {turn} the MCP server {name} in {harness} everywhere."),
                 harness,
                 change,
                 None,
                 vec![edited],
-            ));
+            );
+            return changes_something(plan, &name, harness, on);
         };
 
         let project = dunce::canonicalize(folder).unwrap_or_else(|_| folder.clone());
@@ -290,7 +325,7 @@ impl Iskillo {
                 sharing: default,
                 choices,
             }) => {
-                let sharing = sharing.unwrap_or(*default);
+                let sharing = chosen.unwrap_or(*default);
                 if !choices.contains(&sharing) {
                     return Err(McpTurnError::SharingNotPossible {
                         server: name,
@@ -339,19 +374,36 @@ impl Iskillo {
         };
         let how = sharing_words(sharing);
         let project_shown = self.mcp_shown(project.clone());
-        Ok(plan(
-            format!(
-                "Turn {turn} the MCP server {name} in {harness} in {}, {how}.",
-                project
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| project.display().to_string())
+        let mut plan = changes_something(
+            plan(
+                format!(
+                    "Turn {turn} the MCP server {name} in {harness} in {}, {how}.",
+                    project
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| project.display().to_string())
+                ),
+                harness,
+                change,
+                Some(project_shown),
+                edited,
             ),
+            &name,
             harness,
-            change,
-            Some(project_shown),
-            edited,
-        ))
+            on,
+        )?;
+        if chosen.is_none()
+            && let Some(file) = plan.first_shared_file()
+        {
+            return Err(McpTurnError::SharedNotChosen {
+                harness,
+                file: file.shown.clone(),
+            });
+        }
+        if harness == Harness::ClaudeCode {
+            self.note_repository(&mut plan, &project);
+        }
+        Ok(plan)
     }
 
     /// Before a Just-me write to the Project's `settings.local.json`
@@ -598,8 +650,10 @@ fn plan(
     harness: Harness,
     change: Change,
     project: Option<ShownPath>,
-    edited: Vec<Edited>,
+    mut edited: Vec<Edited>,
 ) -> Plan {
+    // A file the change leaves as it is isn't written.
+    edited.retain(|edited| !edited.edits.is_empty());
     let steps = edited
         .iter()
         .filter(|edited| !edited.quiet)
@@ -630,10 +684,36 @@ fn plan(
     }
 }
 
+/// `plan`, unless it would leave every file as it was (see
+/// [`Plan::changes_nothing`]).
+fn changes_something(
+    plan: Plan,
+    server: &str,
+    harness: Harness,
+    on: bool,
+) -> Result<Plan, McpTurnError> {
+    if plan.changes_nothing() {
+        return Err(McpTurnError::NothingToChange {
+            server: server.to_owned(),
+            harness,
+            on,
+        });
+    }
+    Ok(plan)
+}
+
 fn unreadable(file: &ShownPath) -> impl Fn(String) -> McpTurnError + use<> {
     let shown = file.shown.clone();
-    move |reason| McpTurnError::SettingsUnreadable {
-        file: shown.clone(),
-        reason,
+    move |reason| {
+        if reason == crate::parse::ENV_VALUE {
+            McpTurnError::ValueFromEnv {
+                file: shown.clone(),
+            }
+        } else {
+            McpTurnError::SettingsUnreadable {
+                file: shown.clone(),
+                reason,
+            }
+        }
     }
 }

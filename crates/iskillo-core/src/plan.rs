@@ -49,6 +49,15 @@ pub enum PlanNote {
     /// are touched).
     #[serde(rename_all = "camelCase")]
     MayReachUnseen { harness: Harness, key: String },
+    /// It writes `file`, `harness`'s one Just-me file for the whole git
+    /// repository `repository` (its folder's name): every folder of it, and
+    /// its worktrees, read it, not only the Project it was asked for.
+    #[serde(rename_all = "camelCase")]
+    AppliesToRepository {
+        harness: Harness,
+        repository: String,
+        file: ShownPath,
+    },
 }
 
 impl std::fmt::Display for PlanNote {
@@ -57,6 +66,15 @@ impl std::fmt::Display for PlanNote {
             PlanNote::MayReachUnseen { harness, key } => write!(
                 f,
                 "{harness} also reads \u{201c}{key}\u{201d} for skills in folders iskillo doesn't look in (a project it doesn't know, or a subfolder's .claude/skills); removing it reaches those too."
+            ),
+            PlanNote::AppliesToRepository {
+                harness,
+                repository,
+                file,
+            } => write!(
+                f,
+                "{harness} keeps one Just-me file for all of {repository} ({}), so this applies to all of {repository}: its other folders and worktrees too.",
+                file.shown
             ),
         }
     }
@@ -72,11 +90,26 @@ impl Plan {
             .and_then(|step| step.harness)
     }
 
+    /// Whether it would leave every file and folder as it is: no file it
+    /// writes carries an edit. Such a plan is refused when planned rather
+    /// than reported as a change.
+    pub fn changes_nothing(&self) -> bool {
+        self.folders.is_empty() && self.files.iter().all(|write| write.edits.is_empty())
+    }
+
+    /// The first file a step saves Shared via git, for a Project change.
+    pub fn first_shared_file(&self) -> Option<&ShownPath> {
+        self.steps
+            .iter()
+            .find(|step| step.sharing == Some(Sharing::SharedViaGit))
+            .map(|step| &step.file)
+    }
+
     /// Whether `other` makes exactly the change this plan makes: the same
     /// steps, and the same keys of the same files going from the same values
     /// to the same values. The rest of each file's text may differ, so an
     /// outside edit elsewhere in a file doesn't count.
-    pub(crate) fn same_change_as(&self, other: &Plan) -> bool {
+    pub fn same_change_as(&self, other: &Plan) -> bool {
         let same_edit = |a: &KeyEdit, b: &KeyEdit| {
             a.path == b.path
                 && a.before == b.before

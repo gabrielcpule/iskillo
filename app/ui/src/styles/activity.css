@@ -10,6 +10,7 @@
 .activity-files ul { margin: 6px 0 0; padding-left: 18px; }
 .activity-files code { font-family: var(--mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
 .activity-undone { font-size: var(--text-s); color: var(--ink-3); font-weight: 600; white-space: nowrap; padding-top: 2px; }
+.activity-stopped { margin: 6px 0 0; color: var(--ink-2); font-size: var(--text-s); }
 .activity-refused { margin: 6px 0 0; color: var(--alarm); font-weight: 600; font-size: var(--text-s); }
 .activity-failed { color: var(--alarm); font-weight: 600; }
 .activity-empty { padding: 20px; background: var(--surface); border: 1px dashed var(--line); border-radius: var(--radius-m); color: var(--ink-2); max-width: 880px; }

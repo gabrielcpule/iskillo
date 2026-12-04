@@ -56,6 +56,10 @@ pub(crate) fn global_skills(
                     }
                     continue;
                 }
+                Read::Unreadable { file, reason } => {
+                    folder::report_unreadable(home, &file, reason, problems);
+                    continue;
+                }
             };
             let seen = folder::shown(home, &entry.seen_at);
             let native = stores

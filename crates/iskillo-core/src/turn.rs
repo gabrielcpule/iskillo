@@ -26,12 +26,24 @@
 //!   `.claude/settings.local.json` (Just me) or `.claude/settings.json`
 //!   (Shared via git, when asked for). A value is written only where it
 //!   differs from what the files under it give; otherwise the key is removed,
-//!   so turning a Skill off and on again leaves the files as they were.
-//! - Codex: only a Skill in the Project's own `.agents/skills`, with a path
-//!   rule in the user's `config.toml` (Just me). Codex can't switch a Skill
-//!   it sees everywhere for one Project.
+//!   so turning a Skill off and on again leaves the files as they were. When
+//!   the Just-me file is at the repository root, the Skill's value in the
+//!   older one beside the Project goes too, and the plan says the change
+//!   applies to all of the repository.
+//! - Codex: only a Skill Codex sees nowhere but the Project's own
+//!   `.agents/skills`, whose real files are in the Project and that no other
+//!   known Project links to, with a path rule (keyed by the real `SKILL.md`)
+//!   in the user's `config.toml` (Just me). Codex can't switch a Skill it
+//!   sees everywhere for one Project.
 //! - OpenCode: a permission rule in the Project's `opencode.json(c)`, always
 //!   Shared via git: OpenCode has no Just-me Project setting.
+//!
+//! A Project change that would write a Shared-via-git file is planned only
+//! when the caller chose Shared via git ([`Iskillo::plan_turn_as`],
+//! [`Iskillo::plan_use_everywhere_shared`]); otherwise it's refused as
+//! [`TurnError::SharedNotChosen`] (ADR 0006): adding or removing a team
+//! setting both change teammates' setup. A
+//! plan that would edit no file is refused as [`TurnError::NothingToChange`].
 //!
 //! "Use Everywhere setting" ([`Iskillo::plan_use_everywhere`]) removes the
 //! Project's own setting for a Skill, in every file that has one.
@@ -77,10 +89,46 @@ pub enum TurnError {
     NotSupportedYet(Harness),
     #[error("couldn't read {file}: {reason}")]
     SettingsUnreadable { file: String, reason: String },
+    /// The setting the switch would change takes its value from `{env:…}`,
+    /// which only OpenCode fills in: iskillo leaves it alone. The file was
+    /// read fine.
+    #[error(
+        "{file} takes this setting from {{env:…}}, which only OpenCode fills in, so iskillo left it alone. Nothing was written. Change it in the file yourself."
+    )]
+    ValueFromEnv { file: String },
+    /// The plan would leave every file as it is: the setting that decides is
+    /// one this switch doesn't write. Refused rather than reporting a change
+    /// that wasn't made; a bulk change skips such an Item.
+    #[error(
+        "turning {item} {} in {harness} would change no file iskillo writes, so nothing was written",
+        on_off(*.on)
+    )]
+    NothingToChange {
+        item: String,
+        harness: Harness,
+        on: bool,
+    },
+    /// The change would be saved in `file`, which the Project shares with
+    /// the team through git, and the user didn't choose Shared via git.
+    #[error(
+        "{harness} saves this project setting in {file}, which is shared through git, so teammates would get it too. Nothing was written."
+    )]
+    SharedNotChosen { harness: Harness, file: String },
     #[error(
         "{harness} can't turn {item} on or off for one project: its skill switches apply everywhere"
     )]
     NotForOneProject { item: String, harness: Harness },
+    /// Another known Project loads the Skill from the same folder, and
+    /// `harness`'s setting for it is keyed by that folder, so it would reach
+    /// `project` too.
+    #[error(
+        "{harness} also loads {item} in {project} from the same folder, and its setting is kept by folder, so it can't be turned on or off for one project only"
+    )]
+    AlsoInProject {
+        item: String,
+        harness: Harness,
+        project: String,
+    },
     #[error("{harness} can't save a project setting {}", sharing_words(*.sharing))]
     SharingNotPossible { harness: Harness, sharing: Sharing },
     #[error("{item} already follows the Everywhere setting in {harness} here")]
@@ -168,8 +216,19 @@ impl Edited {
         format: Format,
         sharing: Option<Sharing>,
     ) -> Result<Edited, TurnError> {
+        let before = read_optional(&file.path).map_err(|e| unreadable(&file)(e.to_string()))?;
+        Edited::from_text(file, format, sharing, before)
+    }
+
+    /// `file`, whose text is `before` (`None`: it isn't there), opened for
+    /// editing.
+    fn from_text(
+        file: ShownPath,
+        format: Format,
+        sharing: Option<Sharing>,
+        before: Option<String>,
+    ) -> Result<Edited, TurnError> {
         let unreadable = unreadable(&file);
-        let before = read_optional(&file.path).map_err(|e| unreadable(e.to_string()))?;
         let doc = ConfigDoc::parse(format, before.as_deref()).map_err(&unreadable)?;
         Ok(Edited {
             file,
@@ -194,7 +253,7 @@ impl Iskillo {
         scope: Scope,
         on: bool,
     ) -> Result<Plan, TurnError> {
-        self.plan_turn_with(skill, harness, scope, on, None)
+        self.plan_turn_with(skill, harness, scope, on, None, Others::Refuse)
     }
 
     /// Like [`Iskillo::plan_turn`] in a Project, saving as `sharing` (Just me
@@ -208,18 +267,47 @@ impl Iskillo {
         on: bool,
         sharing: Sharing,
     ) -> Result<Plan, TurnError> {
-        self.plan_turn_with(skill, harness, scope, on, Some(sharing))
+        self.plan_turn_with(skill, harness, scope, on, Some(sharing), Others::Refuse)
     }
 
-    fn plan_turn_with(
+    /// `plan`, unless one of its files is a Project's file that leads
+    /// outside the Project (see [`crate::read::Fence`]).
+    fn inside_projects(&self, plan: Plan) -> Result<Plan, TurnError> {
+        match crate::writes::outside_project(self.home(), &plan) {
+            Some((file, reason)) => Err(TurnError::SettingsUnreadable { file, reason }),
+            None => Ok(plan),
+        }
+    }
+
+    /// Plans a switch (see [`Iskillo::plan_turn`]). With [`Others::Later`],
+    /// a Claude Code change that would also switch other Skills isn't refused
+    /// here: the caller checks the whole change it's part of (bulk). A plan
+    /// that would write through a link leading out of the Project is refused
+    /// here, so each Skill of a bulk change gets that refusal too (#58).
+    pub(crate) fn plan_turn_with(
         &self,
         skill: &str,
         harness: Harness,
         scope: Scope,
         on: bool,
-        sharing: Option<Sharing>,
+        chosen: Option<Sharing>,
+        others: Others,
     ) -> Result<Plan, TurnError> {
-        let inventory = self.inventory(scope.clone());
+        self.plan_turn_unfenced(skill, harness, scope, on, chosen, others)
+            .and_then(|plan| self.inside_projects(plan))
+    }
+
+    /// [`Iskillo::plan_turn_with`], before the Project fence is checked.
+    fn plan_turn_unfenced(
+        &self,
+        skill: &str,
+        harness: Harness,
+        scope: Scope,
+        on: bool,
+        chosen: Option<Sharing>,
+        others: Others,
+    ) -> Result<Plan, TurnError> {
+        let inventory = self.turn_inventory(&scope);
         let (item, entry) = find(&inventory, skill, harness)?;
         if (entry.state == State::On) == on {
             return Err(TurnError::AlreadyThere {
@@ -274,8 +362,9 @@ impl Iskillo {
                 vec![edited],
             );
             plan.steps.extend(also);
+            self.changes_something(&plan, item, harness, on)?;
             if harness == Harness::ClaudeCode {
-                self.claude_code_alone(&mut plan, None, item, entry, on)?;
+                self.claude_code_alone(&mut plan, None, item, entry, on, others)?;
             }
             return Ok(plan);
         };
@@ -289,7 +378,7 @@ impl Iskillo {
             // Planned all the same, for the refusal that names the file.
             ProjectSwitch::NotPossible {
                 reason: NotPossible::ClaudeCodeListing,
-            } => sharing.unwrap_or(Sharing::JustMe),
+            } => chosen.unwrap_or(Sharing::JustMe),
             ProjectSwitch::NotPossible { .. } => {
                 return Err(TurnError::NotForOneProject {
                     item: item.name.clone(),
@@ -300,7 +389,7 @@ impl Iskillo {
                 sharing: default,
                 choices,
             } => {
-                let sharing = sharing.unwrap_or(*default);
+                let sharing = chosen.unwrap_or(*default);
                 if !choices.contains(&sharing) {
                     if harness == Harness::ClaudeCode {
                         // Claude Code offers both but for a value iskillo
@@ -316,7 +405,10 @@ impl Iskillo {
             Harness::ClaudeCode => {
                 self.claude_code_project_switch(item, entry, &project, on, sharing)?
             }
-            Harness::Codex => vec![self.codex_switch(item, on, Some(Sharing::JustMe))?],
+            Harness::Codex => {
+                self.codex_for_one_project(item, &project.path)?;
+                vec![self.codex_switch(item, on, Some(Sharing::JustMe))?]
+            }
             Harness::OpenCode => vec![self.opencode_project_switch(item, entry, &project, on)?],
         };
         // Where it was saved, from the files it writes: saving shared can
@@ -341,10 +433,80 @@ impl Iskillo {
             Some(project),
             edited,
         );
+        self.changes_something(&plan, item, harness, on)?;
+        if chosen.is_none() {
+            shared_chosen(&plan, harness)?;
+        }
         if harness == Harness::ClaudeCode {
-            self.claude_code_alone(&mut plan, Some(&folder), item, entry, on)?;
+            self.claude_code_alone(&mut plan, Some(&folder), item, entry, on, others)?;
+            self.note_repository(&mut plan, &folder);
         }
         Ok(plan)
+    }
+
+    /// Refuses a Codex setting for the Skill `item` in `project` when another
+    /// Project iskillo knows (or a worktree) loads it from the same folder:
+    /// Codex keys the setting by that folder, so it would reach both.
+    fn codex_for_one_project(&self, item: &Item, project: &Path) -> Result<(), TurnError> {
+        let canonical =
+            |path: &Path| dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let real = canonical(&item.folder.path);
+        let here = canonical(project);
+        for known in self.projects().projects {
+            let places = std::iter::once((known.name, known.folder.path)).chain(
+                known
+                    .worktrees
+                    .into_iter()
+                    .map(|worktree| (worktree.name, worktree.folder.path)),
+            );
+            for (name, place) in places {
+                if canonical(&place) == here {
+                    continue;
+                }
+                let folder = join(&place, ".agents/skills");
+                let follows = std::fs::read_dir(&folder)
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .any(|entry| canonical(&entry.path()) == real);
+                if follows {
+                    return Err(TurnError::AlsoInProject {
+                        item: item.name.clone(),
+                        harness: Harness::Codex,
+                        project: name,
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// When `plan` edits Claude Code's Just-me file at the root of `project`'s
+    /// git repository rather than in the Project itself (a subfolder Project,
+    /// or a worktree, whose file is the main checkout's): says that it
+    /// applies to all of that repository, in a note and in the summary.
+    pub(crate) fn note_repository(&self, plan: &mut Plan, project: &Path) {
+        let root = project::claude_local_settings(self.home(), project, self.platform());
+        if root == project::claude_beside_settings(project)
+            || !plan
+                .files
+                .iter()
+                .any(|write| write.file.path == root && !write.edits.is_empty())
+        {
+            return;
+        }
+        let repository = root
+            .parent()
+            .and_then(Path::parent)
+            .map(project_name)
+            .unwrap_or_default();
+        let summary = plan.summary.trim_end_matches('.');
+        plan.summary = format!("{summary}; this applies to all of {repository}.");
+        plan.notes.push(PlanNote::AppliesToRepository {
+            harness: Harness::ClaudeCode,
+            repository,
+            file: self.shown(root),
+        });
     }
 
     /// Refuses a Claude Code change to `item` that would also switch another
@@ -353,7 +515,8 @@ impl Iskillo {
     /// key. Worked out like an install's (see [`Iskillo::others_changed`]):
     /// every state again, with the plan's files as they'll be.
     /// Also notes each leftover key it removes (see [`ClaudeKeys::leftover`]):
-    /// Claude Code would read it for Skills iskillo doesn't see too.
+    /// Claude Code would read it for Skills iskillo doesn't see too. With
+    /// [`Others::Later`] it only notes.
     fn claude_code_alone(
         &self,
         plan: &mut Plan,
@@ -361,8 +524,19 @@ impl Iskillo {
         item: &Item,
         entry: &HarnessEntry,
         on: bool,
+        check: Others,
     ) -> Result<(), TurnError> {
-        let others = self.claude_code_others(&plan.files, project, &[item.folder.path.as_path()]);
+        let others = match check {
+            Others::Refuse => {
+                self.claude_code_others(&plan.files, project, &[item.folder.path.as_path()])
+            }
+            Others::RefuseBut(also) => {
+                let mut own = vec![item.folder.path.as_path()];
+                own.extend(also.iter().map(PathBuf::as_path));
+                self.claude_code_others(&plan.files, project, &own)
+            }
+            Others::Later => Vec::new(),
+        };
         if !others.is_empty() {
             return Err(TurnError::SameNameAsOthers {
                 item: item.name.clone(),
@@ -393,7 +567,7 @@ impl Iskillo {
 
     /// The names of the Skills besides those in `own` (by folder) whose
     /// Claude Code state `files` would change.
-    fn claude_code_others(
+    pub(crate) fn claude_code_others(
         &self,
         files: &[FileWrite],
         project: Option<&Path>,
@@ -427,6 +601,29 @@ impl Iskillo {
         harness: Harness,
         scope: Scope,
     ) -> Result<Plan, TurnError> {
+        self.plan_use_everywhere_with(skill, harness, scope, false)
+    }
+
+    /// Like [`Iskillo::plan_use_everywhere`], when the user chose to change
+    /// the Project's Shared-via-git files too: taking a setting out of one
+    /// changes teammates' setup, so [`Iskillo::plan_use_everywhere`] refuses
+    /// that as [`TurnError::SharedNotChosen`].
+    pub fn plan_use_everywhere_shared(
+        &self,
+        skill: &str,
+        harness: Harness,
+        scope: Scope,
+    ) -> Result<Plan, TurnError> {
+        self.plan_use_everywhere_with(skill, harness, scope, true)
+    }
+
+    fn plan_use_everywhere_with(
+        &self,
+        skill: &str,
+        harness: Harness,
+        scope: Scope,
+        shared_ok: bool,
+    ) -> Result<Plan, TurnError> {
         let Scope::Project(folder) = &scope else {
             return Err(TurnError::NotInAProject);
         };
@@ -447,14 +644,18 @@ impl Iskillo {
                 // leftover ones only where iskillo wrote them.
                 let keys = ClaudeKeys::of(item, entry);
                 let mut files = Vec::new();
+                let beside = self.claude_beside_file(&project.path);
                 for (file, sharing) in [
                     (self.claude_local_file(&project.path), Sharing::JustMe),
                     (
                         self.claude_shared_file(&project.path),
                         Sharing::SharedViaGit,
                     ),
-                ] {
-                    let mut edited = Edited::open(file, Format::Json, Some(sharing))?;
+                ]
+                .into_iter()
+                .chain(beside.map(|file| (file, Sharing::JustMe)))
+                {
+                    let mut edited = self.open_edited(file, Format::Json, Some(sharing))?;
                     let mut ours = keys.honoured.clone();
                     ours.extend(leftovers_written(&edited, &keys));
                     remove_overrides(&mut edited, &ours)?;
@@ -463,8 +664,9 @@ impl Iskillo {
                 files
             }
             Harness::Codex => {
+                self.codex_for_one_project(item, &project.path)?;
                 let mut edited =
-                    Edited::open(self.codex_file(), Format::Toml, Some(Sharing::JustMe))?;
+                    self.open_edited(self.codex_file(), Format::Toml, Some(Sharing::JustMe))?;
                 drop_codex_path_rules(&mut edited, item, false)?;
                 vec![edited]
             }
@@ -474,7 +676,7 @@ impl Iskillo {
                 for path in opencode::project_settings_files(&project.path) {
                     let file = self.shown(path);
                     let mut edited =
-                        Edited::open(file, Format::Jsonc, Some(Sharing::SharedViaGit))?;
+                        self.open_edited(file, Format::Jsonc, Some(Sharing::SharedViaGit))?;
                     let unreadable = unreadable(&edited.file);
                     edited.edits =
                         opencode::drop_skill_rules(&edited.doc, &id).map_err(&unreadable)?;
@@ -501,11 +703,29 @@ impl Iskillo {
             Some(project),
             edited,
         );
+        if !shared_ok {
+            shared_chosen(&plan, harness)?;
+        }
         if harness == Harness::ClaudeCode {
             let on = entry.project.as_ref().map(|s| s.everywhere) == Some(State::On);
-            self.claude_code_alone(&mut plan, Some(&folder), item, entry, on)?;
+            self.claude_code_alone(&mut plan, Some(&folder), item, entry, on, Others::Refuse)?;
+            self.note_repository(&mut plan, &folder);
         }
         Ok(plan)
+    }
+
+    /// A settings file opened for editing, as the change being planned
+    /// leaves it (see [`Iskillo::planning_over`]).
+    pub(crate) fn open_edited(
+        &self,
+        file: ShownPath,
+        format: Format,
+        sharing: Option<Sharing>,
+    ) -> Result<Edited, TurnError> {
+        let before = self
+            .read_planned(&file.path)
+            .map_err(|e| unreadable(&file)(e.to_string()))?;
+        Edited::from_text(file, format, sharing, before)
     }
 
     pub(crate) fn shown(&self, path: PathBuf) -> ShownPath {
@@ -532,6 +752,14 @@ impl Iskillo {
         self.shown(project::claude_shared_settings(project))
     }
 
+    /// The older Just-me file beside the Project's `.claude/settings.json`,
+    /// when Claude Code keeps the current one elsewhere (at the repository
+    /// root): it still reads that one, under the root's.
+    fn claude_beside_file(&self, project: &Path) -> Option<ShownPath> {
+        let beside = project::claude_beside_settings(project);
+        (self.claude_local_file(project).path != beside).then(|| self.shown(beside))
+    }
+
     fn codex_file(&self) -> ShownPath {
         self.shown(join(
             self.home(),
@@ -553,12 +781,16 @@ impl Iskillo {
     /// Claude Code's own settings file, opened for editing.
     fn claude_code_file(&self) -> Result<Edited, TurnError> {
         let path = join(self.home(), description(Harness::ClaudeCode).skill_switches);
-        Edited::open(self.shown(path), Format::Json, None)
+        self.open_edited(self.shown(path), Format::Json, None)
     }
 
     /// `skillOverrides` in a Project's Claude Code settings: the Just-me file,
     /// or the shared one (then the Just-me file's own value for the Skill,
-    /// which would win over it, is removed too).
+    /// which would win over it, is removed too). Either way the Skill's value
+    /// in the older Just-me file beside the Project (see
+    /// [`Iskillo::claude_beside_file`]) goes: it's this user's own setting
+    /// for the Project, saved where an older Claude Code saved it, and left
+    /// there it could decide the Skill's state instead of the change.
     fn claude_code_project_switch(
         &self,
         item: &Item,
@@ -570,18 +802,30 @@ impl Iskillo {
         let keys = ClaudeKeys::of(item, entry);
         let user_path = join(self.home(), description(Harness::ClaudeCode).skill_switches);
         let user = self.read_overrides(&self.shown(user_path))?;
-        let mut local = Edited::open(
+        let mut local = self.open_edited(
             self.claude_local_file(&project.path),
             Format::Json,
             Some(Sharing::JustMe),
         )?;
-        let mut shared = Edited::open(
+        let mut shared = self.open_edited(
             self.claude_shared_file(&project.path),
             Format::Json,
             Some(Sharing::SharedViaGit),
         )?;
         let shared_overrides = skill_overrides(Some(&doc_value(&shared)?));
         let wanted = if on { State::On } else { State::Off };
+        let mut beside = match self.claude_beside_file(&project.path) {
+            // As the change being planned leaves it: a bulk change can
+            // edit it for an earlier Skill too.
+            Some(file) => Some(self.open_edited(file, Format::Json, Some(Sharing::JustMe))?),
+            None => None,
+        };
+        if let Some(beside) = &mut beside {
+            keep_listing(beside, &keys)?;
+            let mut ours = keys.honoured.clone();
+            ours.extend(leftovers_written(beside, &keys));
+            remove_overrides(beside, &ours)?;
+        }
         match sharing {
             Sharing::JustMe => {
                 let below = off_under_all(&[&shared_overrides, &user], &keys.honoured);
@@ -591,6 +835,7 @@ impl Iskillo {
                     files.extend(self.keep_out_of_git(&local.file)?);
                 }
                 files.push(local);
+                files.extend(beside);
                 Ok(files)
             }
             Sharing::SharedViaGit => {
@@ -602,6 +847,7 @@ impl Iskillo {
                 remove_overrides(&mut local, &ours)?;
                 Ok([shared, local]
                     .into_iter()
+                    .chain(beside)
                     .filter(|e| !e.edits.is_empty())
                     .collect())
             }
@@ -638,7 +884,7 @@ impl Iskillo {
     }
 
     fn read_overrides(&self, file: &ShownPath) -> Result<Map<String, Value>, TurnError> {
-        let edited = Edited::open(file.clone(), Format::Json, None)?;
+        let edited = self.open_edited(file.clone(), Format::Json, None)?;
         Ok(skill_overrides(Some(&doc_value(&edited)?)))
     }
 
@@ -664,8 +910,26 @@ impl Iskillo {
             .into_iter()
             .filter(|other| *other != file.path)
             .collect();
-        let rules = rules_in_files(home, &others)?;
-        Ok((Edited::open(file, Format::Jsonc, None)?, rules))
+        let rules = self.rules_in_files(&others)?;
+        Ok((self.open_edited(file, Format::Jsonc, None)?, rules))
+    }
+
+    /// The OpenCode permission rules in `others`, read to plan a change to
+    /// another settings file.
+    fn rules_in_files(&self, others: &[PathBuf]) -> Result<Vec<opencode::Rule>, TurnError> {
+        let mut rules = Vec::new();
+        for other in others {
+            // Named by the file that can't be read, not the one being written.
+            let unreadable = unreadable(&self.shown(other.clone()));
+            let text = self
+                .read_planned(other)
+                .map_err(|e| unreadable(e.to_string()))?
+                .unwrap_or_default();
+            rules.extend(opencode::rules_in(
+                &opencode::parse(&text).map_err(&unreadable)?,
+            ));
+        }
+        Ok(rules)
     }
 
     /// A permission rule in the Project's OpenCode settings: the last of its
@@ -696,8 +960,8 @@ impl Iskillo {
         on: bool,
     ) -> Result<Edited, TurnError> {
         // Rules in the other settings files count too: OpenCode reads them all.
-        let rules = rules_in_files(self.home(), others)?;
-        let mut edited = Edited::open(file, Format::Jsonc, Some(Sharing::SharedViaGit))?;
+        let rules = self.rules_in_files(others)?;
+        let mut edited = self.open_edited(file, Format::Jsonc, Some(Sharing::SharedViaGit))?;
         opencode_rule_into(&mut edited, &rules, item, entry, on)?;
         Ok(edited)
     }
@@ -717,7 +981,7 @@ impl Iskillo {
         on: bool,
         sharing: Option<Sharing>,
     ) -> Result<Edited, TurnError> {
-        let mut edited = Edited::open(self.codex_file(), Format::Toml, sharing)?;
+        let mut edited = self.open_edited(self.codex_file(), Format::Toml, sharing)?;
         codex_switch_into(&mut edited, item, on)?;
         Ok(edited)
     }
@@ -746,7 +1010,9 @@ impl Iskillo {
                 None => {
                     let edited = match harness {
                         Harness::ClaudeCode => self.claude_code_file()?,
-                        Harness::Codex => Edited::open(self.codex_file(), Format::Toml, None)?,
+                        Harness::Codex => {
+                            self.open_edited(self.codex_file(), Format::Toml, None)?
+                        }
                         Harness::OpenCode => {
                             let (edited, rules) = self.opencode_file()?;
                             opencode_rules = rules;
@@ -822,12 +1088,25 @@ impl Iskillo {
                 });
             }
         }
-        Ok(Plan {
+        let plan = Plan {
             summary,
             steps,
             files,
             ..Plan::default()
-        })
+        };
+        // Like a single switch: a plan that edits nothing isn't a change.
+        if plan.changes_nothing() {
+            let (skill, harness) = turns.first().ok_or(TurnError::NotFound(String::new()))?;
+            let item = find(inventory, skill, *harness)
+                .map(|(item, _)| item.name.clone())
+                .unwrap_or_else(|_| skill.clone());
+            return Err(TurnError::NothingToChange {
+                item,
+                harness: *harness,
+                on: false,
+            });
+        }
+        Ok(plan)
     }
 
     /// Every Item in `inventory` (Everywhere) that `harness` would load
@@ -877,7 +1156,7 @@ impl Iskillo {
         match harness {
             Harness::ClaudeCode => doc_value(&self.claude_code_file()?).map(drop),
             Harness::Codex => {
-                let edited = Edited::open(self.codex_file(), Format::Toml, None)?;
+                let edited = self.open_edited(self.codex_file(), Format::Toml, None)?;
                 codex::SkillRules::parse(&edited.doc.text())
                     .map(drop)
                     .map_err(unreadable(&edited.file))
@@ -890,6 +1169,19 @@ impl Iskillo {
             }
         }
     }
+}
+
+/// Whether a switch refuses, as it's planned, a Claude Code change that would
+/// also switch other Skills.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Others<'a> {
+    /// Refuse it: a switch on its own.
+    Refuse,
+    /// Refuse it unless the others are the Skills in these folders, which the
+    /// change switches too (bulk: Skills asked for together).
+    RefuseBut(&'a [PathBuf]),
+    /// Leave it to the caller, which checks the whole change (bulk).
+    Later,
 }
 
 /// What a Claude Code switch writes for one Skill in `skillOverrides`.
@@ -975,26 +1267,6 @@ fn claude_code_switch_into(
     Ok(())
 }
 
-/// The OpenCode permission rules in `others` (`home`'s files are shown
-/// from it), read to plan a change to another settings file.
-fn rules_in_files(home: &Path, others: &[PathBuf]) -> Result<Vec<opencode::Rule>, TurnError> {
-    let mut rules = Vec::new();
-    for other in others {
-        // Named by the file that can't be read, not the one being written.
-        let unreadable = unreadable(&ShownPath {
-            shown: shown_from_home(home, other),
-            path: other.clone(),
-        });
-        let text = read_optional(other)
-            .map_err(|e| unreadable(e.to_string()))?
-            .unwrap_or_default();
-        rules.extend(opencode::rules_in(
-            &opencode::parse(&text).map_err(&unreadable)?,
-        ));
-    }
-    Ok(rules)
-}
-
 /// A permission rule for the Skill in `entry`, added to `edited`.
 fn opencode_rule_into(
     edited: &mut Edited,
@@ -1078,8 +1350,10 @@ fn plan(
     harness: Harness,
     change: Change,
     project: Option<ShownPath>,
-    edited: Vec<Edited>,
+    mut edited: Vec<Edited>,
 ) -> Plan {
+    // A file the change leaves as it is isn't written.
+    edited.retain(|edited| !edited.edits.is_empty());
     let steps = edited
         .iter()
         .filter(|edited| !edited.quiet)
@@ -1250,6 +1524,43 @@ fn doc_value(edited: &Edited) -> Result<Value, TurnError> {
     crate::parse::json(&text).map_err(|e| unreadable(&edited.file)(e.to_string()))
 }
 
+impl Iskillo {
+    /// Refuses a plan that would leave every file as it was: it would report
+    /// a change that wasn't made. In a bulk change's view such a plan is
+    /// returned, and the bulk change skips the Item with the same refusal
+    /// unless an earlier Item's setting switches it (see
+    /// [`Iskillo::planning_a_bulk_change`]).
+    fn changes_something(
+        &self,
+        plan: &Plan,
+        item: &Item,
+        harness: Harness,
+        on: bool,
+    ) -> Result<(), TurnError> {
+        if plan.changes_nothing() && !self.planning_a_bulk_change() {
+            return Err(TurnError::NothingToChange {
+                item: item.name.clone(),
+                harness,
+                on,
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Refuses a Project plan, made without the user choosing how to save it,
+/// that writes a file the team shares through git (ADR 0006): the user
+/// chooses Shared via git first.
+fn shared_chosen(plan: &Plan, harness: Harness) -> Result<(), TurnError> {
+    match plan.first_shared_file() {
+        Some(file) => Err(TurnError::SharedNotChosen {
+            harness,
+            file: file.shown.clone(),
+        }),
+        None => Ok(()),
+    }
+}
+
 fn project_name(folder: &Path) -> String {
     folder
         .file_name()
@@ -1259,9 +1570,17 @@ fn project_name(folder: &Path) -> String {
 
 pub(crate) fn unreadable(file: &ShownPath) -> impl Fn(String) -> TurnError + use<> {
     let shown = file.shown.clone();
-    move |reason| TurnError::SettingsUnreadable {
-        file: shown.clone(),
-        reason,
+    move |reason| {
+        if reason == crate::parse::ENV_VALUE {
+            TurnError::ValueFromEnv {
+                file: shown.clone(),
+            }
+        } else {
+            TurnError::SettingsUnreadable {
+                file: shown.clone(),
+                reason,
+            }
+        }
     }
 }
 

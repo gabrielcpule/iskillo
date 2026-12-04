@@ -128,9 +128,10 @@ fn a_plugins_skills_are_never_part_of_a_mismatch() {
     }
 }
 
-/// What Check my setup says it covers is what it looks into: Claude Code's
-/// and Codex's Plugins that come with Skills (their files and hooks.json),
-/// not Plugins without Skills, hooks set up elsewhere, or OpenCode's Plugins.
+/// What Check my setup says it covers is what it looks into: every Plugin in
+/// the Plugins list (its files and hooks.json), with or without Skills, and
+/// OpenCode's Plugin files. Codex ignores hooks written in its manifest that
+/// aren't shaped as a hooks file, so they run nothing.
 #[test]
 fn what_it_says_about_plugins_is_what_it_scans() {
     let home = FakeHome::machine();
@@ -169,21 +170,19 @@ fn what_it_says_about_plugins_is_what_it_scans() {
     };
     assert_eq!(
         at("download-and-run"),
-        [format!("~/{codex}/lint-pack/1.4.0/scripts/run.sh")]
+        [
+            format!("~/{codex}/lint-pack/1.4.0/scripts/run.sh"),
+            format!("~/{codex}/notes-sync/local/run.sh"),
+            "~/.config/opencode/plugins/notify.ts".to_owned(),
+        ]
     );
     assert_eq!(
         at("hook-shell-command"),
         [format!("~/{codex}/lint-pack/1.4.0/hooks/hooks.json")],
-        "its hooks.json, not the hooks in Codex's manifest"
+        "its hooks.json, not the hooks in Codex's manifest, which Codex ignores"
     );
-    assert!(check.checked.contains(&Covered::PluginsWithSkills));
-    for not in [
-        NotCovered::PluginsWithoutSkills,
-        NotCovered::PluginHooksElsewhere,
-        NotCovered::OpenCodePlugins,
-    ] {
-        assert!(check.not_checked.contains(&not), "{not:?}");
-    }
+    assert!(check.checked.contains(&Covered::Plugins));
+    assert!(check.not_checked.contains(&NotCovered::OpenCodePackages));
 }
 
 #[test]

@@ -3,7 +3,6 @@
 //! walkthrough is closed. No AI tool's file is read or written for it.
 
 use crate::Iskillo;
-use std::io::Write;
 use std::path::PathBuf;
 
 /// The file in iskillo's data folder that says the walkthrough was closed.
@@ -24,10 +23,7 @@ impl Iskillo {
         std::fs::create_dir_all(folder)?;
         let now = crate::clock::timestamp(self.environment.clock.now());
         let text = format!("{{\n  \"closedAt\": \"{now}\"\n}}\n");
-        let mut temp = tempfile::NamedTempFile::new_in(folder)?;
-        temp.write_all(text.as_bytes())?;
-        temp.persist(self.walkthrough_file()).map_err(|e| e.error)?;
-        Ok(())
+        crate::atomic::replace_file(&self.walkthrough_file(), text.as_bytes())
     }
 
     fn walkthrough_file(&self) -> PathBuf {

@@ -57,6 +57,24 @@ function runCheck(version: number): Promise<void> {
   return run;
 }
 
+/**
+ * The shared check's latest result, from wherever it last ran. Runs it only
+ * while `wanted` (such as My setup's "Has findings" filter), when nothing has
+ * run yet or `version` (the setup's) moved on.
+ */
+export function useSetupCheckWhen(version: number, wanted: boolean): CheckState {
+  const [state, setState] = useState(latest);
+  useEffect(() => {
+    listeners.add(setState);
+    if (wanted && checkedAt !== version) void runCheck(version);
+    setState(latest);
+    return () => {
+      listeners.delete(setState);
+    };
+  }, [version, wanted]);
+  return state;
+}
+
 /** The shared check, run when nothing has run yet or `version` (the setup's) moved on. */
 export function useSetupCheck(version: number): CheckState & { checkAgain: () => Promise<void> } {
   const [state, setState] = useState(latest);

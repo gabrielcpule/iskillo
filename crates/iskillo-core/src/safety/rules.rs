@@ -1032,6 +1032,8 @@ fn hook_vars(hook: &HookEntry) -> BTreeMap<&'static str, String> {
         ("subject", subject.to_string()),
         ("sent", sent.to_string()),
         ("command", command),
+        // Not in any copy: says what kind of hook it is to whoever words it.
+        ("event", hook.event.clone()),
     ])
 }
 

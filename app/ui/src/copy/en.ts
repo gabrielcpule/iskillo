@@ -160,6 +160,65 @@ export const en = {
     problemsHeading: "Couldn't read everything",
     danglingLink: (link: string) => `${link} points to a folder that's gone.`,
     unreadableFile: (file: string) => `${file} couldn't be read.`,
+    // Search and filters above the skills table.
+    filters: {
+      label: "Filter skills",
+      search: "Search skills",
+      searchPlaceholder: (n: number) => `Search ${n} ${n === 1 ? "skill" : "skills"}`,
+      status: "On or off",
+      all: "All",
+      on: "On in an AI tool",
+      off: "Off in every AI tool",
+      source: "Source",
+      anySource: "Any source",
+      tool: "AI tool",
+      anyTool: "All AI tools",
+      changedHere: "Changed in this project",
+      hasFindings: "Has findings",
+      shown: (n: number, of: number) => `Showing ${n} of ${of} ${of === 1 ? "skill" : "skills"}`,
+      noMatch: "Nothing matches these filters.",
+      clear: "Clear filters",
+    },
+  },
+
+  // Changing many skills at once: the selection bar and the group switches.
+  bulk: {
+    selectColumn: "Select",
+    selectRow: (item: string) => `Select ${item}`,
+    selectGroup: (group: string) => `Select every skill shown in ${group}`,
+    barLabel: "Change the selected skills",
+    selected: (n: number) => `${n} selected`,
+    tool: "In",
+    turnOn: "Turn on",
+    turnOff: "Turn off",
+    clear: "Clear selection",
+    // The group switch: every skill shown in a group, for one AI tool.
+    // Holds the visible "x of y on"; the button's pressed state says on, off or mixed.
+    groupLabel: (n: number, group: string, tool: string, on: number) => `All ${n} shown in ${group} for ${tool}: ${on} of ${n} on`,
+    groupDialog: (group: string, tool: string) => `Change ${group} in ${tool}`,
+    mixed: (group: string, tool: string, where: string, on: number, off: number) => `${group} in ${tool}, ${where}: ${on} on, ${off} off.`,
+    turnOnOthers: (n: number) => `Turn on the other ${n}`,
+    turnOffAll: (n: number) => `Turn off the ${n} that ${n === 1 ? "is" : "are"} on`,
+    everywhere: "everywhere",
+    inProject: (project: string) => `in ${project}`,
+    working: "Working out what changes…",
+    // The confirmation, with the count the core worked out.
+    dialogTitle: (on: boolean) => `Turn ${on ? "on" : "off"} skills`,
+    question: (on: boolean, n: number, tools: string, where: string) => `Turn ${on ? "on" : "off"} ${n} ${n === 1 ? "skill" : "skills"} in ${tools} ${where}?`,
+    confirm: (on: boolean, n: number) => `Turn ${on ? "on" : "off"} ${n}`,
+    cancel: "Cancel",
+    already: (n: number, on: boolean) => `${n} ${n === 1 ? "is" : "are"} already ${on ? "on" : "off"}.`,
+    skippedHeading: (n: number) => `${n} can't be changed here, so ${n === 1 ? "it stays" : "they stay"} as ${n === 1 ? "it is" : "they are"}:`,
+    skippedItem: (item: string, tool: string) => `${item} in ${tool}`,
+    skippedMore: (n: number) => `and ${n} more`,
+    shared: (files: string, n: number) => `This changes ${files}, which ${n === 1 ? "is" : "are"} shared with your team through git: teammates get the change once it's committed.`,
+    nothing: (on: boolean) => `Nothing to change: every one is ${on ? "on" : "off"} already or can't be changed here.`,
+    undoNote: "You can undo it right after, or later in Activity.",
+    // Skills not asked for that the change switches too (an AI tool knows them by the same name).
+    also: (on: boolean, skills: string, n: number, tool: string, project: string | null) =>
+      `Also turns ${on ? "on" : "off"} ${skills} in ${tool}${project ? ` in ${project}` : ""}: ${tool} knows ${n === 1 ? "it" : "them"} by the same name as a skill you picked.`,
+    saveShared: "Save these shared via git instead",
+    planFailed: (reason: string) => `Couldn't work out the change. ${reason}`,
   },
 
   // The MCP servers tab in My setup.
@@ -280,6 +339,11 @@ export const en = {
     // One change to many skills (a setup fix), summed up.
     turnedMany: (on: boolean, n: number, tools: string, everywhere: boolean) => `Turned ${on ? "on" : "off"} ${n} skills in ${tools}${everywhere ? " everywhere" : ""}.`,
     undoneMany: (on: boolean, n: number, tools: string) => `Undone: ${n} skills are ${on ? "on" : "off"} again in ${tools}.`,
+    turnedManyIn: (on: boolean, n: number, tools: string, project: string) => `Turned ${on ? "on" : "off"} ${n} skills in ${tools} in ${project}.`,
+    undoneManyIn: (n: number, tools: string, project: string) => `Undone: ${n} skills in ${tools} are as they were in ${project}.`,
+    // A bulk change: the setup changed between showing the change and making it.
+    changedSinceShown: "Your setup changed since this was shown, so nothing was written. Here's the current state. Try again if you still want the change.",
+    nothingToChange: "There's nothing left to change.",
     justMeNote: "Just me: teammates don't get it.",
     sharedNote: "Shared via git: teammates get it once the project's files are committed.",
     opencodeSharedNote: "OpenCode has no Just me setting, so this is shared via git.",
@@ -290,6 +354,10 @@ export const en = {
     undoFailed: (reason: string) => `Couldn't undo that. ${reason}`,
     installed: (item: string, project: string | null) => `Installed ${item}${project ? ` for ${project}` : ""}.`,
     installUnfinished: (item: string) => `Started installing ${item}, but iskillo stopped before it finished. Undo puts everything back.`,
+    // Any other change iskillo stopped partway through (closed, or the computer turned off); `what` is the change in the past tense.
+    unfinished: (what: string) => `Didn't finish: ${what} iskillo stopped partway. Undo puts back what it changed.`,
+    // iskillo stopped partway through undoing this change.
+    undoUnfinished: "The undo stopped partway. Undo again to finish it.",
     installUndone: (item: string) => `Undone: ${item} is uninstalled, and every file is as it was.`,
     // A Just-me change, but the project's settings.local.json is committed to git, so it would reach the team.
     sharedThroughGit: "This project's settings.local.json is shared through git, so it can't hold a Just-me setting.",
@@ -304,6 +372,18 @@ export const en = {
       `${skill} is set to “${listing}” in ${file}, a Claude Code setting iskillo leaves as it is. Change it with /skills in Claude Code.`,
     setByOrganization: (skill: string, tool: string) => `Your organization's settings decide whether ${skill} is on in ${tool}, so it can't be changed here.`,
     saveShared: "Save shared via git instead",
+    // A Just-me change written to the one file the whole repository reads (a subfolder project, or a worktree).
+    appliesToRepository: (tool: string, repository: string) => `${tool} keeps one Just-me file for all of ${repository}, so this applies to all of ${repository}: its other folders and worktrees too.`,
+  },
+
+  // Asked before the first change saved in a project file the team shares through git.
+  share: {
+    title: "Change it for the whole team?",
+    where: (tool: string) => `${tool} keeps this project setting in a file the project shares through git:`,
+    teammates: "Teammates get this change too once the file is committed.",
+    once: "iskillo won't ask again about this file while it's open.",
+    confirm: "Change it for the team",
+    cancel: "Don't change it",
   },
 
   // Check my setup: results on Home, and each finding in words.
@@ -312,21 +392,22 @@ export const en = {
     heading: (n: number) => (n === 0 ? "Your setup check" : `${n} ${n === 1 ? "thing" : "things"} from your setup check`),
     nothing: "Nothing needs a look in what was checked.",
     // Exactly what was and wasn't checked, under the results and in the summary.
-    counted: (whole: number, partly: number) => `${whole} skills, plugins and folders checked whole${partly > 0 ? `, ${partly} checked in part` : ""}.`,
+    counted: (whole: number, partly: number) => `${whole} skills, plugins, MCP servers and folders checked whole${partly > 0 ? `, ${partly} checked in part` : ""}.`,
     coverage: (checked: string, notChecked: string) => `Checked: ${checked}. Not checked: ${notChecked}.`,
     covered: {
       skillsEverywhere: "skills loaded everywhere",
-      pluginsWithSkills: "Claude Code and Codex plugins that come with skills",
+      plugins: "every plugin, with its hooks, in Claude Code, Codex and OpenCode",
+      mcpServers: "how each MCP server runs, with secret values hidden",
+      projects: "projects' own skills, plugins and MCP servers",
       setup: "switches, links and leftovers",
     },
     notCovered: {
-      pluginsWithoutSkills: "plugins without skills",
-      pluginHooksElsewhere: "hooks plugins set up outside hooks.json",
-      openCodePlugins: "OpenCode plugins",
-      mcpServers: "MCP servers",
+      mcpValues: "the values MCP servers are given (environment and headers)",
+      openCodePackages: "OpenCode plugins installed as packages",
+      accountConnectors: "claude.ai connectors",
       settingsHooks: "hooks in settings",
       commandsAndAgents: "commands, agents and instruction files",
-      projects: "projects",
+      worktrees: "worktrees of a project",
     },
     running: "Checking your setup. Reading only.",
     failed: (reason: string) => `Couldn't check your setup: ${reason}`,
@@ -375,21 +456,20 @@ export const en = {
       title: (item: string) => `${item} couldn't be fully checked`,
       detail: "iskillo couldn't read some of its files, or not all of them, so it doesn't know what's in them.",
       todo: "Have a look at these files yourself before you trust it.",
-      notTextTitle: (n: number) => `Pictures and other files that aren't text weren't read in ${n} ${n === 1 ? "skill" : "skills"}`,
-      notTextDetail: "The check reads text. Pictures, archives, git history and broken links aren't looked into.",
-      notTextTodo: "Nothing, unless you don't expect them there.",
+      ordinaryTitle: (n: number) => `Git history, broken links and claude.ai connectors weren't read in ${n} ${n === 1 ? "item" : "items"}`,
+      ordinaryDetail: "The check doesn't read a repository's own history (its .git folder), links to files and folders that are gone, or claude.ai connectors, which are defined in your account, not on this computer.",
+      ordinaryTodo: "Nothing, unless you don't expect them there.",
       file: (file: string, why: string) => `${file}: ${why}`,
       more: (n: number) => `and ${n} more ${n === 1 ? "file" : "files"}`,
       skipped: {
         unreadable: "couldn't be read",
         linkLeavesItem: "a link to something outside the folder",
-        onlyTheStart: "too large, only its start was scanned",
         notUnderstood: "sets up hooks or servers, but isn't valid JSON",
-        tooMuch: "too many files, reading stopped here",
         special: "not a file",
-        notText: "not text",
         gitFolder: "git history",
         brokenLink: "a link to something that's gone",
+        package: "a package OpenCode installs itself, which iskillo doesn't open",
+        connector: "a claude.ai connector, defined in your account, not on this computer",
       },
     },
     // Why a fix isn't offered.
@@ -397,6 +477,7 @@ export const en = {
       wouldAlsoTurnOff: (skills: string, tool: string) => `iskillo can't fix this in one go: it would also turn off ${skills} in ${tool}, which has the same switch. You can turn skills off one by one in My setup.`,
       nameIsAPattern: (skill: string, tool: string) => `iskillo can't fix this: ${tool} reads ${skill}'s folder name as a pattern for other skills too. Rename the folder first.`,
       settingsUnusable: (file: string) => `iskillo can't fix this: ${file} can't be read or edited.`,
+      nothingToChange: (tool: string) => `iskillo can't fix this: the setting that decides it isn't one iskillo writes in ${tool}.`,
     },
     rule: {
       where: (item: string, place: string) => `${item} · ${place}`,

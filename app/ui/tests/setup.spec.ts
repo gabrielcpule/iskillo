@@ -74,7 +74,7 @@ test("the Skills tab shows how many skills there are, with the Claude Code colum
 
   await expect(page.getByRole("tab", { name: /Skills/ })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("tab", { name: /Skills/ })).toContainText("8");
-  await expect(page.getByRole("columnheader")).toHaveText(["Name", "Claude Code", "Notes"]);
+  await expect(page.getByRole("columnheader")).toHaveText(["Select", "Name", "Claude Code", "Notes"]);
   await expect(page.getByRole("heading", { name: "Everywhere", level: 2 })).toBeVisible();
 });
 
@@ -191,10 +191,12 @@ test("about 150 skills render quickly, big groups start folded, and the page nev
   // The 95 Orchestra skills start folded; the small groups are open.
   await expect(page.getByRole("button", { name: /^Orchestra/ })).toHaveAttribute("aria-expanded", "false");
   await expect(groupRow(page, /Orchestra/)).toContainText("14 of 95 on");
-  await expect(page.getByRole("switch")).toHaveCount(55);
+  // One switch per skill shown, and a group switch per group.
+  await expect(page.locator(".setup-row").getByRole("switch")).toHaveCount(55);
+  await expect(page.locator(".setup-group").getByRole("button", { name: /shown in/ })).toHaveCount(12);
 
   await page.getByRole("button", { name: /^Orchestra/ }).click();
-  await expect(page.getByRole("switch")).toHaveCount(150);
+  await expect(page.locator(".setup-row").getByRole("switch")).toHaveCount(150);
 
   for (const width of [1200, 1024]) {
     await page.setViewportSize({ width, height: 800 });

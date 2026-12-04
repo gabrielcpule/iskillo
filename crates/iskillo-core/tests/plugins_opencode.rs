@@ -151,7 +151,13 @@ fn in_a_project_it_saves_in_the_projects_opencode_settings_shared_via_git() {
     let scope = || Scope::Project(home.join(names::NOTES_CLI));
 
     let plan = iskillo
-        .plan_turn_plugin("acme.notify", Harness::OpenCode, scope(), false)
+        .plan_turn_plugin_as(
+            "acme.notify",
+            Harness::OpenCode,
+            scope(),
+            false,
+            Sharing::SharedViaGit,
+        )
         .expect("plans");
     assert_eq!(plan.steps[0].sharing, Some(Sharing::SharedViaGit));
     iskillo.apply(&plan).expect("applies");
@@ -171,7 +177,13 @@ fn in_a_project_it_saves_in_the_projects_opencode_settings_shared_via_git() {
     iskillo
         .apply(
             &iskillo
-                .plan_turn_plugin("acme.notify", Harness::OpenCode, scope(), true)
+                .plan_turn_plugin_as(
+                    "acme.notify",
+                    Harness::OpenCode,
+                    scope(),
+                    true,
+                    Sharing::SharedViaGit,
+                )
                 .unwrap(),
         )
         .unwrap();

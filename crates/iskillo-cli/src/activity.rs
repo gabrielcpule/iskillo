@@ -155,13 +155,29 @@ pub(crate) fn list(out: &mut dyn Write, entries: &[ActivityEntry]) -> io::Result
             Some(at) => format!("  (undone at {})", time(at)),
             None => String::new(),
         };
+        // iskillo stopped (killed, the computer off) partway through it.
+        let stopped = entry.unfinished && entry.undone_at.is_none();
         writeln!(
             out,
-            "#{}  {}  {}{undone}",
+            "#{}  {}  {}{}{undone}",
             entry.id,
             time(&entry.at),
+            if stopped { "Didn't finish: " } else { "" },
             what.join(" ")
         )?;
+        if stopped {
+            writeln!(
+                out,
+                "      iskillo stopped partway. Undo puts back what it changed: iskillo undo {}",
+                entry.id
+            )?;
+        } else if entry.undoing && entry.undone_at.is_none() {
+            writeln!(
+                out,
+                "      Its undo stopped partway. Finish it with: iskillo undo {}",
+                entry.id
+            )?;
+        }
         for file in &entry.files {
             writeln!(out, "      {}", file.file.shown)?;
         }

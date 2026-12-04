@@ -24,6 +24,7 @@ mod sources;
 use crate::detect::{description, join};
 use crate::folders;
 use crate::plan::FileWrite;
+use crate::read::Fence;
 use crate::{Harness, Sharing, ShownPath};
 use serde::Serialize;
 use serde_json::Value;
@@ -400,14 +401,23 @@ impl Paths<'_> {
             .find(|write| folders::same_place(&write.file.path, file))
     }
 
-    /// A settings file's text.
+    /// A settings file's text, read through [`crate::read`].
     pub(crate) fn text(&self, file: &Path) -> std::io::Result<String> {
+        self.text_in(&Fence::none(), file)
+    }
+
+    /// A settings file's text, refused when it's a file of the Project in
+    /// `fence` that leads outside it.
+    pub(crate) fn text_in(&self, fence: &Fence, file: &Path) -> std::io::Result<String> {
         match self.planned_write(file) {
-            Some(write) => write
-                .after
-                .clone()
-                .ok_or_else(|| std::io::ErrorKind::NotFound.into()),
-            None => std::fs::read_to_string(file),
+            Some(write) => {
+                fence.check(file)?;
+                write
+                    .after
+                    .clone()
+                    .ok_or_else(|| std::io::ErrorKind::NotFound.into())
+            }
+            None => fence.settings(file),
         }
     }
 
@@ -416,11 +426,16 @@ impl Paths<'_> {
         folder::json_of(self.text(file))
     }
 
+    /// A settings file's JSON, like [`Paths::text_in`].
+    pub(crate) fn json_in(&self, fence: &Fence, file: &Path) -> Result<Option<Value>, String> {
+        folder::json_of(self.text_in(fence, file))
+    }
+
     /// Whether a settings file is there.
     pub(crate) fn has(&self, file: &Path) -> bool {
         match self.planned_write(file) {
             Some(write) => write.after.is_some(),
-            None => file.is_file(),
+            None => crate::read::exists(file),
         }
     }
 }

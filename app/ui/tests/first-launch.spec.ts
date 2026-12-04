@@ -4,7 +4,8 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { expectNoAxeViolations, textUnder12px } from "./support/a11y";
 import { callsTo, emitSetupChanged, fakeCore, releaseCheck, type FakeCoreOptions } from "./support/fakeCore";
-import { CHECK, DETECTION, INVENTORY_WITH_MCP, MISMATCH, NOT_TEXT, PARTLY } from "./support/setupCheck";
+import { shown } from "./support/inventory";
+import { CHECK, DETECTION, INVENTORY_WITH_MCP, MISMATCH, ORDINARY, PARTLY, RISKY } from "./support/setupCheck";
 
 const MISMATCH_TITLE = "43 skills are off in Claude Code but still on in Codex and OpenCode";
 const FIX = "Turn them off in Codex and OpenCode too";
@@ -20,8 +21,8 @@ async function open(page: Page, options: FakeCoreOptions = {}) {
 /** Exactly what was and wasn't checked. */
 async function expectCoverage(where: Locator, count: string) {
   await expect(where).toContainText(count);
-  await expect(where).toContainText("Checked: skills loaded everywhere; Claude Code and Codex plugins that come with skills; switches, links and leftovers.");
-  await expect(where).toContainText("Not checked: plugins without skills; hooks plugins set up outside hooks.json; OpenCode plugins; MCP servers; hooks in settings; commands, agents and instruction files; projects.");
+  await expect(where).toContainText("Checked: skills loaded everywhere; every plugin, with its hooks, in Claude Code, Codex and OpenCode; how each MCP server runs, with secret values hidden; projects' own skills, plugins and MCP servers; switches, links and leftovers.");
+  await expect(where).toContainText("Not checked: the values MCP servers are given (environment and headers); OpenCode plugins installed as packages; claude.ai connectors; hooks in settings; commands, agents and instruction files; worktrees of a project.");
 }
 
 async function toMismatch(page: Page) {
@@ -187,16 +188,16 @@ test("Tab stays inside the walkthrough", async ({ page }) => {
 test("a setup with nothing to look at says so", async ({ page }) => {
   await open(page, { setupCheck: { ...CHECK, findings: [] } });
   await expect(dialog(page)).toContainText("Nothing needs a look in what was checked.");
-  await expectCoverage(dialog(page), "61 skills, plugins and folders checked whole.");
+  await expectCoverage(dialog(page), "61 skills, plugins, MCP servers and folders checked whole.");
   await dialog(page).getByRole("button", { name: "Go to Home" }).click();
   await expect(results(page)).toContainText("Nothing needs a look in what was checked.");
-  await expectCoverage(results(page), "61 skills, plugins and folders checked whole.");
+  await expectCoverage(results(page), "61 skills, plugins, MCP servers and folders checked whole.");
   await expectAccessible(page);
 });
 
 test("Home and the summary say what was and wasn't checked, findings or not", async ({ page }) => {
-  await open(page, { setupCheck: { ...CHECK, itemsChecked: 59, itemsPartlyChecked: 2, findings: [PARTLY, MISMATCH, NOT_TEXT] } });
-  const count = "59 skills, plugins and folders checked whole, 2 checked in part.";
+  await open(page, { setupCheck: { ...CHECK, itemsChecked: 59, itemsPartlyChecked: 2, findings: [PARTLY, MISMATCH, ORDINARY] } });
+  const count = "59 skills, plugins, MCP servers and folders checked whole, 2 checked in part.";
   await expectCoverage(dialog(page), count);
   await expect(dialog(page)).not.toContainText("everything");
   await expectAccessible(page);
@@ -206,17 +207,17 @@ test("Home and the summary say what was and wasn't checked, findings or not", as
 });
 
 test("what wasn't read is named, with why", async ({ page }) => {
-  await open(page, { setupCheck: { ...CHECK, itemsPartlyChecked: 3, findings: [PARTLY, NOT_TEXT] } });
+  await open(page, { setupCheck: { ...CHECK, itemsPartlyChecked: 3, findings: [PARTLY, ORDINARY] } });
   await dialog(page).getByRole("button", { name: "Show me" }).click();
 
   await expect(dialog(page)).toHaveAccessibleName("meeting-notes couldn't be fully checked");
-  await expect(dialog(page)).toContainText("~/.claude/skills/meeting-notes/big.sh: too large, only its start was scanned");
+  await expect(dialog(page)).toContainText("~/.claude/skills/meeting-notes/locked.sh: couldn't be read");
   await expect(dialog(page)).toContainText("~/.claude/skills/meeting-notes/out.sh: a link to something outside the folder");
   await expect(dialog(page)).toContainText("and 3 more files");
   await expectAccessible(page);
 
   await dialog(page).getByRole("button", { name: "Skip" }).click();
-  await expect(dialog(page)).toHaveAccessibleName("Pictures and other files that aren't text weren't read in 2 skills");
+  await expect(dialog(page)).toHaveAccessibleName("Git history, broken links and claude.ai connectors weren't read in 2 items");
   await expect(dialog(page)).toContainText("chart-maker, release-notes");
   await expectAccessible(page);
 });
@@ -243,6 +244,28 @@ test("on later launches Home shows the check without the walkthrough, and Check 
 
   await expect.poll(async () => (await callsTo(page, "check_setup")).length).toBe(before + 1);
   await expect(results(page).getByRole("status")).toHaveText("Checked again.");
+});
+
+test("a finding about a skill links to its page, a project's own skill in that project, and a plugin or MCP server isn't a link", async ({ page }) => {
+  const about = (title: string, item: object) => ({ ...RISKY, id: `rule:${title}`, title, item });
+  const project = shown("code/acme-web");
+  const findings = [
+    about("In a skill", { id: "folder/meeting-notes", name: "meeting-notes", kind: "skill", project: null }),
+    about("In a project skill", { id: "project/acme-release", name: "acme-release", kind: "skill", project }),
+    about("In a plugin", { id: "codex:notes-sync@acme-tools", name: "notes-sync", kind: "plugin", project: null }),
+    about("In an MCP server", { id: "settings/fetcher", name: "fetcher", kind: "mcpServer", project: null }),
+  ];
+  await open(page, { firstLaunch: false, setupCheck: { ...CHECK, findings } });
+
+  await expect(results(page).getByRole("link", { name: "In a skill" })).toHaveAttribute("href", "#/item?id=folder%2Fmeeting-notes");
+  await expect(results(page).getByRole("link", { name: "In a project skill" })).toHaveAttribute(
+    "href",
+    `#/item?${new URLSearchParams({ id: "project/acme-release", project: project.path })}`,
+  );
+  for (const title of ["In a plugin", "In an MCP server"]) {
+    await expect(results(page).getByText(title)).toBeVisible();
+    await expect(results(page).getByRole("link", { name: title })).toHaveCount(0);
+  }
 });
 
 test("an outside edit while Home is open checks again", async ({ page }) => {

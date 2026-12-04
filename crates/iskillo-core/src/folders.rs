@@ -335,7 +335,7 @@ pub(crate) fn perform(write: &FolderWrite) -> Result<Done, WriteError> {
                 return Err(changed("the copy"));
             }
             let temp = temp.keep();
-            if let Err(e) = fs::rename(&temp, &at.path) {
+            if let Err(e) = crate::atomic::rename(&temp, &at.path) {
                 let _ = fs::remove_dir_all(&temp);
                 return Err(io(e));
             }
@@ -355,10 +355,10 @@ pub(crate) fn perform(write: &FolderWrite) -> Result<Done, WriteError> {
                 .map_err(io)?
                 .keep();
             fs::remove_dir(&aside).map_err(io)?;
-            fs::rename(&at.path, &aside).map_err(io)?;
+            crate::atomic::rename(&at.path, &aside).map_err(io)?;
             // Checked again now that nothing reaches it by its path.
             if !is_unchanged(&aside, hash) {
-                let _ = fs::rename(&aside, &at.path);
+                let _ = crate::atomic::rename(&aside, &at.path);
                 return Err(WriteError::ChangedSince {
                     file: at.shown.clone(),
                 });
@@ -378,21 +378,13 @@ pub(crate) fn perform(write: &FolderWrite) -> Result<Done, WriteError> {
     }
 }
 
-/// Puts back what [`perform`] did, best effort.
-pub(crate) fn roll_back(done: Done) {
+/// Puts back what [`perform`] did, best effort. Whether it went back.
+pub(crate) fn roll_back(done: Done) -> bool {
     match done {
-        Done::Added(at) => {
-            let _ = fs::remove_dir_all(at);
-        }
-        Done::Linked(at) => {
-            let _ = remove_link(&at);
-        }
-        Done::MovedAside { from, aside } => {
-            let _ = fs::rename(aside, from);
-        }
-        Done::Unlinked { at, target } => {
-            let _ = make_link(&at, &target);
-        }
+        Done::Added(at) => fs::remove_dir_all(at).is_ok(),
+        Done::Linked(at) => remove_link(&at).is_ok(),
+        Done::MovedAside { from, aside } => crate::atomic::rename(&aside, &from).is_ok(),
+        Done::Unlinked { at, target } => make_link(&at, &target).is_ok(),
     }
 }
 
@@ -401,6 +393,27 @@ pub(crate) fn roll_back(done: Done) {
 pub(crate) fn finish(done: Done) {
     if let Done::MovedAside { aside, .. } = done {
         let _ = fs::remove_dir_all(aside);
+    }
+}
+
+/// Deletes what a change that stopped halfway left of the folder it added at
+/// `at` (identified by `hash`): a copy being put together, or the folder
+/// moved aside by an Undo, both beside `at`'s Skills folder under a
+/// `.iskillo-` name. Only folders with exactly that content go; best effort.
+pub(crate) fn clear_leftovers(at: &Path, hash: &str) {
+    let Some(parent) = at.parent() else { return };
+    let Ok(entries) = fs::read_dir(beside(parent)) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let ours = entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with(".iskillo-"));
+        if ours && !is_link(&path) && path.is_dir() && is_unchanged(&path, hash) {
+            let _ = fs::remove_dir_all(path);
+        }
     }
 }
 

@@ -49,6 +49,7 @@ use crate::detect::join;
 use crate::inventory::folder;
 use crate::inventory::project::{claude_local_settings, claude_shared_settings};
 use crate::inventory::{NotPossible, Problem, ProjectSetting, ProjectSwitch, State};
+use crate::read::Fence;
 use crate::{Harness, Platform, Sharing};
 use serde_json::{Map, Value};
 use std::fs;
@@ -250,8 +251,12 @@ pub(crate) fn older_local_settings(
 impl Layers {
     pub(crate) fn read(at: &Where<'_>, problems: &mut Vec<Problem>) -> Layers {
         let home = at.home;
+        let fence = match at.project {
+            Some(project) => Fence::of(home, project),
+            None => Fence::none(),
+        };
         let mut read = |path: PathBuf| -> Map<String, Value> {
-            match read::json(&path) {
+            match read::json_fenced(&fence, &path) {
                 Ok(json) => enabled_plugins(json.as_ref()),
                 Err(reason) => {
                     let file = folder::shown(home, &path);

@@ -53,10 +53,16 @@ fn plugin(iskillo: &Iskillo, scope: Scope, harness: &str, key: &str) -> Value {
     listed(iskillo, scope, harness, key).unwrap_or_else(|| panic!("no {harness} plugin {key}"))
 }
 
+/// Turns the Plugin on or off; in a Project, Codex and OpenCode save only
+/// Shared via git, which the user chooses (ADR 0006).
 fn turn(iskillo: &Iskillo, key: &str, harness: Harness, scope: Scope, on: bool) -> u64 {
-    let plan = iskillo
-        .plan_turn_plugin(key, harness, scope, on)
-        .unwrap_or_else(|e| panic!("{key}: {e}"));
+    let planned = match scope {
+        Scope::Project(_) if harness != Harness::ClaudeCode => {
+            iskillo.plan_turn_plugin_as(key, harness, scope, on, Sharing::SharedViaGit)
+        }
+        _ => iskillo.plan_turn_plugin(key, harness, scope, on),
+    };
+    let plan = planned.unwrap_or_else(|e| panic!("{key}: {e}"));
     iskillo.apply(&plan).expect("applies").id
 }
 

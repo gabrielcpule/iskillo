@@ -5,7 +5,6 @@
 
 use crate::{EXPLAIN_HARNESSES, Harness, Iskillo};
 use serde::{Deserialize, Serialize};
-use std::io::Write;
 use std::path::PathBuf;
 
 /// The settings file's name inside iskillo's data folder.
@@ -126,10 +125,7 @@ impl Iskillo {
         std::fs::create_dir_all(folder).map_err(failed)?;
         let mut text = serde_json::to_string_pretty(settings).expect("settings serialize");
         text.push('\n');
-        let mut temp = tempfile::NamedTempFile::new_in(folder).map_err(failed)?;
-        temp.write_all(text.as_bytes()).map_err(failed)?;
-        temp.persist(&file).map_err(|e| failed(e.error))?;
-        Ok(())
+        crate::atomic::replace_file(&file, text.as_bytes()).map_err(failed)
     }
 
     fn settings_file(&self) -> PathBuf {

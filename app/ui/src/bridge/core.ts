@@ -465,7 +465,10 @@ export interface ActivityFile {
 
 /** One change iskillo made. */
 /** Something a change could also reach that iskillo can't check (worded by copy.change.planNote). */
-export type PlanNote = { kind: "mayReachUnseen"; harness: HarnessId; key: string };
+export type PlanNote =
+  | { kind: "mayReachUnseen"; harness: HarnessId; key: string }
+  /** It wrote the AI tool's one Just-me file for the whole git repository `repository` (its folder's name), not one only this project reads. */
+  | { kind: "appliesToRepository"; harness: HarnessId; repository: string; file: ShownPath };
 
 export interface ActivityEntry {
   /** What the change could also reach that iskillo can't check; absent when nothing. */
@@ -483,6 +486,8 @@ export interface ActivityEntry {
   folders?: FolderWrite[];
   /** Set when iskillo stopped before finishing the change; absent otherwise. */
   unfinished?: boolean;
+  /** Set when iskillo stopped before finishing undoing it; undoing again finishes it. Absent otherwise. */
+  undoing?: boolean;
   /** When it was undone, if it was (RFC 3339, UTC). */
   undoneAt: string | null;
 }
@@ -498,9 +503,13 @@ export interface ActivityEntry {
 export type TurnFailure =
   | { kind: "changed-outside"; harness: HarnessId | null; file: string }
   | { kind: "shared-through-git"; file: string }
+  /** In a project, the AI tool can save this only in `file`, which the team shares through git; nothing is written until the user chooses Shared via git. */
+  | { kind: "choose-shared"; harness: HarnessId; file: string }
   | { kind: "same-name"; harness: HarnessId; skill: string; others: string[]; on: boolean }
   | { kind: "set-in-claude-code"; skill: string; listing: Listing; file: string }
   | { kind: "set-by-organization"; harness: HarnessId; skill: string }
+  | { kind: "changed-since-shown" }
+  | { kind: "nothing-to-change" }
   | { kind: "other"; message: string }
   | { kind: "desktop-only" };
 
@@ -513,6 +522,78 @@ export async function setSkillState(itemId: string, harness: HarnessId, on: bool
   if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies TurnFailure;
   try {
     return await invoke<ActivityEntry>("set_skill_state", { itemId, harness, on, ...(project ? { project } : {}), ...(sharing ? { sharing } : {}) });
+  } catch (error) {
+    throw asFailure<TurnFailure>(error);
+  }
+}
+
+// --- Bulk Turn on / Turn off (app/src-tauri/src/bulk.rs) ----------------------
+
+/** One skill in one AI tool, for a bulk change. */
+export interface SkillTurn {
+  itemId: string;
+  harness: HarnessId;
+  /** In a project, how to save it; absent for its AI tool's default there. */
+  sharing?: Sharing;
+}
+
+/** Skills not asked for that a bulk change switches too, in one AI tool and place. */
+export interface AlsoChanged {
+  harness: HarnessId;
+  skills: string[];
+  /** Whether it turns them on, rather than off. */
+  on: boolean;
+  /** The project's name, when only there; null everywhere. */
+  project: string | null;
+}
+
+/** A skill in an AI tool, in a bulk change. */
+export interface BulkEntry {
+  itemId: string;
+  name: string;
+  harness: HarnessId;
+}
+
+/** What a bulk change will do, shown before it's made. */
+export interface BulkPreview {
+  /** The core's plan: sent back unchanged by {@link setSkillsState}. */
+  plan: unknown;
+  /** The skills it changes. */
+  changes: BulkEntry[];
+  /** The skills already that way; not counted. */
+  unchanged: BulkEntry[];
+  /** The skills it can't change, each with why (worded like a single switch's refusal). */
+  skipped: (BulkEntry & { reason: TurnFailure })[];
+  /** The files it writes that teammates get through git. */
+  shared: ShownPath[];
+  /** Skills not asked for that it switches too; the UI names them and always asks. */
+  also: AlsoChanged[];
+}
+
+/**
+ * Works out turning each of `turns` on or off everywhere, or in the project
+ * in `project` (each saved the way its AI tool does there by default).
+ * Reads only. Rejects with a {@link TurnFailure}.
+ */
+export async function planSkillsState(turns: SkillTurn[], on: boolean, project: string | null = null): Promise<BulkPreview> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies TurnFailure;
+  try {
+    return await invoke<BulkPreview>("plan_skills_state", { turns, on, ...(project ? { project } : {}) });
+  } catch (error) {
+    throw asFailure<TurnFailure>(error);
+  }
+}
+
+/**
+ * Makes the change {@link planSkillsState} showed (`shown` is its plan): one
+ * Activity entry with one Undo. The core plans it again and writes only if
+ * that's the same change. Rejects with a {@link TurnFailure}, and nothing is
+ * changed.
+ */
+export async function setSkillsState(turns: SkillTurn[], on: boolean, project: string | null, shown: unknown): Promise<ActivityEntry> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies TurnFailure;
+  try {
+    return await invoke<ActivityEntry>("set_skills_state", { turns, on, ...(project ? { project } : {}), shown });
   } catch (error) {
     throw asFailure<TurnFailure>(error);
   }
@@ -538,10 +619,10 @@ export async function setMcpState(itemId: string, harness: HarnessId, on: boolea
  * in one AI tool. Resolves with the Activity entry (for Undo); rejects with
  * a {@link TurnFailure}, and nothing is changed.
  */
-export async function followEverywhere(itemId: string, harness: HarnessId, project: string): Promise<ActivityEntry> {
+export async function followEverywhere(itemId: string, harness: HarnessId, project: string, sharing: Sharing | null = null): Promise<ActivityEntry> {
   if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies TurnFailure;
   try {
-    return await invoke<ActivityEntry>("use_everywhere", { itemId, harness, project });
+    return await invoke<ActivityEntry>("use_everywhere", { itemId, harness, project, ...(sharing ? { sharing } : {}) });
   } catch (error) {
     throw asFailure<TurnFailure>(error);
   }
@@ -675,8 +756,8 @@ export type SetupFindingKind =
   | { kind: "notChecked"; items: NotCheckedItem[] }
   | { kind: "rule"; behaviour: string };
 
-/** Why a file wasn't (fully) read (worded by copy.check.notChecked.skipped). */
-export type SkipReason = "unreadable" | "linkLeavesItem" | "onlyTheStart" | "notUnderstood" | "tooMuch" | "special" | "notText" | "gitFolder" | "brokenLink";
+/** Why something wasn't read (worded by copy.check.notChecked.skipped). A file read but not checkable (a program, a packed file, one too large) is a rule finding instead. */
+export type SkipReason = "unreadable" | "linkLeavesItem" | "notUnderstood" | "special" | "gitFolder" | "brokenLink" | "package" | "connector";
 
 /** Something installed that wasn't checked whole. */
 export interface NotCheckedItem {
@@ -692,7 +773,8 @@ export interface NotCheckedItem {
 export type FixBlocked =
   | { kind: "wouldAlsoTurnOff"; harness: HarnessId; skills: string[] }
   | { kind: "nameIsAPattern"; harness: HarnessId; skill: string }
-  | { kind: "settingsUnusable"; file: string };
+  | { kind: "settingsUnusable"; file: string }
+  | { kind: "nothingToChange"; harness: HarnessId };
 
 /** A file on this computer and, for text, a line in it. Never the line itself: it can hold a secret. */
 export interface SetupLocation {
@@ -709,7 +791,8 @@ export interface SetupFinding {
   title: string;
   explanation: string;
   harnesses: HarnessId[];
-  item: { id: string; name: string } | null;
+  /** The item it's about: its id in its own list (`kind`), and the project whose own item it is. Only skills have a page. */
+  item: { id: string; name: string; kind: "skill" | "plugin" | "mcpServer"; project: ShownPath | null } | null;
   location: SetupLocation | null;
   alsoIn: SetupLocation[];
   kind: SetupFindingKind;
@@ -720,16 +803,16 @@ export interface SetupFinding {
 }
 
 /** Something Check my setup covers (worded by copy.check.covered). */
-export type Covered = "skillsEverywhere" | "pluginsWithSkills" | "setup";
+export type Covered = "skillsEverywhere" | "plugins" | "mcpServers" | "projects" | "setup";
 /** Something installed that it doesn't look into (worded by copy.check.notCovered). */
-export type NotCovered = "pluginsWithoutSkills" | "pluginHooksElsewhere" | "openCodePlugins" | "mcpServers" | "settingsHooks" | "commandsAndAgents" | "projects";
+export type NotCovered = "mcpValues" | "openCodePackages" | "accountConnectors" | "settingsHooks" | "commandsAndAgents" | "worktrees";
 
 export interface SetupCheck {
   /** Most severe first. */
   findings: SetupFinding[];
-  /** How many skills, plugins and folders were scanned whole. */
+  /** How many skills, plugins, MCP servers and folders were scanned whole. */
   itemsChecked: number;
-  /** How many were scanned except for the files a "notChecked" finding lists. */
+  /** How many were scanned except for files a finding names. */
   itemsPartlyChecked: number;
   checked: Covered[];
   notChecked: NotCovered[];

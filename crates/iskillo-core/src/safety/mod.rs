@@ -20,6 +20,8 @@ mod signals;
 mod timing;
 pub(crate) mod tree;
 
+pub(crate) use places::not_checked;
+
 pub use fetch::CheckedCopy;
 pub use files::{FileContents, ReadFileError};
 pub use report::{

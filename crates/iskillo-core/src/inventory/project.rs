@@ -22,6 +22,9 @@
 //!   own `.agents/skills` (https://learn.chatgpt.com/docs/build-skills, REPO
 //!   scope) can be: a path rule for its `SKILL.md` in the user's
 //!   `config.toml` reaches only that Project, and only that user (Just me).
+//!   That holds only while Codex sees it nowhere else: a path rule is keyed
+//!   by the real `SKILL.md`, so for a Skill whose files sit in the Project
+//!   but which `~/.agents/skills` links to, it would reach every Project.
 //! - OpenCode merges the Project's `opencode.json(c)` (and
 //!   `.opencode/opencode.json(c)`) over the global settings and applies their
 //!   `permissions` rules after the global ones (see
@@ -41,6 +44,7 @@ use super::{
 };
 use crate::detect::join;
 use crate::opencode::{self, Rule};
+use crate::read::Fence;
 use crate::{Harness, Platform, Sharing};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
@@ -59,13 +63,20 @@ pub(crate) fn claude_shared_settings(project: &Path) -> PathBuf {
     join(project, ".claude/settings.json")
 }
 
+/// The Just-me settings file beside `project`'s `.claude/settings.json`:
+/// where an older Claude Code kept it, and where it keeps it when the
+/// Project isn't in a git repository (see [`claude_local_settings`]).
+pub(crate) fn claude_beside_settings(project: &Path) -> PathBuf {
+    join(project, ".claude/settings.local.json")
+}
+
 /// Claude Code's Just-me settings file for `project`: at the root of its git
 /// repository (the main checkout's root for a worktree), unless the Project
 /// isn't in one, the root is the home folder, or this is Windows; then next
 /// to `.claude/settings.json` (https://code.claude.com/docs/en/settings,
 /// "Where Claude Code keeps the local file in a git repository").
 pub(crate) fn claude_local_settings(home: &Path, project: &Path, platform: Platform) -> PathBuf {
-    let beside = join(project, ".claude/settings.local.json");
+    let beside = claude_beside_settings(project);
     if platform == Platform::Windows {
         return beside;
     }
@@ -81,7 +92,7 @@ pub(crate) fn claude_local_settings(home: &Path, project: &Path, platform: Platf
 
 /// The root of the git repository `folder` is in: the nearest folder (itself
 /// or above) with a `.git`, or for a worktree its main checkout.
-fn repository_root(folder: &Path) -> Option<PathBuf> {
+pub(crate) fn repository_root(folder: &Path) -> Option<PathBuf> {
     let mut at = Some(folder);
     while let Some(here) = at {
         let dot_git = here.join(".git");
@@ -108,10 +119,11 @@ pub(super) fn add_skills(
     problems: &mut Vec<Problem>,
 ) {
     let home = folder::canonical(paths.home).unwrap_or_else(|_| paths.home.to_path_buf());
+    let fence = Fence::of(&home, project);
     for &harness in harnesses {
         for rel in skill_folders(harness) {
             let place = join(project, rel);
-            let mut reads = folder::read(&place);
+            let mut reads = folder::read_in(&place, &fence);
             if harness == Harness::ClaudeCode {
                 // After the user's own folder, in the order Claude Code loads
                 // them, so a Skill's first path is the one it loads it from.
@@ -136,6 +148,10 @@ pub(super) fn add_skills(
                                 target,
                             });
                         }
+                        continue;
+                    }
+                    Read::Unreadable { file, reason } => {
+                        folder::report_unreadable(&home, &file, reason, problems);
                         continue;
                     }
                 };
@@ -211,9 +227,9 @@ pub(super) fn settle(
     let codex_rules = read_codex_rules(paths, &home);
     let opencode_global = super::opencode::read_rules(paths, &home, &mut Vec::new());
     let opencode_project = read_opencode_project_rules(paths, &home, project, problems);
+    let codex_folder = join(project, ".agents/skills");
     for found in found.iter_mut() {
         let item = &mut found.item;
-        let in_project = item.folder.path.starts_with(project);
         for entry in &mut item.harnesses {
             if entry.placement == Placement::ManagedElsewhere {
                 continue;
@@ -233,7 +249,19 @@ pub(super) fn settle(
                 }
                 Harness::Codex => {
                     let state = codex_rules.state(&item.name, &item.folder.path);
-                    if in_project {
+                    // A path rule reaches every place Codex loads the Skill
+                    // from, wherever its real files are: it's for this
+                    // Project only when Codex sees it nowhere else.
+                    // The rule is keyed by the real `SKILL.md`, so its files
+                    // must be the Project's own too: another Project linking
+                    // to the same folder would follow the rule.
+                    let only_here = !entry.seen_at.is_empty()
+                        && entry
+                            .seen_at
+                            .iter()
+                            .all(|seen| seen.path.starts_with(&codex_folder))
+                        && item.folder.path.starts_with(project);
+                    if only_here {
                         let set_here = codex_rules
                             .has_path_rule(&item.folder.path)
                             .then_some(Sharing::JustMe);
@@ -310,8 +338,9 @@ impl ClaudeLayers {
         project: &Path,
         problems: &mut Vec<Problem>,
     ) -> ClaudeLayers {
+        let fence = Fence::of(home, project);
         let mut read = |path: PathBuf| -> Map<String, Value> {
-            match paths.json(&path) {
+            match paths.json_in(&fence, &path) {
                 Ok(json) => skill_overrides(json.as_ref()),
                 Err(reason) => {
                     let file = folder::shown(home, &path);
@@ -459,10 +488,11 @@ pub(crate) fn read_opencode_project_rules(
     problems: &mut Vec<Problem>,
 ) -> Vec<Rule> {
     let mut rules = Vec::new();
+    let fence = Fence::of(home, project);
     let files = opencode::every_project_settings_file(project);
     for file in files.into_iter().filter(|file| paths.has(file)) {
         let parsed = paths
-            .text(&file)
+            .text_in(&fence, &file)
             .map_err(|e| e.to_string())
             .and_then(|text| opencode::parse(&text));
         match parsed {

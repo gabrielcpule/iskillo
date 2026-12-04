@@ -8,8 +8,11 @@
 //! [`stand_in`] implementations.
 
 mod activity;
+mod atomic;
+mod bulk;
 mod clock;
 mod config_doc;
+mod data_lock;
 mod detail;
 mod detect;
 mod environment;
@@ -32,9 +35,11 @@ mod plan;
 pub mod plugins;
 mod process_runner;
 mod projects;
+mod read;
 pub mod safety;
 mod settings;
 mod setup_check;
+mod setup_scan;
 mod source;
 pub mod stand_in;
 mod toml_doc;
@@ -43,8 +48,10 @@ mod watch;
 mod writes;
 
 pub use activity::{ActivityEntry, ActivityFile};
+pub use bulk::{BulkItem, BulkSkip, BulkTurn};
 pub use clock::{Clock, SystemClock};
 pub use config_doc::{Format, KeyEdit};
+pub use data_lock::DATA_LOCK_FILE;
 pub use detail::{
     Cell, Compatibility, HarnessCompatibility, HarnessReach, Installer, ItemDetail,
     ManagedElsewhere, PartialReason, Reach, RowPlace, ScopeRow, Update, Version,
@@ -81,16 +88,25 @@ pub use watch::{WatchedKind, WatchedPath};
 pub use writes::WriteError;
 
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// The version of iskillo, shared by every front end.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The core's facade. Every operation a front end offers is a method here.
 pub struct Iskillo {
-    environment: Environment,
-    /// Held while applying a plan, so two changes never interleave.
+    environment: Arc<Environment>,
+    /// Held while applying a plan, so two changes in this process never
+    /// interleave; the data folder's lock (`data_lock`) does the same across
+    /// processes.
     writing: Mutex<()>,
+    /// Files as a change being planned leaves them, read instead of what's
+    /// on disk: empty, except in the view [`Iskillo::planning_over`] makes
+    /// for planning one Item of a bulk change after the ones before it.
+    planned: Vec<FileWrite>,
+    /// In that view, the inventory as the bulk change found it, read once
+    /// for all its Items (see [`Iskillo::turn_inventory`]).
+    started: Option<Arc<Inventory>>,
 }
 
 impl Iskillo {
@@ -101,9 +117,73 @@ impl Iskillo {
             return Err(Error::HomeNotFound(environment.home));
         }
         Ok(Iskillo {
-            environment,
+            environment: Arc::new(environment),
             writing: Mutex::new(()),
+            planned: Vec::new(),
+            started: None,
         })
+    }
+
+    /// The core over the same environment, reading the files in `planned` as
+    /// they will be instead of what's on disk: the setup as a change being
+    /// planned leaves it, for planning the next part of it on top. Only for
+    /// planning; never apply a plan with it. `started` is the inventory as
+    /// the change found it, which a switch planned in the view uses to find
+    /// its Item (see [`Iskillo::turn_inventory`]).
+    pub(crate) fn planning_over(
+        &self,
+        planned: Vec<FileWrite>,
+        started: Option<Arc<Inventory>>,
+    ) -> Iskillo {
+        Iskillo {
+            environment: Arc::clone(&self.environment),
+            writing: Mutex::new(()),
+            planned,
+            started,
+        }
+    }
+
+    /// The inventory a switch finds its Item in: in a bulk change's view,
+    /// the one the change started from, read once for every Item. Its
+    /// states are as they started, not as the Items before leave them: an
+    /// Item an earlier one already switched is planned again over the files
+    /// as they'll be, and that plan changes nothing (the caller counts it
+    /// from how it started).
+    pub(crate) fn turn_inventory(&self, scope: &Scope) -> Arc<Inventory> {
+        match &self.started {
+            Some(started) if started.scope == *scope => Arc::clone(started),
+            _ => Arc::new(self.inventory(scope.clone())),
+        }
+    }
+
+    /// Whether this is the view a bulk change plans its Items in (see
+    /// [`Iskillo::planning_over`]). There a switch that would edit nothing
+    /// isn't refused on its own: an earlier Item's setting may already switch
+    /// it, which the bulk change works out for the whole change, and it skips
+    /// the Item with [`TurnError::NothingToChange`] otherwise.
+    pub(crate) fn planning_a_bulk_change(&self) -> bool {
+        self.started.is_some()
+    }
+
+    /// Whether the change being planned writes `file` (see
+    /// [`Iskillo::planning_over`]).
+    pub(crate) fn is_planned(&self, file: &Path) -> bool {
+        self.planned
+            .iter()
+            .any(|write| folders::same_place(&write.file.path, file))
+    }
+
+    /// A settings file's text, as a change being planned leaves it (see
+    /// [`Iskillo::planning_over`]); `None` when it isn't there.
+    pub(crate) fn read_planned(&self, file: &Path) -> Result<Option<String>, WriteError> {
+        match self
+            .planned
+            .iter()
+            .find(|write| folders::same_place(&write.file.path, file))
+        {
+            Some(write) => Ok(write.after.clone()),
+            None => writes::read_optional(file),
+        }
     }
 
     /// The home folder everything is read from and written to.
@@ -127,7 +207,7 @@ impl Iskillo {
     }
 
     /// Where the inventory reads from, with the files in `planned` as they
-    /// will be.
+    /// will be. Pass every file planned so far (see [`Iskillo::with_planned`]).
     pub(crate) fn inventory_paths<'a>(&'a self, planned: &'a [FileWrite]) -> inventory::Paths<'a> {
         inventory::Paths {
             home: &self.environment.home,
@@ -143,7 +223,7 @@ impl Iskillo {
     /// Orchestra, plain folders and Plugins, with every path each Harness
     /// sees a Skill through. Reads only; changes nothing, not even the lock.
     pub fn inventory(&self, scope: Scope) -> Inventory {
-        let mut inventory = inventory::build(&self.inventory_paths(&[]), scope);
+        let mut inventory = inventory::build(&self.inventory_paths(&self.planned), scope);
         inventory.mcp_servers = mcp::build(
             &mcp::Paths {
                 home: &self.environment.home,
@@ -154,6 +234,12 @@ impl Iskillo {
             &mut inventory.problems,
         );
         inventory
+    }
+
+    /// `files` on top of the files planned so far (see
+    /// [`Iskillo::planning_over`]): where both write one file, `files` wins.
+    pub(crate) fn with_planned(&self, files: &[FileWrite]) -> Vec<FileWrite> {
+        files.iter().chain(&self.planned).cloned().collect()
     }
 
     /// Every file and Skills folder the inventory reads, for every Harness,
@@ -171,8 +257,11 @@ impl Iskillo {
     /// Like [`Iskillo::watched_paths`], for the Project in `project`: Claude
     /// Code's shared and Just-me settings, OpenCode's Project settings files
     /// and each Harness's Project Skills folders. Paths that don't exist yet
-    /// are listed too; the Project folder itself never is. Reads nothing
-    /// beyond finding the repository root for Claude Code's Just-me file.
+    /// are listed too; the Project folder itself never is. A folder that
+    /// is a link, or leads outside the Project, is listed as a file, so it's
+    /// never walked.
+    /// Reads nothing beyond finding the repository root for Claude Code's
+    /// Just-me file and where links lead.
     pub fn watched_paths_in(&self, project: &Path) -> Vec<WatchedPath> {
         let project = dunce::canonicalize(project).unwrap_or_else(|_| project.to_path_buf());
         watch::project_paths(&self.environment.home, &project, self.environment.platform)
@@ -184,15 +273,44 @@ impl Iskillo {
     }
 
     /// Performs exactly `plan` through the safe-write pipeline: refuses if
-    /// any of its files changed since it was made, backs each file up, writes
-    /// it atomically, checks it reads back valid, and records the change in
-    /// Activity. Returns the Activity entry. For a plan from
-    /// [`Iskillo::plan_undo`], marks that entry undone instead. On any error
+    /// any of its files changed since it was made, backs each file up, logs
+    /// the change in Activity as started, writes each file atomically, checks
+    /// it reads back valid, and marks the entry finished. Returns the
+    /// Activity entry. For a plan from [`Iskillo::plan_undo`], marks that
+    /// entry undone instead. Holds iskillo's data folder for all of it, so
+    /// another iskillo window or the CLI waits (up to
+    /// [`Environment::busy_wait`], then [`WriteError::Busy`]). On any error
     /// nothing is changed.
     pub fn apply(&self, plan: &Plan) -> Result<ActivityEntry, WriteError> {
-        let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+        let writing = self.start_writing()?;
+        self.apply_holding(&writing, plan)
+    }
+
+    /// Holds this process's write lock and then the data folder's, for one
+    /// whole change: its checks, any planning again, its writes and its
+    /// Activity entry.
+    pub(crate) fn start_writing(&self) -> Result<Writing<'_>, WriteError> {
+        let here = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+        let data = data_lock::acquire(&self.environment.data_dir, self.environment.busy_wait)?;
+        Ok(Writing {
+            _data: data,
+            _here: here,
+        })
+    }
+
+    /// [`Iskillo::apply`], with the locks already held.
+    pub(crate) fn apply_holding(
+        &self,
+        _writing: &Writing<'_>,
+        plan: &Plan,
+    ) -> Result<ActivityEntry, WriteError> {
         let now = clock::timestamp(self.environment.clock.now());
-        writes::apply(&self.environment.data_dir, now, plan)
+        writes::apply(
+            &self.environment.data_dir,
+            &self.environment.home,
+            now,
+            plan,
+        )
     }
 
     /// Applies `plan` like [`Iskillo::apply`]. When one of its files changed
@@ -202,16 +320,18 @@ impl Iskillo {
     /// the same keys, from the same values, so the outside edit was elsewhere
     /// in the file and stays. Otherwise, or if planning again fails, returns
     /// the [`WriteError::ChangedSincePlanned`] refusal and writes nothing.
-    /// Plans again at most once; never for an Undo plan.
+    /// Plans again at most once; never for an Undo plan. The data folder
+    /// stays held from the first try to the last, so `replan` must only plan.
     pub fn apply_replanning<E>(
         &self,
         plan: &Plan,
         replan: impl FnOnce(&Iskillo) -> Result<Plan, E>,
     ) -> Result<ActivityEntry, WriteError> {
-        match self.apply(plan) {
+        let writing = self.start_writing()?;
+        match self.apply_holding(&writing, plan) {
             Err(refused @ WriteError::ChangedSincePlanned { .. }) if plan.undoes.is_none() => {
                 match replan(self) {
-                    Ok(fresh) if fresh.same_change_as(plan) => self.apply(&fresh),
+                    Ok(fresh) if fresh.same_change_as(plan) => self.apply_holding(&writing, &fresh),
                     _ => Err(refused),
                 }
             }
@@ -231,15 +351,22 @@ impl Iskillo {
     /// would put a Just-me setting in a file shared through git by now. Reads
     /// only.
     pub fn plan_undo(&self, id: u64) -> Result<Plan, WriteError> {
-        let mut plan = writes::plan_undo(&self.environment.data_dir, id)?;
+        let mut plan = writes::plan_undo(&self.environment.data_dir, &self.environment.home, id)?;
         self.keep_undo_out_of_git(&mut plan)?;
         Ok(plan)
     }
 
-    /// Plans and applies undoing Activity entry `id`. Returns the entry,
-    /// now marked undone.
+    /// Plans and applies undoing Activity entry `id`, holding the data
+    /// folder for both. Returns the entry, now marked undone.
     pub fn undo(&self, id: u64) -> Result<ActivityEntry, WriteError> {
+        let writing = self.start_writing()?;
         let plan = self.plan_undo(id)?;
-        self.apply(&plan)
+        self.apply_holding(&writing, &plan)
     }
+}
+
+/// Held for one whole change; see [`Iskillo::start_writing`].
+pub(crate) struct Writing<'a> {
+    _data: data_lock::DataLock,
+    _here: std::sync::MutexGuard<'a, ()>,
 }

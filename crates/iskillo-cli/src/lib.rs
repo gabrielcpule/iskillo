@@ -117,12 +117,12 @@ struct Turn {
     #[arg(long, value_enum, default_value = "claude")]
     tool: Tool,
     /// Change it only in this project folder. Saved just for you where the
-    /// AI tool can (Claude Code); OpenCode's project settings are shared via
-    /// git.
+    /// AI tool can (Claude Code); where it can only save in the project's
+    /// shared files (OpenCode, and Codex MCP servers), add --shared.
     #[arg(long, value_name = "PATH")]
     project: Option<PathBuf>,
     /// With --project: save it in the project's own files, so teammates get
-    /// it through git.
+    /// it through git. Needed for every change saved that way.
     #[arg(long, requires = "project")]
     shared: bool,
     /// Turn an MCP server on or off instead of a skill, by its name in
@@ -322,6 +322,9 @@ fn turn_skill(
             Err(e @ iskillo_core::plugins::PluginTurnError::SharedThroughGit { .. }) => {
                 fail_offering_shared(err, e)
             }
+            Err(e @ iskillo_core::plugins::PluginTurnError::SharedNotChosen { .. }) => {
+                fail_asking_shared(err, e)
+            }
             Err(e) => fail(err, e),
         };
     }
@@ -337,6 +340,9 @@ fn turn_skill(
             Err(e @ iskillo_core::mcp::McpTurnError::SharedThroughGit { .. }) => {
                 fail_offering_shared(err, e)
             }
+            Err(e @ iskillo_core::mcp::McpTurnError::SharedNotChosen { .. }) => {
+                fail_asking_shared(err, e)
+            }
             Err(e) => fail(err, e),
         };
     }
@@ -350,6 +356,9 @@ fn turn_skill(
         Err(e @ iskillo_core::TurnError::SharedThroughGit { .. }) => {
             return fail_offering_shared(err, e);
         }
+        Err(e @ iskillo_core::TurnError::SharedNotChosen { .. }) => {
+            return fail_asking_shared(err, e);
+        }
         Err(e) => return fail(err, e),
     };
     apply_turn(iskillo, &plan, turn.dry_run, out, err)
@@ -360,6 +369,15 @@ fn fail_offering_shared(err: &mut dyn Write, e: impl std::fmt::Display) -> i32 {
     fail(
         err,
         format!("{e}. To save it shared via git instead, add --shared."),
+    )
+}
+
+/// Fails a project change the AI tool can only save in the project's shared
+/// files, made without --shared: teammates get it, so the user says so.
+fn fail_asking_shared(err: &mut dyn Write, e: impl std::fmt::Display) -> i32 {
+    fail(
+        err,
+        format!("{e} To save it there for the whole team, add --shared."),
     )
 }
 

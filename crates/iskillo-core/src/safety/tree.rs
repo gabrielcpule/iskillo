@@ -46,24 +46,22 @@ pub(crate) struct TreeFile {
 }
 
 impl TreeFile {
-    /// A file Check my setup read itself (`installed_scan.rs`), which says
-    /// on its own what it didn't read: text as it is, or a program or other
-    /// file that isn't text.
-    pub(crate) fn installed(path: String, head: Vec<u8>, text: Option<String>) -> TreeFile {
-        let kind = match &text {
-            Some(_) => Kind::Text,
-            None if bytes::is_program(&head) => Kind::Program,
-            None => Kind::Media,
-        };
+    /// A file whose first bytes (all of them, unless `cut`) are `contents`,
+    /// read the way the Safety Check reads every file
+    /// ([`bytes::decode`]). Check my setup reads installed files with this
+    /// too (`installed_scan.rs`), so the two agree.
+    pub(crate) fn read(path: String, contents: &[u8], cut: bool) -> TreeFile {
+        let name = path.rsplit('/').next().unwrap_or(&path);
+        let decoded = bytes::decode(name, contents, cut);
         TreeFile {
+            head: contents[..contents.len().min(HEAD_BYTES)].to_vec(),
+            kind: decoded.kind,
+            text: decoded.text,
+            also: decoded.also,
+            odd: decoded.odd,
+            mislabelled: decoded.mislabelled,
+            cut,
             path,
-            head,
-            kind,
-            text,
-            also: Vec::new(),
-            odd: None,
-            mislabelled: false,
-            cut: false,
         }
     }
 
@@ -151,7 +149,7 @@ impl Tree {
                 continue;
             }
             *left -= wanted;
-            files.push(read_file(entry.path, &contents, cut));
+            files.push(TreeFile::read(entry.path, &contents, cut));
         }
         files.sort_by(|a, b| a.path.cmp(&b.path));
         mark_python_caches(&mut files);
@@ -187,24 +185,9 @@ impl Tree {
     }
 }
 
-fn read_file(path: String, contents: &[u8], cut: bool) -> TreeFile {
-    let name = path.rsplit('/').next().unwrap_or(&path);
-    let decoded = bytes::decode(name, contents, cut);
-    TreeFile {
-        head: contents[..contents.len().min(HEAD_BYTES)].to_vec(),
-        kind: decoded.kind,
-        text: decoded.text,
-        also: decoded.also,
-        odd: decoded.odd,
-        mislabelled: decoded.mislabelled,
-        cut,
-        path,
-    }
-}
-
 /// `__pycache__/run.cpython-312.pyc` beside `run.py` is Python's own cache,
 /// when Python only uses it while `run.py` looks unchanged.
-fn mark_python_caches(files: &mut [TreeFile]) {
+pub(crate) fn mark_python_caches(files: &mut [TreeFile]) {
     let caches: Vec<usize> = (0..files.len())
         .filter(|&i| {
             let file = &files[i];

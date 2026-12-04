@@ -15,7 +15,7 @@ test("My setup has a Codex column with each skill's state and 'x of y on' per gr
   await fakeCore(page, { inventory: CODEX_INVENTORY });
   await page.goto("/#/setup");
 
-  await expect(page.getByRole("columnheader")).toHaveText(["Name", "Claude Code", "Codex", "Notes"]);
+  await expect(page.getByRole("columnheader")).toHaveText(["Select", "Name", "Claude Code", "Codex", "Notes"]);
   await expect(codexSwitch(page, "release-notes")).toHaveAttribute("aria-checked", "true");
   await expect(codexSwitch(page, "legacy-deploy")).toHaveAttribute("aria-checked", "false");
   await expect(codexSwitch(page, "commit-style")).toHaveAttribute("aria-checked", "true");

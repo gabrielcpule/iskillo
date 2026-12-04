@@ -5,13 +5,14 @@
 
 use super::{
     Found, ManagedBy, McpEntry, McpNotPossible, McpProjectSetting, McpProjectSwitch, McpSource,
-    Paths, Protocol, Transport, command_transport, names_of, read_text, same_folder, shown,
-    strings, unreadable, url_transport,
+    Paths, Protocol, Transport, Unmasked, command_transport, names_of, read_text_in, same_folder,
+    shown, strings, unreadable, url_transport,
 };
 use crate::detect::join;
 use crate::inventory::project::{claude_local_settings, claude_shared_settings};
 use crate::inventory::{Problem, State};
 use crate::plugins::{claude_code as plugins, split_key};
+use crate::read::Fence;
 use crate::{Harness, Sharing, ShownPath};
 use serde_json::{Map, Value};
 use std::path::Path;
@@ -55,8 +56,10 @@ pub(super) fn servers(
     if let Some(project) = project {
         let shared_path = claude_shared_settings(project);
         let local_path = claude_local_settings(home, project, crate::Platform::current());
-        let shared = read_json(home, &shared_path, &mut Vec::new()).unwrap_or(Value::Null);
-        let local = read_json(home, &local_path, &mut Vec::new()).unwrap_or(Value::Null);
+        let fence = Fence::of(home, project);
+        let shared =
+            read_json_in(home, &fence, &shared_path, &mut Vec::new()).unwrap_or(Value::Null);
+        let local = read_json_in(home, &fence, &local_path, &mut Vec::new()).unwrap_or(Value::Null);
         settings.push(shared.clone());
         settings.push(local.clone());
         project_files = Some((shared, local));
@@ -99,7 +102,7 @@ pub(super) fn servers(
         }
         // `.mcp.json`: shared with the team through git.
         let mcp_json = join(project, PROJECT_MCP_FILE);
-        if let Some(json) = read_json(home, &mcp_json, problems)
+        if let Some(json) = read_json_in(home, &Fence::of(home, project), &mcp_json, problems)
             && let Some(servers) = json.get(SERVERS).and_then(Value::as_object)
         {
             let file = shown(home, &mcp_json);
@@ -208,6 +211,7 @@ pub(super) fn servers(
                 harness: HARNESS,
                 state: if off { State::Off } else { State::On },
                 transport: Transport::Unknown,
+                unmasked: Unmasked::default(),
                 defined_in: None,
                 managed_by: Some(ManagedBy::ClaudeAiAccount),
                 not_possible: None,
@@ -239,6 +243,7 @@ fn switchable(
         harness: HARNESS,
         state: if off { State::Off } else { State::On },
         transport: transport(def),
+        unmasked: unmasked(def),
         defined_in: Some(file.clone()),
         managed_by: None,
         not_possible: None,
@@ -283,6 +288,31 @@ pub(crate) fn transport(def: &Value) -> Transport {
             None => remote(Protocol::Http),
         },
     }
+}
+
+/// A Claude Code server definition, unmasked, with only the keys that say how
+/// it runs.
+pub(crate) fn unmasked(def: &Value) -> Unmasked {
+    const RUNS: [&str; 7] = [
+        "type",
+        "command",
+        "args",
+        "env",
+        "url",
+        "headers",
+        "headersHelper",
+    ];
+    let server = def
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(key, _)| RUNS.contains(&key.as_str()))
+        // Written or not, stdio is what a command runs on: the same
+        // definition as the other Harnesses' without it.
+        .filter(|(key, value)| !(key.as_str() == "type" && value.as_str() == Some("stdio")))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    Unmasked::of(server)
 }
 
 /// MCP Servers that come with a Plugin installed for the user, or for the
@@ -331,6 +361,7 @@ fn plugin_servers(
                     harness: HARNESS,
                     state: if off { State::Off } else { State::On },
                     transport: transport(&def),
+                    unmasked: unmasked(&def),
                     defined_in: Some(shown(home, &file)),
                     managed_by: Some(ManagedBy::Plugin {
                         plugin: plugin.to_owned(),
@@ -374,6 +405,7 @@ fn organization_servers(
                     harness: HARNESS,
                     state: if off { State::Off } else { State::On },
                     transport: transport(def),
+                    unmasked: unmasked(def),
                     defined_in: Some(shown(paths.home, &path)),
                     managed_by: Some(ManagedBy::Organization),
                     not_possible: None,
@@ -388,7 +420,18 @@ fn organization_servers(
 /// A JSON file, `None` when it doesn't exist; a problem (and `None`) when
 /// it can't be read or isn't JSON.
 fn read_json(home: &Path, path: &Path, problems: &mut Vec<Problem>) -> Option<Value> {
-    let text = read_text(home, path, problems)?;
+    read_json_in(home, &Fence::none(), path, problems)
+}
+
+/// [`read_json`], refused when `path` is a file of the Project in `fence`
+/// that leads outside it.
+fn read_json_in(
+    home: &Path,
+    fence: &Fence,
+    path: &Path,
+    problems: &mut Vec<Problem>,
+) -> Option<Value> {
+    let text = read_text_in(home, fence, path, problems)?;
     if text.trim().is_empty() {
         return Some(Value::Object(Map::new()));
     }

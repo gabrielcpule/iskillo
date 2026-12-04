@@ -28,6 +28,9 @@ toml_edit = "0.25.20"
 ureq = "3.5.2"
 yaml-rust2 = { version = "0.13.0", default-features = false }
 
+[target."cfg(unix)".dependencies]
+libc = "0.2.191"
+
 [target."cfg(windows)".dependencies]
 junction = "2.1.0"
 
