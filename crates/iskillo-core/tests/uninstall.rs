@@ -310,11 +310,22 @@ fn a_link_to_it_inside_the_library_goes_too_and_comes_back_with_undo() {
         ".agents/skills/deploy-alias",
         LinkTarget::Relative("legacy-deploy"),
     );
+    let alias = home.join(".agents/skills/deploy-alias");
+    // As written: the relative path on Unix; on Windows, where links are
+    // junctions, the absolute folder the testkit resolved it to.
+    let held = fs::read_link(&alias).expect("the alias is a link");
+    #[cfg(not(windows))]
+    assert_eq!(held, PathBuf::from("legacy-deploy"));
+    #[cfg(windows)]
+    assert!(
+        held.is_absolute() && held.ends_with(".agents/skills/legacy-deploy"),
+        "{held:?}"
+    );
     let before = snapshot(&home, iskillo.data_dir());
 
     let plan = uninstall(&iskillo, LEGACY_ID);
 
-    assert!(!is_link(&home.join(".agents/skills/deploy-alias")));
+    assert!(!is_link(&alias));
     let step = plan
         .plan
         .steps
@@ -330,8 +341,9 @@ fn a_link_to_it_inside_the_library_goes_too_and_comes_back_with_undo() {
     let id = iskillo.activity().expect("reads Activity")[0].id;
     iskillo.undo(id).expect("undoes");
     assert_eq!(
-        fs::read_link(home.join(".agents/skills/deploy-alias")).unwrap(),
-        PathBuf::from("legacy-deploy")
+        fs::read_link(&alias).unwrap(),
+        held,
+        "the link holds exactly what it held"
     );
     let after = snapshot(&home, iskillo.data_dir());
     let links = |snap: &[(PathBuf, String)]| {

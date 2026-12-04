@@ -46,6 +46,21 @@ fn library_skill_opencode_links_to() -> FakeHome {
     home
 }
 
+/// What OpenCode's link to alpha holds before any change, as written: the
+/// relative path on Unix; on Windows, where links are junctions, the absolute
+/// folder the testkit resolved it to.
+fn held(home: &FakeHome) -> PathBuf {
+    let held = fs::read_link(home.join(OPENCODE_ALPHA)).expect("OpenCode's link to alpha");
+    #[cfg(not(windows))]
+    assert_eq!(held, PathBuf::from(ALPHA_TARGET));
+    #[cfg(windows)]
+    assert!(
+        held.is_absolute() && held.ends_with(".agents/skills/alpha"),
+        "{held:?}"
+    );
+    held
+}
+
 fn seen_twice(iskillo: &Iskillo) -> Option<SetupFinding> {
     iskillo
         .check_my_setup()
@@ -92,6 +107,7 @@ fn uninstalling_a_library_skill_opencodes_folder_links_to_names_that_link_and_un
     let home = library_skill_opencode_links_to();
     let iskillo = open(&home);
     let before = snapshot(&home, iskillo.data_dir());
+    let held = held(&home);
 
     let plan = iskillo.plan_uninstall("alpha").expect("plans");
 
@@ -120,7 +136,7 @@ fn uninstalling_a_library_skill_opencodes_folder_links_to_names_that_link_and_un
 
     assert_eq!(
         fs::read_link(home.join(OPENCODE_ALPHA)).unwrap(),
-        PathBuf::from(ALPHA_TARGET),
+        held,
         "the link holds exactly what it held"
     );
     assert_eq!(snapshot(&home, iskillo.data_dir()), before);
@@ -163,6 +179,7 @@ fn undoing_the_fix_after_an_uninstall_makes_opencodes_link_again_exactly() {
     let home = library_skill_opencode_links_to();
     let iskillo = open(&home);
     let before = snapshot(&home, iskillo.data_dir());
+    let held = held(&home);
     let found = seen_twice(&iskillo).expect("seen twice");
     let fixed = iskillo
         .apply(&iskillo.plan_setup_fix(&found.id).expect("plans the fix"))
@@ -173,10 +190,7 @@ fn undoing_the_fix_after_an_uninstall_makes_opencodes_link_again_exactly() {
 
     iskillo.undo(fixed.id).expect("undoes the fix");
 
-    assert_eq!(
-        fs::read_link(home.join(OPENCODE_ALPHA)).unwrap(),
-        PathBuf::from(ALPHA_TARGET)
-    );
+    assert_eq!(fs::read_link(home.join(OPENCODE_ALPHA)).unwrap(), held);
     assert!(!home.join(".agents/skills/alpha").exists());
     iskillo.undo(uninstalled.id).expect("undoes the uninstall");
     assert_eq!(snapshot(&home, iskillo.data_dir()), before);

@@ -320,7 +320,7 @@ fn apply_watched(
                     // What it did before it stopped is put back (or kept in
                     // Activity) with the rest.
                     Err(stopped) => {
-                        done.extend(stopped.done.map(Done::Folder));
+                        done.extend(stopped.done.map(|folder| Done::Folder(*folder)));
                         Err(stopped.error)
                     }
                 }

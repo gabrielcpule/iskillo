@@ -427,9 +427,11 @@ pub(crate) enum Done {
 /// the change's roll-back puts back (or, if it can't, leaves in Activity for
 /// the Undo). A folder that has moved is always in `done`, never only in an
 /// error: once moved, the Activity entry is what says where it is.
+/// `done` is boxed so `Result<_, Stopped>` stays small (Windows paths are
+/// larger, and clippy's `result_large_err` counts them).
 pub(crate) struct Stopped {
     pub(crate) error: WriteError,
-    pub(crate) done: Option<Done>,
+    pub(crate) done: Option<Box<Done>>,
 }
 
 impl From<WriteError> for Stopped {
@@ -596,7 +598,7 @@ fn changed_with(at: &ShownPath, done: Done) -> Stopped {
         error: WriteError::ChangedSince {
             file: at.shown.clone(),
         },
-        done: Some(done),
+        done: Some(Box::new(done)),
     }
 }
 

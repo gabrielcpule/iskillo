@@ -500,6 +500,7 @@ fn the_service_setting_also_hides_a_projects_claude_skills_from_opencode() {
 }
 
 /// Check my setup's Seen twice Finding, fixed if it has a fix.
+#[cfg(unix)]
 fn fix_if_offered(home: &FakeHome) -> Iskillo {
     let iskillo = open(home);
     let found = finding(&iskillo).expect("seen twice");
@@ -590,6 +591,11 @@ fn a_disabled_service_doesnt_apply_its_settings_so_opencode_reads_claude_codes_f
     assert_eq!(seen_twice(&iskillo), 1);
 }
 
+// Unix only: the testkit makes Windows links as junctions, which hold an
+// absolute target, so a link "said another way" is the same junction there,
+// and by design (`holds_exactly` in `folders.rs`) a junction leading to the
+// same folder counts as unchanged. The test below holds on every OS.
+#[cfg(not(windows))]
 #[test]
 fn a_link_rewritten_since_planning_is_left_alone_even_to_the_same_folder() {
     let home = with_opencode();
@@ -614,6 +620,33 @@ fn a_link_rewritten_since_planning_is_left_alone_even_to_the_same_folder() {
 
     assert!(iskillo.apply(&plan).is_err());
     assert_eq!(written(&link), rewritten);
+}
+
+#[test]
+fn a_link_rewritten_since_planning_to_another_folder_is_left_alone() {
+    let home = with_opencode();
+    library_skill(&home, "alpha");
+    home.write("elsewhere/alpha/SKILL.md", &skill_md("alpha"));
+    let link = home.link_dir(
+        ".config/opencode/skills/alpha",
+        LinkTarget::InHome(".agents/skills/alpha"),
+    );
+    let iskillo = open(&home);
+    let plan = iskillo
+        .plan_setup_fix(&finding(&iskillo).expect("seen twice").id)
+        .expect("plans");
+    fs::remove_file(&link)
+        .or_else(|_| fs::remove_dir(&link))
+        .unwrap();
+    home.link_dir(
+        ".config/opencode/skills/alpha",
+        LinkTarget::InHome("elsewhere/alpha"),
+    );
+    let rewritten = written(&link);
+
+    assert!(iskillo.apply(&plan).is_err());
+    assert_eq!(written(&link), rewritten);
+    assert!(home.join("elsewhere/alpha/SKILL.md").is_file());
 }
 
 #[test]

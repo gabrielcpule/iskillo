@@ -120,7 +120,7 @@
             "path": "/home/sam/.claude/skills/release-notes",
             "shown": "~/.claude/skills/release-notes"
           },
-          "target": "../../.agents/skills/release-notes"
+          "target": "/home/sam/.agents/skills/release-notes"
         },
         {
           "kind": "moveAside",
@@ -240,7 +240,7 @@
             "path": "/home/sam/.claude/skills/sql-formatter",
             "shown": "~/.claude/skills/sql-formatter"
           },
-          "target": "../../.agents/skills/sql-formatter"
+          "target": "/home/sam/.agents/skills/sql-formatter"
         },
         {
           "kind": "moveAside",
