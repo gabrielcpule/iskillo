@@ -255,6 +255,9 @@ pub enum NotCheckedReason {
     ClaudeCodePluginInCodexMarketplace,
     /// An MCP Server offered only in ways iskillo doesn't know.
     UnknownTransport,
+    /// A Claude Code marketplace Codex reads lists the Plugin from a kind
+    /// of source Codex skips.
+    SourceCodexSkips,
 }
 
 const HARNESSES: [Harness; 3] = [Harness::ClaudeCode, Harness::Codex, Harness::OpenCode];

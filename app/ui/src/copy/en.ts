@@ -627,6 +627,7 @@ export const en = {
       claudeCodePluginInCodex: "Codex reads some Claude Code plugins. iskillo doesn't check which yet.",
       claudeCodePluginInCodexMarketplace: "A Codex marketplace lists it in Claude Code's plugin format. iskillo doesn't check whether Claude Code can use it yet.",
       unknownTransport: "The registry doesn't say how to run it in a way iskillo knows.",
+      sourceCodexSkips: "The marketplace gets it from a kind of source Codex skips.",
     },
     catalog: {
       skillsSh: "skills.sh",

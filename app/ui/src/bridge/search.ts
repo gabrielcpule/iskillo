@@ -19,7 +19,7 @@ export type SearchCompatibility =
   | { level: "notChecked"; reason: NotCheckedReason };
 
 /** Why iskillo doesn't say whether a result works in an AI tool. */
-export type NotCheckedReason = "claudeCodePluginInCodex" | "claudeCodePluginInCodexMarketplace" | "unknownTransport";
+export type NotCheckedReason = "claudeCodePluginInCodex" | "claudeCodePluginInCodexMarketplace" | "unknownTransport" | "sourceCodexSkips";
 
 /** What choosing a result checks: a GitHub link, or nothing yet. */
 export type CheckTarget = { kind: "link"; link: string } | { kind: "notOnGitHub" };

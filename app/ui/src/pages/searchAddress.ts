@@ -1,12 +1,17 @@
-// Queries that are addresses: a link, a git remote, a file. The same rule as
+// Queries that are addresses: a link, a git remote, a path on this computer
+// (`/home/…`, `~/…`, `./…`, `C:\…`, `\\server\…`). The same rule as
 // iskillo-core's `search::address`: an address is never searched for (a
-// private repository's name would leave the computer). One naming a GitHub
-// repository opens that repository's Safety Check; any other can't be checked.
+// private repository's name, a folder or a user name would leave the
+// computer). One naming a GitHub repository opens that repository's Safety
+// Check, its link rebuilt from its parts (no `?token=…` kept); any other can't
+// be checked.
 
 /** `user@host:path`, as git writes an SSH remote. */
 const SCP_LIKE = /^[^\s/@]+@[^\s/:]+:/;
 /** A host followed by a path of at least two parts (`gitlab.com/owner/repo`); `io.github.acme/pdf` is a search. */
 const HOST_AND_PATH = /^(www\.)?([a-z0-9-]+\.)+[a-z]{2,}(:[0-9]+)?\/[^/]+\//i;
+/** `C:\` or `C:/`, a Windows drive. */
+const DRIVE = /^[A-Za-z]:[\\/]/;
 const OWNER = /^[A-Za-z0-9-]+$/;
 const REPO = /^[A-Za-z0-9._-]+$/;
 /** A folder or ref name: not `.`/`..`, no `\ : ? # %` or control characters. */
@@ -24,10 +29,23 @@ export function readAddress(query: string): Address | null {
 }
 
 function isAddress(word: string): boolean {
-  return word.includes("://") || word.toLowerCase().startsWith("git@") || SCP_LIKE.test(word) || HOST_AND_PATH.test(word);
+  const lower = word.toLowerCase();
+  return (
+    word.includes("://") ||
+    lower.startsWith("git@") ||
+    // A path on this computer or a network share.
+    ["/", "~", "./", "../"].some((start) => word.startsWith(start)) ||
+    word.includes("\\") ||
+    DRIVE.test(word) ||
+    // Anything on github.com, even a part of an address.
+    lower.startsWith("github.com") ||
+    lower.startsWith("www.github.com") ||
+    SCP_LIKE.test(word) ||
+    HOST_AND_PATH.test(word)
+  );
 }
 
-/** A repository, folder or commit link as it is; any other address on github.com as its repository's link. */
+/** A repository, folder or commit link rebuilt from its parts; any other address on github.com as its repository's link. */
 function githubLink(word: string): string | null {
   const lower = word.toLowerCase();
   let rest: string | null = null;
@@ -50,7 +68,9 @@ function githubLink(word: string): string | null {
   const repo = parts[1].replace(/\.git$/i, "");
   if (!OWNER.test(owner) || !REPO.test(repo) || repo === "." || repo === "..") return null;
   const tail = parts.slice(2);
-  const plain = asIs && path === rest && tail.every((p) => SEGMENT.test(p));
-  if (plain && (tail.length === 0 || (tail[0] === "tree" && tail.length >= 2) || (tail[0] === "commit" && tail.length === 2))) return word;
-  return `https://github.com/${owner}/${repo}`;
+  const repository = `https://github.com/${owner}/${repo}`;
+  if (!asIs || !tail.every((p) => SEGMENT.test(p))) return repository;
+  if (tail[0] === "tree" && tail.length >= 2) return `${repository}/tree/${tail.slice(1).join("/")}`;
+  if (tail[0] === "commit" && tail.length === 2) return `${repository}/tree/${tail[1]}`;
+  return repository;
 }

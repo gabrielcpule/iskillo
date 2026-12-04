@@ -516,6 +516,25 @@ fn pasted_repository_addresses_are_never_sent_to_a_catalog() {
         ("gitlab.com/myorg/secret-repo", None),
         ("user@git.example.com:myorg/secret-repo.git", None),
         ("file:///home/me/secret-repo", None),
+        ("/home/alice/projects/secret-repo", None),
+        ("~/projects/secret-repo", None),
+        ("C:\\Users\\alice\\secret-repo", None),
+        ("c:/Users/alice/secret-repo", None),
+        ("\\\\server\\share\\secret-repo", None),
+        ("./secret-repo/skills", None),
+        ("../secret-repo", None),
+        ("secret-repo\\skills", None),
+        ("github.com/secret-org", None),
+        ("www.GitHub.com/secret-org", None),
+        ("github.com:org/secret-repo", None),
+        (
+            "https://github.com/myorg/secret-repo/tree/main/skills?token=abc#x",
+            Some("https://github.com/myorg/secret-repo/tree/main/skills"),
+        ),
+        (
+            "https://www.github.com/myorg/secret-repo.git?tab=readme",
+            Some("https://github.com/myorg/secret-repo"),
+        ),
     ] {
         let home = FakeHome::empty();
         let sources = every_catalog();
@@ -628,6 +647,53 @@ fn a_claude_code_marketplace_codex_reads_works_in_claude_code_too() {
             &SearchCompatibility::Works,
             "{harness}"
         );
+    }
+}
+
+#[test]
+fn in_a_claude_code_marketplace_codex_reads_a_plugin_from_a_source_codex_skips_isnt_said_to_work_in_codex()
+ {
+    // Codex reads `./` paths and `local`, `url`, `git-subdir` and `npm`
+    // sources, and skips any other (openai/codex 5364d3a,
+    // codex-rs/core-plugins/src/marketplace.rs).
+    let home = FakeHome::empty();
+    home.write(
+        ".codex/config.toml",
+        "[marketplaces.team]\nsource_type = \"git\"\nsource = \"https://github.com/acme/team\"\n",
+    );
+    home.write(
+        ".codex/.tmp/marketplaces/team/.claude-plugin/marketplace.json",
+        r#"{"name":"team","plugins":[
+          {"name":"pdf-github","source":{"source":"github","repo":"acme/pdf"},"description":"pdf"},
+          {"name":"pdf-url","source":{"source":"url","url":"https://github.com/acme/pdf.git"},"description":"pdf"},
+          {"name":"pdf-npm","source":{"source":"npm","package":"pdf-kit"},"description":"pdf"},
+          {"name":"pdf-plain","source":"plugins/pdf","description":"pdf"}
+        ]}"#,
+    );
+
+    let results = iskillo(&home, &CannedSources::new()).search("pdf");
+
+    for (name, codex_reads) in [
+        ("pdf-github", false),
+        ("pdf-url", true),
+        ("pdf-npm", true),
+        ("pdf-plain", false),
+    ] {
+        let found = find(&results, name);
+        assert_eq!(
+            compatibility(found, Harness::ClaudeCode),
+            &SearchCompatibility::Works,
+            "{name}"
+        );
+        let codex = compatibility(found, Harness::Codex);
+        if codex_reads {
+            assert_eq!(codex, &SearchCompatibility::Works, "{name}");
+        } else {
+            assert!(
+                matches!(codex, SearchCompatibility::NotChecked { .. }),
+                "{name}: {codex:?}"
+            );
+        }
     }
 }
 

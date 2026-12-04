@@ -90,6 +90,21 @@ fn search_says_an_address_off_github_cant_be_checked_and_asks_nobody() {
 }
 
 #[test]
+fn search_never_echoes_what_follows_a_github_link() {
+    let (code, out, _) = iskillo(
+        &["search", "https://github.com/acme/tools?token=abc"],
+        CannedSources::new(),
+    );
+
+    assert_eq!(code, 0);
+    assert!(
+        out.contains("iskillo check https://github.com/acme/tools`"),
+        "{out}"
+    );
+    assert!(!out.contains("token"), "{out}");
+}
+
+#[test]
 fn search_json_is_the_core_results() {
     let (code, out, err) = iskillo(
         &["search", catalogs::QUERY, "--json"],

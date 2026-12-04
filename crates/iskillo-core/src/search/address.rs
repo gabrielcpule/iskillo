@@ -1,7 +1,9 @@
-//! Queries that are addresses: a link, a git remote, a file. These are never
-//! sent to a catalog (a private repository's name would leave the computer);
-//! one that names a GitHub repository becomes the link its Safety Check
-//! takes, and any other can't be checked.
+//! Queries that are addresses: a link, a git remote, a path on this computer
+//! (`/home/…`, `~/…`, `./…`, `C:\…`, `\\server\…`). These are never sent to a
+//! catalog (a private repository's name, a folder or a user name would leave
+//! the computer); one that names a GitHub repository becomes the link its
+//! Safety Check takes, rebuilt from its parts so nothing else typed (a
+//! `?token=…`) is kept, and any other can't be checked.
 
 use super::github_repo;
 use crate::safety::link::GitHubLink;
@@ -14,6 +16,8 @@ static SCP_LIKE: LazyLock<Regex> =
 /// A host name followed by a path of at least two parts, as a repository's
 /// address has (`gitlab.com/owner/repo`). One part isn't enough: an MCP
 /// Registry name such as `io.github.acme/pdf` is a search.
+/// `C:\` or `C:/`, a Windows drive.
+static DRIVE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z]:[\\/]").expect("valid"));
 static HOST_AND_PATH: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(www\.)?([a-z0-9-]+\.)+[a-z]{2,}(:[0-9]+)?/[^/]+/").expect("valid")
 });
@@ -30,16 +34,34 @@ pub(super) fn read(query: &str) -> Option<Option<String>> {
         return Some(None);
     }
     let word = words[0];
-    if GitHubLink::parse(word).is_ok() && HOST_AND_PATH.is_match(strip_scheme(word)) {
-        // A repository, or a folder or commit in one, as it is.
-        return Some(Some(word.to_owned()));
+    let without_query = word.split(['?', '#']).next().unwrap_or_default();
+    if HOST_AND_PATH.is_match(strip_scheme(without_query))
+        && let Ok(link) = GitHubLink::parse(without_query)
+    {
+        // A repository, or a folder or commit in one, from its parts.
+        let mut rebuilt = format!("https://github.com/{}/{}", link.owner, link.repo);
+        if let Some(reference) = &link.reference {
+            rebuilt.push_str(&format!("/tree/{reference}"));
+            if let Some(folder) = &link.subfolder {
+                rebuilt.push_str(&format!("/{folder}"));
+            }
+        }
+        return Some(Some(rebuilt));
     }
     Some(github_repository(word).map(|repo| format!("https://github.com/{repo}")))
 }
 
 fn is_address(word: &str) -> bool {
+    let lower = word.to_ascii_lowercase();
     word.contains("://")
-        || word.to_ascii_lowercase().starts_with("git@")
+        || lower.starts_with("git@")
+        // A path on this computer or a network share.
+        || ["/", "~", "./", "../"].iter().any(|start| word.starts_with(start))
+        || word.contains('\\')
+        || DRIVE.is_match(word)
+        // Anything on github.com, even a part of an address.
+        || lower.starts_with("github.com")
+        || lower.starts_with("www.github.com")
         || SCP_LIKE.is_match(word)
         || HOST_AND_PATH.is_match(word)
 }
@@ -119,6 +141,16 @@ mod tests {
             "file:///home/me/b",
             "pdf https://github.com/a/b",
             "https://github.com/a",
+            "/home/alice/b",
+            "~/b",
+            "./b/skills",
+            "../b",
+            "C:\\Users\\b",
+            "d:/b",
+            "\\\\server\\share\\b",
+            "b\\skills",
+            "github.com/a",
+            "GitHub.com:a/b",
         ] {
             assert_eq!(read(query), Some(None), "{query}");
         }

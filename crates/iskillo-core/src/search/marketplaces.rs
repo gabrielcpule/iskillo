@@ -331,9 +331,17 @@ fn results(
                 return None;
             }
             let compatibility = if claude_marketplace {
-                // Listed in Claude Code's format, which both read.
+                // Listed in Claude Code's format, which both read, though
+                // Codex only from the sources it knows.
+                let in_codex = if codex_reads(source) {
+                    SearchCompatibility::Works
+                } else {
+                    SearchCompatibility::NotChecked {
+                        reason: NotCheckedReason::SourceCodexSkips,
+                    }
+                };
                 plugin_compatibility(Harness::ClaudeCode, |h| {
-                    (h == Harness::Codex).then_some(SearchCompatibility::Works)
+                    (h == Harness::Codex).then(|| in_codex.clone())
                 })
             } else if harness == Harness::Codex && claude_manifest_only {
                 plugin_compatibility(Harness::Codex, |h| {
@@ -356,6 +364,21 @@ fn results(
             })
         })
         .collect()
+}
+
+/// Whether Codex reads a marketplace entry's `source`: a `./` path, or a
+/// `local`, `url`, `git-subdir` or `npm` source; it skips any other
+/// (openai/codex 5364d3a, `codex-rs/core-plugins/src/marketplace.rs`,
+/// `RawMarketplaceManifestPluginSource` and `resolve_supported_plugin_source`).
+fn codex_reads(source: &Value) -> bool {
+    match source {
+        Value::String(path) => path.starts_with("./"),
+        Value::Object(object) => matches!(
+            object.get("source").and_then(Value::as_str),
+            Some("local" | "url" | "git-subdir" | "npm")
+        ),
+        _ => false,
+    }
 }
 
 fn text(json: &Value, key: &str) -> Option<String> {

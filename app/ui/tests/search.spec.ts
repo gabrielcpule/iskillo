@@ -131,14 +131,25 @@ test("a pasted git remote or page of a GitHub repository opens that repository's
   }
 });
 
-test("a pasted address off GitHub says it can't be checked yet and asks no catalog", async ({ page }) => {
-  await fakeBridge(page, {}, {}, { search: {} });
-  await page.goto("/#/add");
+test("a pasted address off GitHub or a path on this computer says it can't be checked yet and asks no catalog", async ({ page }) => {
+  for (const pasted of [
+    "git@gitlab.example.com:team/secret-repo.git",
+    "/home/alice/projects/secret-repo",
+    "~/projects/secret-repo",
+    "C:\\Users\\alice\\secret-repo",
+    "\\\\server\\share\\secret-repo",
+    "./secret-repo/skills",
+    "github.com/secret-org",
+    "github.com:org/secret-repo",
+  ]) {
+    await fakeBridge(page, {}, {}, { search: {} });
+    await page.goto("/#/add");
 
-  await searchFor(page, "git@gitlab.example.com:team/secret-repo.git");
+    await searchFor(page, pasted);
 
-  await expect(page.getByRole("status")).toHaveText("That address can't be checked yet: paste a github.com/owner/repo link.");
-  expect(await callsTo(page, "search")).toEqual([]);
+    await expect(page.getByRole("status"), pasted).toHaveText("That address can't be checked yet: paste a github.com/owner/repo link.");
+    expect(await callsTo(page, "search"), pasted).toEqual([]);
+  }
 });
 
 test("a marketplace listing the same name twice shows both", async ({ page }) => {
