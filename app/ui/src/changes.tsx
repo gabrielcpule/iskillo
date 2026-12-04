@@ -5,7 +5,7 @@
 // it again, and a toast says what happened, with Undo. `version` also moves
 // on when the app's file watcher notices an outside edit.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { fixSetupFinding, followEverywhere as followEverywhereSetting, onSetupChanged, setMcpState, setPluginState, setSkillState, setSkillsState, undoActivity, type ActivityEntry, type PlanNote, type Sharing, type SkillTurn, type Step, type TurnFailure } from "./bridge/core";
+import { fixSetupFinding, followEverywhere as followEverywhereSetting, makeAvailableInCodex, onSetupChanged, setMcpState, setPluginState, setSkillState, setSkillsState, undoActivity, type ActivityEntry, type MakeAvailableSkip, type PlanNote, type Sharing, type SkillTurn, type Step, type TurnFailure } from "./bridge/core";
 import { copy } from "./copy";
 import { ShareDialog } from "./dialogs/ShareDialog";
 import type { HarnessId } from "./harness";
@@ -14,7 +14,7 @@ import type { HarnessId } from "./harness";
 export type ToastAction = { label: string; run: () => void };
 
 /** What the toast shows: a change (with Undo), an undo, or a failure (maybe with another way to make the change). */
-type NewToast = { kind: "changed"; entry: ActivityEntry } | { kind: "undone"; text: string } | { kind: "failed"; text: string; action?: ToastAction };
+type NewToast = { kind: "changed"; entry: ActivityEntry; notes?: string[] } | { kind: "undone"; text: string } | { kind: "failed"; text: string; action?: ToastAction };
 export type ToastMessage = NewToast & { id: number };
 
 /** A project change the AI tool can save only in a file the team shares, waiting for the user to say so. */
@@ -41,6 +41,12 @@ type Changes = {
   turnMcp: (itemId: string, harness: HarnessId, on: boolean, from?: HTMLElement | null, project?: string | null, sharing?: Sharing | null) => Promise<void>;
   /** Like `turn`, for the plugin `pluginId`, with its AI tool's own switch. */
   turnPlugin: (pluginId: string, harness: HarnessId, on: boolean, from?: HTMLElement | null, project?: string | null) => Promise<void>;
+  /**
+   * Makes the skills `itemIds` (kept by Orchestra where Codex doesn't look)
+   * available in Codex, turned off there: one change, one Undo. Resolves
+   * true when it was made (the toast says either way).
+   */
+  makeAvailable: (itemIds: string[], from?: HTMLElement | null) => Promise<boolean>;
   /** Drops the project's own setting for `itemId` in `harness`. Resolves when done. */
   followEverywhere: (itemId: string, harness: HarnessId, project: string, from?: HTMLElement | null) => Promise<void>;
   /** An install the Install dialog made (or an uninstall the Uninstall dialog made): the setup is read again and the toast offers Undo. */
@@ -78,12 +84,13 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
 
   const run = useCallback(
     /** Resolves true when the change was made. */
-    async (change: () => Promise<ActivityEntry>, from?: HTMLElement | null, asShared?: () => void): Promise<boolean> => {
+    async (change: () => Promise<ActivityEntry | Made>, from?: HTMLElement | null, asShared?: () => void): Promise<boolean> => {
       try {
-        const entry = await change();
+        const made = await change();
+        const { entry, notes } = "entry" in made ? made : { entry: made, notes: undefined };
         if (from) origins.current.set(entry.id, from);
         setVersion((v) => v + 1);
-        show({ kind: "changed", entry });
+        show({ kind: "changed", entry, notes });
         return true;
       } catch (error) {
         // Read the setup again either way: after an outside edit, this shows its current state.
@@ -136,6 +143,11 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
   const turnPlugin = useCallback<Changes["turnPlugin"]>(
     (pluginId, harness, on, from, project) => runTurn((as) => setPluginState(pluginId, harness, on, project ?? null, as), null, from),
     [runTurn],
+  );
+
+  const makeAvailable = useCallback<Changes["makeAvailable"]>(
+    (itemIds, from) => run(() => makeAvailableInCodex(itemIds).then((made) => ({ entry: made.entry, notes: leftAloneWords(made.skipped) })), from),
+    [run],
   );
 
   // Taking a setting out of a file the team shares changes teammates' setup
@@ -203,8 +215,8 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
 
   const dismissToast = useCallback(() => setToast(null), []);
   const value = useMemo(
-    () => ({ version, toast, turn, turnMany, turnMcp, turnPlugin, followEverywhere, installed, fixSetup, undo, dismissToast }),
-    [version, toast, turn, turnMany, turnMcp, turnPlugin, followEverywhere, installed, fixSetup, undo, dismissToast],
+    () => ({ version, toast, turn, turnMany, turnMcp, turnPlugin, makeAvailable, followEverywhere, installed, fixSetup, undo, dismissToast }),
+    [version, toast, turn, turnMany, turnMcp, turnPlugin, makeAvailable, followEverywhere, installed, fixSetup, undo, dismissToast],
   );
   return (
     <ChangesContext.Provider value={value}>
@@ -223,6 +235,18 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
       )}
     </ChangesContext.Provider>
   );
+}
+
+/**
+ * Focuses the first element matching `selector` once the page shows it (the
+ * setup is read again after a change), for a control that a change replaces
+ * (`replaced`, which doesn't count while it's still there). Gives up after
+ * about two seconds.
+ */
+export function focusWhenShown(selector: string, replaced: Element | null = null, tries = 40): void {
+  const found = document.querySelector<HTMLElement>(selector);
+  if (found && found !== replaced) found.focus();
+  else if (tries > 0) window.setTimeout(() => focusWhenShown(selector, replaced, tries - 1), 50);
 }
 
 export function useChanges(): Changes {
@@ -257,6 +281,52 @@ function isDuplicatesFix(steps: Step[]): boolean {
 function duplicatesWords(steps: Step[]): string {
   const count = (kind: "link" | "unlink") => steps.filter((s) => s.change.kind === kind).length;
   return copy.change.duplicatesFixed(count("unlink"), count("link"));
+}
+
+/** Whether these are Make available's steps: skills linked into Codex's own folder (and kept off), nothing from the library. */
+/** A change and what the toast says besides its own words. */
+type Made = { entry: ActivityEntry; notes?: string[] };
+
+/** The skills Make available left alone, each with why, for the toast. */
+function leftAloneWords(skipped: MakeAvailableSkip[]): string[] {
+  if (skipped.length === 0) return [];
+  const why = copy.makeAvailable.why;
+  const which = skipped.map(({ reason }) => {
+    const because =
+      reason.kind === "inTheWay" ? why.inTheWay(reason.at.shown) : reason.kind === "sameFolderName" ? why.sameFolderName(reason.other) : why[reason.kind];
+    return copy.makeAvailable.leftAloneBecause(reason.item, because);
+  });
+  return [copy.makeAvailable.leftAlone(skipped.length, which)];
+}
+
+function isMakeAvailable(steps: Step[]): boolean {
+  return !isInstall(steps) && steps.some((s) => s.harness === "codex" && s.change.kind === "link") && steps.every((s) => s.harness === "codex" && (s.change.kind === "link" || s.change.kind === "turnOff"));
+}
+
+/** Whether these are the fix for a link Make available made whose skill its owner uninstalled. */
+function isMadeAvailableRemoved(steps: Step[]): boolean {
+  return steps.some((s) => s.harness === "codex" && s.change.kind === "unlink") && steps.every((s) => s.harness === "codex" && (s.change.kind === "unlink" || s.change.kind === "clearSetting"));
+}
+
+/** The skills Make available linked in. */
+function linkedSkills(steps: Step[]): string[] {
+  return steps.filter((s) => s.change.kind === "link").map((s) => s.change.item);
+}
+
+/** Make available (or its fix) in the past tense. */
+function madeAvailableWords(steps: Step[]): string {
+  const m = copy.makeAvailable;
+  if (isMadeAvailableRemoved(steps)) return m.linkRemoved(steps[0]?.change.item ?? "");
+  const skills = linkedSkills(steps);
+  return skills.length === 1 ? m.made(skills[0]) : m.madeMany(skills.length);
+}
+
+/** What undoing Make available (or its fix) put back. */
+function madeAvailableUndoneWords(steps: Step[]): string {
+  const m = copy.makeAvailable;
+  if (isMadeAvailableRemoved(steps)) return m.linkRemovedUndone(steps[0]?.change.item ?? "");
+  const skills = linkedSkills(steps);
+  return skills.length === 1 ? m.undone(skills[0]) : m.undoneMany(skills.length);
 }
 
 /** An install in the past tense: the skill, and the project when only one gets it. */
@@ -327,6 +397,7 @@ function manyWords(many: Many, everywhere: boolean): string {
 
 /** An entry's steps in the past tense, for Activity. */
 export function entryWords(steps: Step[]): string {
+  if (isMakeAvailable(steps) || isMadeAvailableRemoved(steps)) return madeAvailableWords(steps);
   if (isUninstall(steps)) return copy.change.uninstalled(steps[0]?.change.item ?? "");
   if (isInstall(steps)) return installWords(steps);
   if (isDuplicatesFix(steps)) return duplicatesWords(steps);
@@ -339,6 +410,7 @@ export function entryWords(steps: Step[]): string {
 
 /** A change's steps in the past tense, short, for the toast. */
 export function changeWords(steps: Step[]): string {
+  if (isMakeAvailable(steps) || isMadeAvailableRemoved(steps)) return madeAvailableWords(steps);
   if (isUninstall(steps)) return copy.change.uninstalled(steps[0]?.change.item ?? "");
   if (isInstall(steps)) return installWords(steps);
   if (isDuplicatesFix(steps)) return duplicatesWords(steps);
@@ -370,6 +442,7 @@ export function sharingNotes(steps: Step[]): string[] {
 
 /** What an undo put back, for the toast. */
 export function undoneWords(steps: Step[]): string {
+  if (isMakeAvailable(steps) || isMadeAvailableRemoved(steps)) return madeAvailableUndoneWords(steps);
   if (isUninstall(steps)) return copy.change.uninstallUndone(steps[0]?.change.item ?? "");
   if (isInstall(steps)) return copy.change.installUndone(steps[0]?.change.item ?? "");
   if (isDuplicatesFix(steps)) return copy.change.duplicatesUndone;

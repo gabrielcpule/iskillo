@@ -62,6 +62,10 @@ export type FakeCoreOptions = {
   itemUpdates?: unknown;
   /** What check_item_updates answers; item_updates answers it from then on. A string rejects with it. */
   checkedUpdates?: unknown;
+  /** make_available rejects with this TurnFailure. */
+  refuseMakeAvailable?: Record<string, unknown>;
+  /** make_available leaves these skills alone (by id), with the core's reason for each. */
+  skipMakeAvailable?: Record<string, Record<string, unknown>>;
 };
 
 /** A switch another tool or a person sets outside iskillo. */
@@ -114,6 +118,7 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
         bundles: structuredClone(options.bundles ?? null) as { bundles: { parts: BundlePart[] }[] } | null,
         bulkRestore: new Map<number, Restore[]>(),
         uninstallRestore: new Map<number, { group: Group; item: Item; at: number }>(),
+        madeAvailable: new Map<number, { group: Group; item: Item; unseen: unknown[] }[]>(),
         refuseUninstall: options.refuseUninstall ?? null,
         itemUpdates: structuredClone(options.itemUpdates ?? null) as unknown,
       };
@@ -503,6 +508,36 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             state.uninstallRestore.set(id, { group: found.group, item: found.item, at });
             return Promise.resolve(structuredClone(made));
           }
+          if (cmd === "make_available") {
+            // Like the core: each Orchestra skill Codex can't see gets a link in Codex's folder, off there; one entry.
+            if (options.refuseMakeAvailable) return Promise.reject(options.refuseMakeAvailable);
+            type Unseen = Item & { unseen?: { harness: string; reason: { kind: string } }[] };
+            const made: { group: Group; item: Item; unseen: unknown[] }[] = [];
+            const steps: Step[] = [];
+            const skipped: { itemId: string; reason: Record<string, unknown> }[] = [];
+            for (const asked of args.itemIds as string[]) {
+              const skip = options.skipMakeAvailable?.[asked];
+              if (skip) {
+                skipped.push({ itemId: asked, reason: skip });
+                continue;
+              }
+              const found = findItem(state.inventory, (i) => i.id === asked);
+              const item = found?.item as Unseen | undefined;
+              if (!found || !item || !item.unseen?.some((u) => u.harness === "codex" && u.reason.kind === "orchestraFolder")) continue;
+              made.push({ group: found.group, item, unseen: structuredClone(item.unseen) });
+              item.unseen = item.unseen.filter((u) => u.harness !== "codex");
+              item.harnesses.push({ harness: "codex", state: "off", placement: "linked", seenAt: [{ path: `/home/sam/.codex/skills/${item.name}`, shown: `~/.codex/skills/${item.name}` }] } as HEntry);
+              const c = found.group.counts.find((x) => x.harness === "codex");
+              if (c) c.of += 1;
+              steps.push({ harness: "codex", change: { kind: "link", item: item.name } } as Step, { harness: "codex", change: { kind: "turnOff", item: item.name } } as Step);
+            }
+            if (made.length === 0) return Promise.reject({ kind: "other", message: "Codex already sees it. Nothing was changed." });
+            const id = Math.max(0, ...state.entries.map((e) => e.id)) + 1;
+            const entry: Entry = { id, at: new Date().toISOString(), summary: "Make available in Codex.", steps, files: [{ file: codexConfig, format: "toml", backup: null, written: null }], undoneAt: null };
+            state.entries.unshift(entry);
+            state.madeAvailable.set(id, made);
+            return Promise.resolve(structuredClone({ entry, skipped }));
+          }
           if (cmd === "undo_activity") {
             if (options.refuseUndo) return Promise.reject(options.refuseUndo);
             const refound = fixed.get(Number(args.id));
@@ -514,7 +549,15 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             const pluginRestore = state.pluginRestore.get(made.id);
             const bulkRestore = state.bulkRestore.get(made.id);
             const uninstalled = state.uninstallRestore.get(made.id);
-            if (uninstalled) {
+            const linkedIn = state.madeAvailable.get(made.id);
+            if (linkedIn) {
+              for (const m of linkedIn) {
+                m.item.harnesses = m.item.harnesses.filter((e) => e.harness !== "codex");
+                (m.item as Item & { unseen: unknown[] }).unseen = m.unseen;
+                const c = m.group.counts.find((x) => x.harness === "codex");
+                if (c) c.of -= 1;
+              }
+            } else if (uninstalled) {
               uninstalled.group.items.splice(uninstalled.at, 0, uninstalled.item);
             } else if (bulkRestore) {
               for (const r of bulkRestore) {

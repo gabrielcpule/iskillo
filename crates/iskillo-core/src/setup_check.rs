@@ -234,6 +234,12 @@ pub enum SetupFindingKind {
         link: ShownPath,
         target: String,
         place: SkillsPlace,
+        /// Set when iskillo made the link to make this Skill (by name)
+        /// available in Codex, and it's exactly as iskillo made it: its
+        /// owner uninstalled it, and the fix removes the link (see
+        /// [`crate::make_available`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        made_available: Option<String>,
     },
     /// A settings or lock file that couldn't be read. The reason isn't kept:
     /// a parser's message can quote the file, and settings can hold secrets.
@@ -391,6 +397,15 @@ impl Iskillo {
                 .into_iter()
                 .find(|(f, _)| f.id == finding_id)
                 .and_then(|(_, planned)| planned)
+                .ok_or(SetupFixError::Gone);
+        }
+        if let Some(link) = finding_id.strip_prefix(DANGLING) {
+            let made = inventory.problems.iter().find_map(|problem| match problem {
+                Problem::DanglingLink { link: at, .. } if at.shown == link => Some(at.path.clone()),
+                _ => None,
+            });
+            return made
+                .and_then(|at| self.plan_remove_made_available(&at))
                 .ok_or(SetupFixError::Gone);
         }
         let (_, planned) = mismatches_with_plans(self, &inventory)
@@ -833,18 +848,33 @@ fn problems(iskillo: &Iskillo, inventory: &Inventory) -> Vec<SetupFinding> {
                         (SkillsPlace::Harness(*harness), vec![*harness]),
                         |(_, p, r)| (*p, r.clone()),
                     );
+                let made = iskillo.made_available_and_gone(&link.path);
+                let fix = made.as_ref().map(|made| SetupFix {
+                    label: "Remove the link".to_owned(),
+                    outcome: format!(
+                        "The link iskillo made to make {} available in Codex goes, with Codex's setting for it. Undo puts it back.",
+                        made.skill
+                    ),
+                    turn_off: Vec::new(),
+                });
                 SetupFinding {
-                    id: format!("dangling:{}", link.shown),
+                    id: format!("{DANGLING}{}", link.shown),
                     severity: Severity::Minor,
                     title: format!(
                         "A link in {} points to a folder that's gone",
                         place_words(place)
                     ),
-                    explanation: format!(
-                        "It points to {target}, which isn't there any more, so {} {} nothing from it. The skill it linked to was probably moved or uninstalled.",
-                        and_list(&readers),
-                        if readers.len() == 1 { "loads" } else { "load" },
-                    ),
+                    explanation: match &made {
+                        Some(made) => format!(
+                            "iskillo made this link to make {} available in Codex. Its owner uninstalled it, so it points to {target}, which isn't there any more, and Codex warns about it.",
+                            made.skill
+                        ),
+                        None => format!(
+                            "It points to {target}, which isn't there any more, so {} {} nothing from it. The skill it linked to was probably moved or uninstalled.",
+                            and_list(&readers),
+                            if readers.len() == 1 { "loads" } else { "load" },
+                        ),
+                    },
                     harnesses: readers,
                     item: None,
                     location: None,
@@ -853,8 +883,9 @@ fn problems(iskillo: &Iskillo, inventory: &Inventory) -> Vec<SetupFinding> {
                         link: link.clone(),
                         target: target.clone(),
                         place,
+                        made_available: made.map(|made| made.skill),
                     },
-                    fix: None,
+                    fix,
                     fix_blocked: None,
                 }
             }
@@ -878,6 +909,9 @@ fn problems(iskillo: &Iskillo, inventory: &Inventory) -> Vec<SetupFinding> {
     }
     findings
 }
+
+/// The start of a broken link's Finding id; the rest is the link.
+const DANGLING: &str = "dangling:";
 
 fn unreadable_id(shown: &str) -> String {
     format!("unreadable:{shown}")

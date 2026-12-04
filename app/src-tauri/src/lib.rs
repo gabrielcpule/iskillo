@@ -16,6 +16,7 @@ pub mod checks;
 pub mod commands;
 pub mod explain;
 pub mod install;
+pub mod make_available;
 pub mod mcp;
 pub mod plugins;
 pub mod setup;
@@ -98,6 +99,7 @@ pub fn run() {
             commands::install,
             commands::plan_uninstall,
             commands::uninstall,
+            make_available::make_available,
             plugins::list_plugins,
             plugins::set_plugin_state,
             bundles::list_bundles,

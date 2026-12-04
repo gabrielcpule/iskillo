@@ -31,6 +31,7 @@ mod installed_scan;
 pub mod inventory;
 mod item_updates;
 mod library;
+mod make_available;
 pub mod mcp;
 mod opencode;
 mod parse;
@@ -81,6 +82,10 @@ pub use inventory::{Inventory, Scope};
 pub use item_updates::{
     ITEM_UPDATES_FILE, ITEM_UPDATES_INTERVAL, ItemUpdate, ItemUpdates, ItemUpdatesError,
     MOST_API_REQUESTS, MOST_VERSION_CHARS, UnknownReason, Updatable, UpdateState,
+};
+pub use make_available::{
+    CantMakeAvailable, MADE_AVAILABLE_FILE, MadeAvailableLink, MadeAvailableSkill, MakeAvailable,
+    MakeAvailableError, MakeAvailableSkip,
 };
 pub use plan::{Change, FileWrite, FolderWrite, Plan, PlanNote, Sharing, Step};
 pub use process_runner::ProcessHarnessRunner;

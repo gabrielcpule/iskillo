@@ -185,8 +185,9 @@ test("an item Orchestra owns can be switched, but Uninstall is left to Orchestra
 
   await expect(page.getByText("Orchestra installed this skill. Update or uninstall it with Orchestra.")).toBeVisible();
   await expect(grid(page).getByRole("columnheader", { name: /Codex/ })).toContainText("Doesn't work");
-  // Every Codex cell is a dash with the reason.
-  await expect(grid(page).getByRole("img", { name: /^Codex, .*: can't use it\. Codex doesn't read Orchestra's folder/ })).toHaveCount(4);
+  // Codex's Everywhere cell offers to make it available (#37); every other Codex cell is a dash with the reason.
+  await expect(grid(page).getByRole("button", { name: "Make available in Codex: chart-maker" })).toBeVisible();
+  await expect(grid(page).getByRole("img", { name: /^Codex, .*: can't use it\. Codex doesn't read Orchestra's folder/ })).toHaveCount(3);
   await expectNoAxeViolations(page);
   expect(await textUnder12px(page)).toEqual([]);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/25-orchestra-item.png`, fullPage: true });

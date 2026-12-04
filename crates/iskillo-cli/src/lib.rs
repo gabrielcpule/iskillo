@@ -132,6 +132,18 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Make skills another installer (Orchestra) keeps where Codex doesn't
+    /// look available in Codex: each linked from its owner's folder into
+    /// ~/.codex/skills (no move, no copy), turned off there, and recorded so
+    /// a link its owner leaves dangling can be removed. One change, one Undo.
+    MakeAvailable {
+        /// The skills' names (or ids), as `iskillo list` shows them.
+        #[arg(required = true)]
+        skills: Vec<String>,
+        /// Show what would change, and change nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Undo one change from `iskillo activity`, and only that change.
     Undo {
         /// The entry's number, such as 3 for #3.
@@ -244,6 +256,21 @@ where
                 Ok(entry) => finish(activity::applied(out, &entry), err),
                 Err(e) => fail(err, e),
             },
+            Err(e) => fail(err, e),
+        },
+        Command::MakeAvailable { skills, dry_run } => match iskillo.plan_make_available(&skills) {
+            Ok(planned) => {
+                for skip in &planned.skipped {
+                    let _ = writeln!(err, "iskillo: left alone: {}", skip.reason);
+                }
+                if dry_run {
+                    return finish(activity::plan(out, &planned.plan), err);
+                }
+                match iskillo.make_available(&planned) {
+                    Ok(entry) => finish(activity::applied(out, &entry), err),
+                    Err(e) => fail(err, e),
+                }
+            }
             Err(e) => fail(err, e),
         },
         Command::Undo { entry } => match iskillo.undo(entry) {

@@ -546,6 +546,12 @@ impl Iskillo {
             planned.plan.files.push(write);
         }
 
+        // A link it removes that Make available made leaves no record behind.
+        let removed: Vec<&Path> = links.iter().map(|(_, link)| link.path.as_path()).collect();
+        if let Some(record) = self.record_without(&removed) {
+            planned.plan.files.push(record);
+        }
+
         let mut harnesses = Vec::new();
         for &harness in &inventory.harnesses {
             let entry = item.entry(harness);

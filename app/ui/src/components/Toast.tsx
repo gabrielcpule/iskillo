@@ -70,7 +70,7 @@ export function Toast() {
 
 /** A toast's contents; the walkthrough shows one inside its dialog too. */
 export function Body({ toast, onUndo, onDismiss }: { toast: ToastMessage; onUndo: (id: number) => void; onDismiss: () => void }) {
-  const notes = toast.kind === "changed" ? [...sharingNotes(toast.entry.steps), ...(toast.entry.notes ?? []).map(planNoteWords), ...new Set(toast.entry.steps.flatMap((s) => (s.harness ? [(s.kind === "plugin" ? copy.pluginTakesEffect : copy.takesEffect)[s.harness]] : [])))] : [];
+  const notes = toast.kind === "changed" ? [...(toast.notes ?? []), ...sharingNotes(toast.entry.steps), ...(toast.entry.notes ?? []).map(planNoteWords), ...new Set(toast.entry.steps.flatMap((s) => (s.harness ? [(s.kind === "plugin" ? copy.pluginTakesEffect : copy.takesEffect)[s.harness]] : [])))] : [];
   return (
     <div className={`toast toast-${toast.kind}`} key={toast.id}>
       <p className="toast-text">
