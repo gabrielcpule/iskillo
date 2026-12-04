@@ -326,7 +326,6 @@ function duplicatesWords(steps: Step[]): string {
   return copy.change.duplicatesFixed(count("unlink"), count("link"));
 }
 
-/** Whether these are Make available's steps: skills linked into Codex's own folder (and kept off), nothing from the library. */
 /** A change and what the toast says besides its own words. */
 type Made = { entry: ActivityEntry; notes?: string[] };
 
@@ -342,6 +341,7 @@ function leftAloneWords(skipped: MakeAvailableSkip[]): string[] {
   return [copy.makeAvailable.leftAlone(skipped.length, which)];
 }
 
+/** Whether these are Make available's steps: skills linked into Codex's own folder (and kept off), nothing from the library. */
 function isMakeAvailable(steps: Step[]): boolean {
   return !isInstall(steps) && steps.some((s) => s.harness === "codex" && s.change.kind === "link") && steps.every((s) => s.harness === "codex" && (s.change.kind === "link" || s.change.kind === "turnOff"));
 }

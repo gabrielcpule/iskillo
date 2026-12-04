@@ -572,3 +572,40 @@ fn a_copy_changed_since_the_check_is_refused() {
     assert_eq!(refused.unwrap_err(), InstallError::CopyChanged);
     same_as(snapshot(&home, iskillo.data_dir()), before);
 }
+
+// Found by the independent review of #31.
+/// After installing a Claude Code Plugin, the normal Plugin switch works on it.
+#[test]
+fn an_installed_claude_code_plugin_switches_with_the_normal_switch() {
+    let repo = FakeRepo::new("acme", "meeting-notes")
+        .file(
+            ".claude-plugin/plugin.json",
+            r#"{ "name": "meeting-notes", "version": "2.1.0", "description": "Takes notes." }"#,
+        )
+        .file("commands/summarize.md", "Summarize.\n");
+    let home = FakeHome::machine();
+    let iskillo = core(&home, &repo);
+    let check = iskillo.check_source(&repo.link()).expect("checks");
+    let choices = InstallChoices {
+        harnesses: pick(&[(Harness::ClaudeCode, None), (Harness::Codex, None)]),
+        turn_on: true,
+        ..InstallChoices::default()
+    };
+    let plan = iskillo.plan_install(&check.copy, &choices).expect("plans");
+    iskillo.install(&check.copy, &plan).expect("installs");
+    for (id, harness) in [
+        ("claude:meeting-notes@iskillo", Harness::ClaudeCode),
+        ("codex:meeting-notes@iskillo", Harness::Codex),
+    ] {
+        let off = iskillo
+            .plan_turn_plugin(id, harness, Scope::Global, false)
+            .expect("plans off");
+        iskillo.apply(&off).expect("off");
+        let state = iskillo
+            .plugins(Scope::Global)
+            .all()
+            .find(|p| p.id == id)
+            .map(|p| format!("{:?}", p.state));
+        assert_eq!(state.as_deref(), Some("Off"), "{id}");
+    }
+}
