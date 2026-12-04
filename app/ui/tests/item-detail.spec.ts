@@ -72,10 +72,28 @@ test("column headers show only Compatibility, and how it gets to each AI tool is
 test("Review update leads the header when an Update is known", async ({ page }) => {
   await openItem(page, "npx-skills:acme-labs/agent-skills/sql-formatter");
 
-  const review = page.getByRole("link", { name: "Review update" });
+  const review = page.getByRole("button", { name: "Review update" });
   await expect(review).toBeVisible();
-  await expect(review).toHaveAttribute("href", "#/updates");
   await expect(page.getByText("Version 2.0.0 is available. Nothing changes until you review it.")).toBeVisible();
+
+  // v0.1: what changed comes next; the dialog links to the source and applies nothing.
+  await review.click();
+  const dialog = page.getByRole("dialog", { name: "Update for sql-formatter" });
+  await expect(dialog.getByText("Seeing what changed comes next")).toBeVisible();
+  await expect(dialog.getByRole("link", { name: "See it on GitHub" })).toHaveAttribute("href", "https://github.com/acme-labs/agent-skills/tree/HEAD/skills/sql-formatter");
+  await expectNoAxeViolations(page);
+  expect(await textUnder12px(page)).toEqual([]);
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(review).toBeFocused();
+});
+
+test("a plugin's skill Claude Code keeps current says so instead of offering a review", async ({ page }) => {
+  await fakeCore(page, { ...DETAIL_CORE, itemFacts: { ...DETAIL_CORE.itemFacts, "npx-skills:acme-labs/agent-skills/release-notes": { ...(DETAIL_CORE.itemFacts["npx-skills:acme-labs/agent-skills/release-notes"] as object), update: { kind: "autoUpdates" } } } });
+  await page.goto(`/#/item?id=${encodeURIComponent(RELEASE_NOTES)}`);
+
+  await expect(page.getByText("Auto-updates via Claude Code.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Review update" })).toHaveCount(0);
 });
 
 test("arrow keys, Home and End move between the grid's cells, one tab stop at a time", async ({ page }) => {

@@ -9,7 +9,7 @@ use crate::uninstall::{self, UninstallFailure};
 use crate::updates::{UpdateStatus, Updates};
 use iskillo_core::inventory::Listing;
 use iskillo_core::safety::FileContents;
-use iskillo_core::{ActivityEntry, Explanation, Harness, ItemDetail};
+use iskillo_core::{ActivityEntry, Explanation, Harness, ItemDetail, ItemUpdates};
 use iskillo_core::{Detection, Environment, Inventory, Iskillo, Projects, Scope, Sharing};
 use iskillo_core::{InstallChoices, InstallPlan, UninstallPlan};
 use iskillo_core::{LoadedSettings, Plan, Settings, SettingsError, TurnError, WriteError};
@@ -189,6 +189,31 @@ fn save_settings_in(iskillo: &Iskillo, settings: Settings) -> Result<(), Setting
 #[tauri::command]
 pub fn update_status(state: State<'_, AppState>) -> UpdateStatus {
     state.updates.status()
+}
+
+/// The last Item Update check's results, without asking anything (see
+/// `Iskillo::item_updates`). `None` when there has been no check. Off the UI
+/// thread: it reads the inventory to name each result's rows.
+#[tauri::command]
+pub async fn item_updates(state: State<'_, AppState>) -> Result<Option<ItemUpdates>, String> {
+    let iskillo = state.iskillo.clone()?;
+    tauri::async_runtime::spawn_blocking(move || iskillo.item_updates())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Checks for Item Updates now, whatever the launch-time setting says (the
+/// user asked), keeps the results and returns them as `item_updates` would.
+/// Off the UI thread: it asks GitHub. Never applies an Update.
+#[tauri::command]
+pub async fn check_item_updates(state: State<'_, AppState>) -> Result<Option<ItemUpdates>, String> {
+    let iskillo = state.iskillo.clone()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        iskillo.check_item_updates().map_err(|e| e.to_string())?;
+        Ok(iskillo.item_updates())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The AI tools on this computer (see `Iskillo::detect_harnesses`).
@@ -1243,6 +1268,83 @@ mod tests {
         assert_eq!(
             sent["steps"][0]["change"],
             json!({ "kind": "useEverywhere", "item": "csv-wrangler" })
+        );
+    }
+
+    #[test]
+    fn item_updates_reach_the_ui_in_the_shape_bridge_core_ts_expects() {
+        use iskillo_core::stand_in::CannedSources;
+        let home = FakeHome::machine();
+        let tree = json!({
+            "sha": "c".repeat(40),
+            "truncated": false,
+            "tree": [{ "path": "skills/release-notes", "type": "tree", "sha": "9".repeat(40) }],
+        });
+        // Every Skill's tree answers: a failed API request stops the rest.
+        let sources = CannedSources::new()
+            .answer(
+                "https://api.github.com/repos/acme-labs/agent-skills/git/trees/HEAD?recursive=1",
+                tree.to_string(),
+            )
+            .answer(
+                "https://api.github.com/repos/jordan-example/deploy-skills/git/trees/HEAD?recursive=1",
+                tree.to_string(),
+            );
+        let iskillo = Iskillo::new(Environment {
+            sources: Box::new(sources),
+            ..Environment::stand_in(home.path())
+        })
+        .expect("opens");
+        iskillo.check_item_updates().expect("checks");
+
+        let sent = serde_json::to_value(iskillo.item_updates()).expect("serializes");
+
+        assert_eq!(sent["checkedAt"], iskillo_core::stand_in::NOW);
+        let items = sent["items"].as_array().expect("a list");
+        let release_notes = items
+            .iter()
+            .find(|u| u["item"]["name"] == "release-notes")
+            .expect("release-notes");
+        assert_eq!(
+            release_notes["item"],
+            json!({ "kind": "skill", "name": "release-notes", "repository": "acme-labs/agent-skills" })
+        );
+        assert_eq!(
+            release_notes["state"],
+            json!({ "state": "available", "latest": "9".repeat(40) })
+        );
+        assert_eq!(
+            release_notes["link"],
+            "https://github.com/acme-labs/agent-skills/tree/HEAD/skills/release-notes"
+        );
+        assert_eq!(release_notes["foundAt"], iskillo_core::stand_in::NOW);
+        assert_eq!(
+            release_notes["itemIds"],
+            json!(["npx-skills:acme-labs/agent-skills/release-notes"])
+        );
+        let commit_helper = items
+            .iter()
+            .find(|u| u["item"] == json!({ "kind": "plugin", "key": "commit-helper@acme-tools" }))
+            .expect("commit-helper");
+        // Offline for the marketplace: unknown, with the reason the UI counts.
+        assert_eq!(
+            commit_helper["state"],
+            json!({ "state": "unknown", "reason": "unreachable" })
+        );
+
+        let detail = item_detail_in(
+            &iskillo,
+            "npx-skills:acme-labs/agent-skills/release-notes",
+            None,
+        )
+        .expect("found");
+        assert_eq!(
+            serde_json::to_value(&detail).expect("serializes")["update"],
+            json!({
+                "kind": "available",
+                "version": null,
+                "link": "https://github.com/acme-labs/agent-skills/tree/HEAD/skills/release-notes",
+            })
         );
     }
 

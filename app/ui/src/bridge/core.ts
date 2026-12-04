@@ -294,8 +294,8 @@ export interface ItemDetail {
   source: Source;
   groupId: string;
   version: ItemVersion | null;
-  /** A newer version, when one is known; the page then offers "Review update". */
-  update: { version: string | null } | null;
+  /** What the last Item Update check found: a newer version (the page then offers "Review update"), or that Claude Code updates it by itself. Null when nothing is known. */
+  update: DetailUpdate | null;
   managedElsewhere: ManagedElsewhere | null;
   harnesses: HarnessId[];
   compatibility: { harness: HarnessId; compatibility: Compatibility }[];
@@ -931,7 +931,7 @@ export async function undoActivity(id: number): Promise<ActivityEntry> {
 export interface Settings {
   /** The AI tool that runs Explain this; null picks the first found of Claude Code and Codex. */
   explainHarness: HarnessId | null;
-  /** Whether iskillo asks GitHub Releases for a newer version when it opens. */
+  /** Whether iskillo asks GitHub, when it opens, for a newer iskillo and for updates to the skills and plugins added from GitHub. */
   checkForUpdates: boolean;
 }
 
@@ -980,6 +980,57 @@ export type UpdateStatus =
 export async function updateStatus(): Promise<UpdateStatus | null> {
   if (!inDesktopApp()) return null;
   return invoke<UpdateStatus>("update_status");
+}
+
+// --- Item Updates (item_updates, check_item_updates, item-updates-changed) --
+
+/** What Item detail knows about an item's Updates. */
+export type DetailUpdate = { kind: "available"; version: string | null; link: string | null } | { kind: "autoUpdates" };
+
+/** Which item a check result is about. */
+export type Updatable = { kind: "skill"; name: string; repository: string } | { kind: "plugin"; key: string };
+
+/** Whether an item has a newer version. "unknown" is shown as nothing, never as up to date. */
+export type UpdateState = { state: "available"; latest: string } | { state: "auto-updates" } | { state: "up-to-date" } | { state: "unknown"; reason: "unreachable" | "notComparable" };
+
+export interface ItemUpdate {
+  item: Updatable;
+  /** What is installed, as checked (a skill's folder hash, a plugin's version). */
+  installed: string;
+  state: UpdateState;
+  /** Where to see the source on GitHub. */
+  link: string | null;
+  /** When this state was found (RFC 3339): this check, or an earlier one whose result this offline check kept. */
+  foundAt?: string | null;
+  /** The My setup rows this result is about: a skill's row; a plugin's row and its skills' rows. */
+  itemIds?: string[];
+}
+
+export interface ItemUpdates {
+  /** When the check ran (RFC 3339). */
+  checkedAt: string;
+  items: ItemUpdate[];
+}
+
+/** The event the app sends when a background Item Update check kept new results. */
+export const ITEM_UPDATES_CHANGED = "item-updates-changed";
+
+/** The last Item Update check's results, without asking GitHub; null when there has been no check, or outside the desktop app. */
+export async function itemUpdates(): Promise<ItemUpdates | null> {
+  if (!inDesktopApp()) return null;
+  return invoke<ItemUpdates | null>("item_updates");
+}
+
+/** Asks GitHub for Item Updates now and resolves with the new results. Rejects with the core's message. Never applies an update. */
+export async function checkItemUpdates(): Promise<ItemUpdates | null> {
+  if (!inDesktopApp()) throw new Error("desktop only");
+  return invoke<ItemUpdates | null>("check_item_updates");
+}
+
+/** Calls `handler` each time a background check kept new results. Resolves with a function that stops listening. */
+export async function onItemUpdatesChanged(handler: () => void): Promise<() => void> {
+  if (!inDesktopApp()) return () => undefined;
+  return listen(ITEM_UPDATES_CHANGED, () => handler());
 }
 
 /** Where new versions of iskillo are published. */

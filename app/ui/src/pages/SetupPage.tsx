@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { listInventory, listProjects, pinProject, type Inventory, type Project, type Projects } from "../bridge/core";
 import { useChanges } from "../changes";
 import { ItemHrefContext, switchKey, type OnFollowEverywhere, type OnTurn } from "../components/InventoryTable";
 import { SkillsView } from "../components/SkillsView";
+import { AvailableUpdatesContext, availableIds, useItemUpdates } from "../itemUpdates";
 import { McpTable, type OnTurnMcp } from "../components/McpTable";
 import { hrefForItem } from "../routes";
 import { PluginsPanel, usePlugins } from "../components/PluginsTable";
@@ -43,6 +44,8 @@ export function SetupPage({ params }: Partial<PageProps> = {}) {
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [adding, setAdding] = useState(false);
   const plugins = usePlugins(changes.version, project);
+  const [updates] = useItemUpdates();
+  const available = useMemo(() => availableIds(updates.state === "found" ? updates.updates : null), [updates]);
   const busy = (key: string, change: Promise<void>) => {
     setPending((now) => new Set(now).add(key));
     void change.finally(() =>
@@ -157,6 +160,7 @@ export function SetupPage({ params }: Partial<PageProps> = {}) {
           <Tabs current={tab} onChange={setTab} counts={{ skills: skillCount, mcp: mcpCount, plugins: pluginCount }} />
 
           <div role="tabpanel" id={`setup-panel-${tab}`} aria-labelledby={`setup-tab-${tab}`} className="setup-panel">
+            <AvailableUpdatesContext.Provider value={available}>
             {tab === "plugins" ? (
               <PluginsPanel loaded={plugins} project={project} />
             ) : tab !== "skills" && tab !== "mcp" ? (
@@ -182,6 +186,7 @@ export function SetupPage({ params }: Partial<PageProps> = {}) {
                 {loaded.state === "found" && tab === "mcp" && <McpTable key={project ?? EVERYWHERE} inventory={loaded.inventory} onTurn={onTurnMcp} pending={pending} />}
               </>
             )}
+            </AvailableUpdatesContext.Provider>
           </div>
         </section>
       </div>

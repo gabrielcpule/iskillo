@@ -1,7 +1,7 @@
 //! The iskillo desktop app. Tauri commands live in [`commands`]; each is a
 //! thin wrapper over `iskillo-core`'s facade, with no domain logic here.
 //! [`checks`] keeps the Safety Checks the app has run; [`explain`] runs
-//! Explain this on them; [`install`] installs from them; [`updates`] runs the launch-time update check;
+//! Explain this on them; [`install`] installs from them; [`updates`] runs the launch-time update checks (iskillo's own, and Item Updates);
 //! [`watch`] notices outside edits and tells the UI; [`bulk`] turns many Skills
 //! on or off as one change.
 
@@ -55,8 +55,16 @@ pub fn run() {
                 }
             }
             let feed = updates::GitHubReleases::new(app.handle().clone());
+            let handle = app.handle().clone();
             tauri::async_runtime::spawn_blocking(move || {
                 updates.check_on_launch(iskillo.as_deref(), &feed);
+                // Item Updates after the app's own check, in the same
+                // background task: the UI never waits for either.
+                if let Some(iskillo) = &iskillo
+                    && updates::check_items_on_launch(iskillo).is_some()
+                {
+                    let _ = handle.emit(updates::ITEM_UPDATES_CHANGED, ());
+                }
             });
             Ok(())
         })
@@ -82,6 +90,8 @@ pub fn run() {
             commands::get_settings,
             commands::save_settings,
             commands::update_status,
+            commands::item_updates,
+            commands::check_item_updates,
             commands::plan_install,
             commands::install,
             commands::plan_uninstall,

@@ -56,6 +56,10 @@ export type FakeCoreOptions = {
   refusePlanUninstall?: Record<string, unknown>;
   /** uninstall rejects with this UninstallFailure, once. */
   refuseUninstall?: Record<string, unknown>;
+  /** What item_updates answers (the last Item Update check, see ItemUpdates in bridge/core.ts); null (never checked) by default. */
+  itemUpdates?: unknown;
+  /** What check_item_updates answers; item_updates answers it from then on. A string rejects with it. */
+  checkedUpdates?: unknown;
 };
 
 /** A switch another tool or a person sets outside iskillo. */
@@ -107,6 +111,7 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
         bulkRestore: new Map<number, Restore[]>(),
         uninstallRestore: new Map<number, { group: Group; item: Item; at: number }>(),
         refuseUninstall: options.refuseUninstall ?? null,
+        itemUpdates: structuredClone(options.itemUpdates ?? null) as unknown,
       };
       const pluginsAt = (where: string | null) => (where ? state.projectPlugins[where] : state.plugins);
       const findPlugin = (list: PluginList | null | undefined, id: unknown) => {
@@ -405,6 +410,12 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
               for (const step of stored.steps) (step as Step & { kind?: string }).kind = "plugin";
               return structuredClone(stored);
             }, options.delayMs ?? 0);
+          }
+          if (cmd === "item_updates") return Promise.resolve(structuredClone(state.itemUpdates));
+          if (cmd === "check_item_updates") {
+            if (typeof options.checkedUpdates === "string") return Promise.reject(options.checkedUpdates);
+            state.itemUpdates = structuredClone(options.checkedUpdates ?? null);
+            return later(() => structuredClone(state.itemUpdates), options.delayMs ?? 0);
           }
           if (cmd === "first_launch") return Promise.resolve(Boolean(options.firstLaunch) && !localStorage.getItem("fake-walkthrough-closed"));
           if (cmd === "close_walkthrough") {

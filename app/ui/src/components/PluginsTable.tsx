@@ -3,6 +3,7 @@ import { listPlugins, type InventoryProblem, type Plugin, type PluginGroup, type
 import { useChanges } from "../changes";
 import { copy } from "../copy";
 import type { HarnessId } from "../harness";
+import { useUpdateAvailable } from "../itemUpdates";
 import { HarnessShape } from "./HarnessShape";
 import { SharingIcon, SwitchFace, switchKey } from "./InventoryTable";
 
@@ -199,6 +200,7 @@ function summary(plugin: Plugin): string {
 
 function Row({ plugin, harnesses, onTurn, busy }: { plugin: Plugin; harnesses: HarnessId[]; onTurn?: OnTurn; busy: boolean }) {
   const tool = copy.harness[plugin.harness];
+  const hasUpdate = useUpdateAvailable(plugin.id);
   const notes: { text: string; warn?: boolean }[] = [];
   if (plugin.hookEvents.length > 0) notes.push({ text: copy.plugins.hooks(plugin.hookEvents.join(", ")), warn: true });
   if (plugin.noSwitch) notes.push({ text: copy.plugins.noSwitch[plugin.noSwitch] });
@@ -208,7 +210,10 @@ function Row({ plugin, harnesses, onTurn, busy }: { plugin: Plugin; harnesses: H
   return (
     <tr className="setup-row">
       <td className="setup-c-name">
-        <div className="setup-name">{plugin.name}</div>
+        <div className="setup-name">
+          {plugin.name}
+          {hasUpdate && <span className="pill-update">{copy.itemUpdates.marker}</span>}
+        </div>
         <div className="setup-desc" title={plugin.description ?? undefined}>
           {summary(plugin)}
         </div>

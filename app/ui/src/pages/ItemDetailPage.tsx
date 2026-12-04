@@ -9,6 +9,7 @@ import { UninstallDialog } from "../dialogs/UninstallDialog";
 import type { HarnessId } from "../harness";
 import { hrefFor } from "../routes";
 import { PageFrame } from "../shell/PageFrame";
+import { ReviewUpdateDialog } from "../dialogs/ReviewUpdateDialog";
 
 type Loaded = { state: "loading" } | { state: "found"; detail: ItemDetail } | { state: "failed"; failure: DetailFailure };
 
@@ -16,7 +17,9 @@ const words = copy.detail;
 
 /**
  * An item's page (Item detail A, matrix first): a header with what it is and
- * where it came from ("Review update" when an Update is known), then an AI
+ * where it came from ("Review update" when an Update is known, opening the
+ * v0.2 placeholder; "Auto-updates via Claude Code" for a plugin Claude Code
+ * keeps current), then an AI
  * tool × place grid of switches (Everywhere, each project, worktrees
  * following their project), arrow keys moving between cells. Column headers
  * carry only Compatibility; how it gets to each AI tool is a plain note
@@ -78,6 +81,7 @@ function Detail({ detail, crumbs }: { detail: ItemDetail; crumbs: ReactNode }) {
   const changes = useChanges();
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [saveAs, setSaveAs] = useState<Sharing>("justMe");
+  const [reviewing, setReviewing] = useState(false);
   const busy = (key: string, change: Promise<void>) => {
     setPending((now) => new Set(now).add(key));
     void change.finally(() =>
@@ -121,12 +125,17 @@ function Detail({ detail, crumbs }: { detail: ItemDetail; crumbs: ReactNode }) {
             {item.description && <p className="detail-lede">{item.description}</p>}
             <p className="detail-meta">{meta}.</p>
           </div>
-          {detail.update && (
+          {detail.update?.kind === "available" && (
             <div className="detail-head-actions">
-              <a className="btn btn-primary" href={hrefFor("updates")}>
+              <button type="button" className="btn btn-primary" onClick={() => setReviewing(true)}>
                 {words.reviewUpdate}
-              </a>
+              </button>
               <p className="detail-hint">{words.updateHint(detail.update.version)}</p>
+            </div>
+          )}
+          {detail.update?.kind === "autoUpdates" && (
+            <div className="detail-head-actions">
+              <p className="detail-hint">{words.autoUpdates}</p>
             </div>
           )}
         </header>
@@ -161,6 +170,7 @@ function Detail({ detail, crumbs }: { detail: ItemDetail; crumbs: ReactNode }) {
           <Uninstall detail={detail} />
         </section>
       </div>
+      {reviewing && detail.update?.kind === "available" && <ReviewUpdateDialog name={item.name} version={detail.update.version} link={detail.update.link} onClose={() => setReviewing(false)} />}
     </PageFrame>
   );
 }
