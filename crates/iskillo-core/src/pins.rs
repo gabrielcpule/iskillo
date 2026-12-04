@@ -792,6 +792,13 @@ impl Iskillo {
                     codex_switch_into(&mut edited, &copy_item, entry.state == State::On)
                         .map_err(in_file)?;
                 }
+                // Codex's own folder made here goes again with the Undo
+                // (while it's empty).
+                if !folders::exists(&own_folder) {
+                    folder_writes.push(FolderWrite::MakeFolder {
+                        at: inv_folder::shown(&home, &own_folder),
+                    });
+                }
                 folder_writes.push(FolderWrite::AddFolder {
                     at: at.clone(),
                     from: item.folder.path.clone(),

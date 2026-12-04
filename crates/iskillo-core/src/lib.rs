@@ -271,14 +271,16 @@ impl Iskillo {
     }
 
     /// Every file and Skills folder the inventory reads, for every Harness,
-    /// plus the Library's lock file: what a front end watches so it can read
-    /// the inventory again when another tool or a person changes one. Paths
-    /// that don't exist yet are listed too; the home itself never is. Reads
-    /// nothing.
+    /// plus the Library's lock file and iskillo's Pin and Make available
+    /// records (written by the CLI or another window too): what a front end
+    /// watches so it can read the inventory again when another tool or a
+    /// person changes one. Paths that don't exist yet are listed too; the
+    /// home itself never is. Reads nothing.
     pub fn watched_paths(&self) -> Vec<WatchedPath> {
         watch::watched_paths(
             &self.environment.home,
             self.environment.xdg_state_home.as_deref(),
+            &self.environment.data_dir,
         )
     }
 

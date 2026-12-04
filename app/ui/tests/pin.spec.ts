@@ -58,6 +58,7 @@ test("pinning shows the copy and a toast whose Undo follows the library again; U
   await toast.getByRole("button", { name: "Undo" }).click();
 
   await expect(page.locator(".toast")).toContainText("Undone: Claude Code follows your library's release-notes again");
+  await expect(page.locator(".toast")).not.toContainText("pinned for Claude Code again");
   await expect(claude.getByRole("button", { name: "Pin a copy of release-notes for Claude Code" })).toBeVisible();
 
   await claude.getByRole("button", { name: "Pin a copy of release-notes for Claude Code" }).click();
@@ -66,6 +67,13 @@ test("pinning shows the copy and a toast whose Undo follows the library again; U
   await expect(page.locator(".toast")).toContainText("Unpinned release-notes. Claude Code follows your library again.");
   expect(await callsTo(page, "unpin_skill")).toEqual([{ cmd: "unpin_skill", args: { itemId: RELEASE_NOTES, harness: "claude" } }]);
   await expect(claude.getByRole("button", { name: "Pin a copy of release-notes for Claude Code" })).toBeVisible();
+
+  // Undoing the Unpin pins it again, and the toast says so (not the reverse).
+  await page.locator(".toast").getByRole("button", { name: "Undo" }).click();
+
+  await expect(page.locator(".toast")).toContainText("Undone: release-notes is pinned for Claude Code again");
+  await expect(page.locator(".toast")).not.toContainText("follows your library");
+  await expect(claude.getByRole("button", { name: "Unpin release-notes for Claude Code" })).toBeVisible();
 });
 
 test("a pin the core refuses says why in the toast, and nothing changes", async ({ page }) => {
@@ -182,4 +190,8 @@ test("a Claude Code pin npx skills replaced says so, in My setup and on its page
 
   await expect(page.locator(".toast")).toContainText("Forgot the pin of release-notes for Claude Code.");
   expect(await callsTo(page, "forget_pin")).toEqual([{ cmd: "forget_pin", args: { itemId: RELEASE_NOTES, harness: "claude" } }]);
+
+  await page.locator(".toast").getByRole("button", { name: "Undo" }).click();
+
+  await expect(page.locator(".toast")).toContainText("Undone: the pin of release-notes for Claude Code is remembered again.");
 });

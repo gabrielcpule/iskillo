@@ -27,6 +27,11 @@ type Shape = (&'static str, fn(&Iskillo), fn(&Iskillo) -> Plan);
 
 fn nothing(_: &Iskillo) {}
 
+/// Codex's own skills folder isn't there yet: the Pin makes it.
+fn no_codex_skills_folder(iskillo: &Iskillo) {
+    fs::remove_dir_all(iskillo.home().join(".codex/skills")).expect("removes it");
+}
+
 fn pinned_in_claude_code(iskillo: &Iskillo) {
     let plan = iskillo.plan_pin(SKILL, Harness::ClaudeCode).expect("plans");
     iskillo.apply(&plan).expect("pins");
@@ -55,9 +60,14 @@ fn unpin_in_codex(iskillo: &Iskillo) -> Plan {
     iskillo.plan_unpin(SKILL, Harness::Codex).expect("plans")
 }
 
-const SHAPES: [Shape; 4] = [
+const SHAPES: [Shape; 5] = [
     ("Pin in Claude Code", nothing, pin_in_claude_code),
     ("Pin in Codex", nothing, pin_in_codex),
+    (
+        "Pin in Codex, making its skills folder",
+        no_codex_skills_folder,
+        pin_in_codex,
+    ),
     (
         "Unpin in Claude Code",
         pinned_in_claude_code,

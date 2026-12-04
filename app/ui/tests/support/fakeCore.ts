@@ -594,9 +594,8 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
               }
             } else if (unpinned) {
               state.pins[unpinned.itemId] = unpinned.pins;
-              made.undoneAt = new Date().toISOString();
-              // Like the core's, the undo's own entry has the reverse steps.
-              return Promise.resolve(structuredClone({ ...made, steps: made.steps.map((s) => ({ ...s, change: { ...s.change, kind: ({ pin: "unpin", unpin: "pin", forgetPin: "rememberPin", rememberPin: "forgetPin" } as Record<string, string>)[s.change.kind] } })) }));
+              // Like the core's (Iskillo::undo), the entry comes back with its
+              // own forward steps, marked undone below.
             } else if (uninstalled) {
               uninstalled.group.items.splice(uninstalled.at, 0, uninstalled.item);
             } else if (bulkRestore) {

@@ -3,7 +3,7 @@
 //! (#33) reads both their records; Install of Plugins and MCP Servers (#31)
 //! shares Install with Pin's `PinnedThere`.
 
-use iskillo_core::inventory::{Placement, Problem};
+use iskillo_core::inventory::{Placement, Problem, State};
 use iskillo_core::stand_in::CannedSources;
 use iskillo_core::{
     CantMakeAvailable, Environment, Harness, InstallChoices, Iskillo, KeptReason,
@@ -367,4 +367,261 @@ fn installing_an_mcp_server_named_like_a_pinned_skill_ignores_the_pin() {
     iskillo.install(&check.copy, &plan).expect("installs");
     assert_eq!(files_in(&home.join(CODEX_PLACE)), copy);
     assert!(matches!(codex_pin_state(&iskillo), PinState::Pinned { .. }));
+}
+
+// --- From the batch 5 merge review ------------------------------------------
+
+/// Every file and link under the home, with bytes or link text, leaving out
+/// iskillo's data folder and the folders it's in.
+fn snapshot(home: &FakeHome, iskillo: &Iskillo) -> Vec<(std::path::PathBuf, String)> {
+    fn walk(at: &Path, from: &Path, data: &Path, out: &mut Vec<(std::path::PathBuf, String)>) {
+        for entry in fs::read_dir(at).unwrap().map(Result::unwrap) {
+            let path = entry.path();
+            if path == data {
+                continue;
+            }
+            // The data folder's own parents come and go with it.
+            if data.starts_with(&path) && path.is_dir() {
+                walk(&path, from, data, out);
+                continue;
+            }
+            let rel = path.strip_prefix(from).unwrap().to_path_buf();
+            let meta = fs::symlink_metadata(&path).unwrap();
+            if meta.file_type().is_symlink() {
+                out.push((
+                    rel,
+                    format!("link:{}", fs::read_link(&path).unwrap().display()),
+                ));
+            } else if meta.is_dir() {
+                out.push((rel.clone(), "dir".into()));
+                walk(&path, from, data, out);
+            } else {
+                out.push((
+                    rel,
+                    String::from_utf8_lossy(&fs::read(&path).unwrap()).into_owned(),
+                ));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(home.path(), home.path(), iskillo.data_dir(), &mut out);
+    out.sort();
+    out
+}
+
+#[test]
+fn uninstall_of_a_claude_pinned_skill_with_a_made_available_twin() {
+    let (home, _) = machine();
+    let _ = fs::remove_dir_all(home.join(".config/opencode"));
+    let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+    make_available(&iskillo, &[orchestra_id(&iskillo)]);
+    let plan = iskillo
+        .plan_pin(SKILL, Harness::ClaudeCode)
+        .expect("plans the Claude pin");
+    iskillo.apply(&plan).expect("pins");
+    let link = fs::read_link(home.join(CODEX_PLACE)).unwrap();
+    let before = snapshot(&home, &iskillo);
+    let record = iskillo.made_available();
+
+    let planned = iskillo.plan_uninstall(LIBRARY_ID).expect("plans");
+    assert!(
+        !planned
+            .plan
+            .folders
+            .iter()
+            .any(|f| f.at().path.ends_with(CODEX_PLACE)),
+        "{:?}",
+        planned.plan.folders
+    );
+    assert_eq!(planned.pinned.len(), 1, "{:?}", planned.pinned);
+    let entry = iskillo.uninstall(&planned).expect("uninstalls");
+
+    assert_eq!(fs::read_link(home.join(CODEX_PLACE)).unwrap(), link);
+    assert_eq!(iskillo.made_available(), record);
+    assert!(home.join(".claude/skills/release-notes/SKILL.md").is_file());
+    assert!(!home.join(".agents/skills/release-notes").exists());
+    let findings = iskillo.check_my_setup().findings;
+    assert!(
+        !findings
+            .iter()
+            .any(|f| matches!(&f.kind, SetupFindingKind::DanglingLink { .. })),
+        "{findings:?}"
+    );
+    // Orchestra's twin is still seen by Codex, on its own path rule.
+    let inventory = iskillo.inventory(Scope::Global);
+    let orchestra = inventory
+        .all_skills()
+        .find(|item| item.name == ORCHESTRA_NAME)
+        .unwrap();
+    assert_eq!(orchestra.entry(Harness::Codex).unwrap().state, State::Off);
+
+    iskillo.undo(entry.id).expect("undoes");
+    assert_eq!(snapshot(&home, &iskillo), before);
+}
+
+#[test]
+fn bulk_switches_over_a_pinned_copy_and_a_made_available_skill() {
+    let (home, iskillo) = machine();
+    make_available(&iskillo, &[CHART.to_owned()]);
+    pin_codex(&iskillo);
+    let before = snapshot(&home, &iskillo);
+    let inventory = iskillo.inventory(Scope::Global);
+    let copy_id = inventory
+        .all_skills()
+        .find(|item| {
+            item.entry(Harness::Codex)
+                .is_some_and(|e| e.placement == Placement::Pinned)
+        })
+        .map(|item| item.id.clone())
+        .expect("the pinned copy is an Item");
+    let state = |iskillo: &Iskillo, id: &str| {
+        iskillo
+            .inventory(Scope::Global)
+            .all_skills()
+            .find(|item| item.id == id)
+            .and_then(|item| item.entry(Harness::Codex).map(|e| e.state))
+    };
+    let library_codex = |iskillo: &Iskillo| {
+        iskillo
+            .inventory(Scope::Global)
+            .all_skills()
+            .find(|item| item.id == LIBRARY_ID)
+            .and_then(|item| item.entry(Harness::Codex).map(|e| (e.state, e.placement)))
+    };
+    let library_before = library_codex(&iskillo);
+    assert_eq!(state(&iskillo, CHART), Some(State::Off));
+    assert_eq!(state(&iskillo, &copy_id), Some(State::On));
+
+    let off = iskillo.plan_bulk_turn(
+        &[
+            (copy_id.clone(), Harness::Codex),
+            (CHART.to_owned(), Harness::Codex),
+        ],
+        Scope::Global,
+        false,
+    );
+    assert!(off.skipped.is_empty(), "{:?}", off.skipped);
+    assert!(off.also.is_empty(), "{:?}", off.also);
+    let off_entry = iskillo.apply(&off.plan).expect("turns off");
+    assert_eq!(state(&iskillo, &copy_id), Some(State::Off));
+    assert_eq!(library_codex(&iskillo), library_before);
+
+    let on = iskillo.plan_bulk_turn(
+        &[
+            (copy_id.clone(), Harness::Codex),
+            (CHART.to_owned(), Harness::Codex),
+        ],
+        Scope::Global,
+        true,
+    );
+    assert!(on.skipped.is_empty(), "{:?}", on.skipped);
+    assert!(on.also.is_empty(), "{:?}", on.also);
+    let on_entry = iskillo.apply(&on.plan).expect("turns on");
+    assert_eq!(state(&iskillo, &copy_id), Some(State::On));
+    assert_eq!(state(&iskillo, CHART), Some(State::On));
+    assert_eq!(
+        library_codex(&iskillo),
+        library_before,
+        "the Library entry stays off"
+    );
+
+    iskillo.undo(on_entry.id).expect("undoes on");
+    iskillo.undo(off_entry.id).expect("undoes off");
+    assert_eq!(snapshot(&home, &iskillo), before);
+    // Unpin still works, and Make available's Undo too.
+    let unpin = iskillo
+        .plan_unpin(SKILL, Harness::Codex)
+        .expect("plans unpin");
+    iskillo.apply(&unpin).expect("unpins");
+}
+
+#[test]
+fn undo_of_make_available_keeps_codex_folder_holding_a_pinned_copy() {
+    let home = FakeHome::builder()
+        .claude_code()
+        .codex()
+        .library()
+        .orchestra()
+        .build();
+    fs::remove_dir_all(home.join(".codex/skills")).unwrap();
+    let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+    let start = snapshot(&home, &iskillo);
+    let planned = iskillo
+        .plan_make_available(&[CHART.to_owned()])
+        .expect("plans");
+    let made = iskillo.make_available(&planned).expect("makes available");
+    pin_codex(&iskillo);
+    let copy = files_in(&home.join(CODEX_PLACE));
+
+    iskillo.undo(made.id).expect("undoes Make available");
+
+    assert!(home.join(".codex/skills").is_dir());
+    assert_eq!(files_in(&home.join(CODEX_PLACE)), copy);
+    assert!(!home.join(".codex/skills/chart-maker").exists());
+    assert!(matches!(codex_pin_state(&iskillo), PinState::Pinned { .. }));
+    let unpin = iskillo
+        .plan_unpin(SKILL, Harness::Codex)
+        .expect("plans unpin");
+    iskillo.apply(&unpin).expect("unpins");
+    let _ = start;
+}
+
+#[test]
+fn pin_then_make_available_then_undo_both_puts_codex_folder_back() {
+    let home = FakeHome::builder()
+        .claude_code()
+        .codex()
+        .library()
+        .orchestra()
+        .build();
+    fs::remove_dir_all(home.join(".codex/skills")).unwrap();
+    let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+    let start = snapshot(&home, &iskillo);
+    let plan = iskillo
+        .plan_pin(SKILL, Harness::Codex)
+        .expect("plans the pin");
+    let pinned = iskillo.apply(&plan).expect("pins");
+    let planned = iskillo
+        .plan_make_available(&[CHART.to_owned()])
+        .expect("plans");
+    let made = iskillo.make_available(&planned).expect("makes available");
+    iskillo.undo(made.id).expect("undoes Make available");
+    iskillo.undo(pinned.id).expect("undoes the pin");
+    let after = snapshot(&home, &iskillo);
+    let extra: Vec<_> = after.iter().filter(|e| !start.contains(e)).collect();
+    let missing: Vec<_> = start.iter().filter(|e| !after.contains(e)).collect();
+    assert!(
+        extra.is_empty() && missing.is_empty(),
+        "extra {extra:?} missing {missing:?}"
+    );
+}
+
+/// The app's toast words an Undo from the entry `undo` returns
+/// (`undoneWords(entry.steps)`); the UI's fake core says that entry has the
+/// reverse steps (Unpin for an undone Pin). The real core returns the
+/// original entry, steps as they were.
+#[test]
+fn undo_of_a_pin_returns_the_pin_entry_with_its_forward_steps() {
+    let (_home, iskillo) = machine();
+    let plan = iskillo
+        .plan_pin(SKILL, Harness::Codex)
+        .expect("plans the pin");
+    let pinned = iskillo.apply(&plan).expect("pins");
+    let undone = iskillo.undo(pinned.id).expect("undoes");
+    assert!(
+        undone
+            .steps
+            .iter()
+            .any(|s| matches!(s.change, iskillo_core::Change::Pin { .. })),
+        "{:?}",
+        undone.steps
+    );
+    assert!(
+        !undone
+            .steps
+            .iter()
+            .any(|s| matches!(s.change, iskillo_core::Change::Unpin { .. })),
+        "the UI fake's reversed steps would be right: {:?}",
+        undone.steps
+    );
 }

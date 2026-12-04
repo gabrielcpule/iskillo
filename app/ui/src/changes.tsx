@@ -496,14 +496,15 @@ export function undoneWords(steps: Step[]): string {
   if (isInstall(steps)) return copy.change.installUndone(steps[0]?.change.item ?? "");
   const pinStep = pinStepOf(steps);
   if (pinStep) {
-    // An undo's steps are the reverse: undoing a Pin unpins.
+    // Iskillo::undo returns the entry it undid, with its own (forward)
+    // steps: undoing a Pin unpins, undoing an Unpin pins again.
     const tool = pinStep.harness ? copy.harness[pinStep.harness] : copy.install.library;
     switch (pinStep.change.kind) {
-      case "unpin":
+      case "pin":
         return copy.change.pinUndone(pinStep.change.item, tool);
-      case "rememberPin":
-        return copy.change.forgetPinUndone(pinStep.change.item, tool);
       case "forgetPin":
+        return copy.change.forgetPinUndone(pinStep.change.item, tool);
+      case "rememberPin":
         return copy.change.rememberPinUndone(pinStep.change.item, tool);
       default:
         return copy.change.unpinUndone(pinStep.change.item, tool);
