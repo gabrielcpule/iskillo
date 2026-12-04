@@ -11,6 +11,7 @@ mod mcp;
 mod plugins;
 mod projects;
 mod render;
+mod search;
 mod tools;
 
 use clap::{Parser, Subcommand, ValueEnum};
@@ -36,6 +37,16 @@ enum Command {
         /// https://github.com/owner/repo/tree/main/skills/name
         url: String,
         /// Print the full Safety Report as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Search skills.sh, the official MCP Registry and Claude Code's and
+    /// Codex's plugin marketplaces at once. Sends only the query; installs
+    /// nothing. A GitHub link is printed back, ready for `iskillo check`.
+    Search {
+        /// What to look for, or a GitHub link.
+        query: String,
+        /// Print the results as JSON.
         #[arg(long)]
         json: bool,
     },
@@ -257,6 +268,17 @@ where
                     1
                 }
             }
+        }
+        Command::Search { query, json } => {
+            let results = iskillo.search(&query);
+            let written = if json {
+                serde_json::to_string_pretty(&results)
+                    .map_err(std::io::Error::other)
+                    .and_then(|text| writeln!(out, "{text}"))
+            } else {
+                search::render(out, &results)
+            };
+            finish(written, err)
         }
         Command::CheckSetup { json } => {
             let check = iskillo.check_my_setup();

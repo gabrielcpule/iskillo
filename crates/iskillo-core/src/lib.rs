@@ -37,6 +37,7 @@ mod process_runner;
 mod projects;
 mod read;
 pub mod safety;
+mod search;
 mod settings;
 mod setup_check;
 mod setup_scan;
@@ -77,6 +78,10 @@ pub use plan::{Change, FileWrite, FolderWrite, Plan, PlanNote, Sharing, Step};
 pub use process_runner::ProcessHarnessRunner;
 pub use projects::{FoundIn, PROJECTS_FILE, Project, ProjectError, Projects, Worktree};
 pub use safety::{CheckError, CheckedCopy, SafetyCheck, SafetyReport};
+pub use search::{
+    Catalog, CatalogOutcome, CatalogResult, CatalogSearch, CheckTarget, NotCheckedReason,
+    ResultCompatibility, ResultKind, SearchCompatibility, SearchResults, UnsupportedReason,
+};
 pub use settings::{LoadedSettings, SETTINGS_FILE, Settings, SettingsError, SettingsProblem};
 pub use setup_check::{
     Covered, FixBlocked, FixTarget, ItemRef, NotCheckedItem, NotCovered, SetupCheck, SetupFinding,
