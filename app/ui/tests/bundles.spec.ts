@@ -17,8 +17,8 @@ const BUNDLES = JSON.parse(readFileSync(fileURLToPath(new URL("./fixtures/bundle
 const card = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 const parts = (page: Page, name: string) => card(page, name).getByRole("list", { name: `Parts of ${name}` }).getByRole("listitem");
 
-async function openBundles(page: Page) {
-  await fakeCore(page, { bundles: BUNDLES });
+async function openBundles(page: Page, bundles = BUNDLES) {
+  await fakeCore(page, { bundles });
   await page.goto("/#/setup");
   await page.getByRole("tab", { name: /Bundles/ }).click();
   await expect(page.getByRole("tab", { name: /Bundles/ })).toHaveAttribute("aria-selected", "true");
@@ -87,6 +87,33 @@ test("Everywhere, Claude Code's switch for an MCP server is read only, with why"
 
   const server = parts(page, "headroom").filter({ hasText: /^MCP server/ });
   await expect(server.getByRole("switch", { name: "headroom MCP server in Claude Code" })).toHaveAttribute("aria-disabled", "true");
+});
+
+test("two parts of one name on a card get switches named apart, each described by where it is", async ({ page }) => {
+  const bundles = structuredClone(BUNDLES);
+  const graphify = bundles.bundles.find((b: { id: string }) => b.id === "graphify");
+  const skill = graphify.parts.find((p: { kind: string }) => p.kind === "skill");
+  const copyOfIt = structuredClone(skill);
+  copyOfIt.item.id = "folder/graphify-again";
+  copyOfIt.item.folder = { ...copyOfIt.item.folder, shown: "~/.agents/skills/graphify" };
+  graphify.parts.splice(graphify.parts.indexOf(skill) + 1, 0, copyOfIt);
+  await openBundles(page, bundles);
+
+  const card = page.getByRole("region", { name: "graphify", exact: true });
+  const first = card.getByRole("switch", { name: `graphify (${skill.item.folder.shown}) in Claude Code` });
+  const second = card.getByRole("switch", { name: "graphify (~/.agents/skills/graphify) in Claude Code" });
+  await expect(first).toHaveCount(1);
+  await expect(second).toHaveAccessibleDescription("~/.agents/skills/graphify");
+});
+
+test("a hook whose event no AI tool documents is listed without one", async ({ page }) => {
+  const bundles = structuredClone(BUNDLES);
+  const rtk = bundles.bundles.find((b: { id: string }) => b.id === "rtk");
+  const hook = rtk.parts.find((p: { kind: string }) => p.kind === "hook");
+  hook.event = null;
+  await openBundles(page, bundles);
+
+  await expect(parts(page, "RTK").filter({ hasText: /^Hook/ }).first()).toContainText("Runs a command in Claude Code");
 });
 
 test("the Bundles tab has no axe violations and no text under 12px", async ({ page }) => {

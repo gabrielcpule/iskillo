@@ -740,7 +740,8 @@ export type BundlePart =
   | { kind: "plugin"; plugin: Plugin }
   | { kind: "skill"; item: InventoryItem }
   | { kind: "mcpServer"; server: McpServer }
-  | { kind: "hook"; harness: HarnessId; event: string; from: HookFrom }
+  /** `event` is null when the file names an event no AI tool documents (it isn't shown). */
+  | { kind: "hook"; harness: HarnessId; event: string | null; from: HookFrom }
   | { kind: "instructions"; harness: HarnessId; line: InstructionLine; file: ShownPath };
 
 /** One tool the user installed, such as headroom or RTK, with its parts. */

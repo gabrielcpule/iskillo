@@ -350,9 +350,11 @@ export const en = {
     },
     program: (name: string) => `${name} program`,
     programAt: (path: string) => `Found at ${path}`,
-    hook: (event: string, tool: string) => `Runs a command on ${event} in ${tool}`,
+    hook: (event: string | null, tool: string) => (event ? `Runs a command on ${event} in ${tool}` : `Runs a command in ${tool}`),
     hookFromPlugin: (plugin: string) => `Comes with the ${plugin} plugin, which turns it on and off`,
     hookIn: (file: string) => `In ${file}`,
+    /** A switch's name when the card has two parts of that name: where this one is. */
+    partFrom: (name: string, place: string) => `${name} (${place})`,
     include: (file: string) => `@${file} line`,
     section: (heading: string) => `${heading} section`,
     lineIn: (file: string) => `In ${file}`,

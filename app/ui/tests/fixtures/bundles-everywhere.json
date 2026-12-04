@@ -24,6 +24,37 @@
           }
         },
         {
+          "kind": "plugin",
+          "plugin": {
+            "id": "opencode:caveman",
+            "key": "caveman",
+            "name": "caveman",
+            "marketplace": "files",
+            "harness": "opencode",
+            "description": null,
+            "version": null,
+            "folder": {
+              "path": "/home/sam/.config/opencode/plugins/caveman",
+              "shown": "~/.config/opencode/plugins/caveman"
+            },
+            "contents": {
+              "skills": 0,
+              "mcpServers": 0,
+              "commands": 0,
+              "agents": 0,
+              "hooks": 0
+            },
+            "hookEvents": [],
+            "runsCode": true,
+            "state": "on",
+            "stateUnknown": false,
+            "installed": {
+              "kind": "user"
+            },
+            "noSwitch": "openCodeIdUnknown"
+          }
+        },
+        {
           "kind": "skill",
           "item": {
             "id": "npx-skills:JuliusBrussee/caveman/caveman",

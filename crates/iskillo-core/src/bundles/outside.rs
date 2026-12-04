@@ -32,7 +32,8 @@ use std::path::{Path, PathBuf};
 /// the definitions and never leaves this module's caller.
 pub(crate) struct Hook {
     pub(crate) harness: Harness,
-    pub(crate) event: String,
+    /// See [`hook_event`].
+    pub(crate) event: Option<String>,
     pub(crate) command: String,
     pub(crate) file: ShownPath,
 }
@@ -63,7 +64,9 @@ pub(crate) struct Outside {
 const MAX_HOOKS: usize = 500;
 /// Most lines kept from one instruction file.
 const MAX_LINES: usize = 200;
-/// Most entries looked at in a Plugin's `bin` folder.
+/// How many entries of a Plugin's `bin` folder are looked at.
+const MAX_BIN_SCAN: usize = 1024;
+/// How many programs a Plugin's `bin` folder gives, at most.
 const MAX_BIN_ENTRIES: usize = 64;
 
 /// Hook files, then instruction files, each with its Harness.
@@ -179,7 +182,7 @@ fn hooks_in(
                 found += 1;
                 hooks.push(Hook {
                     harness,
-                    event: event.clone(),
+                    event: hook_event(event),
                     command: command.to_string(),
                     file: shown(home, file),
                 });
@@ -271,6 +274,36 @@ fn heading(line: &str) -> Option<String> {
     plain_name(text).then(|| text.to_string())
 }
 
+/// The hook events Claude Code and Codex document. Codex's are its
+/// `hook_event_name_label` (openai/codex `codex-rs/hooks/src/engine/dispatcher.rs`
+/// at 5364d3a80e08998a55f1d7929c4d8c1568475430); Claude Code's are from its
+/// hooks reference (code.claude.com/docs/en/hooks).
+const HOOK_EVENTS: &[&str] = &[
+    "PreToolUse",
+    "PermissionRequest",
+    "PostToolUse",
+    "PostToolUseFailure",
+    "PreCompact",
+    "PostCompact",
+    "PreModelRequest",
+    "PostModelRequest",
+    "SessionStart",
+    "SessionEnd",
+    "UserPromptSubmit",
+    "Notification",
+    "SubagentStart",
+    "SubagentStop",
+    "Stop",
+    "Interrupt",
+];
+
+/// `name` when it's a hook event a Harness documents, else `None`: an event
+/// is a key in a file iskillo doesn't control, so it can hold anything, and
+/// only a known name may reach a front end.
+pub(crate) fn hook_event(name: &str) -> Option<String> {
+    HOOK_EVENTS.contains(&name).then(|| name.to_string())
+}
+
 fn plain_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 64
@@ -330,26 +363,34 @@ impl Programs {
 }
 
 /// The names of the files in a Plugin's `bin` folder (names only, a few at
-/// most), which are programs it brings.
+/// most, the same ones every time), which are programs it brings. A link
+/// counts only when it leads to a file inside the Plugin's folder.
 pub(crate) fn bin_programs(plugin_folder: &Path) -> Vec<(String, PathBuf)> {
     let bin = plugin_folder.join("bin");
     let Ok(entries) = std::fs::read_dir(&bin) else {
         return Vec::new();
     };
+    let inside = std::fs::canonicalize(plugin_folder).ok();
     let mut programs: Vec<(String, PathBuf)> = entries
-        .take(MAX_BIN_ENTRIES)
+        .take(MAX_BIN_SCAN)
         .flatten()
-        .filter(|entry| {
-            entry
-                .file_type()
-                .is_ok_and(|t| t.is_file() || t.is_symlink())
-        })
         .filter_map(|entry| {
             let name = entry.file_name().to_str()?.to_string();
             plain_name(&name).then(|| (name, entry.path()))
         })
+        .filter(|(_, path)| match std::fs::symlink_metadata(path) {
+            Ok(meta) if meta.file_type().is_file() => true,
+            Ok(meta) if meta.file_type().is_symlink() => {
+                let (Some(inside), Ok(target)) = (&inside, std::fs::canonicalize(path)) else {
+                    return false;
+                };
+                target.starts_with(inside) && target.is_file()
+            }
+            _ => false,
+        })
         .collect();
     programs.sort();
+    programs.truncate(MAX_BIN_ENTRIES);
     programs
 }
 
@@ -375,6 +416,34 @@ mod tests {
         assert_eq!(includes("`@RTK.md` is inline code").count(), 0);
         assert_eq!(includes("mail me @sam").count(), 0);
         assert_eq!(includes("@notes/my file.md").count(), 0);
+    }
+
+    #[test]
+    fn a_plugins_programs_are_the_same_every_time_and_never_lead_outside_it() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let plugin = root.path().join("plugin");
+        let bin = plugin.join("bin");
+        std::fs::create_dir_all(bin.join("a-folder")).expect("folders");
+        for n in (0..70).rev() {
+            std::fs::write(bin.join(format!("p{n:02}")), "").expect("program");
+        }
+        let names: Vec<String> = bin_programs(&plugin).into_iter().map(|(n, _)| n).collect();
+        let expected: Vec<String> = (0..64).map(|n| format!("p{n:02}")).collect();
+        assert_eq!(names, expected);
+
+        #[cfg(unix)]
+        {
+            let lone = root.path().join("lone");
+            let bin = lone.join("bin");
+            std::fs::create_dir_all(&bin).expect("folders");
+            std::fs::write(root.path().join("outside"), "").expect("file");
+            std::fs::write(lone.join("inside"), "").expect("file");
+            std::os::unix::fs::symlink(root.path().join("outside"), bin.join("away"))
+                .expect("link");
+            std::os::unix::fs::symlink(lone.join("inside"), bin.join("here")).expect("link");
+            let names: Vec<String> = bin_programs(&lone).into_iter().map(|(n, _)| n).collect();
+            assert_eq!(names, ["here"]);
+        }
     }
 
     #[test]

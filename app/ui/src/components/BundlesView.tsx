@@ -109,20 +109,28 @@ function BundleCard({ bundle, switchesOf, pending, busy }: { bundle: Bundle; swi
       <ul aria-label={copy.bundles.partsLabel(bundle.name)}>
         {bundle.parts.map((part, at) => {
           const { name, detail } = words(part);
-          const switches = switchesOf(part);
+          const detailId = `${titleId}-part-${at}`;
+          // Two parts switched under one name (the same Skill from two
+          // places) would give two switches one label: name the place too.
+          const twice = bundle.parts.filter((other) => other.kind === part.kind && words(other).name === name).length > 1;
+          const switches = switchesOf(part).map((s) => (twice && detail ? { ...s, name: copy.bundles.partFrom(s.name, detail) } : s));
           return (
             <li key={`${part.kind}-${at}`} className="bundle-part">
               <span className="bundle-kind">{copy.bundles.kind[part.kind]}</span>
               <span className="bundle-name">
                 <span>{name}</span>
-                {detail && <span className="bundle-detail mono">{detail}</span>}
+                {detail && (
+                  <span id={detailId} className="bundle-detail mono">
+                    {detail}
+                  </span>
+                )}
               </span>
               {switches.length > 0 ? (
                 <span className="bundle-switches">
                   {switches.map((s) => (
                     <span key={s.key} className="hlabel">
                       <HarnessShape id={s.harness} />
-                      <Switch part={s} busy={pending.has(s.key)} onTurn={(on, from) => busy(s.key, s.turn(on, from))} />
+                      <Switch part={s} describedBy={detail ? detailId : null} busy={pending.has(s.key)} onTurn={(on, from) => busy(s.key, s.turn(on, from))} />
                     </span>
                   ))}
                 </span>
@@ -231,14 +239,14 @@ function managedWords(managed: NonNullable<McpEntry["managedBy"]>): string {
 }
 
 /** A part's switch for one AI tool, labelled "<part> in <tool>"; read only, with the reason, when it can't be switched here. */
-function Switch({ part, busy, onTurn }: { part: PartSwitch; busy: boolean; onTurn: (on: boolean, from: HTMLElement) => void }) {
+function Switch({ part, describedBy, busy, onTurn }: { part: PartSwitch; describedBy: string | null; busy: boolean; onTurn: (on: boolean, from: HTMLElement) => void }) {
   const whyId = useId();
   const tool = copy.harness[part.harness];
   const label = part.inherited ? copy.setup.inheritedLabel(part.name, tool) : copy.setup.switchLabel(part.name, tool);
   if (part.why) {
     return (
       <>
-        <button type="button" role="switch" aria-checked={part.on} aria-disabled="true" aria-label={label} aria-describedby={whyId} title={part.why} className={`switch switch-sm is-readonly${part.inherited ? " is-inherited" : ""}`}>
+        <button type="button" role="switch" aria-checked={part.on} aria-disabled="true" aria-label={label} aria-describedby={describedBy ? `${whyId} ${describedBy}` : whyId} title={part.why} className={`switch switch-sm is-readonly${part.inherited ? " is-inherited" : ""}`}>
           <SwitchFace on={part.on} />
         </button>
         <span id={whyId} className="sr-only">
@@ -255,6 +263,7 @@ function Switch({ part, busy, onTurn }: { part: PartSwitch; busy: boolean; onTur
         aria-checked={part.on}
         aria-busy={busy || undefined}
         aria-label={label}
+        aria-describedby={describedBy ?? undefined}
         className={`switch switch-sm${busy ? " is-busy" : ""}${part.inherited ? " is-inherited" : ""}`}
         onClick={(event) => {
           if (!busy) onTurn(!part.on, event.currentTarget);

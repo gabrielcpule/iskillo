@@ -13,6 +13,14 @@
 # - .claude-plugin/marketplace.json and plugin.json: the marketplace
 #   `graphify` has the Plugin `graphify`, with the Skill, hooks running
 #   `graphify hook-guard`, and the MCP server `graphify`.
+# - graphify/install.py `_claude_pretooluse_hooks` / `_claude_sessionstart_hooks`
+#   write `<exe> hook-guard read|search|compact` into Claude Code's settings,
+#   the Codex hook runs `<exe> hook-check`; `<exe>` is `_resolve_graphify_exe`:
+#   an absolute path with forward slashes (on Windows e.g.
+#   `C:/Users/me/.local/bin/graphify.EXE`), quoted when it has a space, or the
+#   bare `graphify` for a Project install. graphify's own matcher
+#   (`_is_graphify_hook_command`, `_GRAPHIFY_HOOK_SUBCOMMANDS`) looks for
+#   `hook-guard` / `hook-check`, or `graphify-out/` in pre-#522 inline guards.
 
 id = "graphify"
 name = "graphify"
@@ -24,5 +32,8 @@ repositories = ["Graphify-Labs/graphify"]
 plugins = ["graphify@graphify"]
 skills = ["graphify"]
 mcp_servers = ["graphify"]
-hook_commands = ['\bgraphify hook']
+hook_commands = [
+    '(?i)\bgraphify(\.exe)?"?\s+hook-(guard|check)\b',
+    'graphify-out/',
+]
 instruction_headings = ["graphify"]

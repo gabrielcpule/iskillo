@@ -85,7 +85,11 @@ fn line(part: &BundlePart) -> String {
                 HookFrom::Plugin { plugin } => format!("comes with {plugin}"),
                 HookFrom::Settings { file } => file.shown.clone(),
             };
-            format!("hook on {event} in {harness}  {place}  {OUTSIDE}")
+            let when = match event {
+                Some(event) => format!("hook on {event}"),
+                None => "a hook".to_string(),
+            };
+            format!("{when} in {harness}  {place}  {OUTSIDE}")
         }
         BundlePart::Instructions {
             harness,

@@ -115,7 +115,9 @@ pub enum BundlePart {
     #[serde(rename_all = "camelCase")]
     Hook {
         harness: Harness,
-        event: String,
+        /// The event, when it's one Claude Code or Codex documents; `None`
+        /// otherwise, since a settings key can hold anything (even a secret).
+        event: Option<String>,
         from: HookFrom,
     },
     /// A line in an instruction file. Managed outside iskillo.
@@ -167,7 +169,7 @@ impl BundlePart {
                     HookFrom::Plugin { plugin } => format!("0{plugin}"),
                     HookFrom::Settings { file } => format!("1{}", file.shown),
                 },
-                event.clone(),
+                event.clone().unwrap_or_default(),
             ),
             BundlePart::Instructions { harness, file, .. } => {
                 (format!("{harness:?}"), file.shown.clone(), String::new())
@@ -543,8 +545,8 @@ impl Found<'_> {
             .filter(|line| !claimed.has(&line_part(line)))
             .filter_map(|line| match &line.line {
                 InstructionLine::Include { file } => {
-                    let stem = file.get(..file.len() - 3)?;
-                    Some(stem.to_lowercase())
+                    let stem = file.get(..file.len() - 3)?.to_lowercase();
+                    (!NOT_A_TOOL.contains(&stem.as_str())).then_some(stem)
                 }
                 InstructionLine::Section { .. } => None,
             })
@@ -628,6 +630,19 @@ impl Found<'_> {
     }
 }
 
+/// Include stems that never name a tool: the instruction files the AI tools
+/// read themselves (`@CLAUDE.md` in an `AGENTS.md` is common) and the AI
+/// tools' own programs, which are on `PATH` wherever they're installed.
+const NOT_A_TOOL: &[&str] = &[
+    "claude",
+    "claude.local",
+    "agents",
+    "agents.override",
+    "gemini",
+    "codex",
+    "opencode",
+];
+
 /// A Plugin and the hooks that come with it.
 fn plugin_parts(plugin: &Plugin) -> Vec<BundlePart> {
     let mut parts = vec![BundlePart::Plugin {
@@ -635,7 +650,7 @@ fn plugin_parts(plugin: &Plugin) -> Vec<BundlePart> {
     }];
     parts.extend(plugin.hook_events.iter().map(|event| BundlePart::Hook {
         harness: plugin.harness,
-        event: event.clone(),
+        event: outside::hook_event(event),
         from: HookFrom::Plugin {
             plugin: plugin.name.clone(),
         },

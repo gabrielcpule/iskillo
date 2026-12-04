@@ -1,8 +1,9 @@
 //! What a front end watches to notice outside edits (story 70): every file
 //! and Skills folder the inventory reads, for every Harness, plus the
-//! Library's lock file, and the hook and instruction files Bundles read. Another installer (`npx skills`, Orchestra) or a
-//! person may change any of them while iskillo is open; when one changes, the
-//! front end reads the inventory again.
+//! Library's lock file and the hook and instruction files Bundles read.
+//! Another installer (`npx skills`, Orchestra) or a person may change any of
+//! them while iskillo is open; when one changes, the front end reads the
+//! inventory again.
 //!
 //! Paths for Harnesses that aren't set up yet are listed too: their files may
 //! appear later. The home folder itself is never listed.

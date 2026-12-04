@@ -46,14 +46,17 @@ fn parts(bundle: &Bundle) -> Vec<String> {
                 harness,
                 event,
                 from,
-            } => match from {
-                HookFrom::Plugin { plugin } => {
-                    format!("hook {} {event} from {plugin}", id(harness))
+            } => {
+                let event = event.as_deref().unwrap_or("-");
+                match from {
+                    HookFrom::Plugin { plugin } => {
+                        format!("hook {} {event} from {plugin}", id(harness))
+                    }
+                    HookFrom::Settings { file } => {
+                        format!("hook {} {event} in {}", id(harness), file.shown)
+                    }
                 }
-                HookFrom::Settings { file } => {
-                    format!("hook {} {event} in {}", id(harness), file.shown)
-                }
-            },
+            }
             BundlePart::Instructions {
                 harness,
                 line,
@@ -180,7 +183,7 @@ fn graphify_is_its_program_its_skill_and_its_section_in_claude_md() {
 }
 
 #[test]
-fn caveman_is_the_skills_from_its_repository_and_its_program_on_the_path() {
+fn caveman_is_the_skills_from_its_repository_its_opencode_plugin_and_its_program_on_the_path() {
     let home = fixture::with_bundles();
 
     let bundles = iskillo(&home).bundles(Scope::Global);
@@ -189,6 +192,7 @@ fn caveman_is_the_skills_from_its_repository_and_its_program_on_the_path() {
         parts(bundle(&bundles, "caveman")),
         [
             format!("program caveman at {}", shown("opt/node/bin/caveman")),
+            "plugin opencode:caveman".into(),
             "skill caveman".into(),
             "skill caveman-commit".into(),
         ]
@@ -462,4 +466,104 @@ fn the_files_with_outside_parts_are_watched_so_the_cards_follow_outside_edits() 
     ] {
         assert!(project.contains(&file), "{file:?} in {project:?}");
     }
+}
+
+#[test]
+fn an_instruction_file_pointing_at_another_ai_tools_file_does_not_make_that_tool_a_bundle() {
+    let home = FakeHome::machine();
+    for name in ["claude", "codex", "agents"] {
+        fixture::program(&home, &format!("{}/{name}", fixture::PATH_FOLDER));
+    }
+    fixture::append(&home, ".codex/AGENTS.md", "Follow @CLAUDE.md as well.\n");
+    fixture::append(&home, ".claude/CLAUDE.md", "@AGENTS.md\n@CODEX.md\n");
+    fixture::settings_hook(
+        &home,
+        ".claude/settings.json",
+        "Stop",
+        "/x/claude-notify.sh",
+    );
+    let found = iskillo(&home).bundles(Scope::Global);
+    assert!(
+        found.bundles.is_empty(),
+        "{:?}",
+        found.bundles.iter().map(|b| &b.id).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn a_project_agents_md_pointing_at_claude_md_does_not_make_claude_code_a_bundle() {
+    let home = FakeHome::machine();
+    fixture::program(&home, &format!("{}/claude", fixture::PATH_FOLDER));
+    fixture::append(
+        &home,
+        &format!("{}/AGENTS.md", names::ACME_WEB),
+        "See @CLAUDE.md\n",
+    );
+    let found = iskillo(&home).bundles(Scope::Project(home.join(names::ACME_WEB)));
+    assert!(
+        found.bundles.is_empty(),
+        "{:?}",
+        found.bundles.iter().map(|b| &b.id).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn a_hook_event_no_ai_tool_documents_is_never_named() {
+    let home = FakeHome::machine();
+    fixture::settings_hook(
+        &home,
+        &format!("{}/.claude/settings.json", names::ACME_WEB),
+        "sk-ant-api03-SECRETSECRET",
+        "rtk hook claude",
+    );
+    fixture::rtk(&home);
+    let found = iskillo(&home).bundles(Scope::Project(home.join(names::ACME_WEB)));
+    let json = serde_json::to_string(&found).expect("serializes");
+    assert!(!json.contains("SECRETSECRET"), "{json}");
+    let rtk = parts(bundle(&found, "rtk"));
+    assert!(
+        rtk.iter().any(|p| p.starts_with("hook claude - in ")),
+        "the hook is still listed, without its event: {rtk:?}"
+    );
+}
+
+#[test]
+fn graphifys_hooks_are_on_its_card_whether_its_path_is_bare_absolute_or_quoted() {
+    let home = FakeHome::machine();
+    fixture::graphify(&home);
+    for command in [
+        "C:/Users/me/.local/bin/graphify.EXE hook-guard read",
+        "\"C:/Users/Sam Lee/.local/bin/graphify.exe\" hook-guard search --strict",
+        "/home/sam/.local/bin/graphify hook-guard compact",
+    ] {
+        fixture::settings_hook(&home, ".claude/settings.json", "PreToolUse", command);
+    }
+    fixture::settings_hook(
+        &home,
+        ".codex/hooks.json",
+        "PreToolUse",
+        "graphify hook-check",
+    );
+    fixture::settings_hook(
+        &home,
+        ".claude/settings.json",
+        "Stop",
+        "graphify-notes --sync",
+    );
+    let found = iskillo(&home).bundles(Scope::Global);
+    let hooks: Vec<String> = parts(bundle(&found, "graphify"))
+        .into_iter()
+        .filter(|p| p.starts_with("hook "))
+        .collect();
+    assert_eq!(
+        hooks,
+        [
+            format!(
+                "hook claude PreToolUse in {}",
+                shown(".claude/settings.json")
+            ),
+            format!("hook codex PreToolUse in {}", shown(".codex/hooks.json")),
+        ],
+        "every graphify hook, once per file and event, and not graphify-notes"
+    );
 }

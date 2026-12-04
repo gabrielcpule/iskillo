@@ -201,9 +201,21 @@ pub fn graphify(home: &FakeHome) {
 }
 
 /// caveman (JuliusBrussee/caveman): two of its Skills from `npx skills add
-/// JuliusBrussee/caveman -g`, and the `caveman` program in [`PATH_FOLDER`].
+/// JuliusBrussee/caveman -g`, its OpenCode folder Plugin, and the `caveman`
+/// program in [`PATH_FOLDER`].
 pub fn caveman(home: &FakeHome) {
     program(home, &format!("{PATH_FOLDER}/caveman"));
+    home.write(
+        ".config/opencode/plugins/caveman/package.json",
+        "{ \"name\": \"caveman-opencode\", \"main\": \"plugin.js\" }\n",
+    );
+    home.write(
+        ".config/opencode/plugins/caveman/server.js",
+        "export default { id: \"caveman\", server: async () => ({}) }\n",
+    );
+    // Its installer also lists "./plugins/caveman" in opencode.json's `plugin`;
+    // left out here because the Plugins list then shows the folder twice
+    // (a follow-up for the OpenCode adapter, not for Bundles).
     for name in ["caveman", "caveman-commit"] {
         home.write(
             &format!(".agents/skills/{name}/SKILL.md"),
