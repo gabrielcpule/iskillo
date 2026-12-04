@@ -49,7 +49,12 @@ pub(crate) fn watched_paths(home: &Path, xdg_state_home: Option<&Path>) -> Vec<W
                 join(home, crate::mcp::CLAUDE_STATE_FILE),
             ],
             Harness::Codex => vec![join(home, description.skill_switches)],
-            Harness::OpenCode => opencode::every_settings_file(home),
+            Harness::OpenCode => {
+                let mut files = opencode::every_settings_file(home);
+                // Whether OpenCode reads Claude Code's Skills folder.
+                files.push(join(home, opencode::SERVICE_FILE));
+                files
+            }
         };
         for file in files {
             add(file, WatchedKind::File);

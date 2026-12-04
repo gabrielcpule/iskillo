@@ -11,9 +11,11 @@ export interface FindingWords {
   /** Paths and names, shown as secondary text. */
   secondary: string[];
   /** The fix iskillo offers; null when it has none. */
-  fix: { label: string; outcome: string; steps: string[] } | null;
+  fix: { label: string; outcome: string; steps: string[]; first?: string } | null;
   /** Without a fix, what the user can do. */
   todo: string;
+  /** With a fix, what's left for the user to do after it; "" when nothing. */
+  then: string;
 }
 
 const tools = (ids: HarnessId[]) => copy.check.list(ids.map((id) => copy.harness[id]));
@@ -61,11 +63,37 @@ export function findingWords(finding: SetupFinding): FindingWords {
           steps: [...finding.fix.turnOff.map((t) => c.mismatch.step(t.skills, copy.harness[t.harness], t.file.shown)), c.backupStep],
         },
         todo: finding.fixBlocked ? blockedWords(finding.fixBlocked) : "",
+        then: "",
       };
     }
     case "seenTwice": {
       const tool = copy.harness[kind.harness];
-      return { title: c.seenTwice.title(kind.skills.length, tool), detail: c.seenTwice.detail(tool), secondary: [c.someNames(kind.skills)], fix: null, todo: c.seenTwice.todo };
+      const w = c.seenTwice;
+      if (kind.harness !== "opencode") return { title: w.title(kind.skills.length, tool), detail: w.detail(tool), secondary: [c.someNames(kind.skills)], fix: null, todo: w.todo, then: "" };
+      // What only the user can do: links under other names, and stopping OpenCode reading Claude Code's folder.
+      const left = [
+        kind.otherNames.length > 0 ? w.otherNames(kind.otherNames.length, c.someNames(kind.otherNames)) : "",
+        kind.readsClaudeFolder ? w.claudeFolderStep : "",
+      ].filter(Boolean);
+      const fix = finding.fix && {
+        label: w.fix,
+        outcome: w.outcome(kind.extraLinks.length, kind.linkedIn.length),
+        steps: [
+          ...(kind.extraLinks.length > 0 ? [w.unlinkStep(c.someNames(kind.extraLinks))] : []),
+          ...(kind.linkedIn.length > 0 ? [w.linkStep(c.someNames(kind.linkedIn))] : []),
+          w.undoStep,
+        ],
+        // Until the fix is made, the user's own step would hide what it links in.
+        first: kind.linkedIn.length > 0 && kind.readsClaudeFolder ? w.claudeFolderFirst : "",
+      };
+      return {
+        title: w.title(kind.skills.length, tool),
+        detail: w.openCodeDetail,
+        secondary: [c.someNames(kind.skills)],
+        fix,
+        todo: left.join(" ") || w.todo,
+        then: left.join(" "),
+      };
     }
     case "leftoverFolder":
       return {
@@ -74,11 +102,12 @@ export function findingWords(finding: SetupFinding): FindingWords {
         secondary: [kind.folder.shown],
         fix: null,
         todo: c.leftover.todo,
+        then: "",
       };
     case "danglingLink":
-      return { title: c.dangling.title(placeWords(kind.place)), detail: c.dangling.detail(kind.target), secondary: [kind.link.shown], fix: null, todo: c.dangling.todo };
+      return { title: c.dangling.title(placeWords(kind.place)), detail: c.dangling.detail(kind.target), secondary: [kind.link.shown], fix: null, todo: c.dangling.todo, then: "" };
     case "unreadableFile":
-      return { title: c.unreadable.title, detail: c.unreadable.detail, secondary: [finding.location ? at(finding.location) : kind.file.shown], fix: null, todo: c.unreadable.todo };
+      return { title: c.unreadable.title, detail: c.unreadable.detail, secondary: [finding.location ? at(finding.location) : kind.file.shown], fix: null, todo: c.unreadable.todo, then: "" };
     case "notChecked":
       if (finding.severity === "info") {
         return {
@@ -87,6 +116,7 @@ export function findingWords(finding: SetupFinding): FindingWords {
           secondary: [c.someNames(kind.items.map((i) => i.name))],
           fix: null,
           todo: c.notChecked.ordinaryTodo,
+          then: "",
         };
       }
       return {
@@ -95,10 +125,11 @@ export function findingWords(finding: SetupFinding): FindingWords {
         secondary: kind.items.flatMap((i) => [...i.skipped.map((s) => c.notChecked.file(s.file.shown, c.notChecked.skipped[s.reason])), ...(i.more > 0 ? [c.notChecked.more(i.more)] : [])]),
         fix: null,
         todo: c.notChecked.todo,
+        then: "",
       };
     case "rule": {
       const where = finding.location ? [finding.item ? c.rule.where(finding.item.name, at(finding.location)) : at(finding.location)] : [];
-      return { title: finding.title, detail: finding.explanation, secondary: [...where, ...finding.alsoIn.map((l) => c.rule.alsoIn(at(l)))], fix: null, todo: c.rule.todo };
+      return { title: finding.title, detail: finding.explanation, secondary: [...where, ...finding.alsoIn.map((l) => c.rule.alsoIn(at(l)))], fix: null, todo: c.rule.todo, then: "" };
     }
   }
 }

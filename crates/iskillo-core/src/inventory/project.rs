@@ -120,8 +120,16 @@ pub(super) fn add_skills(
 ) {
     let home = folder::canonical(paths.home).unwrap_or_else(|_| paths.home.to_path_buf());
     let fence = Fence::of(&home, project);
+    // Reported with OpenCode's Global Skills.
+    let opencode_reads_claude = super::opencode::reads_claude_skills(paths, &home, &mut Vec::new());
     for &harness in harnesses {
         for rel in skill_folders(harness) {
+            if harness == Harness::OpenCode
+                && !opencode_reads_claude
+                && *rel == crate::opencode::CLAUDE_SKILLS
+            {
+                continue;
+            }
             let place = join(project, rel);
             let mut reads = folder::read_in(&place, &fence);
             if harness == Harness::ClaudeCode {

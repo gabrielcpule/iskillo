@@ -200,19 +200,45 @@ pub(crate) fn exists(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()
 }
 
-/// Whether `path` is a link (or a junction on Windows) to `target`.
+/// Whether `path` is a link (or a junction on Windows) to `target`: it holds
+/// exactly `target`, or leads to the same folder. A relative `target` is
+/// taken from the link's own folder, as the link itself takes it.
 pub(crate) fn is_link_to(path: &Path, target: &Path) -> bool {
     if !is_link(path) {
         return false;
     }
+    if link_target(path).is_ok_and(|written| written == target) {
+        return true;
+    }
     let canonical = |p: &Path| dunce::canonicalize(p).ok();
-    match (canonical(path), canonical(target)) {
+    match (canonical(path), canonical(&from_link(path, target))) {
         (Some(a), Some(b)) => a == b,
-        _ => fs::read_link(path).is_ok_and(|written| written == target),
+        _ => false,
     }
 }
 
-fn is_link(path: &Path) -> bool {
+/// What the link at `at` holds, exactly as written, so the same link can be
+/// made again (a junction's target on Windows).
+pub(crate) fn link_target(at: &Path) -> io::Result<PathBuf> {
+    #[cfg(windows)]
+    if junction::exists(at).unwrap_or(false) {
+        return junction::get_target(at);
+    }
+    fs::read_link(at)
+}
+
+/// `target` as the link at `at` reaches it: a relative one is taken from the
+/// link's own folder.
+fn from_link(at: &Path, target: &Path) -> PathBuf {
+    match at.parent() {
+        Some(parent) if target.is_relative() => parent.join(target),
+        _ => target.to_path_buf(),
+    }
+}
+
+/// Whether `path` is a link, or a junction on Windows, rather than what it
+/// leads to.
+pub(crate) fn is_link(path: &Path) -> bool {
     let symlink = fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
     #[cfg(windows)]
     let symlink = symlink || junction::exists(path).unwrap_or(false);
@@ -286,9 +312,24 @@ pub(crate) fn still_possible(write: &FolderWrite) -> bool {
         FolderWrite::AddFolder { at, .. } => !exists(&at.path),
         // Where the link's own folder is (now) the target's, the target
         // itself would be in the way.
-        FolderWrite::AddLink { at, target } => !exists(&at.path) && !same_place(&at.path, target),
+        FolderWrite::AddLink { at, target } => {
+            !exists(&at.path) && !same_place(&at.path, &from_link(&at.path, target))
+        }
         FolderWrite::RemoveFolder { at, hash } => is_unchanged(&at.path, hash),
         FolderWrite::RemoveLink { at, target } => is_link_to(&at.path, target),
+    }
+}
+
+/// Whether `write` is already as done: for the Undo of a change that
+/// stopped before it got there.
+pub(crate) fn already_done(write: &FolderWrite) -> bool {
+    match write {
+        FolderWrite::AddLink { at, target } => is_link_to(&at.path, target),
+        // Undo never adds a folder.
+        FolderWrite::AddFolder { .. } => false,
+        FolderWrite::RemoveFolder { at, .. } | FolderWrite::RemoveLink { at, .. } => {
+            !exists(&at.path)
+        }
     }
 }
 

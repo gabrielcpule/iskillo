@@ -129,7 +129,12 @@ mod tests {
             .find(|f| f["kind"]["kind"] == "seenTwice")
             .expect("seen twice");
         assert_eq!(twice["kind"]["harness"], "opencode");
-        assert_eq!(twice["fix"], json!(null));
+        assert_eq!(twice["kind"]["extraLinks"], json!([]));
+        assert_eq!(twice["kind"]["linkedIn"], json!(["meeting-notes"]));
+        assert_eq!(twice["kind"]["otherNames"], json!([]));
+        assert_eq!(twice["kind"]["readsClaudeFolder"], json!(true));
+        assert_eq!(twice["fix"]["label"], "Fix duplicates");
+        assert_eq!(twice["fix"]["turnOff"], json!([]));
 
         let id = mismatch["id"].as_str().unwrap();
         let entry = fix_in(&iskillo, id).expect("fixes");

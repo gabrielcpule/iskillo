@@ -27,7 +27,24 @@ export const TWICE = {
   title: "6 skills show up more than once in OpenCode",
   explanation: "",
   harnesses: ["opencode"],
-  kind: { kind: "seenTwice", harness: "opencode", skills: ["chart-maker", "csv-wrangler", "flaky-test-hunter", "legacy-deploy", "release-notes", "sql-formatter"] },
+  kind: {
+    kind: "seenTwice",
+    harness: "opencode",
+    skills: ["chart-maker", "csv-wrangler", "flaky-test-hunter", "legacy-deploy", "release-notes", "sql-formatter"],
+    extraLinks: [],
+    linkedIn: [],
+    otherNames: [],
+    readsClaudeFolder: true,
+  },
+};
+
+/** Seen twice with Fix duplicates offered: two extra links to remove, one skill to link in. */
+export const TWICE_FIXABLE = {
+  ...TWICE,
+  id: "seen-twice:opencode:00c0ffee00c0ffee",
+  title: "2 skills show up more than once in OpenCode",
+  kind: { ...TWICE.kind, skills: ["chart-maker", "release-notes"], extraLinks: ["chart-maker", "release-notes"], linkedIn: ["meeting-notes"], otherNames: ["csv-wrangler"] },
+  fix: { label: "Fix duplicates", outcome: "", turnOff: [] },
 };
 
 export const LEFTOVER = {

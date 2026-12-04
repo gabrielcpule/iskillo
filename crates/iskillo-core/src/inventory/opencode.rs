@@ -4,6 +4,9 @@
 //! the Library. Each Skill gets one OpenCode entry listing every path, which
 //! is how duplicates are counted.
 //!
+//! When OpenCode's background service is set not to read Claude Code's
+//! folder (see [`crate::opencode`]), that folder isn't read here either.
+//!
 //! Its on/off state comes from OpenCode's permission rules (see
 //! [`crate::opencode`]), keyed by the Skill's id: the folder name OpenCode
 //! loads it from.
@@ -39,8 +42,12 @@ pub(crate) fn global_skills(
 
     // OpenCode's folders, the one it prefers first: a Skill's id (and so its
     // permission) comes from the first path it's seen through.
-    let folders = description(HARNESS).skill_folders;
-    for (n, rel) in folders.iter().enumerate() {
+    let reads_claude = reads_claude_skills(paths, home, problems);
+    let folders = description(HARNESS)
+        .skill_folders
+        .iter()
+        .filter(|rel| reads_claude || **rel != opencode::CLAUDE_SKILLS);
+    for (n, rel) in folders.enumerate() {
         for read in folder::read(&join(home, rel)) {
             let entry = match read {
                 Read::Skill(entry) => entry,
@@ -109,6 +116,35 @@ pub(crate) fn global_skills(
         }
     }
     true
+}
+
+/// Whether OpenCode reads `.claude/skills` (`~/.claude`'s and each
+/// Project's): unless its background service is set to skip them (see
+/// [`crate::opencode`]). A service file that can't be read is reported when
+/// `problems` is given, and counts as not set, as OpenCode's own default.
+pub(crate) fn reads_claude_skills(
+    paths: &Paths<'_>,
+    home: &Path,
+    problems: &mut Vec<Problem>,
+) -> bool {
+    let file = join(home, opencode::SERVICE_FILE);
+    if !paths.has(&file) {
+        return true;
+    }
+    let skips = paths
+        .text(&file)
+        .map_err(|e| e.to_string())
+        .and_then(|text| opencode::service_skips_claude_skills(&text));
+    match skips {
+        Ok(skips) => !skips,
+        Err(reason) => {
+            problems.push(Problem::UnreadableFile {
+                file: folder::shown(home, &file),
+                reason,
+            });
+            true
+        }
+    }
 }
 
 /// An Item for a Skill no other Harness sees, with an id no other Item has.

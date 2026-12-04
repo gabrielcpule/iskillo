@@ -388,12 +388,15 @@ pub(crate) fn plan_undo(data_dir: &Path, home: &Path, id: u64) -> Result<Plan, W
         let reversed = match folder.clone() {
             FolderWrite::AddFolder { at, hash, .. } => FolderWrite::RemoveFolder { at, hash },
             FolderWrite::AddLink { at, target } => FolderWrite::RemoveLink { at, target },
+            // A link removed (Fix duplicates) is made again, holding exactly
+            // what it held.
+            FolderWrite::RemoveLink { at, target } => FolderWrite::AddLink { at, target },
             // Only Install adds folders, and Undo isn't undone.
-            FolderWrite::RemoveFolder { .. } | FolderWrite::RemoveLink { .. } => {
+            FolderWrite::RemoveFolder { .. } => {
                 return Err(changed());
             }
         };
-        if stopped && !folders::exists(&reversed.at().path) {
+        if stopped && folders::already_done(&reversed) {
             // It stopped before this one.
             continue;
         }

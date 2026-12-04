@@ -440,6 +440,12 @@ impl Paths<'_> {
     }
 }
 
+/// Whether OpenCode reads `.claude/skills` (see [`crate::opencode`]).
+pub(crate) fn opencode_reads_claude_skills(paths: &Paths<'_>) -> bool {
+    let home = folder::canonical(paths.home).unwrap_or_else(|_| paths.home.to_path_buf());
+    opencode::reads_claude_skills(paths, &home, &mut Vec::new())
+}
+
 /// The Skills OpenCode finds deeper in its Skills folders than `inventory`
 /// (from the same `paths`) lists, each with its folder, name and state.
 pub(crate) fn opencode_deeper(
@@ -450,15 +456,21 @@ pub(crate) fn opencode_deeper(
         return Vec::new();
     }
     let home = folder::canonical(paths.home).unwrap_or_else(|_| paths.home.to_path_buf());
+    let reads_claude = opencode::reads_claude_skills(paths, &home, &mut Vec::new());
+    let read = |rel: &&&str| reads_claude || **rel != crate::opencode::CLAUDE_SKILLS;
     let mut folders: Vec<PathBuf> = description(Harness::OpenCode)
         .skill_folders
         .iter()
+        .filter(read)
         .map(|rel| join(&home, rel))
         .collect();
     let mut rules = opencode::read_rules(paths, &home, &mut Vec::new());
     if let Scope::Project(project) = &inventory.scope {
         let project = folder::canonical(project).unwrap_or_else(|_| project.clone());
-        for rel in project::skill_folders(Harness::OpenCode) {
+        for rel in project::skill_folders(Harness::OpenCode)
+            .iter()
+            .filter(read)
+        {
             folders.push(join(&project, rel));
         }
         rules.extend(project::read_opencode_project_rules(

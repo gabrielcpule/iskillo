@@ -15,6 +15,7 @@ mod config_doc;
 mod data_lock;
 mod detail;
 mod detect;
+mod duplicates;
 mod environment;
 mod error;
 mod explain;
