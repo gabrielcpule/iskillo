@@ -721,6 +721,51 @@ export interface Plugins {
   problems: InventoryProblem[];
 }
 
+/** How iskillo knows a bundle's parts belong together. */
+export type BundleRecognised = { kind: "known"; repository: string } | { kind: "guessed"; clue: "pluginWithProgramAndHooks" | "includeAndProgram" };
+
+/** Where a hook a bundle brings is defined. */
+export type HookFrom = { kind: "plugin"; plugin: string } | { kind: "settings"; file: ShownPath };
+
+/** A line in an instruction file (CLAUDE.md, AGENTS.md): the file it includes, or a section's heading. */
+export type InstructionLine = { kind: "include"; file: string } | { kind: "section"; heading: string };
+
+/**
+ * One part of a bundle. Skills, MCP servers and plugins are the same entries
+ * the other tabs show, and switch with the same commands; programs, hooks and
+ * instruction lines are only shown, managed outside iskillo.
+ */
+export type BundlePart =
+  | { kind: "program"; name: string; at: ShownPath }
+  | { kind: "plugin"; plugin: Plugin }
+  | { kind: "skill"; item: InventoryItem }
+  | { kind: "mcpServer"; server: McpServer }
+  | { kind: "hook"; harness: HarnessId; event: string; from: HookFrom }
+  | { kind: "instructions"; harness: HarnessId; line: InstructionLine; file: ShownPath };
+
+/** One tool the user installed, such as headroom or RTK, with its parts. */
+export interface Bundle {
+  /** A known tool's id, like "rtk", or "guess:<name>". */
+  id: string;
+  name: string;
+  description: string | null;
+  recognised: BundleRecognised;
+  parts: BundlePart[];
+}
+
+export interface Bundles {
+  scope: Scope;
+  harnesses: HarnessId[];
+  bundles: Bundle[];
+  problems: InventoryProblem[];
+}
+
+/** The bundles everywhere, or in the project in `project`, or null outside the desktop app. */
+export async function listBundles(project: string | null = null): Promise<Bundles | null> {
+  if (!inDesktopApp()) return null;
+  return invoke<Bundles>("list_bundles", project ? { project } : {});
+}
+
 /** Each AI tool's plugins everywhere, or in the project in `project`, or null outside the desktop app. */
 export async function listPlugins(project: string | null = null): Promise<Plugins | null> {
   if (!inDesktopApp()) return null;

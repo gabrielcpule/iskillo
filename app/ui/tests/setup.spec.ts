@@ -30,12 +30,14 @@ function bigInventory() {
 async function fakeDesktopApp(page: Page, answer: unknown) {
   await page.addInitScript((inventory) => {
     const noPlugins = { scope: "global", harnesses: ["claude"], groups: [], problems: [] };
+    const noBundles = { scope: "global", harnesses: ["claude"], bundles: [], problems: [] };
     const w = window as unknown as Record<string, unknown>;
     w.isTauri = true;
     w.__TAURI_INTERNALS__ = {
       invoke: (cmd: string) => {
         if (cmd === "list_inventory") return inventory === "fail" ? Promise.reject("couldn't read ~/.claude/skills") : Promise.resolve(inventory);
         if (cmd === "list_plugins") return Promise.resolve(noPlugins);
+        if (cmd === "list_bundles") return Promise.resolve(noBundles);
         return Promise.reject(new Error(`unknown command ${cmd}`));
       },
       transformCallback: () => 0,
@@ -137,7 +139,7 @@ test("a link to a folder that's gone is reported under the table", async ({ page
   await expect(problems).toContainText("~/.claude/skills/vanished points to a folder that's gone.");
 });
 
-test("arrow keys move between tabs, each with its own panel; Bundles isn't built yet", async ({ page }) => {
+test("arrow keys move between tabs, each with its own panel", async ({ page }) => {
   await fakeDesktopApp(page, INVENTORY);
   await page.goto("/#/setup");
 
@@ -156,7 +158,7 @@ test("arrow keys move between tabs, each with its own panel; Bundles isn't built
   const bundles = page.getByRole("tab", { name: "Bundles" });
   await expect(bundles).toBeFocused();
   await expect(bundles).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("tabpanel")).toContainText("Nothing here yet");
+  await expect(page.getByRole("tabpanel")).toContainText("No bundles found.");
 });
 
 test("if reading fails, My setup says so", async ({ page }) => {

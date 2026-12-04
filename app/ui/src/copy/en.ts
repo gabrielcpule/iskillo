@@ -327,6 +327,43 @@ export const en = {
     otherTool: (tool: string, owner: string) => `A ${owner} plugin; ${tool} doesn't load it`,
   },
 
+  // The Bundles tab in My setup: one card per tool, listing its parts.
+  bundles: {
+    loading: "Reading your setup…",
+    outsideDesktopApp: "Bundles show when iskillo runs as the desktop app.",
+    failed: (reason: string) => `Couldn't read your setup: ${reason}`,
+    empty: "No bundles found. Tools such as headroom, RTK, graphify and caveman show up here as one card when they're installed.",
+    hint: "A bundle is one tool made of several parts. Turn skills, MCP servers and plugins on or off here; the other parts are managed outside iskillo.",
+    partsLabel: (bundle: string) => `Parts of ${bundle}`,
+    known: (repository: string) => `Recognised from its repository, ${repository}`,
+    guessed: {
+      pluginWithProgramAndHooks: "Guessed: a plugin that brings its own program and hooks",
+      includeAndProgram: "Guessed: an instruction file includes a file named like a program on this computer",
+    },
+    kind: {
+      program: "Program",
+      plugin: "Plugin",
+      skill: "Skill",
+      mcpServer: "MCP server",
+      hook: "Hook",
+      instructions: "Instruction line",
+    },
+    program: (name: string) => `${name} program`,
+    programAt: (path: string) => `Found at ${path}`,
+    hook: (event: string, tool: string) => `Runs a command on ${event} in ${tool}`,
+    hookFromPlugin: (plugin: string) => `Comes with the ${plugin} plugin, which turns it on and off`,
+    hookIn: (file: string) => `In ${file}`,
+    include: (file: string) => `@${file} line`,
+    section: (heading: string) => `${heading} section`,
+    lineIn: (file: string) => `In ${file}`,
+    plugin: (name: string, tool: string) => `${name} plugin for ${tool}`,
+    managedOutside: "Managed outside iskillo",
+    pluginSwitch: (name: string) => `${name} plugin`,
+    mcpSwitch: (name: string) => `${name} MCP server`,
+    notSeen: (tool: string) => `${tool} doesn't load it`,
+    managedByPlugin: "Comes with a plugin, which turns it on and off",
+  },
+
   // What a change did, in the past tense, for the toast and Activity.
   change: {
     turned: (on: boolean, item: string, tool: string) => `Turned ${on ? "on" : "off"} ${item} in ${tool}.`,
