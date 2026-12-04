@@ -14,8 +14,8 @@
 //! to. [`github`] is a fake GitHub for Safety Check tests, and [`catalogs`]
 //! fakes the catalogs Search and add asks.
 
-pub mod catalogs;
 pub mod bundles;
+pub mod catalogs;
 pub mod github;
 mod link;
 mod machine;
