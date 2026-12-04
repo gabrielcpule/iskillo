@@ -50,6 +50,10 @@ export type FakeCoreOptions = {
   refuseFix?: Record<string, unknown>;
   /** What plan_skills_state says a bulk change also switches (skills not asked for; see AlsoChanged in bridge/core.ts). */
   bulkAlso?: unknown[];
+  /** What item_updates answers (the last Item Update check, see ItemUpdates in bridge/core.ts); null (never checked) by default. */
+  itemUpdates?: unknown;
+  /** What check_item_updates answers; item_updates answers it from then on. A string rejects with it. */
+  checkedUpdates?: unknown;
 };
 
 /** A switch another tool or a person sets outside iskillo. */
@@ -99,6 +103,7 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
         projectPlugins: structuredClone(options.projectPlugins ?? {}) as Record<string, PluginList>,
         pluginRestore: new Map<number, { where: string | null; id: string; state: string; setHere: string | null }>(),
         bulkRestore: new Map<number, Restore[]>(),
+        itemUpdates: structuredClone(options.itemUpdates ?? null) as unknown,
       };
       const pluginsAt = (where: string | null) => (where ? state.projectPlugins[where] : state.plugins);
       const findPlugin = (list: PluginList | null | undefined, id: unknown) => {
@@ -397,6 +402,12 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
               for (const step of stored.steps) (step as Step & { kind?: string }).kind = "plugin";
               return structuredClone(stored);
             }, options.delayMs ?? 0);
+          }
+          if (cmd === "item_updates") return Promise.resolve(structuredClone(state.itemUpdates));
+          if (cmd === "check_item_updates") {
+            if (typeof options.checkedUpdates === "string") return Promise.reject(options.checkedUpdates);
+            state.itemUpdates = structuredClone(options.checkedUpdates ?? null);
+            return later(() => structuredClone(state.itemUpdates), options.delayMs ?? 0);
           }
           if (cmd === "first_launch") return Promise.resolve(Boolean(options.firstLaunch) && !localStorage.getItem("fake-walkthrough-closed"));
           if (cmd === "close_walkthrough") {

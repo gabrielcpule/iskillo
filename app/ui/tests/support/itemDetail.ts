@@ -120,7 +120,7 @@ export const ITEM_FACTS: Record<string, unknown> = {
     source: { kind: "npxSkills", repository: "acme-labs/agent-skills", url: "https://github.com/acme-labs/agent-skills.git" },
     groupId: "npx-skills:acme-labs/agent-skills",
     version: null,
-    update: { version: "2.0.0" },
+    update: { kind: "available", version: "2.0.0", link: "https://github.com/acme-labs/agent-skills/tree/HEAD/skills/sql-formatter" },
     managedElsewhere: null,
     compatibility: [
       { harness: "claude", compatibility: works },

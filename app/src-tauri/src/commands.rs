@@ -1243,6 +1243,76 @@ mod tests {
     }
 
     #[test]
+    fn item_updates_reach_the_ui_in_the_shape_bridge_core_ts_expects() {
+        use iskillo_core::stand_in::CannedSources;
+        let home = FakeHome::machine();
+        let tree = json!({
+            "sha": "c".repeat(40),
+            "truncated": false,
+            "tree": [{ "path": "skills/release-notes", "type": "tree", "sha": "9".repeat(40) }],
+        });
+        let sources = CannedSources::new().answer(
+            "https://api.github.com/repos/acme-labs/agent-skills/git/trees/HEAD?recursive=1",
+            tree.to_string(),
+        );
+        let iskillo = Iskillo::new(Environment {
+            sources: Box::new(sources),
+            ..Environment::stand_in(home.path())
+        })
+        .expect("opens");
+        iskillo.check_item_updates().expect("checks");
+
+        let sent = serde_json::to_value(iskillo.item_updates()).expect("serializes");
+
+        assert_eq!(sent["checkedAt"], iskillo_core::stand_in::NOW);
+        let items = sent["items"].as_array().expect("a list");
+        let release_notes = items
+            .iter()
+            .find(|u| u["item"]["name"] == "release-notes")
+            .expect("release-notes");
+        assert_eq!(
+            release_notes["item"],
+            json!({ "kind": "skill", "name": "release-notes", "repository": "acme-labs/agent-skills" })
+        );
+        assert_eq!(
+            release_notes["state"],
+            json!({ "state": "available", "latest": "9".repeat(40) })
+        );
+        assert_eq!(
+            release_notes["link"],
+            "https://github.com/acme-labs/agent-skills/tree/HEAD/skills/release-notes"
+        );
+        assert_eq!(
+            release_notes["itemIds"],
+            json!(["npx-skills:acme-labs/agent-skills/release-notes"])
+        );
+        let commit_helper = items
+            .iter()
+            .find(|u| u["item"] == json!({ "kind": "plugin", "key": "commit-helper@acme-tools" }))
+            .expect("commit-helper");
+        // Offline for the marketplace: unknown, with the reason the UI counts.
+        assert_eq!(
+            commit_helper["state"],
+            json!({ "state": "unknown", "reason": "unreachable" })
+        );
+
+        let detail = item_detail_in(
+            &iskillo,
+            "npx-skills:acme-labs/agent-skills/release-notes",
+            None,
+        )
+        .expect("found");
+        assert_eq!(
+            serde_json::to_value(&detail).expect("serializes")["update"],
+            json!({
+                "kind": "available",
+                "version": null,
+                "link": "https://github.com/acme-labs/agent-skills/tree/HEAD/skills/release-notes",
+            })
+        );
+    }
+
+    #[test]
     fn an_items_detail_reaches_the_ui_in_the_shape_bridge_core_ts_expects() {
         let home = FakeHome::empty();
         home.write(
