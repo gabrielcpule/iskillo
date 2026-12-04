@@ -141,7 +141,8 @@ test("Updates names the AI tools a pinned copy keeps the frozen version for", as
 
 test("the Uninstall preview names a pinned copy, which stays", async ({ page }) => {
   const plans = JSON.parse(readFileSync(fileURLToPath(new URL("./fixtures/uninstall-plans.json", import.meta.url)), "utf8")) as Record<string, Record<string, unknown>>;
-  const plan = { ...plans[RELEASE_NOTES], pinned: [{ harness: "codex", copy: shown(".codex/skills/release-notes") }] };
+  const base = plans[RELEASE_NOTES] as { kept: unknown[] };
+  const plan = { ...base, kept: [...base.kept, { harness: "codex", file: shown(".codex/config.toml"), project: null, reason: { kind: "pinnedThere" } }], pinned: [{ harness: "codex", copy: shown(".codex/skills/release-notes") }] };
   await fakeCore(page, { ...DETAIL_CORE, uninstallPlans: { [RELEASE_NOTES]: plan } });
   await page.goto(`/#/item?id=${encodeURIComponent(RELEASE_NOTES)}`);
 
@@ -151,5 +152,7 @@ test("the Uninstall preview names a pinned copy, which stays", async ({ page }) 
   const row = impact.getByRole("listitem").filter({ hasText: "Stays: the copy pinned for Codex" });
   await expect(row).toContainText("It keeps working at the version you pinned.");
   await expect(row).toContainText("~/.codex/skills/release-notes");
+  const kept = impact.getByRole("listitem").filter({ hasText: "keeps the library's copy off" });
+  await expect(kept).toContainText("~/.codex/config.toml");
   await expectNoAxeViolations(page);
 });

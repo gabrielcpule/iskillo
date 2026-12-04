@@ -147,6 +147,11 @@ pub enum KeptReason {
     /// The file is in the Project but leads outside it through a link, so
     /// iskillo doesn't write there.
     OutsideProject,
+    /// A Pin of it in this AI tool depends on it: Codex's switch that keeps
+    /// the Library entry off while the pinned copy is on (see
+    /// [`crate::pins`]). Removed, the Skill coming back into the Library
+    /// would be loaded twice there.
+    PinnedThere,
 }
 
 /// Why an uninstall couldn't be planned or made. Nothing was changed.
@@ -514,7 +519,22 @@ impl Iskillo {
         let mut edited = self.open_for_uninstall(self.codex_file(), Format::Toml, None)?;
         drop_codex_path_rules(&mut edited, item, false)
             .map_err(UninstallError::in_file(&edited.file.shown))?;
-        candidates.push(Candidate::new(Harness::Codex, None, edited));
+        let pinned_in_codex = self
+            .pinned_harnesses(&item.folder.path)
+            .iter()
+            .any(|(harness, _)| *harness == Harness::Codex);
+        if pinned_in_codex && !edited.edits.is_empty() {
+            // Its path rules are the Pin's own switch: they keep the Library
+            // entry off if the Skill comes back (`npx skills add`, Install).
+            kept.push(KeptSetting {
+                harness: Harness::Codex,
+                file: edited.file,
+                project: None,
+                reason: KeptReason::PinnedThere,
+            });
+        } else {
+            candidates.push(Candidate::new(Harness::Codex, None, edited));
+        }
         for path in opencode::settings_files(&home) {
             let mut edited = self.open_for_uninstall(self.shown(path), Format::Jsonc, None)?;
             clear_opencode(&mut edited, &self.opencode_ids(item, &name))

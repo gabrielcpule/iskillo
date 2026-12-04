@@ -174,6 +174,8 @@ function keptWords(kept: KeptSetting): string {
       return words.keptOthers(tool, copy.check.list(kept.reason.skills));
     case "outsideProject":
       return words.keptOutside(tool, project);
+    case "pinnedThere":
+      return words.keptPinnedSwitch(tool);
   }
 }
 

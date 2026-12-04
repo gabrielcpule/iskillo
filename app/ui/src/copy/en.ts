@@ -865,6 +865,7 @@ export const en = {
     noteTurnedOffThere: (tool: string) => `${tool} reads your library, so iskillo turns it off there for you.`,
     noteEverywhereOnly: (project: string) =>
       `Codex has one setting for this skill, used everywhere, so it can't keep it to ${project}. Tick it to use it everywhere in Codex, or leave it unticked to keep Codex out.`,
+    notePinnedThere: (tool: string) => `${tool} keeps its pinned copy of a skill of this name, so this one stays off there. To use this one there instead, Unpin it there after installing.`,
     noteNoJustMe:
       "OpenCode can't keep a project setting just for you: it only reads the project's own files, which your team gets through git. Ticked, this setting is shared via git.",
     turnOn: "Turn on right after installing",
@@ -1017,6 +1018,7 @@ export const en = {
     keptShared: (tool: string, project: string) => `Stays: its setting for ${project} in ${tool}, which your team shares via git and may still use.`,
     keptOthers: (tool: string, skills: string) => `Stays: its setting in ${tool}, which is also about ${skills}.`,
     keptOutside: (tool: string, project: string) => `Stays: its setting for ${project} in ${tool}, whose file leads outside the project.`,
+    keptPinnedSwitch: (tool: string) => `Stays: its setting in ${tool} that keeps the library's copy off while the pinned copy is on.`,
     keptPinned: (tool: string) => `Stays: the copy pinned for ${tool}. It keeps working at the version you pinned.`,
     backup: "Every file is backed up first, and the skill's folder is kept, so you can undo this in Activity.",
     keep: "Keep it",

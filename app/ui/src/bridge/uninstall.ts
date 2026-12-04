@@ -21,7 +21,7 @@ export interface BrokenLink {
 }
 
 /** Why a setting about the skill stays. */
-export type KeptReason = { kind: "sharedViaGit" } | { kind: "otherSkillsUseIt"; skills: string[] } | { kind: "outsideProject" };
+export type KeptReason = { kind: "sharedViaGit" } | { kind: "otherSkillsUseIt"; skills: string[] } | { kind: "outsideProject" } | { kind: "pinnedThere" };
 
 /** A setting about the skill that the uninstall leaves as it is. */
 export interface KeptSetting {

@@ -258,11 +258,21 @@ pub(crate) fn uninstall_preview(
                 format!("it's also about {}", skills.join(", "))
             }
             iskillo_core::KeptReason::OutsideProject => "it leads outside the project".to_owned(),
+            iskillo_core::KeptReason::PinnedThere => {
+                "it keeps the library's copy off while the pinned copy is on".to_owned()
+            }
         };
         writeln!(
             out,
             "  Stays: {}'s setting in {} ({why}).",
             kept.harness, kept.file.shown
+        )?;
+    }
+    for pinned in &preview.pinned {
+        writeln!(
+            out,
+            "  Stays: the copy pinned for {} at {}, which keeps working.",
+            pinned.harness, pinned.copy.shown
         )?;
     }
     writeln!(

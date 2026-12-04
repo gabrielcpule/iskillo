@@ -637,3 +637,103 @@ fn uninstall_after_a_codex_pin_leaves_codex_with_the_copy() {
     assert_eq!(codex.len(), 1, "{codex:?}");
     assert_eq!(codex[0].0, CODEX_COPY_ID);
 }
+
+/// What `npx skills add` puts back: the Library folder as it was.
+fn put_back(folder: &Path, files: Vec<(PathBuf, Vec<u8>)>) {
+    for (rel, bytes) in files {
+        let to = folder.join(rel);
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        fs::write(to, bytes).unwrap();
+    }
+}
+
+#[test]
+fn uninstall_keeps_the_codex_switch_a_pin_depends_on() {
+    let (home, iskillo) = machine();
+    pin(&iskillo, SKILL, Harness::Codex);
+    let config = fs::read_to_string(home.join(".codex/config.toml")).unwrap();
+
+    let plan = iskillo.plan_uninstall(LIBRARY_ID).expect("plans");
+
+    assert!(
+        plan.kept.iter().any(|kept| kept.harness == Harness::Codex
+            && kept.reason == iskillo_core::KeptReason::PinnedThere),
+        "{:?}",
+        plan.kept
+    );
+    iskillo.uninstall(&plan).expect("uninstalls");
+    assert_eq!(
+        fs::read_to_string(home.join(".codex/config.toml")).unwrap(),
+        config
+    );
+}
+
+/// Review #26: Codex pin, Uninstall, then `npx skills add` puts the Skill
+/// back in the Library. Codex must not load two release-notes.
+#[test]
+fn a_codex_pin_survives_uninstall_and_the_skill_coming_back() {
+    let (home, iskillo) = machine();
+    let library = home.join(".agents/skills/release-notes");
+    let saved = files_in(&library);
+    pin(&iskillo, SKILL, Harness::Codex);
+    let plan = iskillo.plan_uninstall(LIBRARY_ID).expect("plans");
+    iskillo.uninstall(&plan).expect("uninstalls");
+
+    put_back(&library, saved);
+
+    let codex = loaded(&iskillo, Harness::Codex, SKILL);
+    assert_eq!(codex.len(), 1, "Codex loads two: {codex:?}");
+    assert_eq!(codex[0].0, CODEX_COPY_ID);
+    // The pin is whole again: Unpin works.
+    unpin(&iskillo, SKILL, Harness::Codex);
+    let codex = loaded(&iskillo, Harness::Codex, SKILL);
+    assert_eq!(codex.len(), 1, "{codex:?}");
+    // The Library's (with no lock record now, a plain Library entry).
+    assert_ne!(codex[0].0, CODEX_COPY_ID);
+    assert!(!home.join(".codex/skills/release-notes").exists());
+}
+
+/// Codex pin, Uninstall, then iskillo's own Install of the same Skill: it
+/// leaves Codex on the pinned copy, says so, and Codex loads one.
+#[test]
+fn installing_a_skill_again_leaves_codex_on_its_pinned_copy() {
+    use iskillo_core::{InstallChoices, TargetNote};
+    use iskillo_testkit::github::FakeRepo;
+
+    let home = FakeHome::builder().claude_code().codex().library().build();
+    let repo = FakeRepo::new("acme-labs", "agent-skills").file(
+        "skills/release-notes/SKILL.md",
+        "---\nname: release-notes\ndescription: Draft release notes.\n---\n",
+    );
+    let iskillo = Iskillo::new(Environment {
+        sources: Box::new(CannedSources::new().answer_all(repo.answers())),
+        ..Environment::stand_in(home.path())
+    })
+    .expect("opens");
+    pin(&iskillo, SKILL, Harness::Codex);
+    let plan = iskillo.plan_uninstall(LIBRARY_ID).expect("plans");
+    iskillo.uninstall(&plan).expect("uninstalls");
+    let check = iskillo.check_source(&repo.link()).expect("checks");
+
+    let choices = InstallChoices {
+        turn_on: true,
+        ..InstallChoices::default()
+    };
+    let plan = iskillo.plan_install(&check.copy, &choices).expect("plans");
+
+    let codex = plan
+        .targets
+        .iter()
+        .find(|t| t.harness == Harness::Codex)
+        .expect("Codex is a target");
+    assert!(!codex.ticked, "{codex:?}");
+    assert!(codex.notes.contains(&TargetNote::PinnedThere), "{codex:?}");
+    assert!(!plan.outcome.gets_it.contains(&Harness::Codex));
+    assert!(!plan.outcome.turned_off_in.contains(&Harness::Codex));
+    iskillo.install(&check.copy, &plan).expect("installs");
+
+    let codex = loaded(&iskillo, Harness::Codex, SKILL);
+    assert_eq!(codex.len(), 1, "Codex loads two: {codex:?}");
+    assert_eq!(codex[0].0, CODEX_COPY_ID);
+    assert_eq!(loaded(&iskillo, Harness::ClaudeCode, SKILL).len(), 1);
+}

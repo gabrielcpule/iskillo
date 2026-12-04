@@ -340,13 +340,15 @@ function Target({ target: t, project, onTick, onShare }: { target: InstallTarget
   const id = useId();
   const tool = copy.harness[t.harness];
   const notes: string[] = [];
-  if (!t.ticked && t.readsLibrary && !(project !== null && t.notes.includes("everywhereOnly"))) notes.push(copy.install.noteTurnedOffThere(tool));
+  const pinned = t.notes.includes("pinnedThere");
+  if (pinned) notes.push(copy.install.notePinnedThere(tool));
+  else if (!t.ticked && t.readsLibrary && !(project !== null && t.notes.includes("everywhereOnly"))) notes.push(copy.install.noteTurnedOffThere(tool));
   if (t.notes.includes("everywhereOnly")) notes.push(copy.install.noteEverywhereOnly(project ?? ""));
   if (t.notes.includes("noJustMe")) notes.push(copy.install.noteNoJustMe);
   return (
     <li className="install-target">
       <div className="install-target-row">
-        <input id={id} type="checkbox" className="check" checked={t.ticked} onChange={(e) => onTick(e.target.checked)} aria-describedby={notes.length ? `${id}-why` : undefined} />
+        <input id={id} type="checkbox" className="check" checked={t.ticked} disabled={pinned} onChange={(e) => onTick(e.target.checked)} aria-describedby={notes.length ? `${id}-why` : undefined} />
         <label htmlFor={id} className="install-target-name">
           <HarnessLabel id={t.harness} />
         </label>
