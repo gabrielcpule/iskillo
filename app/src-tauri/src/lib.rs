@@ -18,6 +18,7 @@ pub mod explain;
 pub mod install;
 pub mod make_available;
 pub mod mcp;
+pub mod pin;
 pub mod plugins;
 pub mod setup;
 pub mod uninstall;
@@ -100,6 +101,9 @@ pub fn run() {
             commands::plan_uninstall,
             commands::uninstall,
             make_available::make_available,
+            pin::pin_skill,
+            pin::unpin_skill,
+            pin::forget_pin,
             plugins::list_plugins,
             plugins::set_plugin_state,
             bundles::list_bundles,

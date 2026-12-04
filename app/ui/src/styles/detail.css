@@ -82,3 +82,4 @@
 
 /* Make available in Codex (#37): the button in Codex's Everywhere cell. */
 .detail-make { white-space: nowrap; }
+.detail-adv-actions { display: flex; gap: 8px; flex-wrap: wrap; }

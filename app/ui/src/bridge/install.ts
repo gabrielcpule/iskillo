@@ -27,7 +27,8 @@ export interface InstallChoices {
 }
 
 /** What to say under an AI tool. */
-export type TargetNote = "turnedOffThere" | "everywhereOnly" | "noJustMe" | "cantLoad" | "noOffSwitch";
+/** "pinnedThere": the AI tool keeps its pinned copy of a skill of this name (Pin a copy), so the install stays off there and it can't be picked. */
+export type TargetNote = "turnedOffThere" | "everywhereOnly" | "noJustMe" | "cantLoad" | "noOffSwitch" | "pinnedThere";
 
 /** One AI tool on this computer, in the dialog. */
 export interface InstallTarget {

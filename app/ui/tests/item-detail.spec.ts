@@ -62,9 +62,9 @@ test("column headers show only Compatibility, and how it gets to each AI tool is
   await expect(notes).toContainText("Claude Code sees it through a link in ~/.claude/skills, which points to ~/.agents/skills/release-notes.");
   await expect(notes).toContainText("Codex reads it straight from ~/.agents/skills.");
   await expect(notes).toContainText("OpenCode ignores that, so there it can use any tool.");
-  // Pin waits under Advanced.
+  // Pin a copy waits under Advanced (tests/pin.spec.ts).
   await notes.getByText("Advanced").first().click();
-  await expect(notes.getByText("Pinning a copy, so library updates no longer reach this AI tool, is coming soon.").first()).toBeVisible();
+  await expect(notes.getByRole("button", { name: "Pin a copy of release-notes for Claude Code" })).toBeVisible();
   // No Update known: no Review update.
   await expect(page.getByRole("link", { name: "Review update" })).toHaveCount(0);
 });

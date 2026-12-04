@@ -158,6 +158,10 @@ pub enum TargetNote {
     /// It has no off switch for this everywhere (Claude Code's MCP Servers),
     /// so it only gets it turned on.
     NoOffSwitch,
+    /// It has a pinned copy of a Skill of this name from this Library
+    /// folder (see [`crate::pins`]): it keeps that copy, so the installed
+    /// Skill stays off there (never two of the same name) and isn't linked.
+    PinnedThere,
 }
 
 /// The outcome of an install, in parts the UI words.
@@ -542,7 +546,18 @@ impl Iskillo {
             lock.into_file_write(),
         );
 
-        let ticked = |harness: Harness| picked.iter().find(|c| c.harness == harness);
+        // A Harness with a pinned copy from this Library folder (one left
+        // by an Uninstall) keeps the copy: not picked, and never turned on.
+        let pinned_in: Vec<Harness> = self
+            .pinned_harnesses(&item.folder.path)
+            .into_iter()
+            .map(|(harness, _)| harness)
+            .collect();
+        let ticked = |harness: Harness| {
+            picked
+                .iter()
+                .find(|c| c.harness == harness && !pinned_in.contains(&harness))
+        };
         let mut outcome = InstallOutcome {
             project: project.as_ref().map(|p| project_name(&p.path)),
             gets_it: Vec::new(),
@@ -557,7 +572,9 @@ impl Iskillo {
             let native = self.reads_library(harness);
             let choice = ticked(harness);
             let mut notes = Vec::new();
+            let pinned_here = pinned_in.contains(&harness);
             match (choice, &project) {
+                (None, _) if pinned_here => notes.push(TargetNote::PinnedThere),
                 (Some(_), Some(_)) if harness == Harness::Codex => {
                     outcome.everywhere_in.push(harness)
                 }

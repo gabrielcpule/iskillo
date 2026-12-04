@@ -37,6 +37,7 @@ mod make_available;
 pub mod mcp;
 mod opencode;
 mod parse;
+mod pins;
 mod plan;
 pub mod plugins;
 mod process_runner;
@@ -90,6 +91,7 @@ pub use make_available::{
     CantMakeAvailable, MADE_AVAILABLE_FILE, MadeAvailableLink, MadeAvailableSkill, MakeAvailable,
     MakeAvailableError, MakeAvailableSkip,
 };
+pub use pins::{HarnessPin, PINS_FILE, PinError, PinState};
 pub use plan::{Change, FileWrite, FolderWrite, Plan, PlanNote, Sharing, Step};
 pub use process_runner::ProcessHarnessRunner;
 pub use projects::{FoundIn, PROJECTS_FILE, Project, ProjectError, Projects, Worktree};
@@ -106,7 +108,8 @@ pub use setup_check::{
 pub use source::{ALLOWED_HOSTS, SourceClient, SourceError, is_allowed};
 pub use turn::TurnError;
 pub use uninstall::{
-    BrokenLink, KeptReason, KeptSetting, UninstallError, UninstallHarness, UninstallPlan,
+    BrokenLink, KeptReason, KeptSetting, PinnedCopy, UninstallError, UninstallHarness,
+    UninstallPlan,
 };
 pub use watch::{WatchedKind, WatchedPath};
 pub use writes::WriteError;
@@ -238,6 +241,7 @@ impl Iskillo {
             xdg_state_home: self.environment.xdg_state_home.as_deref(),
             claude_code_system: &self.environment.claude_code_system,
             planned,
+            data_dir: &self.environment.data_dir,
         }
     }
 

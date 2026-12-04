@@ -144,11 +144,40 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Pin a copy of a library skill in one AI tool: library updates stop
+    /// reaching it there. Claude Code's link becomes a frozen copy; Codex
+    /// turns the library entry off and loads a copy from its own folder.
+    /// Refused, with why, where it would make the AI tool see two skills of
+    /// the same name.
+    Pin(PinArgs),
+    /// Unpin a skill in one AI tool: its frozen copy is kept in iskillo's
+    /// data folder and the library entry reaches that AI tool again. With
+    /// --forget, forget a pin whose copy is gone (npx skills replaced it):
+    /// only its record goes.
+    Unpin {
+        #[command(flatten)]
+        pin: PinArgs,
+        /// Forget a pin whose copy is gone, instead of unpinning.
+        #[arg(long)]
+        forget: bool,
+    },
     /// Undo one change from `iskillo activity`, and only that change.
     Undo {
         /// The entry's number, such as 3 for #3.
         entry: u64,
     },
+}
+
+#[derive(clap::Args)]
+struct PinArgs {
+    /// The skill's name, as `iskillo list` shows it.
+    skill: String,
+    /// The AI tool to pin it in.
+    #[arg(long, value_enum)]
+    tool: Tool,
+    /// Show what would change, and change nothing.
+    #[arg(long)]
+    dry_run: bool,
 }
 
 #[derive(clap::Args)]
@@ -273,6 +302,21 @@ where
             }
             Err(e) => fail(err, e),
         },
+        Command::Pin(pin) => match iskillo.plan_pin(&pin.skill, pin.tool.into()) {
+            Ok(plan) => apply_turn(&iskillo, &plan, pin.dry_run, out, err),
+            Err(e) => fail(err, e),
+        },
+        Command::Unpin { pin, forget } => {
+            let planned = if forget {
+                iskillo.plan_forget_pin(&pin.skill, pin.tool.into())
+            } else {
+                iskillo.plan_unpin(&pin.skill, pin.tool.into())
+            };
+            match planned {
+                Ok(plan) => apply_turn(&iskillo, &plan, pin.dry_run, out, err),
+                Err(e) => fail(err, e),
+            }
+        }
         Command::Undo { entry } => match iskillo.undo(entry) {
             Ok(entry) => finish(activity::undone(out, &entry), err),
             Err(e) => fail(err, e),

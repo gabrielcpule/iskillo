@@ -61,6 +61,10 @@ pub struct ItemDetail {
     /// Everywhere first (unless it's a Project's own Item), then each
     /// Project followed by its worktrees.
     pub rows: Vec<ScopeRow>,
+    /// Pin a copy, per Harness in [`ItemDetail::harnesses`]: whether it can
+    /// be pinned there, is, or why not (see [`crate::pins`]). Everywhere
+    /// only.
+    pub pins: Vec<crate::HarnessPin>,
 }
 
 /// What its Source records about the version installed.
@@ -170,6 +174,10 @@ pub enum Reach {
     /// A plain folder in the Harness's own folder.
     #[serde(rename_all = "camelCase")]
     OwnFolder { through: Vec<ShownPath> },
+    /// A frozen copy pinned in the Harness's own folder (see
+    /// [`crate::pins`]).
+    #[serde(rename_all = "camelCase")]
+    Pinned { through: Vec<ShownPath> },
     /// Its Plugin turns it on and off.
     #[serde(rename_all = "camelCase")]
     Plugin { plugin: String },
@@ -293,7 +301,16 @@ impl Iskillo {
                 reach: reach(&item, &source, harness),
             })
             .collect();
+        let global = match &scope {
+            Scope::Global => opened.clone(),
+            Scope::Project(_) => self.inventory(Scope::Global),
+        };
+        let pins = match global.all_skills().find(|global| global.id == item.id) {
+            Some(global_item) => self.pin_states(&global, global_item),
+            None => Vec::new(),
+        };
         Some(ItemDetail {
+            pins,
             version: version(
                 self.home(),
                 self.environment.xdg_state_home.as_deref(),
@@ -363,8 +380,11 @@ fn cells(inventory: &Inventory, item_id: &str) -> Vec<Cell> {
 /// the reason; Partial in OpenCode for a Skill that asks for limited tools;
 /// otherwise Works.
 fn compatibility(item: &Item, harness: Harness, allowed_tools: bool) -> Compatibility {
+    // A Harness that uses a pinned copy instead still has the Skill: it
+    // works there, as the copy (#26).
     if item.entry(harness).is_none()
         && let Some(unseen) = item.unseen.iter().find(|u| u.harness == harness)
+        && !matches!(unseen.reason, UnseenReason::Pinned { .. })
     {
         return Compatibility::Unsupported {
             reason: unseen.reason.clone(),
@@ -406,6 +426,7 @@ fn reach(item: &Item, source: &Source, harness: Harness) -> Reach {
             folder: item.folder.clone(),
         },
         Placement::OwnFolder => Reach::OwnFolder { through },
+        Placement::Pinned => Reach::Pinned { through },
         Placement::ManagedElsewhere => match source {
             Source::Plugin { plugin, .. } => Reach::Plugin {
                 plugin: plugin.clone(),

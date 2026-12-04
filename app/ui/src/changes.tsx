@@ -5,10 +5,11 @@
 // it again, and a toast says what happened, with Undo. `version` also moves
 // on when the app's file watcher notices an outside edit.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { fixSetupFinding, followEverywhere as followEverywhereSetting, makeAvailableInCodex, onSetupChanged, setMcpState, setPluginState, setSkillState, setSkillsState, undoActivity, type ActivityEntry, type MakeAvailableSkip, type PlanNote, type Sharing, type SkillTurn, type Step, type TurnFailure } from "./bridge/core";
+import { fixSetupFinding, followEverywhere as followEverywhereSetting, makeAvailableInCodex, onSetupChanged, pinSkill, setMcpState, setPluginState, setSkillState, setSkillsState, undoActivity, type ActivityEntry, type MakeAvailableSkip, type PinFailure, type PlanNote, type Sharing, type SkillTurn, type Step, type TurnFailure } from "./bridge/core";
 import { copy } from "./copy";
 import { ShareDialog } from "./dialogs/ShareDialog";
 import type { HarnessId } from "./harness";
+import { pinFailureWords } from "./pins";
 
 /** Another way to make a refused change, offered on the failure's toast. */
 export type ToastAction = { label: string; run: () => void };
@@ -49,6 +50,12 @@ type Changes = {
   makeAvailable: (itemIds: string[], from?: HTMLElement | null) => Promise<boolean>;
   /** Drops the project's own setting for `itemId` in `harness`. Resolves when done. */
   followEverywhere: (itemId: string, harness: HarnessId, project: string, from?: HTMLElement | null) => Promise<void>;
+  /**
+   * Pins a copy of the skill `itemId` for `harness` (or, with `pin` false,
+   * unpins it): one Activity entry, with Undo on the toast. Resolves when
+   * done (the toast says either way).
+   */
+  pin: (itemId: string, harness: HarnessId, pin: boolean | "forget", from?: HTMLElement | null) => Promise<void>;
   /** An install the Install dialog made (or an uninstall the Uninstall dialog made): the setup is read again and the toast offers Undo. */
   installed: (entry: ActivityEntry) => void;
   /**
@@ -157,6 +164,22 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     [runTurn],
   );
 
+  const pin = useCallback<Changes["pin"]>(
+    async (itemId, harness, on, from) => {
+      try {
+        const entry = await pinSkill(itemId, harness, on);
+        if (from) origins.current.set(entry.id, from);
+        show({ kind: "changed", entry });
+      } catch (error) {
+        show({ kind: "failed", text: pinFailureWords(error as PinFailure) });
+      } finally {
+        // Read the setup again either way: after an outside edit, this shows its current state.
+        setVersion((v) => v + 1);
+      }
+    },
+    [show],
+  );
+
   const fixSetup = useCallback<Changes["fixSetup"]>(async (findingId) => {
     try {
       return await fixSetupFinding(findingId);
@@ -215,8 +238,8 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
 
   const dismissToast = useCallback(() => setToast(null), []);
   const value = useMemo(
-    () => ({ version, toast, turn, turnMany, turnMcp, turnPlugin, makeAvailable, followEverywhere, installed, fixSetup, undo, dismissToast }),
-    [version, toast, turn, turnMany, turnMcp, turnPlugin, makeAvailable, followEverywhere, installed, fixSetup, undo, dismissToast],
+    () => ({ version, toast, turn, turnMany, turnMcp, turnPlugin, makeAvailable, followEverywhere, pin, installed, fixSetup, undo, dismissToast }),
+    [version, toast, turn, turnMany, turnMcp, turnPlugin, makeAvailable, followEverywhere, pin, installed, fixSetup, undo, dismissToast],
   );
   return (
     <ChangesContext.Provider value={value}>
@@ -270,6 +293,26 @@ export function isInstall(steps: Step[]): boolean {
 /** Whether these are an uninstall's steps: it removes a library skill (or, undone, puts it back). */
 export function isUninstall(steps: Step[]): boolean {
   return steps.some((s) => s.change.kind === "uninstall" || s.change.kind === "reinstall");
+}
+
+/** The Pin or Unpin step of a Pin a copy change (or its undo), if these are one. */
+function pinStepOf(steps: Step[]): Step | undefined {
+  return steps.find((s) => s.change.kind === "pin" || s.change.kind === "unpin" || s.change.kind === "forgetPin" || s.change.kind === "rememberPin");
+}
+
+/** A Pin or Unpin in the past tense. */
+function pinChangeWords(step: Step): string {
+  const tool = step.harness ? copy.harness[step.harness] : copy.install.library;
+  switch (step.change.kind) {
+    case "pin":
+      return copy.change.pinned(step.change.item, tool);
+    case "forgetPin":
+      return copy.change.forgotPin(step.change.item, tool);
+    case "rememberPin":
+      return copy.change.forgetPinUndone(step.change.item, tool);
+    default:
+      return copy.change.unpinned(step.change.item, tool);
+  }
 }
 
 /** Whether these are Fix duplicates' steps: links made or removed in OpenCode's own skills folder, and nothing else. */
@@ -399,6 +442,8 @@ function manyWords(many: Many, everywhere: boolean): string {
 export function entryWords(steps: Step[]): string {
   if (isMakeAvailable(steps) || isMadeAvailableRemoved(steps)) return madeAvailableWords(steps);
   if (isUninstall(steps)) return copy.change.uninstalled(steps[0]?.change.item ?? "");
+  const pinStep = pinStepOf(steps);
+  if (pinStep) return pinChangeWords(pinStep);
   if (isInstall(steps)) return installWords(steps);
   if (isDuplicatesFix(steps)) return duplicatesWords(steps);
   const many = manyOf(steps);
@@ -412,6 +457,8 @@ export function entryWords(steps: Step[]): string {
 export function changeWords(steps: Step[]): string {
   if (isMakeAvailable(steps) || isMadeAvailableRemoved(steps)) return madeAvailableWords(steps);
   if (isUninstall(steps)) return copy.change.uninstalled(steps[0]?.change.item ?? "");
+  const pinStep = pinStepOf(steps);
+  if (pinStep) return pinChangeWords(pinStep);
   if (isInstall(steps)) return installWords(steps);
   if (isDuplicatesFix(steps)) return duplicatesWords(steps);
   const many = manyOf(steps);
@@ -428,6 +475,8 @@ export function planNoteWords(note: PlanNote): string {
       return copy.change.mayReachUnseen(copy.harness[note.harness], note.key);
     case "appliesToRepository":
       return copy.change.appliesToRepository(copy.harness[note.harness], note.repository);
+    case "npxSkillsReplacesPin":
+      return copy.change.npxSkillsReplacesPin(copy.harness[note.harness]);
   }
 }
 
@@ -445,6 +494,21 @@ export function undoneWords(steps: Step[]): string {
   if (isMakeAvailable(steps) || isMadeAvailableRemoved(steps)) return madeAvailableUndoneWords(steps);
   if (isUninstall(steps)) return copy.change.uninstallUndone(steps[0]?.change.item ?? "");
   if (isInstall(steps)) return copy.change.installUndone(steps[0]?.change.item ?? "");
+  const pinStep = pinStepOf(steps);
+  if (pinStep) {
+    // An undo's steps are the reverse: undoing a Pin unpins.
+    const tool = pinStep.harness ? copy.harness[pinStep.harness] : copy.install.library;
+    switch (pinStep.change.kind) {
+      case "unpin":
+        return copy.change.pinUndone(pinStep.change.item, tool);
+      case "rememberPin":
+        return copy.change.forgetPinUndone(pinStep.change.item, tool);
+      case "forgetPin":
+        return copy.change.rememberPinUndone(pinStep.change.item, tool);
+      default:
+        return copy.change.unpinUndone(pinStep.change.item, tool);
+    }
+  }
   if (isDuplicatesFix(steps)) return copy.change.duplicatesUndone;
   const many = manyOf(steps);
   if (many) return many.project ? copy.change.undoneManyIn(many.count, many.tools, many.project) : copy.change.undoneMany(!many.on, many.count, many.tools);
