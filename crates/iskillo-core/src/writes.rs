@@ -29,7 +29,8 @@
 //! removes the folders first, then puts the files back, except that an Undo
 //! with folders writes a switch that turns a Skill off before them (undoing
 //! Unpin, the Library entry goes off in Codex before the pinned copy is
-//! back).
+//! back), and that a folder the change made (`RemoveEmptyFolder`) goes last,
+//! once the files it put there are back (Install's marketplace catalogue).
 //!
 //! Step 4 is there so a change that stopped halfway (iskillo killed, the
 //! computer off) can be undone: the entry records each file as the change
