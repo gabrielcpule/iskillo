@@ -79,7 +79,7 @@ fn id(harness: &Harness) -> &'static str {
 }
 
 fn shown(rel: &str) -> String {
-    format!("~{SEP}{}", rel.replace('/', &SEP.to_string()))
+    format!("~{SEP}{}", rel.replace('/', std::path::MAIN_SEPARATOR_STR))
 }
 
 #[test]

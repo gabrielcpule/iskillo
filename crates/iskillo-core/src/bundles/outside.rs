@@ -66,8 +66,11 @@ const MAX_LINES: usize = 200;
 /// Most entries looked at in a Plugin's `bin` folder.
 const MAX_BIN_ENTRIES: usize = 64;
 
+/// Hook files, then instruction files, each with its Harness.
+pub(crate) type Files = (Vec<(Harness, PathBuf)>, Vec<(Harness, PathBuf)>);
+
 /// The user's hook files and instruction files, with their Harness.
-pub(crate) fn user_files(home: &Path) -> (Vec<(Harness, PathBuf)>, Vec<(Harness, PathBuf)>) {
+pub(crate) fn user_files(home: &Path) -> Files {
     let claude = home.join(".claude");
     let codex = home.join(".codex");
     (
@@ -83,7 +86,7 @@ pub(crate) fn user_files(home: &Path) -> (Vec<(Harness, PathBuf)>, Vec<(Harness,
 }
 
 /// A Project's own hook files and instruction files, with their Harness.
-pub(crate) fn project_files(project: &Path) -> (Vec<(Harness, PathBuf)>, Vec<(Harness, PathBuf)>) {
+pub(crate) fn project_files(project: &Path) -> Files {
     let dot_claude = project.join(".claude");
     (
         vec![
