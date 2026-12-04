@@ -47,7 +47,7 @@ export const en = {
     none: "None",
     managedElsewhere: (n: number) => `${n} managed elsewhere`,
     seenTwice: (n: number) => `${n} seen twice`,
-    seenTwiceWhy: (tool: string) => `${tool} reaches these skills through more than one folder, so it may load the same instructions twice.`,
+    seenTwiceWhy: (tool: string) => `${tool} finds these skills in more than one folder. Check my setup shows how to make each one show up once.`,
     notSupportedYet: (names: string[]) =>
       `${new Intl.ListFormat("en", { type: "conjunction" }).format(names)} ${names.length === 1 ? "is" : "are"} installed but not supported yet.`,
     loading: "Looking at your AI tools…",
@@ -401,6 +401,10 @@ export const en = {
     // iskillo stopped partway through undoing this change.
     undoUnfinished: "The undo stopped partway. Undo again to finish it.",
     installUndone: (item: string) => `Undone: ${item} is uninstalled, and every file is as it was.`,
+    // Fix duplicates (links in OpenCode's own skills folder).
+    duplicatesFixed: (unlinked: number, linked: number) =>
+      `Fixed duplicates in OpenCode: ${[unlinked > 0 ? `removed ${unlinked} extra ${unlinked === 1 ? "link" : "links"}` : "", linked > 0 ? `linked in ${linked} ${linked === 1 ? "skill" : "skills"}` : ""].filter(Boolean).join(", ")}.`,
+    duplicatesUndone: "Undone: OpenCode's skills folder is as it was.",
     // A Just-me change, but the project's settings.local.json is committed to git, so it would reach the team.
     sharedThroughGit: "This project's settings.local.json is shared through git, so it can't hold a Just-me setting.",
     // It removed a key the AI tool also reads for skills in folders iskillo doesn't look in.
@@ -476,9 +480,30 @@ export const en = {
     },
     seenTwice: {
       title: (n: number, tool: string) => `${n} ${n === 1 ? "skill shows" : "skills show"} up more than once in ${tool}`,
-      detail: (tool: string) => `${tool} reads more than one skills folder, and some of them link to the same skills. It may load the same instructions twice or pick the wrong copy.`,
-      todo: "Nothing is broken. iskillo can't fix this yet.",
+      detail: (tool: string) => `${tool} reads more than one skills folder and finds these in more than one of them.`,
+      openCodeDetail: "OpenCode reads its own skills folder, the skills library and Claude Code's skills folder, and finds these in more than one of them. Under the same folder name it loads only one copy, so nothing is broken.",
+      todo: "Nothing is broken. iskillo can't fix this.",
+      fix: "Fix duplicates",
+      outcome: (extra: number, linked: number) =>
+        [
+          extra > 0 ? `${extra} ${extra === 1 ? "skill" : "skills"} will show up in one folder fewer in OpenCode.` : "",
+          linked > 0 ? `${linked} ${linked === 1 ? "skill" : "skills"} OpenCode only finds in Claude Code's folder will stay in OpenCode when you stop it reading that folder.` : "",
+          "Nothing gets turned off.",
+        ]
+          .filter(Boolean)
+          .join(" "),
+      unlinkStep: (names: string) => `Removes the extra links in ~/.config/opencode/skills to ${names}. The skills library has the same skills under the same names, so OpenCode loads the same copy.`,
+      linkStep: (names: string) => `Links ${names} into ~/.config/opencode/skills under the same names, from Claude Code's skills folder.`,
+      undoStep: "You can undo this in Activity.",
+      // The step only the user can take: iskillo never changes OpenCode's service settings.
+      claudeFolderStep: "To have OpenCode find each skill once, stop it reading Claude Code's skills folder yourself: run opencode service set env OPENCODE_DISABLE_CLAUDE_CODE_SKILLS 1, then opencode service restart. This also hides every project's .claude/skills folder from OpenCode.",
+      claudeFolderFirst: "Fix duplicates first, or skills OpenCode only finds in Claude Code's folder will disappear from OpenCode.",
+      keptLinks: (n: number, names: string) =>
+        `The extra ${n === 1 ? "link" : "links"} to ${names} in OpenCode's folder ${n === 1 ? "stays" : "stay"}: another skills folder links through ${n === 1 ? "it" : "them"}, and removing ${n === 1 ? "it" : "them"} would break that folder's skill.`,
+      otherNames: (n: number, names: string) =>
+        `${names} ${n === 1 ? "is" : "are"} linked into OpenCode's folder under another name too, so OpenCode lists ${n === 1 ? "it" : "them"} twice. iskillo leaves these links alone: removing one would change the name OpenCode knows the skill by, and the setting that turns it off. Remove the one you don't use yourself.`,
     },
+    then: "Then:",
     leftover: {
       title: (place: string) => `A folder in ${place} isn't a skill`,
       detail: (tools: string, n: number) => `There's no skill in it, so ${tools} ${n === 1 ? "ignores" : "ignore"} it. It may be left over from an old install or a sync tool.`,
@@ -1048,7 +1073,7 @@ export const en = {
       linked: (tool: string, folder: string, target: string) => `${tool} sees it through a link in ${folder}, which points to ${target}.`,
       ownFolder: (tool: string, folder: string) => `It's a plain folder in ${folder}, which ${tool} reads.`,
       plugin: (plugin: string) => `It comes with the ${plugin} plugin, which turns it on and off.`,
-      seenTwice: (tool: string, n: number) => `${tool} sees it ${n} times, through more than one folder, so it may load the same instructions twice.`,
+      seenTwice: (tool: string, n: number) => `${tool} finds it ${n} times, in more than one folder.`,
       orchestraLinked: "Orchestra linked it there and keeps it updated.",
     },
     // ADR 0008: Codex reads skill switches only from the user's own config.

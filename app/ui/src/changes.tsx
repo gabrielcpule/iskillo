@@ -248,6 +248,17 @@ export function isUninstall(steps: Step[]): boolean {
   return steps.some((s) => s.change.kind === "uninstall" || s.change.kind === "reinstall");
 }
 
+/** Whether these are Fix duplicates' steps: links made or removed in OpenCode's own skills folder, and nothing else. */
+function isDuplicatesFix(steps: Step[]): boolean {
+  return steps.length > 0 && !isInstall(steps) && steps.every((s) => s.harness === "opencode" && (s.change.kind === "link" || s.change.kind === "unlink"));
+}
+
+/** Fix duplicates in the past tense: the links it removed and made. */
+function duplicatesWords(steps: Step[]): string {
+  const count = (kind: "link" | "unlink") => steps.filter((s) => s.change.kind === kind).length;
+  return copy.change.duplicatesFixed(count("unlink"), count("link"));
+}
+
 /** An install in the past tense: the skill, and the project when only one gets it. */
 function installWords(steps: Step[]): string {
   const item = steps[0]?.change.item ?? "";
@@ -318,6 +329,7 @@ function manyWords(many: Many, everywhere: boolean): string {
 export function entryWords(steps: Step[]): string {
   if (isUninstall(steps)) return copy.change.uninstalled(steps[0]?.change.item ?? "");
   if (isInstall(steps)) return installWords(steps);
+  if (isDuplicatesFix(steps)) return duplicatesWords(steps);
   const many = manyOf(steps);
   if (many) return manyWords(many, true);
   return distinct(steps)
@@ -329,6 +341,7 @@ export function entryWords(steps: Step[]): string {
 export function changeWords(steps: Step[]): string {
   if (isUninstall(steps)) return copy.change.uninstalled(steps[0]?.change.item ?? "");
   if (isInstall(steps)) return installWords(steps);
+  if (isDuplicatesFix(steps)) return duplicatesWords(steps);
   const many = manyOf(steps);
   if (many) return manyWords(many, false);
   return distinct(steps)
@@ -359,6 +372,7 @@ export function sharingNotes(steps: Step[]): string[] {
 export function undoneWords(steps: Step[]): string {
   if (isUninstall(steps)) return copy.change.uninstallUndone(steps[0]?.change.item ?? "");
   if (isInstall(steps)) return copy.change.installUndone(steps[0]?.change.item ?? "");
+  if (isDuplicatesFix(steps)) return copy.change.duplicatesUndone;
   const many = manyOf(steps);
   if (many) return many.project ? copy.change.undoneManyIn(many.count, many.tools, many.project) : copy.change.undoneMany(!many.on, many.count, many.tools);
   return distinct(steps)

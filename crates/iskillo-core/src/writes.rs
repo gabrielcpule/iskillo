@@ -424,8 +424,10 @@ pub(crate) fn plan_undo(data_dir: &Path, home: &Path, id: u64) -> Result<Plan, W
         let reversed = match folder.clone() {
             FolderWrite::AddFolder { at, hash, .. } => FolderWrite::RemoveFolder { at, hash },
             FolderWrite::AddLink { at, target } => FolderWrite::RemoveLink { at, target },
-            // Uninstall removes links and moves its folder aside.
+            // A link removed (Uninstall, Fix duplicates) is made again,
+            // holding exactly what it held.
             FolderWrite::RemoveLink { at, target } => FolderWrite::AddLink { at, target },
+            FolderWrite::MakeFolder { at } => FolderWrite::RemoveEmptyFolder { at },
             // A change that stopped may have stopped because the folder
             // changed as it moved: what's kept in the data folder is still
             // what was at its place, so that's what goes back.
@@ -441,22 +443,13 @@ pub(crate) fn plan_undo(data_dir: &Path, home: &Path, id: u64) -> Result<Plan, W
             // Only Install's Undo removes folders, and Undo isn't undone.
             FolderWrite::MoveAside { kept: None, .. }
             | FolderWrite::RemoveFolder { .. }
-            | FolderWrite::MoveBack { .. } => {
+            | FolderWrite::MoveBack { .. }
+            | FolderWrite::RemoveEmptyFolder { .. } => {
                 return Err(changed());
             }
         };
         // It stopped before this one: nothing was added, removed or moved.
-        let not_reached = match &reversed {
-            FolderWrite::RemoveFolder { at, .. } | FolderWrite::RemoveLink { at, .. } => {
-                !folders::exists(&at.path)
-            }
-            FolderWrite::AddLink { at, target } => folders::is_link_to(&at.path, target),
-            FolderWrite::MoveBack { kept, .. } => {
-                !folders::exists(&folders::kept_path(data_dir, kept))
-            }
-            FolderWrite::AddFolder { .. } | FolderWrite::MoveAside { .. } => false,
-        };
-        if stopped && not_reached {
+        if stopped && folders::already_done(&reversed, data_dir) {
             continue;
         }
         if !folders::still_possible(&reversed, data_dir) {

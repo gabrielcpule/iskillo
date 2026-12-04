@@ -210,17 +210,31 @@ pub(crate) fn exists(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()
 }
 
-/// Whether `path` is a link (or a junction on Windows) to `target`. A
-/// relative `target` is read from the link's own folder, as the link is.
+/// Whether `path` is a link (or a junction on Windows) to `target`: it holds
+/// exactly `target`, or leads to the same folder. A relative `target` is
+/// taken from the link's own folder, as the link itself takes it.
 pub(crate) fn is_link_to(path: &Path, target: &Path) -> bool {
     if !is_link(path) {
         return false;
     }
+    if link_target(path).is_ok_and(|written| written == target) {
+        return true;
+    }
     let canonical = |p: &Path| dunce::canonicalize(p).ok();
     match (canonical(path), canonical(&target_of(path, target))) {
         (Some(a), Some(b)) => a == b,
-        _ => fs::read_link(path).is_ok_and(|written| written == target),
+        _ => false,
     }
+}
+
+/// What the link at `at` holds, exactly as written, so the same link can be
+/// made again (a junction's target on Windows).
+pub(crate) fn link_target(at: &Path) -> io::Result<PathBuf> {
+    #[cfg(windows)]
+    if junction::exists(at).unwrap_or(false) {
+        return junction::get_target(at);
+    }
+    fs::read_link(at)
 }
 
 /// Where a link at `at` written with `target` leads: a relative target is
@@ -232,6 +246,8 @@ fn target_of(at: &Path, target: &Path) -> PathBuf {
     }
 }
 
+/// Whether `path` is a link, or a junction on Windows, rather than what it
+/// leads to.
 pub(crate) fn is_link(path: &Path) -> bool {
     let symlink = fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
     #[cfg(windows)]
@@ -325,7 +341,9 @@ pub(crate) fn still_possible(write: &FolderWrite, data_dir: &Path) -> bool {
             !exists(&at.path) && !same_place(&at.path, &target_of(&at.path, target))
         }
         FolderWrite::RemoveFolder { at, hash } => is_unchanged(&at.path, hash),
-        FolderWrite::RemoveLink { at, target } => is_link_to(&at.path, target),
+        // Exactly the text it held when planned, so its Undo makes the same
+        // link again.
+        FolderWrite::RemoveLink { at, target } => holds_exactly(&at.path, target),
         FolderWrite::MoveAside { at, hash, kept } => {
             has_hash(&at.path, hash)
                 && kept
@@ -335,6 +353,42 @@ pub(crate) fn still_possible(write: &FolderWrite, data_dir: &Path) -> bool {
         FolderWrite::MoveBack { at, hash, kept } => {
             !exists(&at.path) && has_hash(&kept_path(data_dir, kept), hash)
         }
+        FolderWrite::MakeFolder { at } => !exists(&at.path),
+        // Left alone if it holds anything by then.
+        FolderWrite::RemoveEmptyFolder { at } => {
+            !exists(&at.path) || (!is_link(&at.path) && at.path.is_dir())
+        }
+    }
+}
+
+/// Whether `path` is a link holding exactly `target`. On Windows, where a
+/// junction's stored target is spelled its own way, one leading to the same
+/// folder counts.
+fn holds_exactly(path: &Path, target: &Path) -> bool {
+    if !is_link(path) {
+        return false;
+    }
+    if link_target(path).is_ok_and(|written| written == target) {
+        return true;
+    }
+    cfg!(windows) && is_link_to(path, target)
+}
+
+/// Whether `write` is already as done: for the Undo of a change that
+/// stopped before it got there (nothing was added, removed or moved).
+/// `data_dir` is iskillo's data folder, where a folder moved aside is kept.
+pub(crate) fn already_done(write: &FolderWrite, data_dir: &Path) -> bool {
+    match write {
+        FolderWrite::AddLink { at, target } => is_link_to(&at.path, target),
+        // Undo never adds or moves aside a folder.
+        FolderWrite::AddFolder { .. }
+        | FolderWrite::MakeFolder { .. }
+        | FolderWrite::MoveAside { .. } => false,
+        FolderWrite::RemoveFolder { at, .. }
+        | FolderWrite::RemoveLink { at, .. }
+        | FolderWrite::RemoveEmptyFolder { at } => !exists(&at.path),
+        // Nothing kept in the data folder: it never moved aside.
+        FolderWrite::MoveBack { kept, .. } => !exists(&kept_path(data_dir, kept)),
     }
 }
 
@@ -361,6 +415,12 @@ pub(crate) enum Done {
         at: PathBuf,
         kept: PathBuf,
     },
+    /// An empty folder made.
+    Made(PathBuf),
+    /// An empty folder removed.
+    RemovedEmpty(PathBuf),
+    /// Nothing: a folder left alone because it held something.
+    LeftAlone,
 }
 
 /// A folder write that stopped: why, and what it had done by then, which
@@ -515,6 +575,18 @@ pub(crate) fn perform(write: &FolderWrite, data_dir: &Path) -> Result<Done, Stop
                 Err(changed_with(at, done))
             }
         }
+        FolderWrite::MakeFolder { at } => {
+            fs::create_dir(&at.path).map_err(io)?;
+            Ok(Done::Made(at.path.clone()))
+        }
+        FolderWrite::RemoveEmptyFolder { at } => {
+            let empty = fs::read_dir(&at.path).is_ok_and(|mut entries| entries.next().is_none());
+            if !empty || is_link(&at.path) {
+                return Ok(Done::LeftAlone);
+            }
+            fs::remove_dir(&at.path).map_err(io)?;
+            Ok(Done::RemovedEmpty(at.path.clone()))
+        }
     }
 }
 
@@ -553,6 +625,9 @@ pub(crate) fn roll_back(done: Done) -> bool {
         Done::Unlinked { at, target } => make_link(&at, &target).is_ok(),
         Done::Kept { from, kept } => crate::atomic::rename(&kept, &from).is_ok(),
         Done::MovedBack { at, kept } => crate::atomic::rename(&at, &kept).is_ok(),
+        Done::Made(at) => fs::remove_dir(at).is_ok(),
+        Done::RemovedEmpty(at) => fs::create_dir(at).is_ok(),
+        Done::LeftAlone => true,
     }
 }
 
@@ -651,7 +726,8 @@ fn copy_plain(from: &Path, into: &Path) -> io::Result<()> {
 fn make_link(at: &Path, target: &Path) -> io::Result<()> {
     #[cfg(unix)]
     return std::os::unix::fs::symlink(target, at);
-    // A junction's target is always absolute.
+    // A junction needs an absolute target: a relative one (a symlink being
+    // put back) is taken from the link's own folder, as the link took it.
     #[cfg(windows)]
     return junction::create(target_of(at, target), at);
 }

@@ -846,7 +846,14 @@ export type SkillsPlace = "library" | { harness: HarnessId };
 /** What a finding is about, with what the UI needs to word it (see findingWords.ts). */
 export type SetupFindingKind =
   | { kind: "mismatch"; offIn: HarnessId[]; onIn: HarnessId[]; skills: string[] }
-  | { kind: "seenTwice"; harness: HarnessId; skills: string[] }
+  /**
+   * For OpenCode: `extraLinks` are the skills whose extra link in its own folder the fix removes,
+   * `linkedIn` those it links into its own folder (found only in Claude Code's), `keptLinks` those whose
+   * extra link stays because another skills folder links through it, `otherNames` those
+   * listed under more than one folder name (left alone), and `readsClaudeFolder` whether the user
+   * still has to stop OpenCode reading Claude Code's folder themselves.
+   */
+  | { kind: "seenTwice"; harness: HarnessId; skills: string[]; extraLinks: string[]; linkedIn: string[]; keptLinks: string[]; otherNames: string[]; readsClaudeFolder: boolean }
   | { kind: "leftoverFolder"; folder: ShownPath; place: SkillsPlace }
   | { kind: "danglingLink"; link: ShownPath; target: string; place: SkillsPlace }
   | { kind: "unreadableFile"; file: ShownPath }

@@ -128,7 +128,7 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
         c.on = group.plugins.filter((p) => p.noSwitch === null && p.state === "on").length;
       };
       // Check my setup: a fix takes its Finding out, and undoing it puts it back.
-      type Fixable = { id: string; kind: { skills?: string[] }; fix: { turnOff: { harness: string; file: unknown }[] } | null };
+      type Fixable = { id: string; kind: { kind: string; skills?: string[]; extraLinks?: string[]; linkedIn?: string[] }; fix: { turnOff: { harness: string; file: unknown }[] } | null };
       const setup = structuredClone(options.setupCheck) as { findings: Fixable[] } | string | undefined;
       const fixed = new Map<number, { finding: Fixable; at: number }>();
       let letCheckGo: () => void = () => undefined;
@@ -461,7 +461,12 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             if (!finding?.fix) return Promise.reject({ kind: "other", message: "your setup changed since this was found, so nothing was written; check again" });
             findings.splice(at, 1);
             const id = Math.max(0, ...state.entries.map((e) => e.id)) + 1;
-            const steps = finding.fix.turnOff.flatMap((t) => (finding.kind.skills ?? []).map((item) => ({ harness: t.harness, change: { kind: "turnOff", item }, file: t.file, sharing: null })));
+            // Fix duplicates removes and makes links in OpenCode's own skills folder; the others turn skills off.
+            const links = (kind: string, items: string[] | undefined) => (items ?? []).map((item) => ({ harness: "opencode", change: { kind, item }, file: { path: `/home/u/.config/opencode/skills/${item}`, shown: `~/.config/opencode/skills/${item}` }, sharing: null }));
+            const steps =
+              finding.kind.kind === "seenTwice"
+                ? [...links("unlink", finding.kind.extraLinks), ...links("link", finding.kind.linkedIn)]
+                : finding.fix.turnOff.flatMap((t) => (finding.kind.skills ?? []).map((item) => ({ harness: t.harness, change: { kind: "turnOff", item }, file: t.file, sharing: null })));
             const made: Entry = { id, at: new Date().toISOString(), summary: "Fix.", steps, files: finding.fix.turnOff.map((t) => ({ file: t.file, format: "json", backup: null, written: null })), undoneAt: null };
             state.entries.unshift(made);
             fixed.set(id, { finding, at });
@@ -534,6 +539,8 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
               }
             } else {
               for (const step of made.steps) {
+                // Links made or removed (Fix duplicates) switch nothing.
+                if (step.change.kind !== "turnOn" && step.change.kind !== "turnOff") continue;
                 const found = findItem(state.inventory, (i) => i.name === step.change.item);
                 if (found) setState(found.group, found.item, step.harness, step.change.kind !== "turnOn");
               }

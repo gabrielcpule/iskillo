@@ -262,7 +262,9 @@ pub struct FileWrite {
 /// A folder or link a plan adds, removes or moves. Install adds them; its
 /// Undo removes them, refusing if they changed since. Uninstall removes links
 /// and moves the Library folder aside into iskillo's data folder; its Undo
-/// moves the folder back and makes the links again.
+/// moves the folder back and makes the links again. Fix duplicates adds and
+/// removes links (and makes the folder they go in); its Undo reverses them,
+/// refusing if they changed since.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum FolderWrite {
@@ -282,7 +284,7 @@ pub enum FolderWrite {
     /// Makes a link at `at` (a junction on Windows) to the folder `target`.
     #[serde(rename_all = "camelCase")]
     AddLink { at: ShownPath, target: PathBuf },
-    /// Removes the link at `at`, which must still point to `target`. The
+    /// Removes the link at `at`, which must still hold exactly `target`. The
     /// folder it points to stays.
     #[serde(rename_all = "camelCase")]
     RemoveLink { at: ShownPath, target: PathBuf },
@@ -308,6 +310,13 @@ pub enum FolderWrite {
         hash: String,
         kept: String,
     },
+    /// Makes the empty folder `at`, for the links a change puts in it.
+    #[serde(rename_all = "camelCase")]
+    MakeFolder { at: ShownPath },
+    /// Removes the folder `at` if it's empty by then (undoing
+    /// [`FolderWrite::MakeFolder`]); one that holds anything stays.
+    #[serde(rename_all = "camelCase")]
+    RemoveEmptyFolder { at: ShownPath },
 }
 
 impl FolderWrite {
@@ -319,7 +328,9 @@ impl FolderWrite {
             | FolderWrite::AddLink { at, .. }
             | FolderWrite::RemoveLink { at, .. }
             | FolderWrite::MoveAside { at, .. }
-            | FolderWrite::MoveBack { at, .. } => at,
+            | FolderWrite::MoveBack { at, .. }
+            | FolderWrite::MakeFolder { at }
+            | FolderWrite::RemoveEmptyFolder { at } => at,
         }
     }
 }

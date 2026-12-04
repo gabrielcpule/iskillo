@@ -203,9 +203,21 @@ export function WalkthroughDialog({ mode, tools, counts, check, onClose }: { mod
                   ))}
                 </ul>
               </details>
+              {words.then && (
+                <p>
+                  <strong>{copy.check.then}</strong> {words.then} {words.fix.first}
+                </p>
+              )}
             </>
           ) : fixed.has(finding.id) ? (
-            <p>{copy.check.fixedAlready}</p>
+            <>
+              <p>{copy.check.fixedAlready}</p>
+              {words.then && (
+                <p>
+                  <strong>{copy.check.then}</strong> {words.then}
+                </p>
+              )}
+            </>
           ) : (
             <p>
               <strong>{copy.check.whatYouCanDo}</strong> {words.todo}
