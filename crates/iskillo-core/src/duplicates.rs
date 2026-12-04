@@ -22,7 +22,11 @@
 //!
 //! A link is never extra when another path a Harness reaches a Skill through
 //! runs through it (followed hop by hop), whatever it resolves to: removing
-//! it would break that path.
+//! it would break that path. The paths checked are every Global one in the
+//! inventory and every entry in the Skills folders of each known Project and
+//! its worktrees; a link from a place iskillo doesn't know about (a folder no
+//! Harness lists as a Project, a script, another tool's own folder) can't be
+//! covered. Such a link is kept and named ([`Duplicates::kept_links`]).
 //!
 //! Neither changes what OpenCode loads or whether a Skill is on: one Activity
 //! entry, whose Undo makes each removed link again holding exactly what it
@@ -45,6 +49,9 @@ pub(crate) struct Duplicates {
     pub(crate) extra_links: Vec<String>,
     /// Skill names it links into OpenCode's own folder.
     pub(crate) linked_in: Vec<String>,
+    /// Skill names whose extra link stays because another path a Harness
+    /// reaches a Skill through runs through it.
+    pub(crate) kept_links: Vec<String>,
     /// Skills OpenCode sees under more than one folder name, left alone.
     pub(crate) other_names: Vec<String>,
     /// Whether OpenCode still reads Claude Code's Skills folder.
@@ -114,17 +121,21 @@ impl Iskillo {
         };
         // Every path a Harness reaches a Skill through: a link one of them
         // runs through isn't extra, whatever it resolves to.
-        let every_path: Vec<&Path> = inventory
+        // So is every entry in a known Project's Skills folders (and its
+        // worktrees'): only their links are followed, nothing is read.
+        let mut every_path: Vec<PathBuf> = inventory
             .all_skills()
             .flat_map(|item| &item.harnesses)
             .flat_map(|entry| &entry.seen_at)
-            .map(|at| at.path.as_path())
+            .map(|at| at.path.clone())
             .collect();
+        every_path.extend(self.project_skill_entries());
         let others_go_through = |link: &Path| {
             every_path
                 .iter()
-                .any(|path| *path != link && goes_through(path, link))
+                .any(|path| path != link && goes_through(path, link))
         };
+        let mut kept = BTreeSet::new();
         let mut links_in = Vec::new();
         let mut other_names = BTreeSet::new();
         let mut linked_in = BTreeSet::new();
@@ -160,9 +171,12 @@ impl Iskillo {
                     let same_in_library = library.join(name);
                     let redundant = within(&library).contains(&&same_in_library)
                         && folders::is_link(link)
-                        && same_real_folder(link, &same_in_library)
-                        && !others_go_through(link);
+                        && same_real_folder(link, &same_in_library);
                     if !redundant {
+                        continue;
+                    }
+                    if others_go_through(link) {
+                        kept.insert(item.name.clone());
                         continue;
                     }
                     if let Ok(target) = folders::link_target(link) {
@@ -213,9 +227,39 @@ impl Iskillo {
             found.writes.extend(links_in);
         }
         found.extra_links = extra.into_iter().collect();
+        found.kept_links = kept.into_iter().collect();
         found.linked_in = linked_in.into_iter().collect();
         found.other_names = other_names.into_iter().collect();
         found
+    }
+}
+
+impl Iskillo {
+    /// Every entry in the Skills folders of each known Project and its
+    /// worktrees, for every Harness, by path.
+    fn project_skill_entries(&self) -> Vec<PathBuf> {
+        let projects = self.projects();
+        let folders = projects.projects.iter().flat_map(|project| {
+            std::iter::once(&project.folder)
+                .chain(project.worktrees.iter().map(|worktree| &worktree.folder))
+        });
+        let mut entries = Vec::new();
+        for folder in folders {
+            let mut places: Vec<&str> = [Harness::ClaudeCode, Harness::Codex, HARNESS]
+                .into_iter()
+                .flat_map(crate::inventory::project::skill_folders)
+                .copied()
+                .collect();
+            places.sort();
+            places.dedup();
+            for rel in places {
+                let Ok(read) = std::fs::read_dir(join(&folder.path, rel)) else {
+                    continue;
+                };
+                entries.extend(read.flatten().map(|entry| entry.path()));
+            }
+        }
+        entries
     }
 }
 

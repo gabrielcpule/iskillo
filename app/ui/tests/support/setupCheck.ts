@@ -33,6 +33,7 @@ export const TWICE = {
     skills: ["chart-maker", "csv-wrangler", "flaky-test-hunter", "legacy-deploy", "release-notes", "sql-formatter"],
     extraLinks: [],
     linkedIn: [],
+    keptLinks: [],
     otherNames: [],
     readsClaudeFolder: true,
   },
@@ -43,7 +44,7 @@ export const TWICE_FIXABLE = {
   ...TWICE,
   id: "seen-twice:opencode:00c0ffee00c0ffee",
   title: "2 skills show up more than once in OpenCode",
-  kind: { ...TWICE.kind, skills: ["chart-maker", "release-notes"], extraLinks: ["chart-maker", "release-notes"], linkedIn: ["meeting-notes"], otherNames: ["csv-wrangler"] },
+  kind: { ...TWICE.kind, skills: ["chart-maker", "release-notes"], extraLinks: ["chart-maker", "release-notes"], linkedIn: ["meeting-notes"], keptLinks: ["sql-formatter"], otherNames: ["csv-wrangler"] },
   fix: { label: "Fix duplicates", outcome: "", turnOff: [] },
 };
 

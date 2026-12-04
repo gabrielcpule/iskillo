@@ -72,6 +72,7 @@ export function findingWords(finding: SetupFinding): FindingWords {
       if (kind.harness !== "opencode") return { title: w.title(kind.skills.length, tool), detail: w.detail(tool), secondary: [c.someNames(kind.skills)], fix: null, todo: w.todo, then: "" };
       // What only the user can do: links under other names, and stopping OpenCode reading Claude Code's folder.
       const left = [
+        kind.keptLinks.length > 0 ? w.keptLinks(kind.keptLinks.length, c.someNames(kind.keptLinks)) : "",
         kind.otherNames.length > 0 ? w.otherNames(kind.otherNames.length, c.someNames(kind.otherNames)) : "",
         kind.readsClaudeFolder ? w.claudeFolderStep : "",
       ].filter(Boolean);

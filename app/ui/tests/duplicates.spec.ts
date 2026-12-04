@@ -36,6 +36,7 @@ test("Fix duplicates leads with the outcome, with the links behind Show steps an
   await expect(dialog(page)).toContainText(STEP);
   await expect(dialog(page)).toContainText("Fix duplicates first, or skills OpenCode only finds in Claude Code's folder will disappear from OpenCode.");
   await expect(dialog(page)).toContainText("csv-wrangler is linked into OpenCode's folder under another name too");
+  await expect(dialog(page)).toContainText("The extra link to sql-formatter in OpenCode's folder stays: another skills folder links through it");
   await expectAccessible(page);
 
   await dialog(page).getByRole("button", { name: "Fix duplicates" }).click();

@@ -211,6 +211,9 @@ pub enum SetupFindingKind {
         /// Skills OpenCode only finds in Claude Code's folder, which the fix
         /// links into its own folder.
         linked_in: Vec<String>,
+        /// Skills whose extra link the fix keeps, because another skills
+        /// folder's link runs through it.
+        kept_links: Vec<String>,
         /// Skills OpenCode sees under more than one folder name, so lists
         /// once under each; the fix leaves them alone.
         other_names: Vec<String>,
@@ -635,6 +638,12 @@ fn seen_twice_with_plans(
                     if count == 1 { "it" } else { "them" },
                 )
             };
+            if !duplicates.kept_links.is_empty() {
+                explanation.push_str(&format!(
+                    " The extra link to {} in OpenCode's folder stays: another skills folder links through it.",
+                    duplicates.kept_links.join(", ")
+                ));
+            }
             if harness == Harness::OpenCode && duplicates.reads_claude {
                 explanation.push_str(&format!(" {CLAUDE_FOLDER_STEP}"));
                 if planned.is_some() && !duplicates.linked_in.is_empty() {
@@ -664,6 +673,7 @@ fn seen_twice_with_plans(
                     skills,
                     extra_links: duplicates.extra_links.clone(),
                     linked_in: duplicates.linked_in.clone(),
+                    kept_links: duplicates.kept_links.clone(),
                     other_names: duplicates.other_names.clone(),
                     reads_claude_folder: harness == Harness::OpenCode && duplicates.reads_claude,
                 },

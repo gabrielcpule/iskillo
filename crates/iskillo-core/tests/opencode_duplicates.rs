@@ -698,3 +698,85 @@ fn a_folder_the_fix_made_stays_with_its_undo_once_it_holds_something_else() {
     assert!(!exists(home.join(".config/opencode/skills/solo")));
     assert!(home.join(".config/opencode/skills/mine/SKILL.md").is_file());
 }
+
+// From the review's re-check.
+#[cfg(unix)]
+#[test]
+fn a_known_projects_link_through_opencodes_link_keeps_working() {
+    let home = with_opencode();
+    library_skill(&home, "alpha");
+    home.link_dir(
+        ".config/opencode/skills/alpha",
+        LinkTarget::InHome(".agents/skills/alpha"),
+    );
+    home.write("code/app/.git/HEAD", "ref: refs/heads/main\n");
+    home.link_dir(
+        "code/app/.claude/skills/alpha",
+        LinkTarget::InHome(".config/opencode/skills/alpha"),
+    );
+    open(&home)
+        .add_project(&home.join("code/app"))
+        .expect("adds the project");
+
+    let iskillo = fix_if_offered(&home);
+
+    assert!(
+        home.join("code/app/.claude/skills/alpha/SKILL.md")
+            .is_file(),
+        "the Project's skill broke"
+    );
+    let found = finding(&iskillo).expect("still seen twice");
+    let SetupFindingKind::SeenTwice { kept_links, .. } = &found.kind else {
+        unreachable!()
+    };
+    assert_eq!(kept_links, &["alpha"], "the Finding says why it stays");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_library_entry_through_dot_dot_segments_keeps_working() {
+    let home = with_opencode();
+    home.write("elsewhere/alpha/SKILL.md", &skill_md("alpha"));
+    home.link_dir(
+        ".config/opencode/skills/alpha",
+        LinkTarget::InHome("elsewhere/alpha"),
+    );
+    fs::create_dir_all(home.join(".config/opencode/skills/x")).unwrap();
+    home.link_dir(
+        ".agents/skills/alpha",
+        LinkTarget::Relative("../../.agents/../.config/opencode/skills/x/../alpha"),
+    );
+    fix_if_offered(&home);
+    assert!(home.join(".agents/skills/alpha/SKILL.md").is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_claude_entry_through_a_link_to_opencodes_whole_folder_keeps_working() {
+    let home = with_opencode();
+    library_skill(&home, "alpha");
+    home.link_dir(
+        ".config/opencode/skills/alpha",
+        LinkTarget::InHome(".agents/skills/alpha"),
+    );
+    home.link_dir("oc", LinkTarget::InHome(".config/opencode/skills"));
+    home.link_dir(".claude/skills/alpha", LinkTarget::InHome("oc/alpha"));
+    fix_if_offered(&home);
+    assert!(home.join(".claude/skills/alpha/SKILL.md").is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_loop_of_links_elsewhere_doesnt_stop_the_fix() {
+    let home = with_opencode();
+    library_skill(&home, "alpha");
+    home.link_dir(
+        ".config/opencode/skills/alpha",
+        LinkTarget::InHome(".agents/skills/alpha"),
+    );
+    home.link_dir("loop1", LinkTarget::InHome("loop2"));
+    home.link_dir("loop2", LinkTarget::InHome("loop1"));
+    home.link_dir(".claude/skills/loopy", LinkTarget::InHome("loop1"));
+    fix_if_offered(&home);
+    assert!(!exists(home.join(".config/opencode/skills/alpha")));
+}

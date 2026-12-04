@@ -456,6 +456,8 @@ export const en = {
       // The step only the user can take: iskillo never changes OpenCode's service settings.
       claudeFolderStep: "To have OpenCode find each skill once, stop it reading Claude Code's skills folder yourself: run opencode service set env OPENCODE_DISABLE_CLAUDE_CODE_SKILLS 1, then opencode service restart. This also hides every project's .claude/skills folder from OpenCode.",
       claudeFolderFirst: "Fix duplicates first, or skills OpenCode only finds in Claude Code's folder will disappear from OpenCode.",
+      keptLinks: (n: number, names: string) =>
+        `The extra ${n === 1 ? "link" : "links"} to ${names} in OpenCode's folder ${n === 1 ? "stays" : "stay"}: another skills folder links through ${n === 1 ? "it" : "them"}, and removing ${n === 1 ? "it" : "them"} would break that folder's skill.`,
       otherNames: (n: number, names: string) =>
         `${names} ${n === 1 ? "is" : "are"} linked into OpenCode's folder under another name too, so OpenCode lists ${n === 1 ? "it" : "them"} twice. iskillo leaves these links alone: removing one would change the name OpenCode knows the skill by, and the setting that turns it off. Remove the one you don't use yourself.`,
     },
