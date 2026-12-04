@@ -105,7 +105,7 @@ pub enum ManagedElsewhere {
 }
 
 /// Installers iskillo knows besides itself and `npx skills`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Installer {
     Orchestra,
