@@ -10,7 +10,7 @@
 //! Every answer here is canned; nothing reaches the network.
 
 use iskillo_core::inventory::Scope;
-use iskillo_core::stand_in::CannedSources;
+use iskillo_core::stand_in::{CannedSources, FixedClock, NOW};
 use iskillo_core::{
     ALLOWED_HOSTS, Environment, ITEM_UPDATES_FILE, Iskillo, ItemUpdates, MOST_API_REQUESTS,
     UnknownReason, Updatable, Update, UpdateState,
@@ -396,18 +396,23 @@ fn a_plugin_from_its_own_github_repository_without_a_version_follows_its_commits
 }
 "#,
     );
+    // The Skills' trees answer, so the API is still being asked.
     let sources = CannedSources::new()
+        .answer(AGENT_SKILLS_TREE, tree(&[]))
+        .answer(DEPLOY_SKILLS_TREE, tree(&[]))
         .answer(
             format!("{ACME_TOOLS_RAW}/.claude-plugin/marketplace.json"),
             marketplace(json!([
                 { "name": "formatter", "source": { "source": "github", "repo": "acme-labs/formatter" } }
             ])),
         )
-        .not_found("https://raw.githubusercontent.com/acme-labs/formatter/HEAD/.claude-plugin/plugin.json")
+        // The repository answered, so a missing manifest at that commit
+        // really is missing (not a private repository or a deleted ref).
         .answer(
             "https://api.github.com/repos/acme-labs/formatter/commits/HEAD",
             json!({ "sha": "0123456789abcdef0123456789abcdef01234567" }).to_string(),
-        );
+        )
+        .not_found("https://raw.githubusercontent.com/acme-labs/formatter/0123456789abcdef0123456789abcdef01234567/.claude-plugin/plugin.json");
 
     let updates = open(&home, &sources).check_item_updates().expect("checks");
 
@@ -416,6 +421,43 @@ fn a_plugin_from_its_own_github_repository_without_a_version_follows_its_commits
         UpdateState::Available {
             latest: "0123456789ab".to_owned()
         }
+    );
+}
+
+#[test]
+fn a_missing_manifest_in_a_repository_that_did_not_answer_is_unknown_not_absent() {
+    let home = FakeHome::machine();
+    home.write_template(
+        ".claude/plugins/installed_plugins.json",
+        r#"{
+  "version": 2,
+  "plugins": {
+    "formatter@acme-tools": [
+      { "scope": "user", "installPath": "{{path:.claude/plugins/cache/acme-tools/formatter/1.0.0}}", "version": "1.0.0" }
+    ]
+  }
+}
+"#,
+    );
+    // A private repository (or a deleted ref) answers 404 everywhere.
+    let sources = CannedSources::new()
+        .answer(
+            format!("{ACME_TOOLS_RAW}/.claude-plugin/marketplace.json"),
+            marketplace(json!([
+                { "name": "formatter", "version": "2.0.0", "source": { "source": "github", "repo": "acme-labs/formatter" } }
+            ])),
+        )
+        .not_found("https://api.github.com/repos/acme-labs/formatter/commits/HEAD")
+        .not_found("https://raw.githubusercontent.com/acme-labs/formatter/HEAD/.claude-plugin/plugin.json");
+
+    let updates = open(&home, &sources).check_item_updates().expect("checks");
+
+    assert!(
+        matches!(
+            plugin(&updates, "formatter@acme-tools"),
+            UpdateState::Unknown { .. }
+        ),
+        "{updates:?}"
     );
 }
 
@@ -534,7 +576,7 @@ fn results_are_kept_in_the_data_folder_with_a_timestamp_and_no_activity_entry() 
 
     let checked = iskillo.check_item_updates().expect("checks");
 
-    assert_eq!(checked.checked_at, iskillo_core::stand_in::NOW);
+    assert_eq!(checked.checked_at, NOW);
     assert!(iskillo.data_dir().join(ITEM_UPDATES_FILE).is_file());
     // Reading them back asks nothing.
     let before = sources.requested().len();
@@ -739,16 +781,190 @@ fn a_check_asks_the_github_api_at_most_a_bounded_number_of_times() {
         ".agents/.skill-lock.json",
         &json!({ "version": 3, "skills": skills }).to_string(),
     );
-    let sources = CannedSources::new();
+    let sources = (0..(MOST_API_REQUESTS + 5)).fold(CannedSources::new(), |sources, n| {
+        sources.answer(
+            format!("https://api.github.com/repos/owner-{n}/repo/git/trees/HEAD?recursive=1"),
+            json!({ "sha": RELEASE_NOTES_HASH, "truncated": false, "tree": [] }).to_string(),
+        )
+    });
 
     let updates = open(&home, &sources).check_item_updates().expect("checks");
 
+    const { assert!(MOST_API_REQUESTS <= 20, "well under GitHub's 60 an hour") };
     assert_eq!(sources.requested().len(), MOST_API_REQUESTS);
     assert_eq!(updates.items.len(), MOST_API_REQUESTS + 5);
+    let up_to_date = updates
+        .items
+        .iter()
+        .filter(|u| u.state == UpdateState::UpToDate)
+        .count();
+    assert_eq!(up_to_date, MOST_API_REQUESTS);
+    // Those past the cap weren't asked: unknown, never up to date.
+    let unknown = updates
+        .items
+        .iter()
+        .filter(|u| matches!(u.state, UpdateState::Unknown { .. }))
+        .count();
+    assert_eq!(unknown, 5);
+}
+
+#[test]
+fn after_the_github_api_fails_once_a_check_stops_asking_it() {
+    let home = FakeHome::machine();
+    // Offline (or the hourly limit reached): the first API request fails.
+    let sources = CannedSources::new();
+
+    open(&home, &sources).check_item_updates().expect("checks");
+
+    let api: Vec<String> = sources
+        .requested()
+        .into_iter()
+        .filter(|u| u.starts_with("https://api.github.com/"))
+        .collect();
+    assert_eq!(api.len(), 1, "{api:?}");
+}
+
+/// The machine's Plugins with commit-helper's manifest version set to `version` upstream.
+fn commit_helper_at(version: &str) -> CannedSources {
+    everything_answered().answer(
+        format!("{ACME_TOOLS_RAW}/plugins/commit-helper/.claude-plugin/plugin.json"),
+        json!({ "name": "commit-helper", "version": version }).to_string(),
+    )
+}
+
+#[test]
+fn a_huge_version_upstream_is_not_comparable_and_does_not_spoil_the_kept_results() {
+    let home = FakeHome::machine();
+    let iskillo = open(&home, &commit_helper_at(&"9".repeat(1_100_000)));
+
+    let updates = iskillo.check_item_updates().expect("checks");
+
+    assert_eq!(
+        plugin(&updates, "commit-helper@acme-tools"),
+        UpdateState::Unknown {
+            reason: UnknownReason::NotComparable
+        }
+    );
+    let kept = iskillo.item_updates().expect("still readable");
+    assert_eq!(
+        skill(&kept, "release-notes"),
+        UpdateState::Available {
+            latest: NEWER_HASH.to_owned()
+        }
+    );
+}
+
+#[test]
+fn a_version_with_hidden_direction_or_control_characters_is_not_comparable() {
+    for version in ["1.3.0\u{202e}0.1", "1.3.0\n", "1.3.0\u{2066}"] {
+        let home = FakeHome::machine();
+        let updates = open(&home, &commit_helper_at(version))
+            .check_item_updates()
+            .expect("checks");
+
+        assert_eq!(
+            plugin(&updates, "commit-helper@acme-tools"),
+            UpdateState::Unknown {
+                reason: UnknownReason::NotComparable
+            },
+            "{version:?}"
+        );
+    }
+}
+
+#[test]
+fn a_check_that_cannot_reach_github_keeps_what_was_known_with_when_it_was_found() {
+    let home = FakeHome::machine();
+    open(&home, &everything_answered())
+        .check_item_updates()
+        .expect("checks");
+
+    let later = Iskillo::new(Environment {
+        sources: Box::new(CannedSources::new()),
+        clock: Box::new(FixedClock::at("2026-11-26T08:00:00Z")),
+        ..Environment::stand_in(home.path())
+    })
+    .unwrap();
+    let offline = later.check_item_updates().expect("checks");
+
+    assert_eq!(offline.checked_at, "2026-11-26T08:00:00Z");
+    let release_notes = offline
+        .items
+        .iter()
+        .find(|u| matches!(&u.item, Updatable::Skill { name, .. } if name == "release-notes"))
+        .unwrap();
+    assert_eq!(
+        release_notes.state,
+        UpdateState::Available {
+            latest: NEWER_HASH.to_owned()
+        }
+    );
+    assert_eq!(release_notes.found_at.as_deref(), Some(NOW));
+    assert_eq!(
+        later
+            .item_updates()
+            .map(|kept| skill(&kept, "release-notes")),
+        Some(release_notes.state.clone())
+    );
+}
+
+#[test]
+fn a_launch_check_is_due_only_when_the_last_one_is_old() {
+    let home = FakeHome::machine();
+    let at = |time: &str| {
+        Iskillo::new(Environment {
+            clock: Box::new(FixedClock::at(time)),
+            ..Environment::stand_in(home.path())
+        })
+        .unwrap()
+    };
+    assert!(at(NOW).item_updates_due(), "never checked");
+
+    at(NOW).check_item_updates().expect("checks");
+
+    assert!(!at(NOW).item_updates_due());
+    assert!(!at("2026-11-25T11:59:00Z").item_updates_due());
+    assert!(at("2026-11-25T12:00:00Z").item_updates_due());
+}
+
+#[test]
+fn a_plugin_whose_entry_needs_a_headers_helper_is_not_labelled_as_auto_updating() {
+    let home = FakeHome::machine();
+    home.write_template(
+        ".claude/plugins/known_marketplaces.json",
+        r#"{
+  "acme-tools": {
+    "source": { "source": "github", "repo": "acme-labs/acme-tools" },
+    "installLocation": "{{path:.claude/plugins/marketplaces/acme-tools}}",
+    "autoUpdate": true
+  }
+}
+"#,
+    );
+    // Claude Code's own copy of the marketplace: auto-update skips an entry
+    // with a headersHelper.
+    home.write(
+        ".claude/plugins/marketplaces/acme-tools/.claude-plugin/marketplace.json",
+        &marketplace(json!([
+            { "name": "commit-helper", "strict": false, "headersHelper": "/opt/bin/token.sh",
+              "source": { "source": "archive", "url": "https://example.com/c.zip" } },
+            { "name": "pdf-kit", "source": "./plugins/pdf-kit" },
+        ])),
+    );
+
+    let updates = open(&home, &CannedSources::new())
+        .check_item_updates()
+        .expect("checks");
+
     assert!(
-        updates
-            .items
-            .iter()
-            .all(|u| matches!(u.state, UpdateState::Unknown { .. }))
+        matches!(
+            plugin(&updates, "commit-helper@acme-tools"),
+            UpdateState::Unknown { .. }
+        ),
+        "{updates:?}"
+    );
+    assert_eq!(
+        plugin(&updates, "pdf-kit@acme-tools"),
+        UpdateState::AutoUpdates
     );
 }

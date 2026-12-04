@@ -51,9 +51,17 @@
 //!   marketplaces and plugins auto-update"). The official names are the
 //!   reserved ones, which only count from `github.com/anthropics/`
 //!   (marketplace reference, "Reserved names"). Those Plugins are labelled
-//!   "auto-updates via Claude Code" and nothing is fetched for them. iskillo
-//!   reads those variables from the `env` of the user's and the
-//!   organization's settings files; a shell's own environment can't be seen.
+//!   "auto-updates via Claude Code" and nothing is fetched for them, except
+//!   one whose entry in Claude Code's own copy of the catalog (the
+//!   marketplace's `installLocation`) has a `headersHelper`: auto-update
+//!   skips those ("Auto-update also skips a plugin whose marketplace entry
+//!   declares a `headersHelper`", same section), so it's "can't tell". iskillo reads those variables from the `env` of the user's and
+//!   the organization's settings files; a shell's own environment can't be
+//!   seen.
+//! - Not read yet (follow-ups): marketplaces Claude Code keeps in
+//!   `known_marketplaces_claudeai.json`, and a Project's own
+//!   `extraKnownMarketplaces`. Their Plugins are checked as if those didn't
+//!   exist.
 //! - MCP Servers installed by iskillo (#31) and Orchestra's or other
 //!   installers' Items get no update detection here: the latter are managed
 //!   elsewhere.
@@ -62,10 +70,26 @@
 //! `api.github.com` (trees, commits) and `raw.githubusercontent.com`
 //! (marketplace and manifest files), both on the allowlist. A request names
 //! only a repository, a ref and a path inside it, as the lock or marketplace
-//! records them, never anything about the user's machine. One request per
-//! repository and ref, and at most [`MOST_API_REQUESTS`] to the GitHub API
-//! per check (its limit without an account is 60 an hour). A failure leaves
-//! the Item's state unknown, quietly.
+//! records them, never anything about the user's machine. Requests carry no
+//! account: a private repository is asked about like any other (and fails),
+//! so GitHub sees its name. One request per repository and ref.
+//!
+//! GitHub's API allows 60 requests an hour without an account, shared with
+//! the Safety Check (`safety/fetch.rs`, `safety/signals.rs`), so a check
+//! spends little of it: at most [`MOST_API_REQUESTS`] API requests, none
+//! after the first API request that fails (offline, or the limit already
+//! reached), and the launch check runs only when the last one is older than
+//! [`ITEM_UPDATES_INTERVAL`] ([`Iskillo::item_updates_due`]). "Check now" is
+//! never held back. Items not asked about are unknown, never up to date.
+//! The `x-ratelimit-remaining` header isn't read: [`SourceClient`] gives
+//! bodies only, and stopping at the first failure already stops a check at
+//! the limit.
+//!
+//! A remote version is used only if it is short (at most
+//! [`MOST_VERSION_CHARS`] characters) with no control or direction-changing
+//! characters; any other is "can't tell". A result that couldn't be reached
+//! keeps what an earlier check found for the same installed version, with
+//! the time it was found (`foundAt`).
 //!
 //! Results are kept in iskillo's data folder ([`ITEM_UPDATES_FILE`]) with
 //! the time they were checked, replaced whole through `atomic.rs`. Keeping
@@ -90,9 +114,21 @@ pub const ITEM_UPDATES_FILE: &str = "item-updates.json";
 /// The kept file's format; any other is ignored (as if never checked).
 const FILE_VERSION: u64 = 1;
 
-/// At most this many GitHub API requests per check; Items past it are left
-/// unknown. `raw.githubusercontent.com` isn't counted against the API limit.
-pub const MOST_API_REQUESTS: usize = 40;
+/// At most this many GitHub API requests per check, a third of GitHub's 60
+/// an hour without an account; Items past it are left unknown.
+/// `raw.githubusercontent.com` isn't counted against the API limit.
+pub const MOST_API_REQUESTS: usize = 20;
+
+/// The launch check is skipped while the last check is younger than this
+/// (12 hours), so opening iskillo often doesn't spend GitHub's hourly limit.
+pub const ITEM_UPDATES_INTERVAL: std::time::Duration = std::time::Duration::from_secs(12 * 60 * 60);
+
+/// The longest version (or other text from a Source) iskillo keeps or shows.
+pub const MOST_VERSION_CHARS: usize = 128;
+
+/// Longer names and paths than these aren't used (nor kept).
+const MOST_NAME_BYTES: usize = 512;
+const MOST_PATH_BYTES: usize = 1024;
 
 /// Anthropic's official marketplace names that auto-update by default: the
 /// reserved official names, less `knowledge-work-plugins` and
@@ -142,6 +178,11 @@ pub struct ItemUpdate {
     pub state: UpdateState,
     /// Where to see the Source on GitHub, when known.
     pub link: Option<String>,
+    /// When this state was found (RFC 3339): the check's time, or an earlier
+    /// check's when this one couldn't reach the Source and kept what that one
+    /// found for the same installed version.
+    #[serde(default)]
+    pub found_at: Option<String>,
     /// The inventory ids this result is about (a Skill's row; a Plugin's row
     /// and its Skills' rows), worked out when results are read. Not kept.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -216,12 +257,46 @@ impl Iskillo {
         let mut asker = Asker::new(self.environment.sources.as_ref());
         let mut items = self.check_skills(&mut asker);
         items.extend(self.check_plugins(&mut asker));
-        let updates = ItemUpdates {
-            checked_at: crate::clock::timestamp(self.environment.clock.now()),
-            items,
-        };
+        drop(asker);
+        let checked_at = crate::clock::timestamp(self.environment.clock.now());
+        let earlier = self.kept_item_updates();
+        for update in &mut items {
+            update.found_at = Some(checked_at.clone());
+            if update.state != unreachable_state() {
+                continue;
+            }
+            // Offline or rate-limited: keep what an earlier check knew about
+            // the same installed version, with the time it found it.
+            let known = earlier
+                .iter()
+                .flat_map(|e| e.items.iter().map(move |u| (u, e.checked_at.as_str())));
+            if let Some((before, at)) = known
+                .filter(|(u, _)| u.item == update.item && u.installed == update.installed)
+                .find(|(u, _)| !matches!(u.state, UpdateState::Unknown { .. }))
+            {
+                update.state = before.state.clone();
+                update.link = before.link.clone().or(update.link.take());
+                update.found_at = Some(before.found_at.clone().unwrap_or_else(|| at.to_owned()));
+            }
+        }
+        let updates = ItemUpdates { checked_at, items };
         self.keep_item_updates(&updates)?;
         Ok(updates)
+    }
+
+    /// Whether the launch check should run: no check has been kept, or the
+    /// last one is at least [`ITEM_UPDATES_INTERVAL`] old (or its time is
+    /// ahead of the clock). "Check now" doesn't ask this.
+    pub fn item_updates_due(&self) -> bool {
+        let Some(checked) = self
+            .kept_file()
+            .and_then(|kept| crate::clock::parse_timestamp(&kept.updates.checked_at))
+        else {
+            return true;
+        };
+        let now = crate::clock::unix_seconds(self.environment.clock.now());
+        let age = now - checked;
+        age < 0 || age >= ITEM_UPDATES_INTERVAL.as_secs() as i64
     }
 
     /// The last check's results, without asking anything: `None` when there
@@ -288,11 +363,7 @@ impl Iskillo {
 
     /// The kept results still about what's installed now.
     fn kept_item_updates(&self) -> Option<ItemUpdates> {
-        let text = crate::read::settings(&self.item_updates_file()).ok()?;
-        let kept: Kept = crate::parse::json(&text).ok()?;
-        if kept.version != FILE_VERSION {
-            return None;
-        }
+        let kept = self.kept_file()?;
         let skills = installed_skills(self.home(), self.environment.xdg_state_home.as_deref());
         let plugins = installed_plugins(self.home());
         let mut updates = kept.updates;
@@ -307,6 +378,13 @@ impl Iskillo {
             update.item_ids.clear();
         }
         Some(updates)
+    }
+
+    /// The kept file as it is, in this format.
+    fn kept_file(&self) -> Option<Kept> {
+        let text = crate::read::settings(&self.item_updates_file()).ok()?;
+        let kept: Kept = crate::parse::json(&text).ok()?;
+        (kept.version == FILE_VERSION).then_some(kept)
     }
 
     fn keep_item_updates(&self, updates: &ItemUpdates) -> Result<(), ItemUpdatesError> {
@@ -344,6 +422,7 @@ impl Iskillo {
                     installed,
                     state,
                     link,
+                    found_at: None,
                     item_ids: Vec::new(),
                 }
             })
@@ -362,25 +441,37 @@ impl Iskillo {
             .and_then(|json| json.as_object().cloned())
             .unwrap_or_default();
         let claude = ClaudeSettings::read(home, &self.environment.claude_code_system);
-        let mut marketplaces: HashMap<String, Result<Value, Failure>> = HashMap::new();
+        // Each marketplace's catalog, asked once and lent to its Plugins.
+        let mut catalogs: HashMap<String, Result<Value, Failure>> = HashMap::new();
         installed
             .into_iter()
             .map(|(key, (version, commit))| {
                 let (name, marketplace) = split_key(&key);
-                let known = known.get(marketplace).cloned().unwrap_or(Value::Null);
-                let source = known.get("source").cloned().unwrap_or(Value::Null);
-                let at = GitHubMarketplace::of(&source);
+                let known = known.get(marketplace).unwrap_or(&Value::Null);
+                let source = known.get("source").unwrap_or(&Value::Null);
+                let at = GitHubMarketplace::of(source);
                 let marketplace_link = at.as_ref().map(|at| github_link(&at.repo, None, ""));
-                let (state, link) = if claude.auto_updates(marketplace, &known, &source) {
-                    (UpdateState::AutoUpdates, marketplace_link)
+                let (state, link) = if claude.auto_updates(marketplace, known, source) {
+                    if needs_headers_helper(known, source, name) {
+                        // Claude Code's auto-update skips it.
+                        (not_comparable(), marketplace_link)
+                    } else {
+                        (UpdateState::AutoUpdates, marketplace_link)
+                    }
                 } else if version.is_empty() || version == "unknown" {
                     (not_comparable(), marketplace_link)
                 } else if let Some(at) = at {
-                    let catalog = marketplaces
+                    let catalog = catalogs
                         .entry(marketplace.to_owned())
-                        .or_insert_with(|| asker.json(&at.catalog_url()))
-                        .clone();
-                    check_plugin(asker, &at, catalog, name, &version, commit.as_deref())
+                        .or_insert_with(|| asker.json(&at.catalog_url()));
+                    check_plugin(
+                        asker,
+                        &at,
+                        catalog.as_ref().map_err(|f| *f),
+                        name,
+                        &version,
+                        commit.as_deref(),
+                    )
                 } else {
                     (not_comparable(), None)
                 };
@@ -389,11 +480,44 @@ impl Iskillo {
                     installed: version,
                     state,
                     link,
+                    found_at: None,
                     item_ids: Vec::new(),
                 }
             })
             .collect()
     }
+}
+
+/// Whether the Plugin `name`'s entry in Claude Code's own copy of the
+/// marketplace (`installLocation` in `known_marketplaces.json`) declares a
+/// `headersHelper`.
+fn needs_headers_helper(known: &Value, source: &Value, name: &str) -> bool {
+    let Some(location) = known.get("installLocation").and_then(Value::as_str) else {
+        return false;
+    };
+    let path = source
+        .get("path")
+        .and_then(Value::as_str)
+        .filter(|p| {
+            matches!(
+                source.get("source").and_then(Value::as_str),
+                Some("github" | "git")
+            ) && plain_path(p)
+        })
+        .unwrap_or(".claude-plugin/marketplace.json");
+    let Ok(Some(catalog)) = plugin_read::json(&Path::new(location).join(path)) else {
+        return false;
+    };
+    catalog_entry(&catalog, name).is_some_and(|entry| entry.get("headersHelper").is_some())
+}
+
+/// The entry for the Plugin `name` in a marketplace catalog.
+fn catalog_entry<'a>(catalog: &'a Value, name: &str) -> Option<&'a Value> {
+    catalog
+        .get("plugins")
+        .and_then(Value::as_array)?
+        .iter()
+        .find(|p| p.get("name").and_then(Value::as_str) == Some(name))
 }
 
 fn not_comparable() -> UpdateState {
@@ -405,6 +529,28 @@ fn not_comparable() -> UpdateState {
 fn unreachable_state() -> UpdateState {
     UpdateState::Unknown {
         reason: UnknownReason::Unreachable,
+    }
+}
+
+/// Whether `text` from a Source (a version) may be kept and shown: short,
+/// with no control, invisible or direction-changing characters, which could
+/// make "Version …" read as something it isn't.
+fn usable_text(text: &str) -> bool {
+    text.chars().count() <= MOST_VERSION_CHARS
+        && !text.chars().any(|c| {
+            c.is_control()
+                || matches!(c,
+                    '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}'
+                    | '\u{2060}'..='\u{206F}' | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}')
+        })
+}
+
+/// `text` if it is [`usable_text`], else empty (as if not recorded).
+fn usable_or_empty(text: String) -> String {
+    if usable_text(&text) {
+        text
+    } else {
+        String::new()
     }
 }
 
@@ -449,10 +595,18 @@ fn installed_skills(
     let folder = join(home, library::FOLDER);
     lock.skills
         .keys()
-        .filter(|name| is_segment(name) && folder.join(name.as_str()).symlink_metadata().is_ok())
+        .filter(|name| {
+            name.len() <= MOST_NAME_BYTES
+                && is_segment(name)
+                && folder.join(name.as_str()).symlink_metadata().is_ok()
+        })
         .filter_map(|name| {
-            let entry = lock.entry(name)?;
-            let hash = text_field(&entry.other, "skillFolderHash").unwrap_or_default();
+            let mut entry = lock.entry(name)?;
+            if !is_repo(&entry.source) {
+                entry.source.clear();
+            }
+            let hash =
+                usable_or_empty(text_field(&entry.other, "skillFolderHash").unwrap_or_default());
             Some((name.clone(), (entry, hash)))
         })
         .collect()
@@ -463,9 +617,12 @@ fn installed_skills(
 fn installed_plugins(home: &Path) -> BTreeMap<String, (String, Option<String>)> {
     let mut installed: BTreeMap<String, (String, Option<String>, bool)> = BTreeMap::new();
     for record in claude_code::records(home, &mut Vec::new()) {
+        if record.key.len() > MOST_NAME_BYTES {
+            continue;
+        }
         let user = record.scope == "user";
         let found = (
-            record.version.clone().unwrap_or_default(),
+            usable_or_empty(record.version.clone().unwrap_or_default()),
             record.commit.clone(),
             user,
         );
@@ -513,25 +670,20 @@ fn check_skill(
         "https://api.github.com/repos/{repo}/git/trees/{}?recursive=1",
         encode(reference.as_deref().unwrap_or("HEAD"))
     );
-    let tree: Tree = match asker.json(&url) {
-        Ok(value) => match crate::parse::json_value(value) {
-            Ok(tree) => tree,
-            Err(_) => return (unreachable_state(), link),
-        },
+    let tree = match asker.tree(&url) {
+        Ok(tree) => tree,
         Err(_) => return (unreachable_state(), link),
     };
     let latest = if folder.is_empty() {
-        Some(tree.sha.clone())
+        Some(tree.sha.as_str())
     } else {
-        tree.tree
-            .iter()
-            .find(|e| e.kind == "tree" && e.path == folder)
-            .map(|e| e.sha.clone())
+        tree.folders.get(&folder).map(String::as_str)
     };
     let state = match latest {
-        Some(latest) if !is_sha(&latest) => unreachable_state(),
         Some(latest) if latest.eq_ignore_ascii_case(installed) => UpdateState::UpToDate,
-        Some(latest) => UpdateState::Available { latest },
+        Some(latest) => UpdateState::Available {
+            latest: latest.to_owned(),
+        },
         None if tree.truncated => unreachable_state(),
         None => not_comparable(),
     };
@@ -556,6 +708,34 @@ struct TreeEntry {
     sha: String,
 }
 
+/// What a check keeps of a Trees API answer: the root's tree SHA and each
+/// folder's, nothing else.
+struct TreeIndex {
+    sha: String,
+    truncated: bool,
+    folders: HashMap<String, String>,
+}
+
+impl TreeIndex {
+    /// `None` when an answer's SHAs aren't SHAs.
+    fn of(tree: Tree) -> Option<TreeIndex> {
+        if !is_sha(&tree.sha) {
+            return None;
+        }
+        let folders = tree
+            .tree
+            .into_iter()
+            .filter(|e| e.kind == "tree" && is_sha(&e.sha) && e.path.len() <= MOST_PATH_BYTES)
+            .map(|e| (e.path, e.sha))
+            .collect();
+        Some(TreeIndex {
+            sha: tree.sha,
+            truncated: tree.truncated,
+            folders,
+        })
+    }
+}
+
 /// The folder of a `skillPath` as `npx skills` works it out: without a
 /// trailing `SKILL.md` (any case) or `/`; empty for a Skill at the root.
 /// `None` when it isn't a plain path inside the repository.
@@ -574,9 +754,10 @@ fn skill_folder(skill_path: &str) -> Option<String> {
     plain_path(folder).then(|| folder.to_owned())
 }
 
-/// Whether `path` is `/`-separated plain names: nothing empty, `.` or `..`.
+/// Whether `path` is `/`-separated plain names: nothing empty, `.` or `..`,
+/// and not too long to be one.
 fn plain_path(path: &str) -> bool {
-    path.split('/').all(is_segment)
+    path.len() <= MOST_PATH_BYTES && path.split('/').all(is_segment)
 }
 
 fn is_segment(name: &str) -> bool {
@@ -784,57 +965,68 @@ fn github_repo_of(url: &str) -> Option<String> {
 fn check_plugin(
     asker: &mut Asker<'_>,
     at: &GitHubMarketplace,
-    catalog: Result<Value, Failure>,
+    catalog: Result<&Value, Failure>,
     name: &str,
     installed: &str,
     commit: Option<&str>,
 ) -> (UpdateState, Option<String>) {
     let marketplace_link = Some(github_link(&at.repo, None, ""));
-    let catalog = match catalog {
-        Ok(catalog) => catalog,
-        Err(_) => return (unreachable_state(), marketplace_link),
+    let Ok(catalog) = catalog else {
+        return (unreachable_state(), marketplace_link);
     };
-    let Some(entry) = catalog
-        .get("plugins")
-        .and_then(Value::as_array)
-        .and_then(|plugins| {
-            plugins
-                .iter()
-                .find(|p| p.get("name").and_then(Value::as_str) == Some(name))
-        })
-    else {
+    let Some(entry) = catalog_entry(catalog, name) else {
         return (not_comparable(), marketplace_link);
     };
-    let Some(place) = PluginPlace::of(at, &catalog, entry) else {
+    let Some(place) = PluginPlace::of(at, catalog, entry) else {
         return (not_comparable(), marketplace_link);
     };
     let link = Some(place.link.clone());
-    let entry_version = entry
-        .get("version")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned);
+    let entry_version = match entry.get("version").and_then(Value::as_str) {
+        Some("") | None => None,
+        Some(version) if usable_text(version) => Some(version.to_owned()),
+        Some(_) => return (not_comparable(), link),
+    };
+    // Where the manifest is: in the marketplace's own repository (whose
+    // catalog just answered), or in another one at the commit it is at now,
+    // so that a 404 means "no manifest", not "private" or "no such ref".
+    let (manifest_url, sha) = match &place.at {
+        At::Marketplace { manifest_url } => (manifest_url.clone(), None),
+        At::Repo {
+            repo, rev, path, ..
+        } => {
+            let sha = match rev {
+                Rev::Sha(sha) => sha.clone(),
+                Rev::Ref(reference) => match asker.commit(repo, reference.as_deref()) {
+                    Ok(sha) => sha,
+                    Err(_) => return (unreachable_state(), link),
+                },
+            };
+            (raw_url(repo, &sha, &manifest_path(path)), Some(sha))
+        }
+    };
     // The manifest first, then the entry, then the source's commit.
-    let latest = match asker.get(&place.manifest_url) {
-        Ok(body) => match crate::parse::json_bytes::<Value>(&body) {
-            Ok(manifest) => manifest
-                .get("version")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-                .or(entry_version),
-            Err(_) => return (unreachable_state(), link),
+    let latest = match asker.json(&manifest_url) {
+        Ok(manifest) => match manifest.get("version").and_then(Value::as_str) {
+            Some("") | None => entry_version,
+            Some(version) if usable_text(version) => Some(version.to_owned()),
+            Some(_) => return (not_comparable(), link),
         },
         Err(Failure::NotFound) => entry_version,
         Err(Failure::Unreachable) => return (unreachable_state(), link),
     };
-    let (latest, from_commit) = match latest {
-        Some(version) => (version, false),
-        None => match place.commit(asker) {
-            Ok(Some(sha)) => (sha[..12].to_owned(), true),
-            Ok(None) => return (not_comparable(), link),
-            Err(_) => return (unreachable_state(), link),
-        },
+    let (latest, from_commit) = match (latest, &place.at, sha) {
+        (Some(version), _, _) => (version, false),
+        (
+            None,
+            At::Repo {
+                commit_version: true,
+                ..
+            },
+            Some(sha),
+        ) => (sha[..12].to_owned(), true),
+        // A relative entry's version would be its folder's commit, and a
+        // `git-subdir` one's carries a hash of its path: not reproducible.
+        (None, _, _) => return (not_comparable(), link),
     };
     let same = latest == installed
         || (from_commit
@@ -852,11 +1044,29 @@ fn check_plugin(
 
 /// Where a marketplace entry's Plugin is on GitHub.
 struct PluginPlace {
-    manifest_url: String,
+    at: At,
     link: String,
-    /// For a whole-repository source with no version: the repository and the
-    /// ref, or the pinned commit, whose commit gives the version.
-    commit_of: Option<(String, Option<String>, Option<String>)>,
+}
+
+enum At {
+    /// Inside the marketplace's repository, at the catalog's ref.
+    Marketplace { manifest_url: String },
+    /// In a repository of its own (`github`, `url`), or a folder of one
+    /// (`git-subdir`).
+    Repo {
+        repo: String,
+        rev: Rev,
+        path: String,
+        /// Whether, with no version set, the commit gives the version.
+        commit_version: bool,
+    },
+}
+
+enum Rev {
+    /// A pinned commit.
+    Sha(String),
+    /// A branch or tag, or the default branch.
+    Ref(Option<String>),
 }
 
 impl PluginPlace {
@@ -872,9 +1082,10 @@ impl PluginPlace {
                     .collect::<Vec<_>>()
                     .join("/");
                 Some(PluginPlace {
-                    manifest_url: raw_url(&at.repo, at.reference(), &manifest_path(&dir)),
+                    at: At::Marketplace {
+                        manifest_url: raw_url(&at.repo, at.reference(), &manifest_path(&dir)),
+                    },
                     link: github_link(&at.repo, Some(at.reference()), &dir),
-                    commit_of: None,
                 })
             }
             source @ Value::Object(_) => {
@@ -882,15 +1093,14 @@ impl PluginPlace {
                     source
                         .get(key)
                         .and_then(Value::as_str)
-                        .filter(|s| !s.is_empty())
+                        .filter(|s| !s.is_empty() && s.len() <= MOST_PATH_BYTES)
                         .map(str::to_owned)
                 };
-                let sha = text("sha").filter(|s| is_sha(s));
                 let reference = text("ref");
-                let at_rev = sha
-                    .clone()
-                    .or(reference.clone())
-                    .unwrap_or_else(|| "HEAD".to_owned());
+                let rev = match text("sha").filter(|s| is_sha(s)) {
+                    Some(sha) => Rev::Sha(sha.to_ascii_lowercase()),
+                    None => Rev::Ref(reference.clone()),
+                };
                 match text("source")?.as_str() {
                     kind @ ("github" | "url") => {
                         let repo = if kind == "github" {
@@ -899,9 +1109,13 @@ impl PluginPlace {
                             github_repo_of(&text("url")?)?
                         };
                         Some(PluginPlace {
-                            manifest_url: raw_url(&repo, &at_rev, &manifest_path("")),
                             link: github_link(&repo, reference.as_deref(), ""),
-                            commit_of: Some((repo, reference, sha)),
+                            at: At::Repo {
+                                repo,
+                                rev,
+                                path: String::new(),
+                                commit_version: true,
+                            },
                         })
                     }
                     "git-subdir" => {
@@ -917,35 +1131,24 @@ impl PluginPlace {
                             return None;
                         }
                         Some(PluginPlace {
-                            manifest_url: raw_url(&repo, &at_rev, &manifest_path(path)),
-                            link: github_link(&repo, Some(&at_rev), path),
-                            // Its version carries a hash of the path too.
-                            commit_of: None,
+                            link: github_link(
+                                &repo,
+                                Some(reference.as_deref().unwrap_or("HEAD")),
+                                path,
+                            ),
+                            at: At::Repo {
+                                repo,
+                                rev,
+                                path: path.to_owned(),
+                                // Its version carries a hash of the path too.
+                                commit_version: false,
+                            },
                         })
                     }
                     _ => None,
                 }
             }
             _ => None,
-        }
-    }
-
-    /// The commit the source is at now, when that gives the version.
-    fn commit(&self, asker: &mut Asker<'_>) -> Result<Option<String>, Failure> {
-        let Some((repo, reference, sha)) = &self.commit_of else {
-            return Ok(None);
-        };
-        if let Some(sha) = sha {
-            return Ok(Some(sha.to_ascii_lowercase()));
-        }
-        let url = format!(
-            "https://api.github.com/repos/{repo}/commits/{}",
-            encode(reference.as_deref().unwrap_or("HEAD"))
-        );
-        let commit = asker.json(&url)?;
-        match commit.get("sha").and_then(Value::as_str) {
-            Some(sha) if is_sha(sha) => Ok(Some(sha.to_ascii_lowercase())),
-            _ => Err(Failure::Unreachable),
         }
     }
 }
@@ -995,41 +1198,47 @@ enum Failure {
     Unreachable,
 }
 
-/// The [`SourceClient`] for one check: each address asked once, and at most
-/// [`MOST_API_REQUESTS`] to the GitHub API.
+/// The [`SourceClient`] for one check: at most [`MOST_API_REQUESTS`] to the
+/// GitHub API, and none after one fails. Answers are parsed as they come
+/// and only what's needed is kept: each repository's tree index and commit,
+/// asked once. Catalogs are kept by the caller, one per marketplace.
 struct Asker<'a> {
     sources: &'a dyn SourceClient,
-    answers: HashMap<String, Result<Vec<u8>, Failure>>,
     api_requests: usize,
+    /// An API request failed (offline, or the hourly limit reached).
+    api_failed: bool,
+    trees: HashMap<String, Result<TreeIndex, Failure>>,
+    commits: HashMap<String, Result<String, Failure>>,
 }
+
+const GITHUB_API: &str = "https://api.github.com/";
 
 impl<'a> Asker<'a> {
     fn new(sources: &'a dyn SourceClient) -> Asker<'a> {
         Asker {
             sources,
-            answers: HashMap::new(),
             api_requests: 0,
+            api_failed: false,
+            trees: HashMap::new(),
+            commits: HashMap::new(),
         }
     }
 
     fn get(&mut self, url: &str) -> Result<Vec<u8>, Failure> {
-        if let Some(answer) = self.answers.get(url) {
-            return answer.clone();
-        }
-        let answer = if url.starts_with("https://api.github.com/")
-            && self.api_requests >= MOST_API_REQUESTS
-        {
-            Err(Failure::Unreachable)
-        } else {
-            if url.starts_with("https://api.github.com/") {
-                self.api_requests += 1;
+        let api = url.starts_with(GITHUB_API);
+        if api {
+            if self.api_failed || self.api_requests >= MOST_API_REQUESTS {
+                return Err(Failure::Unreachable);
             }
-            self.sources.get(url).map_err(|e| match e {
-                SourceError::NotFound { .. } => Failure::NotFound,
-                _ => Failure::Unreachable,
-            })
-        };
-        self.answers.insert(url.to_owned(), answer.clone());
+            self.api_requests += 1;
+        }
+        let answer = self.sources.get(url).map_err(|e| match e {
+            SourceError::NotFound { .. } => Failure::NotFound,
+            _ => Failure::Unreachable,
+        });
+        if api && answer == Err(Failure::Unreachable) {
+            self.api_failed = true;
+        }
         answer
     }
 
@@ -1037,5 +1246,39 @@ impl<'a> Asker<'a> {
     fn json(&mut self, url: &str) -> Result<Value, Failure> {
         let body = self.get(url)?;
         crate::parse::json_bytes(&body).map_err(|_| Failure::Unreachable)
+    }
+
+    /// A Trees API answer's index, asked once per address.
+    fn tree(&mut self, url: &str) -> Result<&TreeIndex, Failure> {
+        if !self.trees.contains_key(url) {
+            let index = self.get(url).and_then(|body| {
+                crate::parse::json_bytes::<Tree>(&body)
+                    .ok()
+                    .and_then(TreeIndex::of)
+                    .ok_or(Failure::Unreachable)
+            });
+            self.trees.insert(url.to_owned(), index);
+        }
+        self.trees[url].as_ref().map_err(|f| *f)
+    }
+
+    /// The commit `repo` is at on `reference` (its default branch when
+    /// none), asked once per repository and ref.
+    fn commit(&mut self, repo: &str, reference: Option<&str>) -> Result<String, Failure> {
+        let url = format!(
+            "{GITHUB_API}repos/{repo}/commits/{}",
+            encode(reference.unwrap_or("HEAD"))
+        );
+        if let Some(answer) = self.commits.get(&url) {
+            return answer.clone();
+        }
+        let answer =
+            self.json(&url)
+                .and_then(|commit| match commit.get("sha").and_then(Value::as_str) {
+                    Some(sha) if is_sha(sha) => Ok(sha.to_ascii_lowercase()),
+                    _ => Err(Failure::Unreachable),
+                });
+        self.commits.insert(url, answer.clone());
+        answer
     }
 }

@@ -1,7 +1,8 @@
 //! The launch-time update check (story 80): asks GitHub Releases, through
 //! the Tauri updater, whether a newer iskillo exists. Only the release
 //! manifest is fetched, nothing about the user is sent, it's skipped when
-//! Settings say so, and any failure (no release yet, offline) stays quiet.
+//! Settings say so (or can't be read: it fails closed), and any failure (no
+//! release yet, offline) stays quiet.
 //! iskillo never installs an update by itself.
 //!
 //! The same setting decides whether Item Updates (#49: Skills from `npx
@@ -57,11 +58,15 @@ impl Updates {
     }
 
     /// Runs the launch-time check: asks `feed` only if the saved settings
-    /// (the defaults if the core couldn't open) leave the check on. Blocks
-    /// until the feed answers; call it off the UI thread.
+    /// leave the check on. Fails closed: when the settings file can't be
+    /// read (or the core couldn't open), what the user chose isn't known, so
+    /// nothing is asked and the status is `Unknown`. Blocks until the feed
+    /// answers; call it off the UI thread.
     pub fn check_on_launch(&self, iskillo: Option<&Iskillo>, feed: &dyn UpdateFeed) {
-        let settings = iskillo.map(|i| i.settings().settings).unwrap_or_default();
-        let status = if !settings.check_for_updates {
+        let loaded = iskillo.map(Iskillo::settings);
+        let status = if loaded.as_ref().is_none_or(|l| l.problem.is_some()) {
+            UpdateStatus::Unknown
+        } else if !loaded.is_some_and(|l| l.settings.check_for_updates) {
             UpdateStatus::Off
         } else {
             match feed.newer_version() {
@@ -108,11 +113,16 @@ impl<R: tauri::Runtime> UpdateFeed for GitHubReleases<R> {
 pub const ITEM_UPDATES_CHANGED: &str = "item-updates-changed";
 
 /// The launch-time Item Update check: asks each installed Item's Source only
-/// if the saved settings leave update checks on, and keeps the results.
-/// `None` when it's switched off or the results couldn't be kept. Blocks on
-/// the network; call it off the UI thread.
+/// if the saved settings can be read and leave update checks on (it fails
+/// closed), and the last check is older than
+/// [`iskillo_core::ITEM_UPDATES_INTERVAL`] (GitHub's hourly limit is shared
+/// with the Safety Check), and keeps the results. `None` when it didn't run
+/// or the results couldn't be kept. Blocks on the network; call it off the
+/// UI thread.
 pub fn check_items_on_launch(iskillo: &Iskillo) -> Option<ItemUpdates> {
-    if !iskillo.settings().settings.check_for_updates {
+    let loaded = iskillo.settings();
+    if loaded.problem.is_some() || !loaded.settings.check_for_updates || !iskillo.item_updates_due()
+    {
         return None;
     }
     iskillo.check_item_updates().ok()

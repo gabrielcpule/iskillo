@@ -75,8 +75,8 @@ pub use install::{
 pub use installed_scan::SkipReason;
 pub use inventory::{Inventory, Scope};
 pub use item_updates::{
-    ITEM_UPDATES_FILE, ItemUpdate, ItemUpdates, ItemUpdatesError, MOST_API_REQUESTS, UnknownReason,
-    Updatable, UpdateState,
+    ITEM_UPDATES_FILE, ITEM_UPDATES_INTERVAL, ItemUpdate, ItemUpdates, ItemUpdatesError,
+    MOST_API_REQUESTS, MOST_VERSION_CHARS, UnknownReason, Updatable, UpdateState,
 };
 pub use plan::{Change, FileWrite, FolderWrite, Plan, PlanNote, Sharing, Step};
 pub use process_runner::ProcessHarnessRunner;

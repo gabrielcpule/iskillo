@@ -123,6 +123,32 @@ fn with_no_settings_saved_the_check_runs_by_default() {
     assert_eq!(feed.times_asked(), 1);
 }
 
+/// Saves `check_for_updates` off, then spoils the settings file so it can't
+/// be read: what the user chose is no longer known.
+fn spoil_settings(home: &FakeHome, iskillo: &Iskillo) {
+    let file = iskillo_core::Environment::stand_in(home.path())
+        .data_dir
+        .join("settings.json");
+    let mut text = std::fs::read_to_string(&file).unwrap();
+    text.push_str("}junk");
+    std::fs::write(&file, text).unwrap();
+    assert!(iskillo.settings().problem.is_some());
+}
+
+#[test]
+fn with_unreadable_settings_the_feed_is_never_asked() {
+    let home = FakeHome::empty();
+    let iskillo = iskillo_with(&home, false);
+    spoil_settings(&home, &iskillo);
+    let feed = FakeFeed::answering(Ok(Some("9.9.9")));
+    let updates = Updates::default();
+
+    updates.check_on_launch(Some(&iskillo), &feed);
+
+    assert_eq!(feed.times_asked(), 0, "fails closed");
+    assert_eq!(updates.status(), UpdateStatus::Unknown);
+}
+
 // Item Updates (#49): checked at launch only when the same setting is on.
 
 mod item_updates {
@@ -155,6 +181,35 @@ mod item_updates {
 
         assert_eq!(sources.requested(), Vec::<String>::new());
         assert_eq!(iskillo.item_updates(), None);
+    }
+
+    #[test]
+    fn with_unreadable_settings_nothing_is_asked_at_launch() {
+        let home = FakeHome::machine();
+        let sources = CannedSources::new();
+        let iskillo = iskillo_over(&home, &sources, false);
+        spoil_settings(&home, &iskillo);
+
+        assert_eq!(check_items_on_launch(&iskillo), None);
+
+        assert_eq!(sources.requested(), Vec::<String>::new(), "fails closed");
+    }
+
+    #[test]
+    fn a_recent_check_is_not_repeated_at_launch() {
+        let home = FakeHome::machine();
+        let sources = CannedSources::new();
+        let iskillo = iskillo_over(&home, &sources, true);
+        iskillo.check_item_updates().unwrap();
+        let asked = sources.requested().len();
+
+        assert_eq!(check_items_on_launch(&iskillo), None);
+
+        assert_eq!(
+            sources.requested().len(),
+            asked,
+            "GitHub's hourly limit is shared"
+        );
     }
 
     #[test]

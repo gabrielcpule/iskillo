@@ -961,6 +961,8 @@ export interface ItemUpdate {
   state: UpdateState;
   /** Where to see the source on GitHub. */
   link: string | null;
+  /** When this state was found (RFC 3339): this check, or an earlier one whose result this offline check kept. */
+  foundAt?: string | null;
   /** The My setup rows this result is about: a skill's row; a plugin's row and its skills' rows. */
   itemIds?: string[];
 }
