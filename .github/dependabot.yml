@@ -1,0 +1,34 @@
+# Dependency updates, grouped so each ecosystem opens one pull request for
+# its minor and patch releases. The cooldown waits out freshly published
+# versions. After a cargo or npm update, run scripts/third-party-notices.sh.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      cargo:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm # pnpm uses the npm ecosystem
+    directory: /app/ui
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      ui:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
