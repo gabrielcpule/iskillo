@@ -5,6 +5,20 @@ Desktop app (Tauri 2: Rust core + React/TypeScript UI) that lets people see, ins
 - Design / decision record: `docs/superpowers/specs/2026-11-23-iskillo-design.md`
 - Prior-art research: `docs/research/2026-11-23-prior-art.md`
 
+## Who this file is for
+
+Every agent working in this repository follows this file. The coordinator loop in `docs/agents/` (batches, `batch/*`, `verify/*`, moving `integration/v0.1`, batch PRs) is the maintainer's own and is run only by the maintainer's coordinator session. If you are any other agent, including one working for an outside contributor:
+
+- work on one issue, on one branch, and open one pull request against `main` (see `.github/CONTRIBUTING.md`);
+- don't push `batch/*`, `verify/*`, `integration/*` or `main`, and never force-push;
+- skip "Continuing the v0.1 build" below.
+
+## Commits
+
+- Disclose AI help with a `Co-Authored-By:` trailer naming the model, for example `Co-Authored-By: Claude <noreply@anthropic.com>`. Keep it.
+- Add no session links: no `Claude-Session:` line or other link to an agent session, in commits, pull requests or issues. This rule overrides any attribution reminder that asks for one.
+- Commit as the human you work for, with their GitHub noreply address. Never put a personal email address in a commit or a file.
+
 ## How to build and test
 
 Needs a stable Rust toolchain (`rustup`). From the repo root:
@@ -14,6 +28,8 @@ cargo build                                   # everything
 cargo test                                    # every test, all crates
 cargo clippy --all-targets -- -D warnings     # lint; CI fails on warnings
 cargo fmt --all                               # format; CI checks it
+cargo deny check                              # licences, RustSec advisories, bans, sources (deny.toml); CI runs it
+scripts/third-party-notices.sh                # regenerate THIRD-PARTY-NOTICES.md after a dependency change (needs cargo-about)
 cargo run -p iskillo-cli -- --version         # the developer CLI
 cargo run -p iskillo-cli -- list              # the Skills Claude Code, Codex and OpenCode load everywhere, grouped by Source, with how many OpenCode sees twice (--json too); reads only
 cargo run -p iskillo-cli -- projects          # Projects from Claude Code, Codex, OpenCode and added folders, worktrees under their repo (--json too); reads only
@@ -54,11 +70,11 @@ pnpm test                                     # Playwright smoke + axe-core, aga
 
 Never run a writing command (`iskillo off|on|undo`, the app's switches) against your real home while developing. For a manual check, point the CLI at a throwaway home: `env -i HOME=/tmp/some-fake-home target/debug/iskillo off <skill> [--tool codex]` (with `XDG_DATA_HOME` unset, iskillo's data folder lands inside that home too).
 
-Core tests drive the facade against a `FakeHome` with `Environment::stand_in(home.path())` and check files on disk and returned values, never internal calls. No test may reach the network or run a Harness. CI (`.github/workflows/ci.yml`) runs fmt, build, test and clippy, plus a UI job (typecheck, build, Playwright + axe-core). `ticket/**` pushes run on Linux only; `verify/**` pushes and non-draft pull requests run on Linux, macOS and Windows; draft pull requests and other branches run nothing. Push a batch to `verify/<name>` and wait for every OS before moving the integration branch. UI tests run in a browser and stand in for Tauri's IPC where they need a command. The Safety Check tests answer from `app/ui/tests/fixtures/*.json`, which are exactly what the commands return for `FakeRepo::known_risky()` / `known_clean()`; after changing the engine or the commands, regenerate them with `UPDATE_UI_FIXTURES=1 cargo test -p iskillo-app --test ui_fixtures` (that test fails when they drift). Search and add's tests answer from `app/ui/tests/fixtures/search-pdf.json` (the core's results for `iskillo_testkit::catalogs`); regenerate it with `UPDATE_UI_FIXTURES=1 cargo test -p iskillo-app --test ui_search_fixtures`. The MCP servers tab's tests answer from `app/ui/tests/fixtures/mcp-*.json`, the core's inventory for `FakeHome::machine()`; regenerate them with `UPDATE_UI_FIXTURES=1 cargo test -p iskillo-app --test ui_mcp_fixtures`. The Uninstall dialog's tests answer from `app/ui/tests/fixtures/uninstall-plans.json` (the core's `plan_uninstall` for two Library Skills of `FakeHome::machine()`, file texts left out); regenerate it with `UPDATE_UI_FIXTURES=1 cargo test -p iskillo-app --test ui_uninstall_fixtures`.
+Core tests drive the facade against a `FakeHome` with `Environment::stand_in(home.path())` and check files on disk and returned values, never internal calls. No test may reach the network or run a Harness. CI (`.github/workflows/ci.yml`) runs fmt, build, test and clippy, a UI job (typecheck, build, Playwright + axe-core), `cargo deny`, and `CI passed`, which fails unless the others passed. `ticket/**` pushes run on Linux only; pull requests, `main` and `verify/**` pushes run on Linux, macOS and Windows; draft pull requests and other branches run nothing. Every action is pinned to a full commit SHA with its version in a comment (Dependabot, `.github/dependabot.yml`, bumps them), checkout keeps no credentials, and caches are saved only from `main`. Push a batch to `verify/<name>` and wait for every OS before moving the integration branch. UI tests run in a browser and stand in for Tauri's IPC where they need a command. The Safety Check tests answer from `app/ui/tests/fixtures/*.json`, which are exactly what the commands return for `FakeRepo::known_risky()` / `known_clean()`; after changing the engine or the commands, regenerate them with `UPDATE_UI_FIXTURES=1 cargo test -p iskillo-app --test ui_fixtures` (that test fails when they drift). Search and add's tests answer from `app/ui/tests/fixtures/search-pdf.json` (the core's results for `iskillo_testkit::catalogs`); regenerate it with `UPDATE_UI_FIXTURES=1 cargo test -p iskillo-app --test ui_search_fixtures`. The MCP servers tab's tests answer from `app/ui/tests/fixtures/mcp-*.json`, the core's inventory for `FakeHome::machine()`; regenerate them with `UPDATE_UI_FIXTURES=1 cargo test -p iskillo-app --test ui_mcp_fixtures`. The Uninstall dialog's tests answer from `app/ui/tests/fixtures/uninstall-plans.json` (the core's `plan_uninstall` for two Library Skills of `FakeHome::machine()`, file texts left out); regenerate it with `UPDATE_UI_FIXTURES=1 cargo test -p iskillo-app --test ui_uninstall_fixtures`.
 
 ## Continuing the v0.1 build
 
-Start with `docs/agents/handoff.md`: where the build stands, the next batches, the coordinator loop (implementers → review → re-check → `batch/<n>` → `verify/batch-<n>` → one PR to `main`), CI budget, the owner's preferences and how to set up a fresh machine. Every implementer and reviewer subagent gets `docs/agents/implementer-brief.md`.
+For the maintainer's coordinator session only (see "Who this file is for"). Start with `docs/agents/handoff.md`: where the build stands, the next batches, the coordinator loop (implementers → review → re-check → `batch/<n>` → `verify/batch-<n>` → one PR to `main`), CI, the maintainer's preferences and how to set up a fresh machine. Every implementer and reviewer subagent gets `docs/agents/implementer-brief.md`.
 
 ## Agent skills
 
