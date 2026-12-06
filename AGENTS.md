@@ -7,7 +7,7 @@ Desktop app (Tauri 2: Rust core + React/TypeScript UI) that lets people see, ins
 
 ## Who this file is for
 
-Every agent working in this repository follows this file. The coordinator loop in `docs/agents/` (batches, `batch/*`, `verify/*`, moving `integration/v0.1`, batch PRs) is the maintainer's own and is run only by the maintainer's coordinator session. If you are any other agent, including one working for an outside contributor:
+Every agent working in this repository follows this file. The coordinator loop in `docs/agents/` (batches, `batch/*`, `verify/*`, moving `integration/v0.1`, batch PRs) is the maintainer's own. It is run by the maintainer's coordinator session, and by the implementer and reviewer subagents it briefs with `docs/agents/implementer-brief.md`; they follow that brief. If you are any other agent, including one working for an outside contributor:
 
 - work on one issue, on one branch, and open one pull request against `main` (see `.github/CONTRIBUTING.md`);
 - don't push `batch/*`, `verify/*`, `integration/*` or `main`, and never force-push;
@@ -74,7 +74,7 @@ Core tests drive the facade against a `FakeHome` with `Environment::stand_in(hom
 
 ## Continuing the v0.1 build
 
-For the maintainer's coordinator session only (see "Who this file is for"). Start with `docs/agents/handoff.md`: where the build stands, the next batches, the coordinator loop (implementers → review → re-check → `batch/<n>` → `verify/batch-<n>` → one PR to `main`), CI, the maintainer's preferences and how to set up a fresh machine. Every implementer and reviewer subagent gets `docs/agents/implementer-brief.md`.
+For the maintainer's coordinator session and the subagents it briefs (see "Who this file is for"). Start with `docs/agents/handoff.md`: where the build stands, the next batches, the coordinator loop (implementers → review → re-check → `batch/<n>` → `verify/batch-<n>` → one PR to `main`), CI, the maintainer's preferences and how to set up a fresh machine. Every implementer and reviewer subagent gets `docs/agents/implementer-brief.md`.
 
 ## Agent skills
 

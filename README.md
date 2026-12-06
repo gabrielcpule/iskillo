@@ -26,12 +26,15 @@ The words iskillo uses (Skill, Harness, Project, Plan, Activity) are defined in
 folder and inside the Projects it finds. It reads them as text and never runs
 the AI tools to find out what they have.
 
-**Writes.** Only through a Plan. Every change is worked out first and shown to
-you, then applied in one go, logged in Activity and undone with one Undo, byte
-for byte. A file is replaced whole through a temporary file, never edited in
-place. Installing a Skill copies the exact commit that was checked and never
-runs its code ([ADR 0007](docs/adr/0007-installing-never-runs-code.md)).
-Turning something off uses the AI tool's own switch
+**Writes.** Changes to your AI tools' files go only through a Plan. Every
+change is planned, applied in one go, logged in Activity and undone with one
+Undo, byte for byte. A single switch, or a small bulk change, applies at once
+(its Undo is right there); larger changes, uninstalls and anything that would
+edit a file shared through git ask first. A file is replaced whole through a
+temporary file, never edited in place. Installing a Skill copies the exact
+commit that was checked and never runs its code
+([ADR 0007](docs/adr/0007-installing-never-runs-code.md)). Turning something
+off uses the AI tool's own switch
 ([ADR 0002](docs/adr/0002-turn-off-uses-native-switch-only.md)).
 
 iskillo keeps its backups, Activity and settings in its data folder:
@@ -40,8 +43,10 @@ iskillo keeps its backups, Activity and settings in its data folder:
 - macOS: `~/Library/Application Support/iskillo`
 - Windows: `%APPDATA%\iskillo`
 
-**Sends.** No telemetry. The core refuses every host but these, and a test
-holds it to that list (`crates/iskillo-core/tests/no_telemetry.rs`):
+**Sends.** No telemetry. Everything below but the last row goes through the
+core, which refuses every other host; a test holds it to that list
+(`crates/iskillo-core/tests/no_telemetry.rs`). The last row is Tauri's updater
+plugin, which reads only the address in `app/src-tauri/tauri.conf.json`.
 
 | When | Host | What |
 |---|---|---|
@@ -49,7 +54,7 @@ holds it to that list (`crates/iskillo-core/tests/no_telemetry.rs`):
 | You search | `skills.sh`, `registry.modelcontextprotocol.io` | Only the words you typed. A query that looks like a link or a path is never sent. |
 | You search, and an AI tool has no copy of its official marketplace | `raw.githubusercontent.com` | The marketplace file. |
 | Checking Item Updates: at launch at most every 12 hours if the update check is on, or when you press Check now | `api.github.com`, `raw.githubusercontent.com` | Which version each installed Skill or Plugin's source has now. |
-| At launch, if the update check is on | `github.com` (GitHub Releases) | iskillo's own `latest.json`. iskillo never installs an update by itself. |
+| At launch, if the update check is on | `github.com` (GitHub Releases), which redirects to `release-assets.githubusercontent.com` | iskillo's own `latest.json`. iskillo never installs an update by itself. |
 
 "Explain this" on a Safety Check runs your own Claude Code or Codex, read-only
 and with no tools, and gives it the checked files. That AI tool sends them to
