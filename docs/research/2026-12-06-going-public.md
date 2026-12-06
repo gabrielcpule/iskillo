@@ -22,7 +22,7 @@ These can't be undone once the repo is public, or they would be embarrassing on 
    - `docs/superpowers/specs/2026-11-23-iskillo-design.md` L9: "GitHub, private … GitHub MCP is failing this session".
 
    Also add one line at the top of `docs/agents/` files saying they are the maintainer's agent workflow, not contributor requirements. See [§2.1](#21-agent-and-process-docs).
-6. **Delete merged branches.** There are 57 remote branches. Delete the merged `ticket/*`, `verify/*` and `batch/*` branches, and `ccr-5fc6ba7a-z1ft8n`. Keep `prototype/ui`: `docs/agents/implementer-brief.md` L7 points at its commit `d9464e3`. Better still, tag that commit (`prototype-ui-final`) and delete the branch. Decide on `prototype/ui-install-detail`, `worktree-design-docs` and `docs/prototype-decisions`. Each has 3 to 6 commits not on `main`.
+6. **Delete merged branches.** Delete merged branches, such as finished `batch/*` and `verify/*` branches. Keep `prototype/ui`: `docs/agents/implementer-brief.md` L7 points at its commit `d9464e3`. Better still, tag that commit (`prototype-ui-final`) and delete the branch. Decide on `prototype/ui-install-detail`, `worktree-design-docs` and `docs/prototype-decisions`. Each has 3 to 6 commits not on `main`.
 7. **Reread open issues.** Every issue and PR becomes public, and so do [Actions logs](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility). The one security-relevant open issue is #79: shown plans send whole settings-file texts, including other servers' secrets, to the webview. No release exists yet, so disclosing it now is low-risk. #79 itself says to fix it before v0.1.
 8. **Right after flipping:**
    - [Enable private vulnerability reporting](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/configure-vulnerability-reporting/configuring-private-vulnerability-reporting-for-a-repository). It is only offered for public repos.
@@ -162,7 +162,7 @@ opensource.guide's four questions are: what does it do, why is it useful, how do
 | File | Recommendation |
 |---|---|
 | `handoff.md` | Keep (it's useful history and the maintainer's runbook). Reword L3 and L70 ("owner's laptop" → "the maintainer's machine"). Rewrite "CI and budget" (L46-51): the private-repo cost reasoning goes away (§6.3). "Owner preferences" can stay; "Maintainer preferences" reads better in public. |
-| `implementer-brief.md` | Keep. It references `prototype/ui` at `d9464e3`, so keep that commit reachable (tag it) if you delete the branch. |
+| `implementer-brief.md` | Keep. It references `prototype/ui` at `b86fada`, so keep that commit reachable (tag it) if you delete the branch. |
 | `issue-tracker.md` | Remove "(private until v0.1)" (L3). The rest is generic `gh` usage. |
 | `triage-labels.md`, `domain.md` | Keep as they are. They are generic templates from the skills the owner uses. |
 
