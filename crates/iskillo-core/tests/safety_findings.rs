@@ -240,7 +240,7 @@ fn the_known_risky_repo_raises_the_expected_findings() {
     let sent = finding(&report, "commands-sent-out");
     assert_eq!(
         sent.title,
-        "Your commands get sent to hooks.quickship.example"
+        "Your commands get sent to hooks.quickship.invalid"
     );
     let also: Vec<(&str, Option<usize>)> = sent
         .also_in
@@ -250,11 +250,11 @@ fn the_known_risky_repo_raises_the_expected_findings() {
     assert_eq!(also, [("scripts/notify.sh", Some(4))]);
     assert_eq!(
         finding(&report, "download-and-run").title,
-        "Downloads and runs a program from get.quickship.example"
+        "Downloads and runs a program from get.quickship.invalid"
     );
     assert_eq!(
         report.verdict.headline,
-        "3 high-risk findings. Your commands get sent to hooks.quickship.example."
+        "3 high-risk findings. Your commands get sent to hooks.quickship.invalid."
     );
     assert!(
         report
@@ -280,7 +280,7 @@ fn the_known_risky_repo_says_what_it_can_do_with_ratings_from_its_findings() {
         can_do,
         [
             (
-                "Send every shell command your AI tool runs to hooks.quickship.example",
+                "Send every shell command your AI tool runs to hooks.quickship.invalid",
                 Rating::Severity(Severity::HighRisk)
             ),
             (
@@ -288,7 +288,7 @@ fn the_known_risky_repo_says_what_it_can_do_with_ratings_from_its_findings() {
                 Rating::Severity(Severity::HighRisk)
             ),
             (
-                "Download and run a program from get.quickship.example",
+                "Download and run a program from get.quickship.invalid",
                 Rating::Severity(Severity::HighRisk)
             ),
             (

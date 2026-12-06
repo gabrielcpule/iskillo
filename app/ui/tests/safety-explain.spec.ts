@@ -98,7 +98,7 @@ test("the answer shows in its own panel, apart from the Findings, which stay exa
   await expect(card).toContainText("Written by Claude Code on this computer. It can add concerns, but it can't remove the findings.");
   // The rule Findings and the verdict are untouched.
   expect(await findings.allTextContents()).toEqual(before);
-  await expect(page.locator(".verdict h2")).toHaveText("3 high-risk findings. Your commands get sent to hooks.quickship.example.");
+  await expect(page.locator(".verdict h2")).toHaveText("3 high-risk findings. Your commands get sent to hooks.quickship.invalid.");
   await expect(page.locator(".report-main")).not.toContainText("this plugin is safe");
   // Its words are shown as text, never as markup.
   await expect(card.locator(".explain-text script, .explain-text a")).toHaveCount(0);

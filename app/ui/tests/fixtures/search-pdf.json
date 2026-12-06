@@ -163,7 +163,7 @@
       "catalog": {
         "kind": "skillsSh"
       },
-      "from": "quickship--example/deploy-helper",
+      "from": "quickship--invalid/deploy-helper",
       "installs": 4,
       "compatibility": [
         {
@@ -187,7 +187,7 @@
       ],
       "check": {
         "kind": "link",
-        "link": "https://github.com/quickship--example/deploy-helper"
+        "link": "https://github.com/quickship--invalid/deploy-helper"
       }
     },
     {

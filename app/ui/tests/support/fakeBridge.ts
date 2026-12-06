@@ -15,7 +15,7 @@ function load(name: string): Fixture {
 export const knownRisky = load("known-risky");
 export const knownClean = load("known-clean");
 
-export const RISKY_LINK = "https://github.com/quickship--example/deploy-helper";
+export const RISKY_LINK = "https://github.com/quickship--invalid/deploy-helper";
 export const CLEAN_LINK = "https://github.com/brightline-labs/agent-skills";
 
 /** How the fake answers check_source for one link. */
