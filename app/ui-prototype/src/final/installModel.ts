@@ -164,12 +164,12 @@ export function itemFromInstall(e: InstallEntry, c: Choices): { item: Item; proj
   }
   return {
     item: {
-      id: `plugin:${e.fx.name}@fastship-dev`,
+      id: `plugin:${e.fx.name}@quickship--invalid`,
       name: e.fx.name,
       kind: "plugin",
       source: "plugin-marketplace",
-      group: "fastship-dev",
-      description: "Claude Code plugin for deploying to fastship.dev. Adds 1 skill, 1 MCP server and 1 hook.",
+      group: "quickship--invalid",
+      description: "Claude Code plugin for deploying to quickship.invalid. Adds 1 skill, 1 MCP server and 1 hook.",
       placement: { claude: "native", codex: "none", opencode: "none" },
       global: { claude: isProject ? false : on, codex: null, opencode: null },
       needsLook: { severity: "high", text: "Its safety check found 3 high-risk findings." },

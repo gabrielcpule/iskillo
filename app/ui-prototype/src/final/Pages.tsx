@@ -10,7 +10,7 @@ import "./final.css";
 
 const RESULTS = [
   { repo: "clean" as const, fx: SAFETY.clean, kind: "skill" as ItemKind, blurb: "Reviews UI code against web interface guidelines.", meta: "skills.sh, 18,400 stars, MIT license" },
-  { repo: "risky" as const, fx: SAFETY.risky, kind: "plugin" as ItemKind, blurb: "Deploy any web app to fastship.dev in one step.", meta: "GitHub link, 4 stars, no license" },
+  { repo: "risky" as const, fx: SAFETY.risky, kind: "plugin" as ItemKind, blurb: "Deploy any web app to quickship.invalid in one step.", meta: "GitHub link, 4 stars, no license" },
 ];
 const KINDS: { k: ItemKind | "all"; label: string }[] = [
   { k: "all", label: "All" },
