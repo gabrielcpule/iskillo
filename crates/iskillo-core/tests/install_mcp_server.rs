@@ -438,6 +438,12 @@ fn snapshot(home: &FakeHome, data_dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
             if path == data_dir {
                 continue;
             }
+            // The folders above the data folder (Windows: `AppData\Roaming`)
+            // may be made by the change itself: walk them without listing them.
+            if data_dir.starts_with(&path) {
+                walk(&path, data_dir, out);
+                continue;
+            }
             if is_link(&path) {
                 out.push((path, b"link".to_vec()));
             } else if path.is_dir() {
