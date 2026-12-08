@@ -39,8 +39,8 @@ anything it installs
 - A Plugin: iskillo copies exactly the checked folder. For Claude Code it goes
   into iskillo's own local marketplace (`~/.claude/iskillo-marketplace`),
   registered in `~/.claude/settings.json`. For Codex it goes into Codex's
-  plugin cache, and for OpenCode into its plugins folder, only when the
-  Plugin's entry file and id are certain.
+  plugin cache. For OpenCode it goes into its plugins folder, and only when
+  the Plugin's entry file and id are certain.
 - An MCP server: iskillo writes it from the checked `server.json` only. It
   must be one npm or PyPI package pinned to one exact version, and the checked
   repository's own package, or one `https://` address. Secrets and required
@@ -49,10 +49,12 @@ anything it installs
   the server; iskillo checked the repository, not the registry's copy.
 
 Pin a copy gives Claude Code or Codex its own copy of a Library Skill's folder
-in place of the Library's, so that AI tool keeps the version you pinned. Make
-available in Codex links Skills that another installer owns and Codex can't see
-into `~/.codex/skills`, turned off there, without moving or copying them. Turning something off uses the AI
-tool's own switch
+in place of the Library's, so Library updates no longer reach it there. For
+Claude Code, `npx skills update` or `npx skills remove` puts the link back;
+iskillo warns before pinning and shows it if that happens. Make available in
+Codex links Skills that another installer owns and Codex can't see into
+`~/.codex/skills`, turned off there, without moving or copying them. Turning
+something off uses the AI tool's own switch
 ([ADR 0002](docs/adr/0002-turn-off-uses-native-switch-only.md)).
 
 iskillo keeps its backups, Activity and settings in its data folder:
