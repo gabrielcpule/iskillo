@@ -263,7 +263,7 @@ test("a plugin installs for the AI tools that can load it, exactly as checked, a
   await expect(outcome(page).first()).toBeVisible();
 
   await expect(dialog(page).getByRole("heading", { name: "Install deploy-helper" })).toBeVisible();
-  await expect(dialog(page).locator(".install-lede")).toContainText("Plugin from github.com/fastship-dev/deploy-helper, exactly as checked, at commit");
+  await expect(dialog(page).locator(".install-lede")).toContainText("Plugin from github.com/quickship--invalid/deploy-helper, exactly as checked, at commit");
   await expect(tool(page, "Claude Code")).toBeChecked();
   await expect(tool(page, "Codex")).toBeChecked();
   await expect(tool(page, "OpenCode")).not.toBeChecked();

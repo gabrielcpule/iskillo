@@ -1,0 +1,67 @@
+name: Bug report
+description: Something in iskillo doesn't work as it should.
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Don't paste settings files, `SKILL.md` contents or keys.** AI tools' settings often hold secrets. Describe the file's shape instead, or use made-up values.
+        A security problem goes in a [private report](https://github.com/gabrielcpule/iskillo/security/advisories/new), not here.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open My setup
+        2. Turn off the Skill …
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: iskillo version or commit
+      description: From About, or `git rev-parse --short HEAD` if you built it.
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      multiple: true
+      options:
+        - Linux
+        - macOS
+        - Windows
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: OS version
+      placeholder: Ubuntu 24.04, macOS 15.2, Windows 11 24H2…
+  - type: checkboxes
+    id: tools
+    attributes:
+      label: AI tools involved
+      options:
+        - label: Claude Code
+        - label: Codex
+        - label: OpenCode
+  - type: input
+    id: tool-versions
+    attributes:
+      label: Their versions
+      placeholder: Claude Code 2.1.0, Codex 0.50.0…
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Screenshots, the Activity entry's summary, error text. Check it holds no secrets first.

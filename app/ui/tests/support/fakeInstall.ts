@@ -15,7 +15,7 @@ function load(name: string): unknown {
 }
 
 export const riskySkill = load("risky-skill") as Fixture;
-export const RISKY_SKILL_LINK = "https://github.com/nightjar-dev/habit-tracker";
+export const RISKY_SKILL_LINK = "https://github.com/nightjar--invalid/habit-tracker";
 export const mcpServer = load("mcp-server") as Fixture;
 export const MCP_LINK = "https://github.com/brightline-labs/forecast-mcp";
 export const PROJECT = "/home/you/code/acme-web";

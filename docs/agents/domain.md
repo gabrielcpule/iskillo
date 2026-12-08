@@ -1,5 +1,7 @@
 # Domain Docs
 
+> The maintainer's agent workflow. Contributors don't need it; see [CONTRIBUTING.md](../../.github/CONTRIBUTING.md).
+
 How the engineering skills should consume this repo's domain documentation when exploring the codebase.
 
 This repo is **single-context**: one `GLOSSARY.md` and one `docs/adr/` at the repo root.

@@ -80,7 +80,7 @@ fn extra_links_to_library_skills_of_the_same_name_go_in_one_change_and_undo_puts
         library_skill(&home, name);
     }
     // alpha: OpenCode's folder, the Library and Claude Code's folder (the 126
-    // on the owner's machine); beta: OpenCode's folder and the Library.
+    // on a real machine); beta: OpenCode's folder and the Library.
     home.link_dir(
         ".config/opencode/skills/alpha",
         LinkTarget::Relative("../../../.agents/skills/alpha"),

@@ -27,7 +27,7 @@ fn a_new_repo_from_a_new_account_has_little_track_record() {
     assert_eq!(signals.contributors, Some(1));
     assert_eq!(signals.last_change_days, Some(2));
     assert_eq!(signals.license, None);
-    assert_eq!(signals.owner.login, "fastship-dev");
+    assert_eq!(signals.owner.login, "quickship--invalid");
     assert!(!signals.owner.organization);
     assert_eq!(signals.owner.age_days, Some(21));
     assert_eq!(signals.mcp_registry, Some(RegistryListing::NotListed));
@@ -82,12 +82,12 @@ fn an_mcp_server_listed_in_the_registry_says_so() {
     assert_eq!(
         signals.mcp_registry,
         Some(RegistryListing::Listed {
-            name: "io.github.fastship-dev/deploy-helper".into()
+            name: "io.github.quickship--invalid/deploy-helper".into()
         })
     );
     assert!(rows(&signals).contains(&(
         "MCP Registry",
-        "Listed as io.github.fastship-dev/deploy-helper",
+        "Listed as io.github.quickship--invalid/deploy-helper",
         false
     )));
 }

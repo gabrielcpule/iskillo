@@ -2306,7 +2306,7 @@
         "riskAcknowledged": false
       },
       "skill": "habit-tracker",
-      "itemId": "npx-skills:nightjar-dev/habit-tracker/habit-tracker",
+      "itemId": "npx-skills:nightjar--invalid/habit-tracker/habit-tracker",
       "targets": [
         {
           "harness": "claude",
@@ -2430,7 +2430,7 @@
             },
             "format": "json",
             "before": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
-            "after": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    },\n    \"habit-tracker\": {\n      \"source\": \"nightjar-dev/habit-tracker\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/nightjar-dev/habit-tracker.git\",\n      \"commit\": \"7a3c5e9b1d2f4a6c8e0b2d4f6a8c0e2b4d6f8a0c\",\n      \"skillPath\": \"SKILL.md\",\n      \"skillFolderHash\": \"5fe9656b1ac94907ee484823dd7a1f7f34afe1e7\",\n      \"installedAt\": \"2026-11-25T00:00:00.000Z\",\n      \"updatedAt\": \"2026-11-25T00:00:00.000Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
+            "after": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    },\n    \"habit-tracker\": {\n      \"source\": \"nightjar--invalid/habit-tracker\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/nightjar--invalid/habit-tracker.git\",\n      \"commit\": \"7a3c5e9b1d2f4a6c8e0b2d4f6a8c0e2b4d6f8a0c\",\n      \"skillPath\": \"SKILL.md\",\n      \"skillFolderHash\": \"4f8d8507ec77826df10fd470443ae699fd03ad05\",\n      \"installedAt\": \"2026-11-25T00:00:00.000Z\",\n      \"updatedAt\": \"2026-11-25T00:00:00.000Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
             "edits": [
               {
                 "path": [
@@ -2439,12 +2439,12 @@
                 ],
                 "before": null,
                 "after": {
-                  "source": "nightjar-dev/habit-tracker",
+                  "source": "nightjar--invalid/habit-tracker",
                   "sourceType": "github",
-                  "sourceUrl": "https://github.com/nightjar-dev/habit-tracker.git",
+                  "sourceUrl": "https://github.com/nightjar--invalid/habit-tracker.git",
                   "commit": "7a3c5e9b1d2f4a6c8e0b2d4f6a8c0e2b4d6f8a0c",
                   "skillPath": "SKILL.md",
-                  "skillFolderHash": "5fe9656b1ac94907ee484823dd7a1f7f34afe1e7",
+                  "skillFolderHash": "4f8d8507ec77826df10fd470443ae699fd03ad05",
                   "installedAt": "2026-11-25T00:00:00.000Z",
                   "updatedAt": "2026-11-25T00:00:00.000Z"
                 }
@@ -2525,7 +2525,7 @@
               "shown": "~/.agents/skills/habit-tracker"
             },
             "from": "/checked-copy",
-            "hash": "5fe9656b1ac94907ee484823dd7a1f7f34afe1e7"
+            "hash": "4f8d8507ec77826df10fd470443ae699fd03ad05"
           },
           {
             "kind": "addLink",
@@ -2579,7 +2579,7 @@
         "riskAcknowledged": true
       },
       "skill": "habit-tracker",
-      "itemId": "npx-skills:nightjar-dev/habit-tracker/habit-tracker",
+      "itemId": "npx-skills:nightjar--invalid/habit-tracker/habit-tracker",
       "targets": [
         {
           "harness": "claude",
@@ -2703,7 +2703,7 @@
             },
             "format": "json",
             "before": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
-            "after": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    },\n    \"habit-tracker\": {\n      \"source\": \"nightjar-dev/habit-tracker\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/nightjar-dev/habit-tracker.git\",\n      \"commit\": \"7a3c5e9b1d2f4a6c8e0b2d4f6a8c0e2b4d6f8a0c\",\n      \"skillPath\": \"SKILL.md\",\n      \"skillFolderHash\": \"5fe9656b1ac94907ee484823dd7a1f7f34afe1e7\",\n      \"installedAt\": \"2026-11-25T00:00:00.000Z\",\n      \"updatedAt\": \"2026-11-25T00:00:00.000Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
+            "after": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    },\n    \"habit-tracker\": {\n      \"source\": \"nightjar--invalid/habit-tracker\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/nightjar--invalid/habit-tracker.git\",\n      \"commit\": \"7a3c5e9b1d2f4a6c8e0b2d4f6a8c0e2b4d6f8a0c\",\n      \"skillPath\": \"SKILL.md\",\n      \"skillFolderHash\": \"4f8d8507ec77826df10fd470443ae699fd03ad05\",\n      \"installedAt\": \"2026-11-25T00:00:00.000Z\",\n      \"updatedAt\": \"2026-11-25T00:00:00.000Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
             "edits": [
               {
                 "path": [
@@ -2712,12 +2712,12 @@
                 ],
                 "before": null,
                 "after": {
-                  "source": "nightjar-dev/habit-tracker",
+                  "source": "nightjar--invalid/habit-tracker",
                   "sourceType": "github",
-                  "sourceUrl": "https://github.com/nightjar-dev/habit-tracker.git",
+                  "sourceUrl": "https://github.com/nightjar--invalid/habit-tracker.git",
                   "commit": "7a3c5e9b1d2f4a6c8e0b2d4f6a8c0e2b4d6f8a0c",
                   "skillPath": "SKILL.md",
-                  "skillFolderHash": "5fe9656b1ac94907ee484823dd7a1f7f34afe1e7",
+                  "skillFolderHash": "4f8d8507ec77826df10fd470443ae699fd03ad05",
                   "installedAt": "2026-11-25T00:00:00.000Z",
                   "updatedAt": "2026-11-25T00:00:00.000Z"
                 }
@@ -2798,7 +2798,7 @@
               "shown": "~/.agents/skills/habit-tracker"
             },
             "from": "/checked-copy",
-            "hash": "5fe9656b1ac94907ee484823dd7a1f7f34afe1e7"
+            "hash": "4f8d8507ec77826df10fd470443ae699fd03ad05"
           },
           {
             "kind": "addLink",
@@ -2852,7 +2852,7 @@
         "riskAcknowledged": true
       },
       "skill": "habit-tracker",
-      "itemId": "npx-skills:nightjar-dev/habit-tracker/habit-tracker",
+      "itemId": "npx-skills:nightjar--invalid/habit-tracker/habit-tracker",
       "targets": [
         {
           "harness": "claude",
@@ -2940,7 +2940,7 @@
             },
             "format": "json",
             "before": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
-            "after": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    },\n    \"habit-tracker\": {\n      \"source\": \"nightjar-dev/habit-tracker\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/nightjar-dev/habit-tracker.git\",\n      \"commit\": \"7a3c5e9b1d2f4a6c8e0b2d4f6a8c0e2b4d6f8a0c\",\n      \"skillPath\": \"SKILL.md\",\n      \"skillFolderHash\": \"5fe9656b1ac94907ee484823dd7a1f7f34afe1e7\",\n      \"installedAt\": \"2026-11-25T00:00:00.000Z\",\n      \"updatedAt\": \"2026-11-25T00:00:00.000Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
+            "after": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    },\n    \"habit-tracker\": {\n      \"source\": \"nightjar--invalid/habit-tracker\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/nightjar--invalid/habit-tracker.git\",\n      \"commit\": \"7a3c5e9b1d2f4a6c8e0b2d4f6a8c0e2b4d6f8a0c\",\n      \"skillPath\": \"SKILL.md\",\n      \"skillFolderHash\": \"4f8d8507ec77826df10fd470443ae699fd03ad05\",\n      \"installedAt\": \"2026-11-25T00:00:00.000Z\",\n      \"updatedAt\": \"2026-11-25T00:00:00.000Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
             "edits": [
               {
                 "path": [
@@ -2949,12 +2949,12 @@
                 ],
                 "before": null,
                 "after": {
-                  "source": "nightjar-dev/habit-tracker",
+                  "source": "nightjar--invalid/habit-tracker",
                   "sourceType": "github",
-                  "sourceUrl": "https://github.com/nightjar-dev/habit-tracker.git",
+                  "sourceUrl": "https://github.com/nightjar--invalid/habit-tracker.git",
                   "commit": "7a3c5e9b1d2f4a6c8e0b2d4f6a8c0e2b4d6f8a0c",
                   "skillPath": "SKILL.md",
-                  "skillFolderHash": "5fe9656b1ac94907ee484823dd7a1f7f34afe1e7",
+                  "skillFolderHash": "4f8d8507ec77826df10fd470443ae699fd03ad05",
                   "installedAt": "2026-11-25T00:00:00.000Z",
                   "updatedAt": "2026-11-25T00:00:00.000Z"
                 }
@@ -2970,7 +2970,7 @@
               "shown": "~/.agents/skills/habit-tracker"
             },
             "from": "/checked-copy",
-            "hash": "5fe9656b1ac94907ee484823dd7a1f7f34afe1e7"
+            "hash": "4f8d8507ec77826df10fd470443ae699fd03ad05"
           },
           {
             "kind": "addLink",
@@ -3240,7 +3240,7 @@
               "shown": "~/.claude/iskillo-marketplace/deploy-helper"
             },
             "from": "/checked-copy",
-            "hash": "b667ec7982ca86aa6f1f05ada6ec81466b0ff973"
+            "hash": "2c0141156efdd345b80a918457c663be6a21846a"
           },
           {
             "kind": "makeFolder",
@@ -3270,7 +3270,7 @@
               "shown": "~/.codex/plugins/cache/iskillo/deploy-helper/0.3.1"
             },
             "from": "/checked-copy",
-            "hash": "b667ec7982ca86aa6f1f05ada6ec81466b0ff973"
+            "hash": "2c0141156efdd345b80a918457c663be6a21846a"
           }
         ]
       },
@@ -3532,7 +3532,7 @@
               "shown": "~/.claude/iskillo-marketplace/deploy-helper"
             },
             "from": "/checked-copy",
-            "hash": "b667ec7982ca86aa6f1f05ada6ec81466b0ff973"
+            "hash": "2c0141156efdd345b80a918457c663be6a21846a"
           },
           {
             "kind": "makeFolder",
@@ -3562,7 +3562,7 @@
               "shown": "~/.codex/plugins/cache/iskillo/deploy-helper/0.3.1"
             },
             "from": "/checked-copy",
-            "hash": "b667ec7982ca86aa6f1f05ada6ec81466b0ff973"
+            "hash": "2c0141156efdd345b80a918457c663be6a21846a"
           }
         ]
       },
@@ -3824,7 +3824,7 @@
               "shown": "~/.claude/iskillo-marketplace/deploy-helper"
             },
             "from": "/checked-copy",
-            "hash": "b667ec7982ca86aa6f1f05ada6ec81466b0ff973"
+            "hash": "2c0141156efdd345b80a918457c663be6a21846a"
           },
           {
             "kind": "makeFolder",
@@ -3854,7 +3854,7 @@
               "shown": "~/.codex/plugins/cache/iskillo/deploy-helper/0.3.1"
             },
             "from": "/checked-copy",
-            "hash": "b667ec7982ca86aa6f1f05ada6ec81466b0ff973"
+            "hash": "2c0141156efdd345b80a918457c663be6a21846a"
           }
         ]
       },
