@@ -1,0 +1,27 @@
+# cargo-about: https://github.com/EmbarkStudios/cargo-about
+# Used by scripts/third-party-notices.sh to list the Rust crates the app ships.
+# Keep `accepted` in step with deny.toml's `[licenses] allow`; when a crate
+# offers a choice, the first accepted licence here is the one listed.
+accepted = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-3-Clause",
+  "BSL-1.0",
+  "CC0-1.0",
+  "CDLA-Permissive-2.0",
+  "ISC",
+  "MPL-2.0",
+  "Unicode-3.0",
+  "Zlib",
+]
+# The desktop targets the app is built for.
+targets = [
+  "x86_64-unknown-linux-gnu",
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-pc-windows-msvc",
+]
+ignore-dev-dependencies = true
+ignore-build-dependencies = true
+private = { ignore = true }

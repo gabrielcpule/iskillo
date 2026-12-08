@@ -69,7 +69,7 @@ test("each finding has its own screen, with what fixing it would do and its own 
   await open(page);
   await dialog(page).getByRole("button", { name: "Show me" }).click();
 
-  await expect(dialog(page)).toHaveAccessibleName("Downloads and runs a program from get.fastship.dev");
+  await expect(dialog(page)).toHaveAccessibleName("Downloads and runs a program from get.quickship.invalid");
   await expect(dialog(page)).toContainText("1 of 4");
   await expect(dialog(page)).toContainText("High risk");
   await expect(dialog(page)).toContainText("quick-setup · ~/.claude/skills/quick-setup/SKILL.md:10");

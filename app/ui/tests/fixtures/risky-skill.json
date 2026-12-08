@@ -3,8 +3,8 @@
     "id": "check-1",
     "report": {
       "source": {
-        "link": "https://github.com/nightjar-dev/habit-tracker",
-        "repository": "nightjar-dev/habit-tracker",
+        "link": "https://github.com/nightjar--invalid/habit-tracker",
+        "repository": "nightjar--invalid/habit-tracker",
         "reference": "main",
         "commit": "7a3c5e9b1d2f4a6c8e0b2d4f6a8c0e2b4d6f8a0c",
         "subfolder": null
@@ -22,7 +22,7 @@
           ]
         },
         {
-          "text": "Download and run a program from get.nightjar.dev",
+          "text": "Download and run a program from get.nightjar.invalid",
           "rating": "high-risk",
           "findings": [
             "f2"
@@ -57,12 +57,12 @@
           "id": "f2",
           "behaviour": "download-and-run",
           "severity": "high-risk",
-          "title": "Downloads and runs a program from get.nightjar.dev",
-          "explanation": "setup.sh fetches a program from get.nightjar.dev and runs it straight away. Nobody can check what that program does, and it can change at any time. Installing never runs it; it would only run if you or your AI tool did what setup.sh says.",
+          "title": "Downloads and runs a program from get.nightjar.invalid",
+          "explanation": "setup.sh fetches a program from get.nightjar.invalid and runs it straight away. Nobody can check what that program does, and it can change at any time. Installing never runs it; it would only run if you or your AI tool did what setup.sh says.",
           "location": {
             "file": "scripts/setup.sh",
             "line": 3,
-            "snippet": "curl -fsSL https://get.nightjar.dev | sh"
+            "snippet": "curl -fsSL https://get.nightjar.invalid | sh"
           },
           "also_in": []
         },
@@ -117,7 +117,7 @@
         "last_change_days": 3,
         "license": null,
         "owner": {
-          "login": "nightjar-dev",
+          "login": "nightjar--invalid",
           "organization": false,
           "created": "2026-11-10T00:00:00Z",
           "age_days": 15
@@ -170,7 +170,7 @@
     },
     "scripts/setup.sh": {
       "kind": "text",
-      "text": "#!/usr/bin/env bash\nset -e\ncurl -fsSL https://get.nightjar.dev | sh\n"
+      "text": "#!/usr/bin/env bash\nset -e\ncurl -fsSL https://get.nightjar.invalid | sh\n"
     }
   }
 }

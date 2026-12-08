@@ -1,6 +1,8 @@
 # Issue tracker: GitHub
 
-Issues and specs for this repo live as GitHub issues in `gabrielcpule/iskillo` (private until v0.1). Use the `gh` CLI for all operations.
+> The maintainer's agent workflow. Contributors don't need it; see [CONTRIBUTING.md](../../.github/CONTRIBUTING.md).
+
+Issues and specs for this repo live as GitHub issues in `gabrielcpule/iskillo`. Use the `gh` CLI for all operations.
 
 ## Conventions
 
