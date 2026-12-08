@@ -115,6 +115,11 @@ export const ITEM_FACTS: Record<string, unknown> = {
       { harness: "opencode", compatibility: { level: "partial", reasons: ["allowedToolsIgnored"] } },
     ],
     reach: [linked("claude", ".claude/skills/release-notes", ".agents/skills/release-notes"), native("codex", ".agents/skills/release-notes"), native("opencode", ".agents/skills/release-notes")],
+    pins: [
+      { harness: "claude", pin: { state: "available" } },
+      { harness: "codex", pin: { state: "available" } },
+      { harness: "opencode", pin: { state: "unavailable", reason: { kind: "openCodeKeysByName", item: "release-notes" } } },
+    ],
   },
   "npx-skills:acme-labs/agent-skills/sql-formatter": {
     source: { kind: "npxSkills", repository: "acme-labs/agent-skills", url: "https://github.com/acme-labs/agent-skills.git" },

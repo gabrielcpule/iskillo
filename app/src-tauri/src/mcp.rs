@@ -117,6 +117,7 @@ mod tests {
                                 "headers": [],
                                 "tokenFrom": "DOCS_SEARCH_TOKEN",
                             },
+                            "needsSetup": ["DOCS_SEARCH_TOKEN"],
                             "definedIn": config,
                             "managedBy": null,
                             "notPossible": null,

@@ -68,6 +68,11 @@ fn the_risky_skill_fixture_matches_the_commands() {
     check_fixture("risky-skill", FakeRepo::risky_skill());
 }
 
+#[test]
+fn the_mcp_server_fixture_matches_the_commands() {
+    check_fixture("mcp-server", FakeRepo::pinned_mcp_server());
+}
+
 /// What `plan_install` returns for the choices the UI tests make, for the
 /// known-clean Skill and the risky Skill, on a machine with all three AI
 /// tools and the acme-web Project. Paths read `/home/you/...` and the
@@ -84,11 +89,14 @@ fn install_plans() -> Value {
         .projects()
         .build();
     let (clean, risky) = (FakeRepo::known_clean(), FakeRepo::risky_skill());
+    let (plugin, mcp) = (FakeRepo::known_risky(), FakeRepo::pinned_mcp_server());
     let iskillo = Iskillo::new(Environment {
         sources: Box::new(
             CannedSources::new()
                 .answer_all(clean.answers())
-                .answer_all(risky.answers()),
+                .answer_all(risky.answers())
+                .answer_all(plugin.answers())
+                .answer_all(mcp.answers()),
         ),
         ..Environment::stand_in(home.path())
     })
@@ -96,6 +104,8 @@ fn install_plans() -> Value {
     let checks = Checks::default();
     let clean_id = checks.run(&iskillo, &clean.link()).expect("checks").id;
     let risky_id = checks.run(&iskillo, &risky.link()).expect("checks").id;
+    let plugin_id = checks.run(&iskillo, &plugin.link()).expect("checks").id;
+    let mcp_id = checks.run(&iskillo, &mcp.link()).expect("checks").id;
     let acme = home.join("code/acme-web");
     let pick = |picked: &[(Harness, Option<Sharing>)]| {
         Some(
@@ -143,6 +153,13 @@ fn install_plans() -> Value {
         ("risky", &risky_id, everywhere(None, false, false)),
         ("risky", &risky_id, everywhere(None, false, true)),
         ("risky", &risky_id, everywhere(None, true, true)),
+        // A Plugin (#31): kept off for its risk, then turned on knowingly.
+        ("plugin", &plugin_id, everywhere(None, false, false)),
+        ("plugin", &plugin_id, everywhere(None, false, true)),
+        ("plugin", &plugin_id, everywhere(None, true, true)),
+        // An MCP Server (#31): Claude Code only gets it turned on.
+        ("mcp", &mcp_id, everywhere(None, true, false)),
+        ("mcp", &mcp_id, everywhere(None, false, false)),
     ];
     let mut plans = Vec::new();
     let mut copies = Vec::new();

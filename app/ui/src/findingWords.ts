@@ -105,8 +105,22 @@ export function findingWords(finding: SetupFinding): FindingWords {
         todo: c.leftover.todo,
         then: "",
       };
-    case "danglingLink":
+    case "danglingLink": {
+      // A link iskillo made to make a skill available in Codex, whose owner uninstalled it.
+      const made = kind.madeAvailable;
+      if (made && finding.fix) {
+        const m = copy.makeAvailable;
+        return {
+          title: c.dangling.title(placeWords(kind.place)),
+          detail: m.danglingDetail(made, kind.target),
+          secondary: [kind.link.shown],
+          fix: { label: m.danglingFix, outcome: m.danglingOutcome(made), steps: [m.danglingStep(kind.link.shown), c.backupStep] },
+          todo: "",
+          then: "",
+        };
+      }
       return { title: c.dangling.title(placeWords(kind.place)), detail: c.dangling.detail(kind.target), secondary: [kind.link.shown], fix: null, todo: c.dangling.todo, then: "" };
+    }
     case "unreadableFile":
       return { title: c.unreadable.title, detail: c.unreadable.detail, secondary: [finding.location ? at(finding.location) : kind.file.shown], fix: null, todo: c.unreadable.todo, then: "" };
     case "notChecked":

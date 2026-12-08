@@ -33,7 +33,7 @@ test("while checking, it says what it's doing and that nothing runs", async ({ p
   await page.goto(checkPath(RISKY_LINK));
 
   const status = page.getByRole("status");
-  await expect(status).toContainText("Checking github.com/fastship-dev/deploy-helper");
+  await expect(status).toContainText("Checking github.com/quickship--invalid/deploy-helper");
   await expect(status).toContainText("Nothing in it runs");
   await expect(page.getByRole("region", { name: "Install decision" })).toHaveCount(0);
 });
@@ -92,9 +92,9 @@ test("try again runs the check again", async ({ page }) => {
 });
 
 test("a missing branch offers to check the default branch", async ({ page }) => {
-  const link = "https://github.com/fastship-dev/deploy-helper/tree/nope";
+  const link = "https://github.com/quickship--invalid/deploy-helper/tree/nope";
   await fakeBridge(page, {
-    [link]: { failure: { kind: "reference-not-found", repository: "fastship-dev/deploy-helper", reference: "nope" } },
+    [link]: { failure: { kind: "reference-not-found", repository: "quickship--invalid/deploy-helper", reference: "nope" } },
     [RISKY_LINK]: { fixture: knownRisky },
   });
   await page.goto(checkPath(link));

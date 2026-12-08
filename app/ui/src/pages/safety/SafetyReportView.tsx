@@ -119,7 +119,8 @@ export function SafetyReportView({ result, crumbs, onCheckAgain }: { result: Che
             setInstalling(null);
             changes.installed(entry);
             const project = plan.choices.project;
-            window.location.hash = hrefFor("setup", { highlight: plan.itemId, ...(project ? { project } : {}) });
+            const tab = plan.kind === "plugin" ? "plugins" : plan.kind === "mcpServer" ? "mcp" : null;
+            window.location.hash = hrefFor("setup", { highlight: plan.itemId, ...(project ? { project } : {}), ...(tab ? { tab } : {}) });
           }}
         />
       )}

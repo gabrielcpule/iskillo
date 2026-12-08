@@ -1,17 +1,19 @@
 # Implementer and reviewer brief
 
+> The maintainer's agent workflow. Contributors don't need it; see [CONTRIBUTING.md](../../.github/CONTRIBUTING.md).
+
 Give this file to every iskillo implementer subagent. Reviewers get **Start**, **Safety** and **Reviewing**. Context: [handoff.md](handoff.md).
 
 ## Start
 
-Read `AGENTS.md`, the issue with its comments (`gh issue view <n> --repo gabrielcpule/iskillo --comments`), `GLOSSARY.md`, the relevant ADRs in `docs/adr/`, and the relevant part of `docs/superpowers/specs/2026-11-23-iskillo-design.md`. The UI reference is branch `prototype/ui` (d9464e3). Read its screens with `git show d9464e3:<path>`.
+Read `AGENTS.md`, the issue with its comments (`gh issue view <n> --repo gabrielcpule/iskillo --comments`), `GLOSSARY.md`, the relevant ADRs in `docs/adr/`, and the relevant part of `docs/superpowers/specs/2026-11-23-iskillo-design.md`. The UI reference is branch `prototype/ui` (d8395ae). Read its screens with `git show d8395ae:<path>`.
 
 ## Git
 
 - Work on branch `ticket/<n>-<slug>` from `origin/integration/v0.1`.
 - Never push to `main`, never force-push, never merge into `integration/v0.1`. Open no PRs and close no issues; the coordinator does those.
-- Commits end with the Co-Authored-By line the session gives you.
-- CI budget: one Linux+UI run per round. Push intermediate commits with `[skip ci]`, and the final push without it.
+- Commits end with the `Co-Authored-By:` line the session gives you, and carry no `Claude-Session:` line or other session link.
+- CI: one Linux+UI run per round. Push intermediate commits with `[skip ci]`, and the final push without it.
 - Before the final push, run:
   - `cargo fmt --all --check`;
   - `cargo clippy --workspace --all-targets --locked -- -D warnings` on the newest stable (a throwaway toolchain installed with `--no-self-update` is fine; remove it after);

@@ -2,6 +2,7 @@
   "name": "iskillo-ui",
   "private": true,
   "version": "0.1.0",
+  "license": "MIT OR Apache-2.0",
   "description": "The iskillo desktop app's UI (React + TypeScript), shown inside the Tauri shell in app/src-tauri.",
   "type": "module",
   "packageManager": "pnpm@12.23.0",

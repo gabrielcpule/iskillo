@@ -77,7 +77,8 @@ export type Source =
 export type ItemState = "on" | "off";
 
 /** How an item reaches an AI tool. "managedElsewhere" items are shown but never switched here. */
-export type Placement = "native" | "linked" | "ownFolder" | "managedElsewhere";
+/** "pinned": a frozen copy in the AI tool's own folder that library updates don't reach (Pin a copy). */
+export type Placement = "native" | "linked" | "ownFolder" | "pinned" | "managedElsewhere";
 
 /** Why an AI tool can't turn an item on or off for one project (worded by copy.setup.notPossible). */
 export type NotPossible = "codexSwitchesAreEverywhere" | "codexProjectNotTrusted" | "codexRemotePlugin" | "openCodeIdUnknown" | "openCodeOffElsewhere" | "codexPluginsOff" | "organization" | "claudeCodeListing";
@@ -136,7 +137,9 @@ export interface InventoryItem {
 export type UnseenReason =
   | { kind: "orchestraFolder" }
   | { kind: "plugin"; harness: HarnessId }
-  | { kind: "onlyIn"; folder: ShownPath };
+  | { kind: "onlyIn"; folder: ShownPath }
+  /** The AI tool uses a pinned copy at `copy` instead (Pin a copy): that copy is an item of its own. */
+  | { kind: "pinned"; copy: ShownPath };
 
 export interface Unseen {
   harness: HarnessId;
@@ -162,7 +165,9 @@ export interface SourceGroup {
 
 export type InventoryProblem =
   | { kind: "danglingLink"; harness: HarnessId; link: ShownPath; target: string }
-  | { kind: "unreadableFile"; file: ShownPath; reason: string };
+  | { kind: "unreadableFile"; file: ShownPath; reason: string }
+  /** A pin whose copy is gone: a link is there now (npx skills put it back), or nothing. */
+  | { kind: "pinnedCopyReplaced"; harness: HarnessId; skill: string; copy: ShownPath; replacedByLink: boolean };
 
 export interface Inventory {
   scope: Scope;
@@ -210,6 +215,8 @@ export interface McpEntry {
   managedBy: ManagedBy | null;
   /** Set when this AI tool can't switch it here, with why. */
   notPossible: McpNotPossible | null;
+  /** The environment variables its definition reads values from, by name; absent when none. */
+  needsSetup?: string[];
   /** Only in a project's inventory. */
   project?: { everywhere: ItemState; setHere: Sharing | null; switch: { kind: "saves"; sharing: Sharing; choices: Sharing[] } | { kind: "notPossible"; reason: McpNotPossible } };
 }
@@ -270,6 +277,7 @@ export type Reach =
   | { kind: "native"; through: ShownPath[] }
   | { kind: "linked"; through: ShownPath[]; folder: ShownPath }
   | { kind: "ownFolder"; through: ShownPath[] }
+  | { kind: "pinned"; through: ShownPath[] }
   | { kind: "plugin"; plugin: string }
   | { kind: "unseen"; reason: UnseenReason };
 
@@ -303,6 +311,39 @@ export interface ItemDetail {
   reach: { harness: HarnessId; reach: Reach }[];
   /** Everywhere first (unless it's a project's own item), then each project followed by its worktrees. */
   rows: ScopeRow[];
+  /** Pin a copy, per AI tool (everywhere): whether it can be pinned, is, or why not. Empty for a project's own item. */
+  pins?: HarnessPin[];
+}
+
+/** Why Pin or Unpin isn't possible (worded by pinWords in src/pins.ts). */
+export type PinError =
+  | { kind: "notFound"; item: string }
+  | { kind: "notSeen"; item: string; harness: HarnessId }
+  | { kind: "installedBy"; item: string; installer: "orchestra" }
+  | { kind: "comesWithPlugin"; item: string; plugin: string }
+  | { kind: "notInLibrary"; item: string; folder: ShownPath }
+  | { kind: "alreadyPinned"; item: string; harness: HarnessId; copy: ShownPath }
+  | { kind: "notPinned"; item: string; harness: HarnessId }
+  | { kind: "notLinked"; item: string; harness: HarnessId }
+  | { kind: "notNative"; item: string; harness: HarnessId }
+  | { kind: "reachedTwice"; item: string; harness: HarnessId; through: ShownPath[] }
+  | { kind: "openCodeKeysByName"; item: string }
+  | { kind: "openCodeReadsClaudeFolder"; item: string }
+  | { kind: "sharedFolder"; harness: HarnessId; folder: ShownPath }
+  | { kind: "inTheWay"; place: ShownPath }
+  | { kind: "nestedSkills"; item: string; nested: string[] }
+  | { kind: "libraryGone"; item: string; folder: ShownPath }
+  | { kind: "unreadable"; file: string; reason: string }
+  | { kind: "notReplaced"; item: string; harness: HarnessId };
+
+/** Pin a copy in one AI tool: possible, done (since when, where the copy is, and why Unpin isn't possible if it isn't), or not possible and why. */
+export type PinState = { state: "available" } | { state: "pinned"; since: string; copy: ShownPath; library: ShownPath; unpin: PinError | null } | { state: "unavailable"; reason: PinError }
+  /** Its copy is gone (npx skills replaced it with the link, or it was removed): pin again (unless `pinAgain` says why not) or forget the pin. */
+  | { state: "replaced"; since: string; copy: ShownPath; replacedByLink: boolean; pinAgain: PinError | null };
+
+export interface HarnessPin {
+  harness: HarnessId;
+  pin: PinState;
 }
 
 /** Why an item's page has nothing to show. "not-found": it's gone (uninstalled, or its folder went). */
@@ -440,7 +481,9 @@ export async function explainCheck(id: string, harness: HarnessId | null = null)
  * links it into an AI tool ("link"); its undo reverses them. Uninstall
  * removes a library skill ("uninstall": its folder, or its lock record),
  * its links ("unlink") and its settings ("clearSetting"); its undo puts them
- * back ("reinstall", "link", "restoreSetting").
+ * back ("reinstall", "link", "restoreSetting"). Installing a plugin or an
+ * MCP server adds its folder or definition ("addItem"); its undo removes it
+ * ("removeItem").
  */
 export type Change =
   | { kind: "turnOn"; item: string }
@@ -454,7 +497,13 @@ export type Change =
   | { kind: "uninstall"; item: string }
   | { kind: "reinstall"; item: string }
   | { kind: "clearSetting"; item: string }
-  | { kind: "restoreSetting"; item: string };
+  | { kind: "restoreSetting"; item: string }
+  | { kind: "addItem"; item: string }
+  | { kind: "removeItem"; item: string }
+  | { kind: "pin"; item: string }
+  | { kind: "unpin"; item: string }
+  | { kind: "forgetPin"; item: string }
+  | { kind: "rememberPin"; item: string };
 
 /** Who a project setting reaches; null for the user's own settings (Everywhere). */
 export type Sharing = "justMe" | "sharedViaGit";
@@ -488,7 +537,9 @@ export interface ActivityFile {
 export type PlanNote =
   | { kind: "mayReachUnseen"; harness: HarnessId; key: string }
   /** It wrote the AI tool's one Just-me file for the whole git repository `repository` (its folder's name), not one only this project reads. */
-  | { kind: "appliesToRepository"; harness: HarnessId; repository: string; file: ShownPath };
+  | { kind: "appliesToRepository"; harness: HarnessId; repository: string; file: ShownPath }
+  /** A Claude Code pin: npx skills update and remove replace the pinned copy with its link again. */
+  | { kind: "npxSkillsReplacesPin"; harness: HarnessId; skill: string };
 
 export interface ActivityEntry {
   /** What the change could also reach that iskillo can't check; absent when nothing. */
@@ -542,6 +593,43 @@ export async function setSkillState(itemId: string, harness: HarnessId, on: bool
   if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies TurnFailure;
   try {
     return await invoke<ActivityEntry>("set_skill_state", { itemId, harness, on, ...(project ? { project } : {}), ...(sharing ? { sharing } : {}) });
+  } catch (error) {
+    throw asFailure<TurnFailure>(error);
+  }
+}
+
+// --- Make available in Codex (app/src-tauri/src/make_available.rs) ----------
+
+/** Why one skill can't be made available in Codex (the core's CantMakeAvailable). */
+export type CantMakeAvailable =
+  | { kind: "notFound"; item: string }
+  | { kind: "alreadyInCodex"; item: string }
+  | { kind: "notAnotherInstallers"; item: string }
+  | { kind: "inTheWay"; item: string; at: ShownPath }
+  | { kind: "sameFolderName"; item: string; other: string };
+
+/** A skill asked for that Make available left alone, with the core's reason. */
+export interface MakeAvailableSkip {
+  itemId: string;
+  reason: CantMakeAvailable;
+}
+
+/** Make available's change: its Activity entry (for Undo) and the skills it left alone. */
+export interface MadeAvailable {
+  entry: ActivityEntry;
+  skipped: MakeAvailableSkip[];
+}
+
+/**
+ * Makes skills another installer (Orchestra) keeps where Codex doesn't look
+ * available in Codex: each linked from its owner's folder into Codex's own
+ * skills folder, kept off there, as one change with one Undo. Rejects with a
+ * {@link TurnFailure} when none can be, and nothing is changed.
+ */
+export async function makeAvailableInCodex(itemIds: string[]): Promise<MadeAvailable> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies TurnFailure;
+  try {
+    return await invoke<MadeAvailable>("make_available", { itemIds });
   } catch (error) {
     throw asFailure<TurnFailure>(error);
   }
@@ -709,6 +797,27 @@ export async function uninstall(plan: UninstallPlan): Promise<ActivityEntry> {
   }
 }
 
+// --- Pin a copy (pin_skill, unpin_skill; app/src-tauri/src/pin.rs) ----------
+
+/** Why a Pin or Unpin wasn't made; nothing was changed. */
+export type PinFailure = { kind: "refused"; reason: PinError } | { kind: "changed-outside"; file: string } | { kind: "other"; message: string } | { kind: "desktop-only" };
+
+/**
+ * Pins a copy of the library skill `itemId` in `harness` (or, with `pin`
+ * false, unpins it there: `itemId` may be the library skill or its copy;
+ * with "forget", forgets a pin whose copy is gone: only its record goes).
+ * Resolves with the one Activity entry (for Undo); rejects with a
+ * {@link PinFailure}.
+ */
+export async function pinSkill(itemId: string, harness: HarnessId, pin: boolean | "forget"): Promise<ActivityEntry> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies PinFailure;
+  try {
+    return await invoke<ActivityEntry>(pin === "forget" ? "forget_pin" : pin ? "pin_skill" : "unpin_skill", { itemId, harness });
+  } catch (error) {
+    throw asFailure<PinFailure>(error);
+  }
+}
+
 // --- Plugins (list_plugins, set_plugin_state; app/src-tauri/src/plugins.rs) ---
 
 /** How many of each part a plugin brings. */
@@ -855,7 +964,7 @@ export type SetupFindingKind =
    */
   | { kind: "seenTwice"; harness: HarnessId; skills: string[]; extraLinks: string[]; linkedIn: string[]; keptLinks: string[]; otherNames: string[]; readsClaudeFolder: boolean }
   | { kind: "leftoverFolder"; folder: ShownPath; place: SkillsPlace }
-  | { kind: "danglingLink"; link: ShownPath; target: string; place: SkillsPlace }
+  | { kind: "danglingLink"; link: ShownPath; target: string; place: SkillsPlace; madeAvailable?: string }
   | { kind: "unreadableFile"; file: ShownPath }
   | { kind: "notChecked"; items: NotCheckedItem[] }
   | { kind: "rule"; behaviour: string };
@@ -1069,6 +1178,8 @@ export interface ItemUpdate {
   foundAt?: string | null;
   /** The My setup rows this result is about: a skill's row; a plugin's row and its skills' rows. */
   itemIds?: string[];
+  /** The AI tools with a pinned copy of this skill: an update of the library doesn't reach them. */
+  pinned?: HarnessId[];
 }
 
 export interface ItemUpdates {

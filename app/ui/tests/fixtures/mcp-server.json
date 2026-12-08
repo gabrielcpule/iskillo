@@ -1,0 +1,133 @@
+{
+  "result": {
+    "id": "check-1",
+    "report": {
+      "source": {
+        "link": "https://github.com/brightline-labs/forecast-mcp",
+        "repository": "brightline-labs/forecast-mcp",
+        "reference": "main",
+        "commit": "f16c99460a55237777e7bdcefdf512ef1873eccb",
+        "subfolder": null
+      },
+      "verdict": {
+        "headline": "Nothing worrying found.",
+        "install_note": "Installing only copies these files and writes settings. Nothing in it runs until your AI tool loads it."
+      },
+      "can_do": [
+        {
+          "text": "Run `npx -y @brightline/forecast-mcp@1.4.2` on your computer as an MCP server",
+          "rating": "expected",
+          "findings": []
+        }
+      ],
+      "findings": [],
+      "checked": [
+        "scripts",
+        "hooks",
+        "network calls",
+        "hidden instructions",
+        "source"
+      ],
+      "coverage": {
+        "read": 3,
+        "searched": 0,
+        "not_checked": [],
+        "unlisted": 0,
+        "left_out": []
+      },
+      "inventory": {
+        "plugins": [],
+        "skills": [],
+        "mcp_servers": [
+          {
+            "name": "@brightline/forecast-mcp",
+            "transport": "stdio",
+            "command": "npx -y @brightline/forecast-mcp@1.4.2",
+            "url": null,
+            "file": "server.json"
+          }
+        ],
+        "hooks": [],
+        "scripts": [],
+        "binaries": [],
+        "files": 3
+      },
+      "signals": {
+        "repository_created": "2025-03-01T09:00:00Z",
+        "repository_age_days": 633,
+        "stars": 120,
+        "contributors": 3,
+        "contributors_capped": false,
+        "last_change": "2026-11-01T09:00:00Z",
+        "last_change_days": 23,
+        "license": "MIT",
+        "owner": {
+          "login": "brightline-labs",
+          "organization": false,
+          "created": "2018-06-01T09:00:00Z",
+          "age_days": 3098
+        },
+        "mcp_registry": {
+          "status": "not-listed"
+        },
+        "rows": [
+          {
+            "label": "Repository age",
+            "value": "21 months",
+            "flagged": false
+          },
+          {
+            "label": "Stars",
+            "value": "120",
+            "flagged": false
+          },
+          {
+            "label": "Contributors",
+            "value": "3",
+            "flagged": false
+          },
+          {
+            "label": "Last change",
+            "value": "3 weeks ago",
+            "flagged": false
+          },
+          {
+            "label": "License",
+            "value": "MIT",
+            "flagged": false
+          },
+          {
+            "label": "Owner account",
+            "value": "Created 8 years ago",
+            "flagged": false
+          },
+          {
+            "label": "MCP Registry",
+            "value": "Not listed",
+            "flagged": false
+          }
+        ],
+        "reading": "An established project, with a clear license."
+      }
+    },
+    "files": [
+      "README.md",
+      "package.json",
+      "server.json"
+    ]
+  },
+  "contents": {
+    "README.md": {
+      "kind": "text",
+      "text": "# forecast-mcp\n\nAn MCP server for the weather forecast.\n"
+    },
+    "package.json": {
+      "kind": "text",
+      "text": "{ \"name\": \"@brightline/forecast-mcp\", \"version\": \"1.4.2\" }"
+    },
+    "server.json": {
+      "kind": "text",
+      "text": "{\n  \"$schema\": \"https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json\",\n  \"name\": \"io.github.brightline-labs/forecast\",\n  \"description\": \"The weather forecast.\",\n  \"version\": \"1.4.2\",\n  \"packages\": [\n    {\n      \"registryType\": \"npm\",\n      \"identifier\": \"@brightline/forecast-mcp\",\n      \"version\": \"1.4.2\",\n      \"transport\": { \"type\": \"stdio\" },\n      \"environmentVariables\": [\n        { \"name\": \"FORECAST_API_KEY\", \"isRequired\": true, \"isSecret\": true },\n        { \"name\": \"FORECAST_UNITS\", \"value\": \"metric\" }\n      ]\n    }\n  ]\n}\n"
+    }
+  }
+}

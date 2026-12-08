@@ -28,6 +28,14 @@ export function switchKey(itemId: string, harness: HarnessId): string {
   return `${itemId}|${harness}`;
 }
 
+/** Makes the skills `itemIds` available in Codex (#37); `from` is the button that asked. */
+export type OnMakeAvailable = (itemIds: string[], from: HTMLElement) => void;
+
+/** Skills Orchestra keeps where Codex doesn't look, which "Make available in Codex" links in. */
+export function toMakeAvailable(items: InventoryItem[]): InventoryItem[] {
+  return items.filter((i) => !i.harnesses.some((e) => e.harness === "codex") && i.unseen?.some((u) => u.harness === "codex" && u.reason.kind === "orchestraFolder"));
+}
+
 /** Rows picked for a bulk change, by item id. */
 export type Selection = { selected: ReadonlySet<string>; onSelect: (ids: string[], on: boolean) => void };
 
@@ -49,6 +57,7 @@ export function InventoryTable({
   selection,
   bulk,
   openAll,
+  onMakeAvailable,
 }: {
   inventory: Inventory;
   onTurn?: OnTurn;
@@ -60,6 +69,8 @@ export function InventoryTable({
   bulk?: BulkTurn;
   /** Every group open, whatever was folded (while filters narrow the list). */
   openAll?: boolean;
+  /** Everywhere: a group Codex can't see at all offers "Make available in Codex". */
+  onMakeAvailable?: OnMakeAvailable;
 }) {
   const groups = inventory.skills;
   const [collapsed, setCollapsed] = useState<Set<string>>(
@@ -113,7 +124,7 @@ export function InventoryTable({
             </tr>
           </thead>
           {groups.map((group) => (
-            <Group key={group.id} group={group} harnesses={inventory.harnesses} open={openAll || !collapsed.has(group.id)} onToggle={() => toggle(group.id)} onTurn={onTurn} onFollowEverywhere={onFollowEverywhere} pending={pending} highlight={highlight} selection={selection} bulk={bulk} />
+            <Group key={group.id} group={group} harnesses={inventory.harnesses} open={openAll || !collapsed.has(group.id)} onToggle={() => toggle(group.id)} onTurn={onTurn} onFollowEverywhere={onFollowEverywhere} pending={pending} highlight={highlight} selection={selection} bulk={bulk} onMakeAvailable={onMakeAvailable} />
           ))}
         </table>
       </div>
@@ -122,7 +133,7 @@ export function InventoryTable({
   );
 }
 
-function Group({ group, harnesses, open, onToggle, onTurn, onFollowEverywhere, pending, highlight, selection, bulk }: { group: SourceGroup; harnesses: HarnessId[]; open: boolean; onToggle: () => void; onTurn?: OnTurn; onFollowEverywhere?: OnFollowEverywhere; pending?: ReadonlySet<string>; highlight?: string | null; selection?: Selection; bulk?: BulkTurn }) {
+function Group({ group, harnesses, open, onToggle, onTurn, onFollowEverywhere, pending, highlight, selection, bulk, onMakeAvailable }: { group: SourceGroup; harnesses: HarnessId[]; open: boolean; onToggle: () => void; onTurn?: OnTurn; onFollowEverywhere?: OnFollowEverywhere; pending?: ReadonlySet<string>; highlight?: string | null; selection?: Selection; bulk?: BulkTurn; onMakeAvailable?: OnMakeAvailable }) {
   const { label, detail } = sourceWords(group.source, group.id);
   const ids = group.items.map((i) => i.id);
   const picked = selection ? ids.filter((id) => selection.selected.has(id)).length : 0;
@@ -157,9 +168,15 @@ function Group({ group, harnesses, open, onToggle, onTurn, onFollowEverywhere, p
         </th>
         {harnesses.map((h) => {
           const switchableHere = bulk && onTurn ? group.items.filter((i) => switchable(i.harnesses.find((e) => e.harness === h))) : [];
+          // Codex sees none of the group: link them all in, as one change (#37).
+          const linkIn = onMakeAvailable && h === "codex" && !group.items.some((i) => i.harnesses.some((e) => e.harness === h)) ? toMakeAvailable(group.items) : [];
           return (
-            <td key={h} className="setup-c-h">
-              {bulk && switchableHere.length > 0 ? (
+            <td key={h} className="setup-c-h" data-group-cell={`${group.id}|${h}`}>
+              {linkIn.length > 0 && onMakeAvailable ? (
+                <button type="button" className="btn btn-sm setup-make" aria-label={copy.makeAvailable.groupLabel(label, linkIn.length)} title={copy.makeAvailable.hint} onClick={(event) => onMakeAvailable(linkIn.map((i) => i.id), event.currentTarget)}>
+                  {copy.makeAvailable.action}
+                </button>
+              ) : bulk && switchableHere.length > 0 ? (
                 <GroupSwitch group={label} harness={h} items={switchableHere} bulk={bulk} />
               ) : (
                 <GroupState count={group.counts.find((c) => c.harness === h)} unseen={group.items[0]?.unseen?.some((u) => u.harness === h) ? unseenWords(group.items[0], h) : undefined} />
@@ -272,6 +289,8 @@ function unseenWords(item: InventoryItem, harness: HarnessId): string {
       return words.plugin(tool, copy.harness[reason.harness]);
     case "onlyIn":
       return words.onlyIn(tool, reason.folder.shown);
+    case "pinned":
+      return words.pinned(tool, reason.copy.shown);
     default:
       return copy.setup.notSeen(tool);
   }
@@ -421,6 +440,30 @@ export function SwitchFace({ on }: { on: boolean }) {
   );
 }
 
+/** A problem's key in a list. */
+export function problemKey(p: InventoryProblem): string {
+  switch (p.kind) {
+    case "danglingLink":
+      return p.link.path;
+    case "unreadableFile":
+      return p.file.path;
+    case "pinnedCopyReplaced":
+      return `pin:${p.harness}:${p.copy.path}`;
+  }
+}
+
+/** A problem in plain words. */
+export function problemWords(p: InventoryProblem): string {
+  switch (p.kind) {
+    case "danglingLink":
+      return copy.setup.danglingLink(p.link.shown);
+    case "unreadableFile":
+      return copy.setup.unreadableFile(p.file.shown);
+    case "pinnedCopyReplaced":
+      return (p.replacedByLink ? copy.setup.pinnedCopyReplaced : copy.setup.pinnedCopyGone)(p.skill, copy.harness[p.harness], p.copy.shown);
+  }
+}
+
 function Problems({ problems }: { problems: InventoryProblem[] }) {
   if (problems.length === 0) return null;
   return (
@@ -428,15 +471,17 @@ function Problems({ problems }: { problems: InventoryProblem[] }) {
       <h3 id="setup-problems-title">{copy.setup.problemsHeading}</h3>
       <ul>
         {problems.map((p) => (
-          <li key={p.kind === "danglingLink" ? p.link.path : p.file.path}>
+          <li key={problemKey(p)}>
             {p.kind === "danglingLink" ? (
               <>
                 {copy.setup.danglingLink(p.link.shown)} <span className="mono muted">{p.target}</span>
               </>
-            ) : (
+            ) : p.kind === "unreadableFile" ? (
               <>
                 {copy.setup.unreadableFile(p.file.shown)} <span className="muted">{p.reason}</span>
               </>
+            ) : (
+              problemWords(p)
             )}
           </li>
         ))}

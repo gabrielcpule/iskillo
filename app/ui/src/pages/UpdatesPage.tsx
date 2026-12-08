@@ -96,7 +96,7 @@ function Row({ update, onReview }: { update: ItemUpdate; onReview?: () => void }
   // A skill opens its page; a plugin's own row has no page yet.
   const page = update.itemIds?.find((id) => !id.startsWith("claude:"));
   const from = update.item.kind === "skill" ? update.item.repository : update.item.key.slice(update.item.key.lastIndexOf("@") + 1);
-  const facts = [update.item.kind === "skill" ? words.skill : words.plugin, words.from(from), update.item.kind === "plugin" && update.state.state === "available" ? words.newVersion(update.state.latest) : null].filter(Boolean).join(" · ");
+  const facts = [update.item.kind === "skill" ? words.skill : words.plugin, words.from(from), update.item.kind === "plugin" && update.state.state === "available" ? words.newVersion(update.state.latest) : null, update.pinned?.length ? words.pinned(copy.check.list(update.pinned.map((h) => copy.harness[h]))) : null].filter(Boolean).join(" · ");
   return (
     <li className="updates-row">
       <div className="updates-what">

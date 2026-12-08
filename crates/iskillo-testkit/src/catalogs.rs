@@ -30,7 +30,7 @@ pub const SKILLS_SH_ANSWER: &str = r#"{
   "searchType": "fuzzy",
   "skills": [
     { "id": "brightline-labs/agent-skills/pdf-tools", "source": "brightline-labs/agent-skills", "skillId": "pdf-tools", "name": "pdf-tools", "installs": 18400 },
-    { "id": "fastship-dev/deploy-helper/pdf-export", "source": "fastship-dev/deploy-helper", "skillId": "pdf-export", "name": "pdf-export", "installs": 4 }
+    { "id": "quickship--invalid/deploy-helper/pdf-export", "source": "quickship--invalid/deploy-helper", "skillId": "pdf-export", "name": "pdf-export", "installs": 4 }
   ],
   "count": 2
 }"#;

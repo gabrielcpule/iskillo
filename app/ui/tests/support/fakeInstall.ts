@@ -15,7 +15,9 @@ function load(name: string): unknown {
 }
 
 export const riskySkill = load("risky-skill") as Fixture;
-export const RISKY_SKILL_LINK = "https://github.com/nightjar-dev/habit-tracker";
+export const RISKY_SKILL_LINK = "https://github.com/nightjar--invalid/habit-tracker";
+export const mcpServer = load("mcp-server") as Fixture;
+export const MCP_LINK = "https://github.com/brightline-labs/forecast-mcp";
 export const PROJECT = "/home/you/code/acme-web";
 
 const PLANS = load("install-plans") as { repo: string; sent: unknown; plan: { choices: unknown } }[];
@@ -40,6 +42,7 @@ export async function fakeInstall(page: Page, fake: InstallFake = {}) {
     [CLEAN_LINK]: { repo: "clean", fixture: knownClean },
     [RISKY_SKILL_LINK]: { repo: "risky", fixture: riskySkill },
     [RISKY_LINK]: { repo: "plugin", fixture: knownRisky },
+    [MCP_LINK]: { repo: "mcp", fixture: mcpServer },
   };
   const projects = {
     projects: [{ name: "acme-web", folder: { path: PROJECT, shown: "~/code/acme-web" }, foundIn: ["claude", "codex"], lastUsed: null, pinned: false, worktrees: [] }],
@@ -49,7 +52,7 @@ export async function fakeInstall(page: Page, fake: InstallFake = {}) {
     ({ checks, plans, fake, inventory, projects, settings }) => {
       type Choice = { harness: string; sharing: string | null };
       type Choices = { project: string | null; harnesses: Choice[] | null; turnOn: boolean; riskAcknowledged: boolean };
-      type Plan = { choices: Choices; skill: string; itemId: string; at: string; plan: { summary: string; steps: unknown[]; files: { file: unknown; format: string }[]; folders?: unknown[] } };
+      type Plan = { kind?: string; choices: Choices; skill: string; itemId: string; at: string; plan: { summary: string; steps: unknown[]; files: { file: unknown; format: string }[]; folders?: unknown[] } };
       const key = (repo: string, c: Choices) =>
         [repo, c.project ?? "everywhere", c.turnOn, c.riskAcknowledged, c.harnesses === null ? "default" : c.harnesses.map((h) => `${h.harness}:${h.sharing ?? ""}`).sort().join(",")].join("|");
       const byKey = new Map<string, unknown>();
@@ -90,7 +93,6 @@ export async function fakeInstall(page: Page, fake: InstallFake = {}) {
           if (cmd === "list_inventory") return Promise.resolve(structuredClone(state.inventory));
           if (cmd === "list_activity") return Promise.resolve(structuredClone(state.entries).reverse());
           if (cmd === "plan_install") {
-            if (state.repo === "plugin") return Promise.reject({ kind: "plugin-not-yet", plugin: "deploy-helper" });
             if (fake.planFailure) return Promise.reject(fake.planFailure);
             const asked = args.choices as Choices;
             const claude = asked.harnesses?.find((h) => h.harness === "claude");
@@ -119,6 +121,8 @@ export async function fakeInstall(page: Page, fake: InstallFake = {}) {
               itemId: plan.itemId,
             };
             state.entries.push(made);
+            // A plugin or an MCP server shows in its own tab, which this fake doesn't list.
+            if (plan.kind && plan.kind !== "skill") return Promise.resolve(structuredClone(made));
             const group = plan.itemId.slice(0, plan.itemId.lastIndexOf("/"));
             const item = {
               id: plan.itemId,

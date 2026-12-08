@@ -31,13 +31,18 @@ fn shown(rel: &str) -> String {
 fn every_settings_file_skills_folder_and_the_library_lock_is_watched_once() {
     let home = FakeHome::machine();
 
-    let paths = watched(&open(&home));
+    let iskillo = open(&home);
+    let paths = watched(&iskillo);
 
     use WatchedKind::{File, Folder};
-    let expected: Vec<(String, WatchedKind)> = [
+    let mut expected: Vec<(String, WatchedKind)> = [
         // Claude Code
         (".claude/settings.json", File),
         (".claude/plugins/installed_plugins.json", File),
+        (
+            ".claude/iskillo-marketplace/.claude-plugin/marketplace.json",
+            File,
+        ),
         (".claude.json", File),
         (".claude/skills", Folder),
         // Codex
@@ -63,6 +68,18 @@ fn every_settings_file_skills_folder_and_the_library_lock_is_watched_once() {
     .into_iter()
     .map(|(rel, kind)| (shown(rel), kind))
     .collect();
+    // iskillo's own Pin and Make available records, before the lock: the
+    // CLI or another window writes them too.
+    let data = iskillo
+        .data_dir()
+        .strip_prefix(home.path())
+        .expect("the data folder is in the fake home")
+        .to_string_lossy()
+        .replace('\\', "/");
+    let lock = expected.pop().expect("the lock");
+    expected.push((shown(&format!("{data}/pins.json")), File));
+    expected.push((shown(&format!("{data}/made-available.json")), File));
+    expected.push(lock);
     assert_eq!(paths, expected);
 }
 
@@ -94,7 +111,7 @@ fn paths_that_do_not_exist_yet_are_still_watched() {
 
     let paths = watched(&open(&home));
 
-    assert_eq!(paths.len(), 18);
+    assert_eq!(paths.len(), 21);
     assert!(paths.contains(&(shown(".codex/config.toml"), WatchedKind::File)));
 }
 

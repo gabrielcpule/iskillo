@@ -40,8 +40,10 @@ test("skills Codex can't see show a single dash, with the reason in the note", a
   await expect(row(page, "write-commit").locator("td.setup-c-note")).toContainText("Codex can't use Claude Code plugins");
   await expect(row(page, "meeting-notes").locator("td.setup-c-note")).toHaveText("Only in ~/.claude/skills, which Codex doesn't read");
   await expect(row(page, "commit-style").locator("td.setup-c-note")).toHaveText("Only in ~/.codex/skills, which Claude Code doesn't read");
-  // A group Codex can't see at all has a dash too, with the same reason.
-  await expect(groupRow(page, /Orchestra/).locator("td.setup-c-h").nth(1).locator(".sr-only")).toHaveText("Codex can't see Orchestra's folder");
+  // A group of Orchestra skills Codex can't see at all offers to make them available instead (#37).
+  await expect(groupRow(page, /Orchestra/).locator("td.setup-c-h").nth(1).getByRole("button", { name: "Make available in Codex: all 3 skills in Orchestra" })).toBeVisible();
+  // The plugin's group, which Codex can't use, has a dash with the reason.
+  await expect(groupRow(page, /commit-helper/).locator("td.setup-c-h").nth(1).locator(".sr-only")).toContainText("Codex can't use Claude Code plugins");
 });
 
 test("a Codex switch turns the skill off through set_skill_state and says to restart Codex", async ({ page }) => {

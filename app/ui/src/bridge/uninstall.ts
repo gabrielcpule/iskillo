@@ -21,7 +21,7 @@ export interface BrokenLink {
 }
 
 /** Why a setting about the skill stays. */
-export type KeptReason = { kind: "sharedViaGit" } | { kind: "otherSkillsUseIt"; skills: string[] } | { kind: "outsideProject" };
+export type KeptReason = { kind: "sharedViaGit" } | { kind: "otherSkillsUseIt"; skills: string[] } | { kind: "outsideProject" } | { kind: "pinnedThere" };
 
 /** A setting about the skill that the uninstall leaves as it is. */
 export interface KeptSetting {
@@ -40,6 +40,8 @@ export interface UninstallPlan {
   harnesses: UninstallHarness[];
   brokenLinks: BrokenLink[];
   kept: KeptSetting[];
+  /** Frozen copies pinned from it, which stay where they are (absent when there are none). */
+  pinned?: { harness: HarnessId; copy: ShownPath }[];
   /** The steps and exact writes; the first step is the library folder. */
   plan: Plan;
 }

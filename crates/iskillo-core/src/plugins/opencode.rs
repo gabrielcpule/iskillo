@@ -54,7 +54,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 const HARNESS: Harness = Harness::OpenCode;
-const PLUGINS: &str = "plugins";
+pub(crate) const PLUGINS: &str = "plugins";
 /// The folders OpenCode finds Plugins in, inside its settings folder or a
 /// Project's `.opencode`.
 const FOLDERS: [&str; 2] = ["plugin", "plugins"];
@@ -194,6 +194,13 @@ fn identify(spec: &str, folder: Option<&Path>) -> Identity {
     };
     if let Some(path) = folder {
         if path.is_dir() {
+            if let Some(id) = folder_entry(path).and_then(|entry| declared_id(&entry)) {
+                return Identity {
+                    id,
+                    declared: true,
+                    version: None,
+                };
+            }
             return named(file_name(path));
         }
         if let Some(id) = declared_id(path) {
@@ -225,6 +232,48 @@ fn identify(spec: &str, folder: Option<&Path>) -> Identity {
     }
 }
 
+/// The file OpenCode runs for the Plugin folder `dir`, when that's certain
+/// without running anything: a folder without a `package.json` (whose
+/// `exports` would decide) loads `server`, else `index`, at its top
+/// (`Host.resolve` in `packages/plugin/src/host.ts`, anomalyco/opencode
+/// `a29add5`). Only a folder with exactly one such file, a `.ts` or `.js`,
+/// and nothing else by that name (a file without an extension, a folder, or
+/// another kind of module, any of which module resolution could pick) counts.
+pub(crate) fn folder_entry(dir: &Path) -> Option<PathBuf> {
+    if dir.join("package.json").exists() {
+        return None;
+    }
+    let names: Vec<String> = fs::read_dir(dir)
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    for stem in ["server", "index"] {
+        let named: Vec<&String> = names
+            .iter()
+            .filter(|name| {
+                name.as_str() == stem
+                    || name
+                        .strip_prefix(stem)
+                        .is_some_and(|rest| rest.starts_with('.'))
+            })
+            .collect();
+        match named.as_slice() {
+            [] => continue,
+            [only] => {
+                let path = dir.join(only.as_str());
+                let plain = fs::symlink_metadata(&path).is_ok_and(|m| m.is_file());
+                let extension_ok = EXTENSIONS
+                    .iter()
+                    .any(|ext| only.as_str() == format!("{stem}.{ext}"));
+                return (plain && extension_ok).then_some(path);
+            }
+            _ => return None,
+        }
+    }
+    None
+}
+
 /// The id a Plugin file's code exports, when its text leaves no doubt. Read,
 /// never run. The file has to end in `export default { id: "…", … }`, or that
 /// object in `Plugin.define(…)` with `Plugin` imported from OpenCode's own
@@ -232,7 +281,7 @@ fn identify(spec: &str, folder: Option<&Path>) -> Identity {
 /// make the text mean something else is refused, whatever it's for: block
 /// comments, template strings, escapes, spreads, computed keys, regular
 /// expressions and divisions.
-fn declared_id(file: &Path) -> Option<String> {
+pub(crate) fn declared_id(file: &Path) -> Option<String> {
     static EXPORT: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(
             r#"(?m)^export[ \t]+default[ \t]+(Plugin\.define\([ \t\r\n]*)?\{[ \t\r\n]*id[ \t]*:[ \t]*(?:"([A-Za-z0-9._@/-]+)"|'([A-Za-z0-9._@/-]+)')[ \t\r\n]*[,}]"#,

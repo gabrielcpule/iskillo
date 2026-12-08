@@ -59,6 +59,11 @@ pub enum PlanNote {
         repository: String,
         file: ShownPath,
     },
+    /// A Claude Code Pin of `skill` (see [`crate::pins`]): `npx skills
+    /// update` and `remove` put Claude Code's link back over the pinned
+    /// copy, replacing it.
+    #[serde(rename_all = "camelCase")]
+    NpxSkillsReplacesPin { harness: Harness, skill: String },
 }
 
 impl std::fmt::Display for PlanNote {
@@ -76,6 +81,10 @@ impl std::fmt::Display for PlanNote {
                 f,
                 "{harness} keeps one Just-me file for all of {repository} ({}), so this applies to all of {repository}: its other folders and worktrees too.",
                 file.shown
+            ),
+            PlanNote::NpxSkillsReplacesPin { harness, skill } => write!(
+                f,
+                "`npx skills update` and `npx skills remove` replace {harness}'s pinned copy of {skill} with its link to your library again; iskillo then says the copy was replaced. A Codex pin isn't affected."
             ),
         }
     }
@@ -194,6 +203,23 @@ pub enum Change {
     ClearSetting { item: String },
     /// Put those settings back (undoing [`Change::ClearSetting`]).
     RestoreSetting { item: String },
+    /// Add the Plugin or MCP Server named `item` to a Harness: its files, its
+    /// definition, or the marketplace iskillo installs Claude Code Plugins
+    /// from (Install, #31).
+    AddItem { item: String },
+    /// Take it out again (undoing [`Change::AddItem`]).
+    RemoveItem { item: String },
+    /// Pin a frozen copy of the Library Skill named `item` for the Harness
+    /// (see [`crate::pins`]): its link is replaced by the copy, or the copy
+    /// goes into the Harness's own folder.
+    Pin { item: String },
+    /// Take that copy away again and let the Library reach the Harness
+    /// (undoing [`Change::Pin`]).
+    Unpin { item: String },
+    /// Forget a Pin whose copy is gone: only its record is removed.
+    ForgetPin { item: String },
+    /// Put a forgotten Pin's record back (undoing [`Change::ForgetPin`]).
+    RememberPin { item: String },
 }
 
 impl Change {
@@ -212,6 +238,12 @@ impl Change {
             Change::Reinstall { item } => Change::Uninstall { item: item.clone() },
             Change::ClearSetting { item } => Change::RestoreSetting { item: item.clone() },
             Change::RestoreSetting { item } => Change::ClearSetting { item: item.clone() },
+            Change::AddItem { item } => Change::RemoveItem { item: item.clone() },
+            Change::RemoveItem { item } => Change::AddItem { item: item.clone() },
+            Change::Pin { item } => Change::Unpin { item: item.clone() },
+            Change::Unpin { item } => Change::Pin { item: item.clone() },
+            Change::ForgetPin { item } => Change::RememberPin { item: item.clone() },
+            Change::RememberPin { item } => Change::ForgetPin { item: item.clone() },
         }
     }
 
@@ -229,7 +261,13 @@ impl Change {
             | Change::Uninstall { item }
             | Change::Reinstall { item }
             | Change::ClearSetting { item }
-            | Change::RestoreSetting { item } => item,
+            | Change::RestoreSetting { item }
+            | Change::AddItem { item }
+            | Change::RemoveItem { item }
+            | Change::Pin { item }
+            | Change::Unpin { item }
+            | Change::ForgetPin { item }
+            | Change::RememberPin { item } => item,
         }
     }
 }

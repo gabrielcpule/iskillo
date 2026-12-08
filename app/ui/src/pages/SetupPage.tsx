@@ -41,7 +41,8 @@ export function SetupPage({ params }: Partial<PageProps> = {}) {
   const highlight = params?.get("highlight") ?? null;
   const loaded = useInventory(changes.version, project);
   const [projects, setProjects] = useProjects();
-  const [tab, setTab] = useState<Tab>("skills");
+  // After installing a plugin or an MCP server, its tab.
+  const [tab, setTab] = useState<Tab>(() => TABS.find((t) => t === params?.get("tab")) ?? "skills");
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [adding, setAdding] = useState(false);
   const plugins = usePlugins(changes.version, project);

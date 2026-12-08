@@ -187,6 +187,11 @@ pub struct ItemUpdate {
     /// and its Skills' rows), worked out when results are read. Not kept.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub item_ids: Vec<String>,
+    /// The Harnesses with a pinned copy of this Skill (see [`crate::pins`]),
+    /// which an Update of the Library doesn't reach: they keep the frozen
+    /// copy. Worked out when results are read. Not kept.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pinned: Vec<crate::Harness>,
 }
 
 /// Which Item a result is about.
@@ -308,6 +313,14 @@ impl Iskillo {
         let inventory = self.inventory(Scope::Global);
         let library = library_folder(self.home());
         for update in &mut updates.items {
+            update.pinned = match &update.item {
+                Updatable::Skill { name, .. } => self
+                    .pinned_harnesses(&library.join(name))
+                    .into_iter()
+                    .map(|(harness, _)| harness)
+                    .collect(),
+                Updatable::Plugin { .. } => Vec::new(),
+            };
             update.item_ids = match &update.item {
                 Updatable::Skill { name, .. } => inventory
                     .skills
@@ -376,6 +389,7 @@ impl Iskillo {
         });
         for update in &mut updates.items {
             update.item_ids.clear();
+            update.pinned.clear();
         }
         Some(updates)
     }
@@ -424,6 +438,7 @@ impl Iskillo {
                     link,
                     found_at: None,
                     item_ids: Vec::new(),
+                    pinned: Vec::new(),
                 }
             })
             .collect()
@@ -482,6 +497,7 @@ impl Iskillo {
                     link,
                     found_at: None,
                     item_ids: Vec::new(),
+                    pinned: Vec::new(),
                 }
             })
             .collect()
