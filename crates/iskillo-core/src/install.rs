@@ -48,6 +48,12 @@ pub struct InstallChoices {
     /// Which Skill in the checked copy, by its `SKILL.md`'s path in it (or
     /// its name, when no other has it). `None` when it has just one.
     pub skill: Option<String>,
+    /// Which Plugin, by its manifest's path in the checked copy (or its
+    /// name), to install a Plugin rather than a Skill (#31).
+    pub plugin: Option<String>,
+    /// The MCP Server its `server.json` describes, by name, to install that
+    /// rather than a Skill (#31).
+    pub mcp_server: Option<String>,
     /// Where: `None` for Everywhere, or the Project's folder.
     pub project: Option<PathBuf>,
     /// Which Harnesses get it, each with its sharing choice (in a Project).
@@ -76,9 +82,12 @@ pub struct HarnessChoice {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstallPlan {
+    /// What it installs: a Skill, a Plugin or an MCP Server.
+    #[serde(default)]
+    pub kind: ItemKind,
     /// The choices it was planned from, with every default filled in.
     pub choices: InstallChoices,
-    /// The Skill's name.
+    /// The Item's name (a Skill's, a Plugin's or an MCP Server's).
     pub skill: String,
     /// Its id in the inventory once installed, so My setup can highlight it.
     pub item_id: String,
@@ -94,6 +103,24 @@ pub struct InstallPlan {
     pub high_risk: bool,
     /// When it was planned, as written into the lock (`installedAt`).
     pub at: String,
+    /// An MCP Server's environment variables the user has to set before it
+    /// works ("Needs setup"): their names only, never a value.
+    #[serde(default)]
+    pub needs_setup: Vec<NeedsSetup>,
+    /// The exact version it installs, when it has one (an MCP Server's
+    /// package, ADR 0005).
+    #[serde(default)]
+    pub version: Option<String>,
+}
+
+/// An environment variable an installed MCP Server reads, which the user
+/// sets: the UI words the steps.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NeedsSetup {
+    pub variable: String,
+    /// The AI tools that read it for this server.
+    pub harnesses: Vec<Harness>,
 }
 
 /// One Harness in the Install dialog.
@@ -125,6 +152,16 @@ pub enum TargetNote {
     /// In a Project: OpenCode has no Just me, so its setting is Shared via
     /// git.
     NoJustMe,
+    /// It can't load this Item: a Plugin in a format it doesn't read, or an
+    /// MCP Server over a transport it doesn't have.
+    CantLoad,
+    /// It has no off switch for this everywhere (Claude Code's MCP Servers),
+    /// so it only gets it turned on.
+    NoOffSwitch,
+    /// It has a pinned copy of a Skill of this name from this Library
+    /// folder (see [`crate::pins`]): it keeps that copy, so the installed
+    /// Skill stays off there (never two of the same name) and isn't linked.
+    PinnedThere,
 }
 
 /// The outcome of an install, in parts the UI words.
@@ -151,12 +188,36 @@ pub struct InstallOutcome {
 /// Why an install couldn't be planned or made. Nothing was written.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum InstallError {
-    #[error("there's no skill in what was checked")]
+    #[error("there's nothing iskillo can install in what was checked")]
     NoSkill,
-    #[error("{plugin} is a plugin; installing plugins comes in a later version")]
-    PluginNotYet { plugin: String },
     #[error("what was checked has several skills ({}); pick one", .skills.join(", "))]
     ChooseASkill { skills: Vec<String> },
+    #[error("what was checked has several plugins ({}); pick one", .plugins.join(", "))]
+    ChooseAPlugin { plugins: Vec<String> },
+    /// The MCP Server's package isn't pinned to one exact version, so what
+    /// would run could change after the check (ADR 0005).
+    #[error(
+        "{server} doesn't name one exact version of its package{}, so iskillo can't install exactly what was checked",
+        .version.as_ref().map(|v| format!(" ({v})")).unwrap_or_default()
+    )]
+    McpNotPinned {
+        server: String,
+        version: Option<String>,
+    },
+    #[error("iskillo can't install {server} yet: {}", .reason.words())]
+    McpNotSupported {
+        server: String,
+        reason: crate::install_mcp::McpUnsupported,
+    },
+    #[error(
+        "{harness} can't keep an MCP server off everywhere, so it only gets one that's turned on. Turn it on, or leave {harness} out"
+    )]
+    NoOffSwitch { harness: Harness },
+    #[error("{harness} can't load this")]
+    CantLoad { harness: Harness },
+    /// A Plugin by that name is already installed where this one would go.
+    #[error("{name} is already installed ({}); replacing it isn't possible yet", .at.shown)]
+    AlreadyInstalled { name: String, at: ShownPath },
     #[error("there's no skill {0} in what was checked")]
     UnknownSkill(String),
     #[error("{0:?} can't be used as a folder name")]
@@ -344,10 +405,10 @@ impl Iskillo {
         at: String,
     ) -> Result<InstallPlan, InstallError> {
         let report = copy.report();
-        if let Some(plugin) = report.inventory.plugins.first() {
-            return Err(InstallError::PluginNotYet {
-                plugin: plugin.name.clone(),
-            });
+        match what_to_install(copy, choices)? {
+            What::Skill => {}
+            What::Plugin => return self.plan_plugin_install(copy, choices, at),
+            What::McpServer => return self.plan_mcp_install(copy, choices, at),
         }
         let skill = pick_skill(&report.inventory.skills, choices.skill.as_deref())?;
         let inside = skill.path.rsplit_once('/').map_or("", |(folder, _)| folder);
@@ -402,10 +463,7 @@ impl Iskillo {
         };
         let on_machine = self.inventory(Scope::Global).harnesses;
         let picked = resolve_harnesses(&on_machine, project.is_some(), &choices.harnesses)?;
-        let high_risk = report
-            .findings
-            .iter()
-            .any(|finding| finding.severity == Severity::HighRisk);
+        let high_risk = high_risk(report);
         let kept_off_for_risk = choices.turn_on && high_risk && !choices.risk_acknowledged;
         let turn_on = choices.turn_on && !kept_off_for_risk;
 
@@ -434,7 +492,7 @@ impl Iskillo {
             no_switch: None,
         };
 
-        let mut planned = Planned::new(display.clone());
+        let mut planned = Planned::new(display.clone(), ItemKind::Skill);
         planned.folders.push(FolderWrite::AddFolder {
             at: library.clone(),
             from: from.clone(),
@@ -488,7 +546,18 @@ impl Iskillo {
             lock.into_file_write(),
         );
 
-        let ticked = |harness: Harness| picked.iter().find(|c| c.harness == harness);
+        // A Harness with a pinned copy from this Library folder (one left
+        // by an Uninstall) keeps the copy: not picked, and never turned on.
+        let pinned_in: Vec<Harness> = self
+            .pinned_harnesses(&item.folder.path)
+            .into_iter()
+            .map(|(harness, _)| harness)
+            .collect();
+        let ticked = |harness: Harness| {
+            picked
+                .iter()
+                .find(|c| c.harness == harness && !pinned_in.contains(&harness))
+        };
         let mut outcome = InstallOutcome {
             project: project.as_ref().map(|p| project_name(&p.path)),
             gets_it: Vec::new(),
@@ -503,7 +572,9 @@ impl Iskillo {
             let native = self.reads_library(harness);
             let choice = ticked(harness);
             let mut notes = Vec::new();
+            let pinned_here = pinned_in.contains(&harness);
             match (choice, &project) {
+                (None, _) if pinned_here => notes.push(TargetNote::PinnedThere),
                 (Some(_), Some(_)) if harness == Harness::Codex => {
                     outcome.everywhere_in.push(harness)
                 }
@@ -622,8 +693,13 @@ impl Iskillo {
         }
         plan.summary = summary(&display, &outcome);
         Ok(InstallPlan {
+            kind: ItemKind::Skill,
+            needs_setup: Vec::new(),
+            version: None,
             choices: InstallChoices {
                 skill: Some(skill.path.clone()),
+                plugin: None,
+                mcp_server: None,
                 project: project.as_ref().map(|p| p.path.clone()),
                 harnesses: Some(picked),
                 turn_on,
@@ -916,22 +992,36 @@ pub(crate) fn conflicts_of(changed: &[StateChanged]) -> Vec<InstallConflict> {
 }
 
 /// The plan being put together.
-struct Planned {
+pub(crate) struct Planned {
     item: String,
-    plan: Plan,
-    folders: Vec<FolderWrite>,
+    kind: ItemKind,
+    pub(crate) plan: Plan,
+    pub(crate) folders: Vec<FolderWrite>,
 }
 
 impl Planned {
-    fn new(item: String) -> Planned {
+    pub(crate) fn new(item: String, kind: ItemKind) -> Planned {
         Planned {
             item,
+            kind,
             plan: Plan::default(),
             folders: Vec::new(),
         }
     }
 
-    fn step(
+    /// How many settings files it writes that are shared with the team via
+    /// git.
+    pub(crate) fn shared_files(&self) -> usize {
+        self.plan
+            .steps
+            .iter()
+            .filter(|step| step.sharing == Some(Sharing::SharedViaGit))
+            .map(|step| step.file.path.clone())
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+    }
+
+    pub(crate) fn step(
         &mut self,
         harness: Option<Harness>,
         change: Change,
@@ -945,11 +1035,11 @@ impl Planned {
             file,
             sharing,
             project,
-            kind: ItemKind::Skill,
+            kind: self.kind,
         });
     }
 
-    fn write(
+    pub(crate) fn write(
         &mut self,
         harness: Option<Harness>,
         change: Change,
@@ -971,6 +1061,24 @@ impl Planned {
         project: Option<ShownPath>,
         edited: Edited,
     ) -> Result<(), InstallError> {
+        let item = self.item.clone();
+        let change = if on {
+            Change::TurnOn { item }
+        } else {
+            Change::TurnOff { item }
+        };
+        self.edited_as(iskillo, Some(harness), change, project, edited)
+    }
+
+    /// [`Planned::edited`], with its step saying `change`.
+    pub(crate) fn edited_as(
+        &mut self,
+        iskillo: &Iskillo,
+        harness: Option<Harness>,
+        change: Change,
+        project: Option<ShownPath>,
+        edited: Edited,
+    ) -> Result<(), InstallError> {
         if edited.edits.is_empty() {
             return Ok(());
         }
@@ -981,14 +1089,8 @@ impl Planned {
         {
             self.file(exclude);
         }
-        let item = self.item.clone();
-        let change = if on {
-            Change::TurnOn { item }
-        } else {
-            Change::TurnOff { item }
-        };
         self.step(
-            Some(harness),
+            harness,
             change,
             edited.file.clone(),
             edited.sharing,
@@ -1011,7 +1113,7 @@ impl Planned {
     /// The plan, unless two of its writes land in one file: a Project's
     /// settings file can be the one used everywhere (a Project that is the
     /// home folder, or whose `.claude` is linked there).
-    fn finish(mut self) -> Result<Plan, InstallError> {
+    pub(crate) fn finish(mut self) -> Result<Plan, InstallError> {
         let files = &self.plan.files;
         for (n, write) in files.iter().enumerate() {
             let same = |other: &FileWrite| folders::same_place(&other.file.path, &write.file.path);
@@ -1072,7 +1174,7 @@ fn skill_folder(copy: &Path, skill_md: &str) -> PathBuf {
 /// The Skill's folder name in the Library: its `SKILL.md` name, or the name
 /// of the folder it came in (the linked folder's or the repository's, for a
 /// Skill at the top), whichever is a plain folder name on every platform.
-fn folder_name(name: Option<&str>, came_in: &str) -> Result<String, InstallError> {
+pub(crate) fn folder_name(name: Option<&str>, came_in: &str) -> Result<String, InstallError> {
     const WINDOWS_DEVICES: [&str; 4] = ["con", "prn", "aux", "nul"];
     let windows_device = |name: &str| {
         let stem = name.split('.').next().unwrap_or(name).to_ascii_lowercase();
@@ -1182,7 +1284,7 @@ fn lock_time(timestamp: &str) -> String {
     }
 }
 
-fn project_name(folder: &Path) -> String {
+pub(crate) fn project_name(folder: &Path) -> String {
     folder
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -1233,6 +1335,144 @@ fn summary(skill: &str, outcome: &InstallOutcome) -> String {
         out.push(format!(
             "{} won't use it: iskillo turns it off there, because {reads} your library.",
             list(&outcome.turned_off_in)
+        ));
+    }
+    match outcome.shared_settings {
+        0 if outcome.project.is_some() => out.push("Nothing is shared with your team.".to_owned()),
+        0 => {}
+        1 => out.push("1 setting is shared with your team via git.".to_owned()),
+        n => out.push(format!("{n} settings are shared with your team via git.")),
+    }
+    out.join(" ")
+}
+
+/// What an install is for.
+enum What {
+    Skill,
+    Plugin,
+    McpServer,
+}
+
+/// What `choices` asks to install from `copy`: what they name, or else a
+/// Plugin, a Skill, the MCP Server its `server.json` describes, or an
+/// OpenCode Plugin, the first that what was checked has.
+fn what_to_install(copy: &CheckedCopy, choices: &InstallChoices) -> Result<What, InstallError> {
+    if choices.mcp_server.is_some() {
+        return Ok(What::McpServer);
+    }
+    if choices.plugin.is_some() {
+        return Ok(What::Plugin);
+    }
+    let inventory = &copy.report().inventory;
+    if choices.skill.is_some() {
+        return Ok(What::Skill);
+    }
+    if !inventory.plugins.is_empty() {
+        return Ok(What::Plugin);
+    }
+    if !inventory.skills.is_empty() {
+        return Ok(What::Skill);
+    }
+    if copy.path().join(crate::install_mcp::SERVER_JSON).is_file() {
+        return Ok(What::McpServer);
+    }
+    if crate::install_plugin::opencode_candidate(copy).is_some() {
+        return Ok(What::Plugin);
+    }
+    Err(InstallError::NoSkill)
+}
+
+/// Whether the Safety Check found high-risk Findings, so turning it on needs
+/// the risk confirmation.
+pub(crate) fn high_risk(report: &crate::SafetyReport) -> bool {
+    report
+        .findings
+        .iter()
+        .any(|finding| finding.severity == Severity::HighRisk)
+}
+
+/// The picked Harnesses for a Plugin or an MCP Server: `asked`, checked, or
+/// the defaults (`default_picked` of the ones on this computer that `loads`).
+/// Each gets the first of its `sharing_choices` unless it asked for another
+/// of them; with none (everywhere), no sharing.
+pub(crate) fn resolve_for(
+    on_machine: &[Harness],
+    asked: &Option<Vec<HarnessChoice>>,
+    loads: impl Fn(Harness) -> bool,
+    sharing_choices: impl Fn(Harness) -> Vec<Sharing>,
+    default_picked: impl Fn(Harness) -> bool,
+) -> Result<Vec<HarnessChoice>, InstallError> {
+    let mut picked: Vec<HarnessChoice> = Vec::new();
+    match asked {
+        None => {
+            for &harness in on_machine {
+                if loads(harness) && default_picked(harness) {
+                    picked.push(HarnessChoice {
+                        harness,
+                        sharing: sharing_choices(harness).first().copied(),
+                    });
+                }
+            }
+        }
+        Some(asked) => {
+            for choice in asked {
+                if !on_machine.contains(&choice.harness) {
+                    return Err(InstallError::NotOnThisComputer(choice.harness));
+                }
+                if !loads(choice.harness) {
+                    return Err(InstallError::CantLoad {
+                        harness: choice.harness,
+                    });
+                }
+                if picked.iter().any(|c| c.harness == choice.harness) {
+                    continue;
+                }
+                let offered = sharing_choices(choice.harness);
+                let sharing = match choice.sharing {
+                    _ if offered.is_empty() => None,
+                    Some(asked) if offered.contains(&asked) => Some(asked),
+                    Some(asked) => {
+                        return Err(InstallError::SharingNotPossible {
+                            harness: choice.harness,
+                            sharing: asked,
+                        });
+                    }
+                    None => offered.first().copied(),
+                };
+                picked.push(HarnessChoice {
+                    harness: choice.harness,
+                    sharing,
+                });
+            }
+        }
+    }
+    if picked.is_empty() {
+        return Err(InstallError::NothingPicked);
+    }
+    picked.sort_by_key(|c| c.harness);
+    Ok(picked)
+}
+
+/// A Plugin's or an MCP Server's install in plain English, for the command
+/// line and Activity. `variables` are the ones the user has to set.
+pub(crate) fn summary_of(name: &str, outcome: &InstallOutcome, variables: &[String]) -> String {
+    let mut out = vec![format!("Install {name}.")];
+    let tools = list(&outcome.gets_it);
+    match &outcome.project {
+        Some(project) => out.push(format!("Only {project} gets it, in {tools}.")),
+        None => out.push(format!("{tools} get it everywhere.")),
+    }
+    out.push(if outcome.starts_on {
+        "It starts turned on.".to_owned()
+    } else if outcome.kept_off_for_risk {
+        "It stays off because of its high-risk findings.".to_owned()
+    } else {
+        "It stays off until you turn it on.".to_owned()
+    });
+    if !variables.is_empty() {
+        out.push(format!(
+            "It needs setup: set {} where your AI tools start.",
+            variables.join(", ")
         ));
     }
     match outcome.shared_settings {

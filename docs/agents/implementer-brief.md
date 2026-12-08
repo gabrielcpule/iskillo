@@ -6,7 +6,7 @@ Give this file to every iskillo implementer subagent. Reviewers get **Start**, *
 
 ## Start
 
-Read `AGENTS.md`, the issue with its comments (`gh issue view <n> --repo gabrielcpule/iskillo --comments`), `GLOSSARY.md`, the relevant ADRs in `docs/adr/`, and the relevant part of `docs/superpowers/specs/2026-11-23-iskillo-design.md`. The UI reference is branch `prototype/ui` (b86fada). Read its screens with `git show b86fada:<path>`.
+Read `AGENTS.md`, the issue with its comments (`gh issue view <n> --repo gabrielcpule/iskillo --comments`), `GLOSSARY.md`, the relevant ADRs in `docs/adr/`, and the relevant part of `docs/superpowers/specs/2026-11-23-iskillo-design.md`. The UI reference is branch `prototype/ui` (d8395ae). Read its screens with `git show d8395ae:<path>`.
 
 ## Git
 

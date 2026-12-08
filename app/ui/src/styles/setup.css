@@ -201,3 +201,6 @@ button.setup-gs.is-busy .setup-gs-track { opacity: 0.6; }
 .bundle-name { display: flex; flex-direction: column; min-width: 0; }
 .bundle-detail { font-size: var(--text-xs); color: var(--ink-3); overflow-wrap: anywhere; }
 .bundle-switches { display: inline-flex; flex-wrap: wrap; gap: 12px; justify-self: end; }
+
+/* Make available in Codex (#37): the button on a group row. */
+.setup-make { white-space: nowrap; }

@@ -62,9 +62,9 @@ test("column headers show only Compatibility, and how it gets to each AI tool is
   await expect(notes).toContainText("Claude Code sees it through a link in ~/.claude/skills, which points to ~/.agents/skills/release-notes.");
   await expect(notes).toContainText("Codex reads it straight from ~/.agents/skills.");
   await expect(notes).toContainText("OpenCode ignores that, so there it can use any tool.");
-  // Pin waits under Advanced.
+  // Pin a copy waits under Advanced (tests/pin.spec.ts).
   await notes.getByText("Advanced").first().click();
-  await expect(notes.getByText("Pinning a copy, so library updates no longer reach this AI tool, is coming soon.").first()).toBeVisible();
+  await expect(notes.getByRole("button", { name: "Pin a copy of release-notes for Claude Code" })).toBeVisible();
   // No Update known: no Review update.
   await expect(page.getByRole("link", { name: "Review update" })).toHaveCount(0);
 });
@@ -185,8 +185,9 @@ test("an item Orchestra owns can be switched, but Uninstall is left to Orchestra
 
   await expect(page.getByText("Orchestra installed this skill. Update or uninstall it with Orchestra.")).toBeVisible();
   await expect(grid(page).getByRole("columnheader", { name: /Codex/ })).toContainText("Doesn't work");
-  // Every Codex cell is a dash with the reason.
-  await expect(grid(page).getByRole("img", { name: /^Codex, .*: can't use it\. Codex doesn't read Orchestra's folder/ })).toHaveCount(4);
+  // Codex's Everywhere cell offers to make it available (#37); every other Codex cell is a dash with the reason.
+  await expect(grid(page).getByRole("button", { name: "Make available in Codex: chart-maker" })).toBeVisible();
+  await expect(grid(page).getByRole("img", { name: /^Codex, .*: can't use it\. Codex doesn't read Orchestra's folder/ })).toHaveCount(3);
   await expectNoAxeViolations(page);
   expect(await textUnder12px(page)).toEqual([]);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/25-orchestra-item.png`, fullPage: true });

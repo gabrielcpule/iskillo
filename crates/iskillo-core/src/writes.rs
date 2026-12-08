@@ -26,7 +26,11 @@
 //! taken out last); then a change
 //! that adds folders writes the switches that turn off first, then the
 //! folders and links, then the rest (other switches and the lock); Undo
-//! removes the folders first, then puts the files back.
+//! removes the folders first, then puts the files back, except that an Undo
+//! with folders writes a switch that turns a Skill off before them (undoing
+//! Unpin, the Library entry goes off in Codex before the pinned copy is
+//! back), and that a folder the change made (`RemoveEmptyFolder`) goes last,
+//! once the files it put there are back (Install's marketplace catalogue).
 //!
 //! Step 4 is there so a change that stopped halfway (iskillo killed, the
 //! computer off) can be undone: the entry records each file as the change
@@ -145,8 +149,8 @@ fn apply_watched(
         }
     }
 
-    for folder in &plan.folders {
-        if !folders::still_possible(folder, data_dir) {
+    for (n, folder) in plan.folders.iter().enumerate() {
+        if !folders::still_possible_after(folder, &plan.folders[..n], data_dir) {
             return Err(WriteError::ChangedSincePlanned {
                 file: folder.at().shown.clone(),
             });
@@ -261,14 +265,18 @@ fn apply_watched(
     // one that couldn't be stays, unfinished or being undone, so it can still
     // be undone or finished. A file an Undo put back and then restored again
     // no longer counts as put back; an Undo tried again after one that
-    // stopped stays being undone, keeping what the earlier try put back.
+    // stopped stays being undone, keeping what the earlier try put back. An
+    // Undo that moved a kept folder back and then moved it into the data
+    // folder again stays being undone too: the folder may have changed as it
+    // moved (another program wrote into it), so the next Undo moves back
+    // what's kept now rather than refuse it for differing from the record.
     let take_back = |log: &mut ActivityLog, rolled: RolledBack| {
         match plan.undoes {
             Some(id) => {
                 for path in &rolled.files {
                     log.update_file(id, path, |file| file.undone = false);
                 }
-                log.set_undoing(id, !rolled.all || was_undoing);
+                log.set_undoing(id, !rolled.all || was_undoing || rolled.moved_back);
             }
             None if rolled.all => log.remove(id),
             None => log.mark_unfinished(id),
@@ -360,6 +368,15 @@ fn apply_watched(
             for (at, hash) in &leftovers {
                 folders::clear_leftovers(at, hash);
             }
+            // A folder an Undo left alone only because a folder it removed
+            // was still set aside in it (Install's Codex cache, #31).
+            if plan.undoes.is_some() {
+                for folder in &plan_folders {
+                    if let FolderWrite::RemoveEmptyFolder { at } = folder {
+                        folders::remove_if_empty(&at.path);
+                    }
+                }
+            }
             Ok(entry)
         }
         Err(e) => {
@@ -385,8 +402,11 @@ enum Done<'a> {
 /// Everything `plan` writes, in the order that keeps Skills off wherever
 /// they're meant to be off (see the module docs).
 fn in_order<'a>(plan: &'a Plan, folders: &'a [FolderWrite]) -> Vec<Pending<'a>> {
+    // An Undo with folders too (Unpin's puts a pinned copy back): its own
+    // switch that turns a Skill off goes before the folders, so the copy
+    // never comes back while the Library entry is still on.
     let turns_off = |write: &FileWrite| {
-        plan.undoes.is_none()
+        (plan.undoes.is_none() || !plan.folders.is_empty())
             && plan.steps.iter().any(|step| {
                 step.file.path == write.file.path && matches!(step.change, Change::TurnOff { .. })
             })
@@ -395,12 +415,18 @@ fn in_order<'a>(plan: &'a Plan, folders: &'a [FolderWrite]) -> Vec<Pending<'a>> 
     let hides = |write: &FileWrite| plan.undoes.is_none() && write.format == Format::Lines;
     let (lines, files): (Vec<_>, Vec<_>) = plan.files.iter().partition(|write| hides(write));
     let (first, rest): (Vec<_>, Vec<_>) = files.into_iter().partition(|write| turns_off(write));
+    // An Undo takes away a folder the change made only once the files it
+    // put there are gone again (Install's marketplace catalogue, #31).
+    let (emptied, folders): (Vec<_>, Vec<_>) = folders.iter().partition(|folder| {
+        plan.undoes.is_some() && matches!(folder, FolderWrite::RemoveEmptyFolder { .. })
+    });
     lines
         .into_iter()
         .chain(first)
         .map(Pending::File)
-        .chain(folders.iter().map(Pending::Folder))
+        .chain(folders.into_iter().map(Pending::Folder))
         .chain(rest.into_iter().map(Pending::File))
+        .chain(emptied.into_iter().map(Pending::Folder))
         .collect()
 }
 
@@ -452,7 +478,7 @@ pub(crate) fn plan_undo(data_dir: &Path, home: &Path, id: u64) -> Result<Plan, W
         if stopped && folders::already_done(&reversed, data_dir) {
             continue;
         }
-        if !folders::still_possible(&reversed, data_dir) {
+        if !folders::still_possible_after(&reversed, &undo_folders, data_dir) {
             return Err(changed());
         }
         undo_folders.push(reversed);
@@ -757,6 +783,8 @@ struct RolledBack {
     all: bool,
     /// The files that went back.
     files: Vec<PathBuf>,
+    /// Whether a folder an Undo moved back went into the data folder again.
+    moved_back: bool,
 }
 
 /// Puts everything written back as it was before the plan, last first, best
@@ -765,6 +793,7 @@ fn roll_back(done: Vec<Done<'_>>, fences: &[Fence]) -> RolledBack {
     let mut rolled = RolledBack {
         all: true,
         files: Vec::new(),
+        moved_back: false,
     };
     for done in done.into_iter().rev() {
         let back = match done {
@@ -775,7 +804,10 @@ fn roll_back(done: Vec<Done<'_>>, fences: &[Fence]) -> RolledBack {
                 }
                 back
             }
-            Done::Folder(placed) => folders::roll_back(placed),
+            Done::Folder(placed) => {
+                rolled.moved_back |= matches!(placed, folders::Done::MovedBack { .. });
+                folders::roll_back(placed)
+            }
         };
         rolled.all &= back;
     }
@@ -816,6 +848,15 @@ mod fenced_mid_change;
 
 #[cfg(test)]
 mod duplicates_stopped;
+
+#[cfg(test)]
+mod make_available_stopped;
+
+#[cfg(test)]
+mod install_stopped;
+
+#[cfg(test)]
+mod pin_stopped;
 
 #[cfg(test)]
 mod tests {
@@ -1083,6 +1124,131 @@ mod tests {
             assert_eq!(links(&home), link, "stopped before write {stop}");
         }
         panic!("never got to the end");
+    }
+
+    fn library_home() -> (FakeHome, Iskillo) {
+        let home = FakeHome::builder()
+            .claude_code()
+            .codex()
+            .opencode()
+            .library()
+            .build();
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+        (home, iskillo)
+    }
+
+    #[test]
+    fn an_undo_stopped_because_the_folder_changed_as_it_moved_back_can_be_tried_again() {
+        let (home, iskillo) = library_home();
+        let skill = fs::read(home.join(".agents/skills/legacy-deploy/SKILL.md")).unwrap();
+        let plan = iskillo.plan_uninstall("legacy-deploy").expect("plans").plan;
+        let id = iskillo.apply(&plan).expect("uninstalls").id;
+        // Another program writes into the folder as Undo moves it back.
+        folders::after_moving(|at, _kept| {
+            fs::write(at.join("NEW.md"), "written while it moved").unwrap();
+        });
+
+        let failed = iskillo.undo(id);
+
+        assert!(
+            matches!(failed, Err(WriteError::ChangedSince { .. })),
+            "{failed:?}"
+        );
+        assert!(!home.join(".agents/skills/legacy-deploy").exists());
+        let entry = &iskillo.activity().expect("reads Activity")[0];
+        assert!(entry.undone_at.is_none());
+        assert!(entry.undoing, "the Undo didn't finish");
+        // Nothing blocks it now: Undo brings the folder back, as it is.
+        let undone = iskillo.undo(id);
+
+        assert!(undone.is_ok(), "{undone:?}");
+        assert_eq!(
+            fs::read(home.join(".agents/skills/legacy-deploy/SKILL.md")).unwrap(),
+            skill
+        );
+        assert!(home.join(".agents/skills/legacy-deploy/NEW.md").exists());
+    }
+
+    #[test]
+    fn the_undo_of_a_finished_uninstall_is_refused_once_its_kept_folder_changed() {
+        let (home, iskillo) = library_home();
+        let before = files(&home, iskillo.data_dir());
+        let plan = iskillo.plan_uninstall("legacy-deploy").expect("plans").plan;
+        let entry = iskillo.apply(&plan).expect("uninstalls");
+        let Some(FolderWrite::MoveAside {
+            kept: Some(kept), ..
+        }) = entry
+            .folders
+            .iter()
+            .find(|f| matches!(f, FolderWrite::MoveAside { .. }))
+        else {
+            panic!("the folder is moved aside");
+        };
+        let kept = folders::kept_path(iskillo.data_dir(), kept);
+        let after = files(&home, iskillo.data_dir());
+        fs::write(kept.join("NEW.md"), "written since").unwrap();
+
+        let refused = iskillo.undo(entry.id);
+
+        assert!(
+            matches!(refused, Err(WriteError::ChangedSince { .. })),
+            "{refused:?}"
+        );
+        assert_eq!(files(&home, iskillo.data_dir()), after);
+        // Put back as it was, it's undone exactly.
+        fs::remove_file(kept.join("NEW.md")).unwrap();
+        assert!(iskillo.undo(entry.id).is_ok());
+        assert_eq!(files(&home, iskillo.data_dir()), before);
+    }
+
+    #[test]
+    fn an_undo_of_an_uninstall_that_stops_at_any_write_is_finished_by_undoing_again() {
+        let mut stopped = 0;
+        for stop in 0..20 {
+            let (home, iskillo) = library_home();
+            let before = files(&home, iskillo.data_dir());
+            let links =
+                |home: &FakeHome| fs::read_link(home.join(".claude/skills/legacy-deploy")).ok();
+            let link = links(&home);
+            let plan = iskillo.plan_uninstall("legacy-deploy").expect("plans").plan;
+            let entry = iskillo.apply(&plan).expect("uninstalls");
+            let undo = iskillo.plan_undo(entry.id).expect("plans the undo");
+            let mut writes = 0;
+            let mut before_write = || {
+                if writes == stop {
+                    std::panic::resume_unwind(Box::new("crash"));
+                }
+                writes += 1;
+            };
+            let crashed = catch_unwind(AssertUnwindSafe(|| {
+                apply_watched(
+                    iskillo.data_dir(),
+                    iskillo.home(),
+                    "now".to_owned(),
+                    &undo,
+                    &mut before_write,
+                )
+            }))
+            .is_err();
+            if !crashed {
+                break;
+            }
+            stopped += 1;
+
+            let undone = iskillo.undo(entry.id);
+
+            assert!(
+                undone.is_ok(),
+                "Undo stopped before write {stop}: {undone:?}"
+            );
+            assert_eq!(
+                files(&home, iskillo.data_dir()),
+                before,
+                "Undo stopped before write {stop}"
+            );
+            assert_eq!(links(&home), link, "Undo stopped before write {stop}");
+        }
+        assert!(stopped >= 5, "stopped at each write ({stopped})");
     }
 
     #[test]

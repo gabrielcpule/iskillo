@@ -67,6 +67,28 @@ pub use turn::McpTurnError;
 /// Claude Code's state file, relative to the home: user and local MCP
 /// Servers and the per-Project off switches.
 pub(crate) const CLAUDE_STATE_FILE: &str = claude_code::STATE_FILE;
+/// Claude Code's per-Project off switch for user, local and Plugin servers.
+pub(crate) const CLAUDE_DISABLED: &str = claude_code::DISABLED;
+
+/// The key Claude Code files `project` under in `~/.claude.json` (whose text
+/// is `state`): the one it already has, or the folder as Claude Code writes
+/// it (with forward slashes on Windows).
+pub(crate) fn claude_code_project_key(
+    state: &str,
+    project: &Path,
+    platform: crate::Platform,
+) -> String {
+    let state: serde_json::Value = crate::parse::json(state).unwrap_or(serde_json::Value::Null);
+    if let Some(key) = claude_code::project_key(&state, project) {
+        return key.to_owned();
+    }
+    let key = project.display().to_string();
+    if platform == crate::Platform::Windows {
+        key.replace('\\', "/")
+    } else {
+        key
+    }
+}
 
 /// The MCP files of the Project in `project` that aren't settings files
 /// watched for Skills already: Claude Code's `.mcp.json` and Codex's
@@ -155,6 +177,13 @@ pub struct McpEntry {
     /// serialized or printed.
     #[serde(skip)]
     pub(crate) unmasked: Unmasked,
+    /// The environment variables its definition reads values from (Claude
+    /// Code's `${NAME}` without a default, Codex's `env_vars`,
+    /// `bearer_token_env_var` and `env_http_headers`, OpenCode's
+    /// `{env:NAME}`): what the user sets up for it to work, by name only.
+    /// An install writes every secret this way (#31), so it "Needs setup".
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub needs_setup: Vec<String>,
     /// The file its definition is in; `None` when no local file has it (a
     /// claude.ai connector).
     pub defined_in: Option<ShownPath>,
@@ -328,7 +357,66 @@ pub(crate) fn build(
             Harness::OpenCode => found.extend(opencode::servers(&paths, project, problems)),
         }
     }
+    for found in &mut found {
+        if found.entry.needs_setup.is_empty() {
+            found.entry.needs_setup = reads_from_env(found.entry.harness, &found.entry.unmasked);
+        }
+    }
     group(harnesses, found)
+}
+
+/// The variables a Claude Code (`${NAME}`, not `${NAME:-default}`) or
+/// OpenCode (`{env:NAME}`) definition reads from the environment. Codex's
+/// adapter lists its own.
+fn reads_from_env(harness: Harness, unmasked: &Unmasked) -> Vec<String> {
+    fn strings<'a>(value: &'a serde_json::Value, out: &mut Vec<&'a str>) {
+        match value {
+            serde_json::Value::String(text) => out.push(text),
+            serde_json::Value::Array(items) => items.iter().for_each(|v| strings(v, out)),
+            serde_json::Value::Object(map) => map.values().for_each(|v| strings(v, out)),
+            _ => {}
+        }
+    }
+    let Some(def) = &unmasked.0 else {
+        return Vec::new();
+    };
+    let (open, close) = match harness {
+        Harness::ClaudeCode => ("${", "}"),
+        Harness::OpenCode => ("{env:", "}"),
+        Harness::Codex => return Vec::new(),
+    };
+    let mut texts = Vec::new();
+    strings(def, &mut texts);
+    let mut names = Vec::new();
+    for text in texts {
+        let mut rest = text;
+        while let Some(at) = rest.find(open) {
+            rest = &rest[at + open.len()..];
+            let Some(end) = rest.find(close) else { break };
+            names.push(rest[..end].to_owned());
+            rest = &rest[end..];
+        }
+    }
+    tidy_variables(names)
+}
+
+/// Variable names only (letters, digits and `_`, not starting with a
+/// digit), each once, in order: anything else (a default, a stray brace)
+/// is no variable to set up.
+pub(crate) fn tidy_variables(names: Vec<String>) -> Vec<String> {
+    let mut tidy: Vec<String> = Vec::new();
+    for name in names {
+        let plain = name.len() <= 128
+            && name
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        if plain && !tidy.contains(&name) {
+            tidy.push(name);
+        }
+    }
+    tidy
 }
 
 fn group(harnesses: &[Harness], found: Vec<Found>) -> Vec<McpGroup> {

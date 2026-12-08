@@ -32,7 +32,11 @@ pub enum WatchedKind {
 }
 
 /// Every path to watch, in Harness order then the lock, each listed once.
-pub(crate) fn watched_paths(home: &Path, xdg_state_home: Option<&Path>) -> Vec<WatchedPath> {
+pub(crate) fn watched_paths(
+    home: &Path,
+    xdg_state_home: Option<&Path>,
+    data_dir: &Path,
+) -> Vec<WatchedPath> {
     let mut paths: Vec<(PathBuf, WatchedKind)> = Vec::new();
     let mut add = |path: PathBuf, kind: WatchedKind| {
         if !paths.iter().any(|(listed, _)| *listed == path) {
@@ -46,6 +50,10 @@ pub(crate) fn watched_paths(home: &Path, xdg_state_home: Option<&Path>) -> Vec<W
             Harness::ClaudeCode => vec![
                 join(home, description.skill_switches),
                 join(home, claude_code::INSTALLED_PLUGINS),
+                // The Plugins iskillo installed in its own marketplace.
+                join(home, crate::install_plugin::MARKETPLACE_FOLDER)
+                    .join(".claude-plugin")
+                    .join("marketplace.json"),
                 // MCP Servers and their per-Project off switches.
                 join(home, crate::mcp::CLAUDE_STATE_FILE),
             ],
@@ -73,6 +81,13 @@ pub(crate) fn watched_paths(home: &Path, xdg_state_home: Option<&Path>) -> Vec<W
     for file in crate::bundles::watched_files(home, None) {
         add(file, WatchedKind::File);
     }
+    // iskillo's own records the inventory reads, written by the CLI or
+    // another window too: Pins and Codex's made-available links.
+    add(data_dir.join(crate::pins::PINS_FILE), WatchedKind::File);
+    add(
+        data_dir.join(crate::make_available::MADE_AVAILABLE_FILE),
+        WatchedKind::File,
+    );
     add(library::lock_path(home, xdg_state_home), WatchedKind::File);
     shown(home, paths)
 }

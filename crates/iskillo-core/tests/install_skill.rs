@@ -597,20 +597,18 @@ fn installing_runs_nothing_in_the_skill() {
 }
 
 #[test]
-fn a_plugin_isnt_installed_as_a_skill_and_nothing_runs_or_is_written() {
+fn a_plugin_is_installed_as_a_plugin_not_as_a_skill_and_nothing_runs() {
     let marker_dir = tempfile::tempdir().unwrap();
     let marker = marker_dir.path().join("ran.txt");
     let repo = FakeRepo::would_run_me(&marker);
     let (home, iskillo, check) = machine_with(&repo);
 
-    let refused = iskillo.plan_install(&check.copy, &everywhere(false));
+    let plan = iskillo
+        .plan_install(&check.copy, &everywhere(false))
+        .expect("plans");
+    assert_eq!(plan.kind, iskillo_core::inventory::ItemKind::Plugin);
+    iskillo.install(&check.copy, &plan).expect("installs");
 
-    assert_eq!(
-        refused.unwrap_err(),
-        InstallError::PluginNotYet {
-            plugin: "would-run-me".into()
-        }
-    );
     assert!(!marker.exists());
     assert!(!home.join(".agents/skills/would-run-me").exists());
 }

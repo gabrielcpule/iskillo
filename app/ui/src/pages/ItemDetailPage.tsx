@@ -1,13 +1,14 @@
 import { useEffect, useId, useState, type KeyboardEvent, type ReactNode } from "react";
-import { itemDetail, type Compatibility, type DetailCell, type DetailFailure, type ItemDetail, type Reach, type RowPlace, type Sharing, type UnseenReason } from "../bridge/core";
+import { itemDetail, type Compatibility, type DetailCell, type DetailFailure, type ItemDetail, type PinState, type Reach, type RowPlace, type Sharing, type UnseenReason } from "../bridge/core";
 import type { PageProps } from "../App";
-import { useChanges } from "../changes";
+import { focusWhenShown, useChanges } from "../changes";
 import { HarnessShape } from "../components/HarnessShape";
 import { ListingNote, SharingIcon, sourceWords } from "../components/InventoryTable";
 import { copy } from "../copy";
 import { UninstallDialog } from "../dialogs/UninstallDialog";
 import type { HarnessId } from "../harness";
 import { hrefFor } from "../routes";
+import { pinWords } from "../pins";
 import { PageFrame } from "../shell/PageFrame";
 import { ReviewUpdateDialog } from "../dialogs/ReviewUpdateDialog";
 
@@ -108,6 +109,16 @@ function Detail({ detail, crumbs }: { detail: ItemDetail; crumbs: ReactNode }) {
     const sharing = folder && sw?.kind === "saves" && sw.choices.includes(saveAs) ? saveAs : null;
     busy(`${rowKey(place)}|${cell.harness}`, changes.turn(item.id, cell.harness, entry.state !== "on", from, folder, sharing));
   };
+  const onMakeAvailable = (cell: DetailCell, from: HTMLElement) => {
+    const at = { r: from.dataset.r, c: from.dataset.c };
+    busy(
+      `everywhere|${cell.harness}`,
+      changes.makeAvailable([item.id], from).then((made) => {
+        // The button turns into Codex's switch: focus goes to it.
+        if (made) focusWhenShown(`.detail-grid [data-r="${at.r}"][data-c="${at.c}"][role="switch"]`, from);
+      }),
+    );
+  };
   const onFollowEverywhere = (cell: DetailCell, place: RowPlace, from: HTMLElement) => {
     if (place.kind !== "project") return;
     // The button goes away with the exception: focus moves to the switch next to it.
@@ -157,7 +168,7 @@ function Detail({ detail, crumbs }: { detail: ItemDetail; crumbs: ReactNode }) {
         {projectRows.length > 0 && detail.harnesses.includes("opencode") && <p className="setup-notice">{copy.setup.opencodeNotice}</p>}
         {canChooseSharing && <SaveAs value={saveAs} onChange={setSaveAs} />}
 
-        <Grid detail={detail} pending={pending} onTurn={onTurn} onFollowEverywhere={onFollowEverywhere} />
+        <Grid detail={detail} pending={pending} onTurn={onTurn} onFollowEverywhere={onFollowEverywhere} onMakeAvailable={onMakeAvailable} />
 
         <section className="detail-notes" aria-label={words.notesLabel}>
           {detail.harnesses.map((h) => (
@@ -229,7 +240,7 @@ function useRovingGrid(rows: number, cols: number) {
 
 type CellProps = ReturnType<ReturnType<typeof useRovingGrid>["cellProps"]>;
 
-function Grid({ detail, pending, onTurn, onFollowEverywhere }: { detail: ItemDetail; pending: ReadonlySet<string>; onTurn: (cell: DetailCell, place: RowPlace, from: HTMLElement) => void; onFollowEverywhere: (cell: DetailCell, place: RowPlace, from: HTMLElement) => void }) {
+function Grid({ detail, pending, onTurn, onFollowEverywhere, onMakeAvailable }: { detail: ItemDetail; pending: ReadonlySet<string>; onTurn: (cell: DetailCell, place: RowPlace, from: HTMLElement) => void; onFollowEverywhere: (cell: DetailCell, place: RowPlace, from: HTMLElement) => void; onMakeAvailable: OnMakeAvailable }) {
   const grid = useRovingGrid(detail.rows.length, detail.harnesses.length);
   return (
     <div className="detail-grid-wrap">
@@ -261,7 +272,7 @@ function Grid({ detail, pending, onTurn, onFollowEverywhere }: { detail: ItemDet
                 <span className="detail-row-sub">{row.place.kind === "everywhere" ? words.everywhereSub : row.place.kind === "worktree" ? words.worktreeSub(row.place.follows) : row.place.folder.shown}</span>
               </th>
               {row.cells.map((cell, c) => (
-                <GridCell key={cell.harness} detail={detail} cell={cell} place={row.place} focus={grid.cellProps(r, c)} busy={pending.has(`${rowKey(row.place)}|${cell.harness}`)} onTurn={onTurn} onFollowEverywhere={onFollowEverywhere} />
+                <GridCell key={cell.harness} detail={detail} cell={cell} place={row.place} focus={grid.cellProps(r, c)} busy={pending.has(`${rowKey(row.place)}|${cell.harness}`)} onTurn={onTurn} onFollowEverywhere={onFollowEverywhere} onMakeAvailable={onMakeAvailable} />
               ))}
             </tr>
           ))}
@@ -279,6 +290,14 @@ function CompatBadge({ compatibility }: { compatibility: Compatibility }) {
   return <span className={`compat compat-${compatibility.level}`}>{words.compat[compatibility.level]}</span>;
 }
 
+/** Makes the item available in the cell's AI tool (Codex); `from` is the button that asked. */
+type OnMakeAvailable = (cell: DetailCell, from: HTMLElement) => void;
+
+/** Codex's Everywhere cell of a skill Orchestra keeps where Codex doesn't look. */
+function canMakeAvailable(cell: DetailCell, place: RowPlace): boolean {
+  return place.kind === "everywhere" && cell.harness === "codex" && cell.unseen?.kind === "orchestraFolder";
+}
+
 /** Why `harness` can't use the item, as a sentence. */
 function unseenWords(reason: UnseenReason | null, harness: HarnessId): string {
   const tool = copy.harness[harness];
@@ -289,6 +308,8 @@ function unseenWords(reason: UnseenReason | null, harness: HarnessId): string {
       return words.unsupported.plugin(tool, copy.harness[reason.harness]);
     case "onlyIn":
       return words.unsupported.onlyIn(tool, reason.folder.shown);
+    case "pinned":
+      return words.unsupported.pinned(tool, reason.copy.shown);
     default:
       return copy.setup.notSeen(tool);
   }
@@ -302,12 +323,26 @@ function unseenWords(reason: UnseenReason | null, harness: HarnessId): string {
  * Everywhere, tagged Just me / Shared via git with "Use Everywhere setting"
  * when it's the project's own setting.
  */
-function GridCell({ detail, cell, place, focus, busy, onTurn, onFollowEverywhere }: { detail: ItemDetail; cell: DetailCell; place: RowPlace; focus: CellProps; busy: boolean; onTurn: (cell: DetailCell, place: RowPlace, from: HTMLElement) => void; onFollowEverywhere: (cell: DetailCell, place: RowPlace, from: HTMLElement) => void }) {
+function GridCell({ detail, cell, place, focus, busy, onTurn, onFollowEverywhere, onMakeAvailable }: { detail: ItemDetail; cell: DetailCell; place: RowPlace; focus: CellProps; busy: boolean; onTurn: (cell: DetailCell, place: RowPlace, from: HTMLElement) => void; onFollowEverywhere: (cell: DetailCell, place: RowPlace, from: HTMLElement) => void; onMakeAvailable: OnMakeAvailable }) {
   const tool = copy.harness[cell.harness];
   const where = place.kind === "everywhere" ? words.everywhereWhere : place.name;
   const whyId = useId();
   const listingId = useId();
   const entry = cell.entry;
+  if (!entry && canMakeAvailable(cell, place)) {
+    // Orchestra keeps it where Codex doesn't look: link it in (#37).
+    const m = copy.makeAvailable;
+    return (
+      <td role="gridcell" className="detail-cell is-na">
+        <button type="button" {...focus} className="btn btn-sm detail-make" aria-label={m.cellLabel(detail.item.name)} aria-describedby={whyId} aria-disabled={busy || undefined} onClick={(event) => !busy && onMakeAvailable(cell, event.currentTarget)}>
+          {m.action}
+        </button>
+        <span id={whyId} className="sr-only">
+          {`${unseenWords(cell.unseen, cell.harness)}. ${m.hint}`}
+        </span>
+      </td>
+    );
+  }
   if (!entry) {
     const why = unseenWords(cell.unseen, cell.harness);
     return (
@@ -419,6 +454,7 @@ function Note({ detail, harness, codexEverywhereOnly }: { detail: ItemDetail; ha
   const everywhere = detail.rows.find((row) => row.place.kind === "everywhere") ?? detail.rows[0];
   const entry = everywhere?.cells.find((c) => c.harness === harness)?.entry ?? null;
   const switchable = entry !== null && entry.placement !== "managedElsewhere" && !entry.noSwitch;
+  const pin = detail.pins?.find((p) => p.harness === harness)?.pin;
   return (
     <div className="detail-note">
       <h3 className="htoken detail-note-h">
@@ -437,13 +473,78 @@ function Note({ detail, harness, codexEverywhereOnly }: { detail: ItemDetail; ha
       {reach && "through" in reach && reach.through.length > 1 && <p className="detail-hint">{words.reach.seenTwice(tool, reach.through.length)}</p>}
       {codexEverywhereOnly && <p className="detail-hint">{words.codexEverywhereOnly}</p>}
       {switchable && <p className="detail-hint">{copy.takesEffect[harness]}</p>}
-      {compatibility.level !== "unsupported" && (
-        <details className="detail-adv">
-          <summary>{words.advanced}</summary>
-          <p className="detail-hint">{words.advancedBody}</p>
-        </details>
-      )}
+      {pin && (pin.state === "pinned" || compatibility.level !== "unsupported") && <Advanced item={detail.item} harness={harness} pin={pin} />}
     </div>
+  );
+}
+
+/**
+ * Advanced, for one AI tool (#26): pinned (since when, where the copy is,
+ * and Unpin), Pin a copy, a pin whose copy npx skills replaced (Pin again,
+ * Forget this pin), or why Pin isn't available here. Claude Code's says up
+ * front that npx skills update and remove replace a pinned copy.
+ */
+function Advanced({ item, harness, pin }: { item: ItemDetail["item"]; harness: HarnessId; pin: PinState }) {
+  const tool = copy.harness[harness];
+  const changes = useChanges();
+  const hint = useId();
+  const [busy, setBusy] = useState(false);
+  const run = (on: boolean | "forget", from: HTMLElement) => {
+    if (busy) return;
+    setBusy(true);
+    void changes.pin(item.id, harness, on, from).finally(() => setBusy(false));
+  };
+  const holds = words.pinHolds[harness];
+  const button = (label: string, name: string, on: boolean | "forget", refused: unknown = null) => (
+    <button
+      type="button"
+      className="btn btn-sm"
+      aria-label={name}
+      aria-describedby={hint}
+      aria-disabled={refused || busy ? "true" : undefined}
+      aria-busy={busy || undefined}
+      onClick={(e) => !refused && run(on, e.currentTarget)}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <details className="detail-adv" aria-label={words.advancedLabel(tool)}>
+      <summary>{words.advanced}</summary>
+      {pin.state === "pinned" ? (
+        <>
+          <p className="detail-hint">{words.pinnedSince(words.date(pin.since), pin.copy.shown)}</p>
+          {holds && <p className="detail-hint">{holds}</p>}
+          <p id={hint} className="detail-hint">
+            {pin.unpin ? words.unpinUnavailable(pinWords(pin.unpin)) : words.unpinBody(tool)}
+          </p>
+          {button(words.unpin, words.unpinLabel(item.name, tool), false, pin.unpin)}
+        </>
+      ) : pin.state === "available" ? (
+        <>
+          <p id={hint} className="detail-hint">
+            {words.pinBody(tool)}
+          </p>
+          {holds && <p className="detail-hint">{holds}</p>}
+          {button(words.pin, words.pinLabel(item.name, tool), true)}
+        </>
+      ) : pin.state === "replaced" ? (
+        <>
+          <p className="detail-hint" role="note">
+            {(pin.replacedByLink ? words.pinReplaced : words.pinGone)(tool, pin.copy.shown)}
+          </p>
+          <p id={hint} className="detail-hint">
+            {pin.pinAgain ? words.pinUnavailable(pinWords(pin.pinAgain)) : words.pinReplacedSince(words.date(pin.since))}
+          </p>
+          <div className="detail-adv-actions">
+            {button(words.pinAgain, words.pinAgainLabel(item.name, tool), true, pin.pinAgain)}
+            {button(words.forgetPin, words.forgetPinLabel(item.name, tool), "forget")}
+          </div>
+        </>
+      ) : (
+        <p className="detail-hint">{words.pinUnavailable(pinWords(pin.reason))}</p>
+      )}
+    </details>
   );
 }
 
@@ -463,6 +564,8 @@ function reachWords(reach: Reach, harness: HarnessId, detail: ItemDetail): strin
     }
     case "ownFolder":
       return words.reach.ownFolder(tool, parentOf(reach.through[0]?.shown ?? detail.item.folder.shown));
+    case "pinned":
+      return words.reach.pinned(tool, parentOf(reach.through[0]?.shown ?? detail.item.folder.shown));
     case "plugin":
       return words.reach.plugin(reach.plugin);
     case "unseen":

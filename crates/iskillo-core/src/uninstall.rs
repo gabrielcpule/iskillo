@@ -33,7 +33,12 @@
 //!   ([`Iskillo::states_changed`]);
 //! - a link to the folder in a Project's own files: it's the Project's (maybe
 //!   committed), so iskillo leaves it, and the preview says it will lead
-//!   nowhere.
+//!   nowhere;
+//! - a frozen copy pinned from it for an AI tool ([`crate::pins`],
+//!   [`UninstallPlan::pinned`]): it's the user's choice to keep that version,
+//!   a folder of its own that keeps working without the Library, so it stays
+//!   (and stays pinned). Claude Code's settings under its folder name are
+//!   the copy's too, so they're kept as about another Skill.
 //!
 //! Only Skills in the Library are uninstalled here. One that Orchestra
 //! installed is uninstalled with Orchestra, one that comes with a Plugin with
@@ -80,6 +85,11 @@ pub struct UninstallPlan {
     pub broken_links: Vec<BrokenLink>,
     /// Settings about it that stay, and why.
     pub kept: Vec<KeptSetting>,
+    /// Frozen copies pinned from it (see [`crate::pins`]), which stay where
+    /// they are: they're the user's choice to keep that version, and they
+    /// keep working.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pinned: Vec<PinnedCopy>,
     /// The steps and the exact writes. Its first step is the Library folder.
     pub plan: Plan,
 }
@@ -94,6 +104,14 @@ pub struct UninstallHarness {
     pub reads_library: bool,
     /// The links it reaches the Skill through, which go.
     pub links: Vec<ShownPath>,
+}
+
+/// A pinned copy of the Skill that the uninstall leaves.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PinnedCopy {
+    pub harness: Harness,
+    pub copy: ShownPath,
 }
 
 /// A link to the Skill's folder that iskillo leaves.
@@ -129,6 +147,11 @@ pub enum KeptReason {
     /// The file is in the Project but leads outside it through a link, so
     /// iskillo doesn't write there.
     OutsideProject,
+    /// A Pin of it in this AI tool depends on it: Codex's switch that keeps
+    /// the Library entry off while the pinned copy is on (see
+    /// [`crate::pins`]). Removed, the Skill coming back into the Library
+    /// would be loaded twice there.
+    PinnedThere,
 }
 
 /// Why an uninstall couldn't be planned or made. Nothing was changed.
@@ -496,7 +519,22 @@ impl Iskillo {
         let mut edited = self.open_for_uninstall(self.codex_file(), Format::Toml, None)?;
         drop_codex_path_rules(&mut edited, item, false)
             .map_err(UninstallError::in_file(&edited.file.shown))?;
-        candidates.push(Candidate::new(Harness::Codex, None, edited));
+        let pinned_in_codex = self
+            .pinned_harnesses(&item.folder.path)
+            .iter()
+            .any(|(harness, _)| *harness == Harness::Codex);
+        if pinned_in_codex && !edited.edits.is_empty() {
+            // Its path rules are the Pin's own switch: they keep the Library
+            // entry off if the Skill comes back (`npx skills add`, Install).
+            kept.push(KeptSetting {
+                harness: Harness::Codex,
+                file: edited.file,
+                project: None,
+                reason: KeptReason::PinnedThere,
+            });
+        } else {
+            candidates.push(Candidate::new(Harness::Codex, None, edited));
+        }
         for path in opencode::settings_files(&home) {
             let mut edited = self.open_for_uninstall(self.shown(path), Format::Jsonc, None)?;
             clear_opencode(&mut edited, &self.opencode_ids(item, &name))
@@ -546,6 +584,12 @@ impl Iskillo {
             planned.plan.files.push(write);
         }
 
+        // A link it removes that Make available made leaves no record behind.
+        let removed: Vec<&Path> = links.iter().map(|(_, link)| link.path.as_path()).collect();
+        if let Some(record) = self.record_without(&removed) {
+            planned.plan.files.push(record);
+        }
+
         let mut harnesses = Vec::new();
         for &harness in &inventory.harnesses {
             let entry = item.entry(harness);
@@ -590,6 +634,11 @@ impl Iskillo {
             harnesses,
             broken_links,
             kept,
+            pinned: self
+                .pinned_harnesses(&item.folder.path)
+                .into_iter()
+                .map(|(harness, copy)| PinnedCopy { harness, copy })
+                .collect(),
             plan,
         })
     }

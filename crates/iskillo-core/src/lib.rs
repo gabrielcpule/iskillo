@@ -27,13 +27,17 @@ mod harness;
 mod harness_runner;
 mod http;
 mod install;
+mod install_mcp;
+mod install_plugin;
 mod installed_scan;
 pub mod inventory;
 mod item_updates;
 mod library;
+mod make_available;
 pub mod mcp;
 mod opencode;
 mod parse;
+mod pins;
 mod plan;
 pub mod plugins;
 mod process_runner;
@@ -74,14 +78,20 @@ pub use harness_runner::{CommandOutput, HarnessCommand, HarnessRunner, RunError}
 pub use http::HttpSources;
 pub use install::{
     HarnessChoice, InstallChoices, InstallConflict, InstallError, InstallOutcome, InstallPlan,
-    InstallTarget, TargetNote,
+    InstallTarget, NeedsSetup, TargetNote,
 };
+pub use install_mcp::McpUnsupported;
 pub use installed_scan::SkipReason;
 pub use inventory::{Inventory, Scope};
 pub use item_updates::{
     ITEM_UPDATES_FILE, ITEM_UPDATES_INTERVAL, ItemUpdate, ItemUpdates, ItemUpdatesError,
     MOST_API_REQUESTS, MOST_VERSION_CHARS, UnknownReason, Updatable, UpdateState,
 };
+pub use make_available::{
+    CantMakeAvailable, MADE_AVAILABLE_FILE, MadeAvailableLink, MadeAvailableSkill, MakeAvailable,
+    MakeAvailableError, MakeAvailableSkip,
+};
+pub use pins::{HarnessPin, PINS_FILE, PinError, PinState};
 pub use plan::{Change, FileWrite, FolderWrite, Plan, PlanNote, Sharing, Step};
 pub use process_runner::ProcessHarnessRunner;
 pub use projects::{FoundIn, PROJECTS_FILE, Project, ProjectError, Projects, Worktree};
@@ -98,7 +108,8 @@ pub use setup_check::{
 pub use source::{ALLOWED_HOSTS, SourceClient, SourceError, is_allowed};
 pub use turn::TurnError;
 pub use uninstall::{
-    BrokenLink, KeptReason, KeptSetting, UninstallError, UninstallHarness, UninstallPlan,
+    BrokenLink, KeptReason, KeptSetting, PinnedCopy, UninstallError, UninstallHarness,
+    UninstallPlan,
 };
 pub use watch::{WatchedKind, WatchedPath};
 pub use writes::WriteError;
@@ -230,6 +241,7 @@ impl Iskillo {
             xdg_state_home: self.environment.xdg_state_home.as_deref(),
             claude_code_system: &self.environment.claude_code_system,
             planned,
+            data_dir: &self.environment.data_dir,
         }
     }
 
@@ -259,14 +271,16 @@ impl Iskillo {
     }
 
     /// Every file and Skills folder the inventory reads, for every Harness,
-    /// plus the Library's lock file: what a front end watches so it can read
-    /// the inventory again when another tool or a person changes one. Paths
-    /// that don't exist yet are listed too; the home itself never is. Reads
-    /// nothing.
+    /// plus the Library's lock file and iskillo's Pin and Make available
+    /// records (written by the CLI or another window too): what a front end
+    /// watches so it can read the inventory again when another tool or a
+    /// person changes one. Paths that don't exist yet are listed too; the
+    /// home itself never is. Reads nothing.
     pub fn watched_paths(&self) -> Vec<WatchedPath> {
         watch::watched_paths(
             &self.environment.home,
             self.environment.xdg_state_home.as_deref(),
+            &self.environment.data_dir,
         )
     }
 

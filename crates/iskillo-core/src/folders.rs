@@ -361,6 +361,44 @@ pub(crate) fn still_possible(write: &FolderWrite, data_dir: &Path) -> bool {
     }
 }
 
+/// [`still_possible`] for `write` coming after `earlier` in the same plan:
+/// a place an earlier write takes away (a link removed, a folder removed or
+/// moved aside) counts as free, so a change can put something else in its
+/// place (Pin replaces a link with a copy; its Undo, the copy with the link).
+/// Only the exact same path counts, never one reached through a link.
+pub(crate) fn still_possible_after(
+    write: &FolderWrite,
+    earlier: &[FolderWrite],
+    data_dir: &Path,
+) -> bool {
+    let freed = |at: &Path| {
+        earlier
+            .iter()
+            .rev()
+            .find(|done| done.at().path == at)
+            .is_some_and(|done| {
+                matches!(
+                    done,
+                    FolderWrite::RemoveLink { .. }
+                        | FolderWrite::RemoveFolder { .. }
+                        | FolderWrite::MoveAside { .. }
+                )
+            })
+    };
+    match write {
+        FolderWrite::AddFolder { at, .. } | FolderWrite::MakeFolder { at } if freed(&at.path) => {
+            true
+        }
+        FolderWrite::AddLink { at, target } if freed(&at.path) => {
+            !same_place(&at.path, &target_of(&at.path, target))
+        }
+        FolderWrite::MoveBack { at, hash, kept } if freed(&at.path) => {
+            has_hash(&kept_path(data_dir, kept), hash)
+        }
+        _ => still_possible(write, data_dir),
+    }
+}
+
 /// Whether `path` is a link holding exactly `target`. On Windows, where a
 /// junction's stored target is spelled its own way, one leading to the same
 /// folder counts.
@@ -384,9 +422,13 @@ pub(crate) fn already_done(write: &FolderWrite, data_dir: &Path) -> bool {
         FolderWrite::AddFolder { .. }
         | FolderWrite::MakeFolder { .. }
         | FolderWrite::MoveAside { .. } => false,
-        FolderWrite::RemoveFolder { at, .. }
-        | FolderWrite::RemoveLink { at, .. }
-        | FolderWrite::RemoveEmptyFolder { at } => !exists(&at.path),
+        // A link where the folder would be: the folder was never added (it
+        // goes only where nothing is, or where the change removed a link),
+        // and the link isn't this change's to remove.
+        FolderWrite::RemoveFolder { at, .. } => !exists(&at.path) || is_link(&at.path),
+        // Likewise a folder where the link would be: it was never made.
+        FolderWrite::RemoveLink { at, .. } => !is_link(&at.path),
+        FolderWrite::RemoveEmptyFolder { at } => !exists(&at.path),
         // Nothing kept in the data folder: it never moved aside.
         FolderWrite::MoveBack { kept, .. } => !exists(&kept_path(data_dir, kept)),
     }
@@ -671,6 +713,15 @@ pub(crate) fn clear_leftovers(at: &Path, hash: &str) {
     }
 }
 
+/// Removes `folder` when it's a real, empty folder; anything else is left
+/// alone.
+pub(crate) fn remove_if_empty(folder: &Path) {
+    let empty = fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_none());
+    if empty && !is_link(folder) {
+        let _ = fs::remove_dir(folder);
+    }
+}
+
 /// The folder that holds `folder` (really, following links), for putting
 /// things together where no Harness looks, or `folder` itself when renaming
 /// from there couldn't work because it's another file system.
@@ -683,7 +734,9 @@ fn beside(folder: &Path) -> PathBuf {
     {
         use std::os::unix::fs::MetadataExt;
         let device = |path: &Path| fs::metadata(path).map(|m| m.dev()).ok();
-        if device(up) != device(&real) {
+        // A folder that's gone (an Undo finished after one that stopped
+        // removed it) is looked for beside, where it was.
+        if real.exists() && device(up) != device(&real) {
             return real.clone();
         }
     }

@@ -31,10 +31,30 @@ change is planned, applied in one go, logged in Activity and undone with one
 Undo, byte for byte. A single switch, or a small bulk change, applies at once
 (its Undo is right there); larger changes, uninstalls and anything that would
 edit a file shared through git ask first. A file is replaced whole through a
-temporary file, never edited in place. Installing a Skill copies the exact
-commit that was checked and never runs its code
-([ADR 0007](docs/adr/0007-installing-never-runs-code.md)). Turning something
-off uses the AI tool's own switch
+temporary file, never edited in place. Installing never runs the AI tools or
+anything it installs
+([ADR 0007](docs/adr/0007-installing-never-runs-code.md)):
+
+- A Skill: iskillo copies the exact commit that was checked.
+- A Plugin: iskillo copies exactly the checked folder. For Claude Code it goes
+  into iskillo's own local marketplace (`~/.claude/iskillo-marketplace`),
+  registered in `~/.claude/settings.json`. For Codex it goes into Codex's
+  plugin cache. For OpenCode it goes into its plugins folder, and only when
+  the Plugin's entry file and id are certain.
+- An MCP server: iskillo writes it from the checked `server.json` only. It
+  must be one npm or PyPI package pinned to one exact version, and the checked
+  repository's own package, or one `https://` address. Secrets and required
+  values are written as references to environment variables, never as values.
+  For a package, the AI tool downloads it from its registry when it starts
+  the server; iskillo checked the repository, not the registry's copy.
+
+Pin a copy gives Claude Code or Codex its own copy of a Library Skill's folder
+in place of the Library's, so Library updates no longer reach it there. For
+Claude Code, `npx skills update` or `npx skills remove` puts the link back;
+iskillo warns before pinning and shows it if that happens. Make available in
+Codex links Skills that another installer owns and Codex can't see into
+`~/.codex/skills`, turned off there, without moving or copying them. Turning
+something off uses the AI tool's own switch
 ([ADR 0002](docs/adr/0002-turn-off-uses-native-switch-only.md)).
 
 iskillo keeps its backups, Activity and settings in its data folder:

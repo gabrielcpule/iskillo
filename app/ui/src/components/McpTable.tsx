@@ -117,6 +117,8 @@ function Row({ server, harnesses, onTurn, pending }: { server: McpServer; harnes
   const managed = server.harnesses.find((e) => e.managedBy)?.managedBy ?? null;
   // Each reason once, with the AI tool it's about.
   const reasons = server.harnesses.filter((e) => e.notPossible && !e.managedBy).map((e) => copy.mcp.notPossibleShort[e.notPossible!](copy.harness[e.harness]));
+  // The variables it reads from the environment, each once: never a value.
+  const variables = [...new Set(server.harnesses.flatMap((e) => e.needsSetup ?? []))];
   return (
     <tr className="setup-row">
       <td className="setup-c-name">
@@ -134,6 +136,12 @@ function Row({ server, harnesses, onTurn, pending }: { server: McpServer; harnes
       ))}
       <td className="setup-c-note">
         {managed && <span className="pill-note">{managedWords(managed)}</span>}
+        {variables.length > 0 && (
+          <span className="pill-note" title={copy.mcp.needsSetupWhy(variables)}>
+            {copy.mcp.needsSetup}
+            <span className="sr-only">: {copy.mcp.needsSetupWhy(variables)}</span>
+          </span>
+        )}
         {reasons.length > 0 && (
           <span className="setup-unseen" aria-hidden="true">
             {reasons.map((reason) => (

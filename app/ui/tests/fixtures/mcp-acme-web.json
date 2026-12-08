@@ -224,6 +224,9 @@
                 "headers": [],
                 "tokenFrom": "DOCS_SEARCH_TOKEN"
               },
+              "needsSetup": [
+                "DOCS_SEARCH_TOKEN"
+              ],
               "definedIn": {
                 "path": "/home/sam/.codex/config.toml",
                 "shown": "~/.codex/config.toml"

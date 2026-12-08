@@ -152,6 +152,7 @@ export const en = {
       orchestraFolder: (tool: string) => `${tool} can't see Orchestra's folder`,
       plugin: (tool: string, owner: string) => `${tool} can't use ${owner} plugins`,
       onlyIn: (tool: string, folder: string) => `Only in ${folder}, which ${tool} doesn't read`,
+      pinned: (tool: string, copy: string) => `${tool} uses a pinned copy instead, at ${copy}`,
     },
     empty: "No skills found. Skills you add with npx skills, Orchestra or a plugin show up here.",
     loading: "Reading your skills…",
@@ -160,6 +161,9 @@ export const en = {
     problemsHeading: "Couldn't read everything",
     danglingLink: (link: string) => `${link} points to a folder that's gone.`,
     unreadableFile: (file: string) => `${file} couldn't be read.`,
+    // A pin whose copy is gone (#26); its page offers Pin again and Forget this pin.
+    pinnedCopyReplaced: (skill: string, tool: string, copy: string) => `npx skills replaced the copy of ${skill} pinned for ${tool} (${copy}) with its link to your library again. Open ${skill} to pin it again or forget the pin.`,
+    pinnedCopyGone: (skill: string, tool: string, copy: string) => `The copy of ${skill} pinned for ${tool} (${copy}) is gone. Open ${skill} to pin it again or forget the pin.`,
     // Search and filters above the skills table.
     filters: {
       label: "Filter skills",
@@ -246,6 +250,9 @@ export const en = {
     given: (names: string) => `given ${names}`,
     sends: (names: string) => `sends ${names}`,
     tokenFrom: (name: string) => `token from $${name}`,
+    needsSetup: "Needs setup",
+    needsSetupWhy: (variables: string[]) =>
+      `Reads ${variables.join(", ")} from your environment. If ${variables.length === 1 ? "it isn't" : "they aren't"} set, set ${variables.length === 1 ? "it" : "them"} in your shell profile or system settings, then restart the AI tool.`,
     hidden: "values hidden",
     unknown: "Set up in your claude.ai account",
     managedBy: {
@@ -394,6 +401,14 @@ export const en = {
     installed: (item: string, project: string | null) => `Installed ${item}${project ? ` for ${project}` : ""}.`,
     installUnfinished: (item: string) => `Started installing ${item}, but iskillo stopped before it finished. Undo puts everything back.`,
     uninstalled: (item: string) => `Uninstalled ${item} from your library and every AI tool.`,
+    // Pin a copy (#26).
+    pinned: (item: string, tool: string) => `Pinned a copy of ${item} for ${tool}.`,
+    forgotPin: (item: string, tool: string) => `Forgot the pin of ${item} for ${tool}.`,
+    forgetPinUndone: (item: string, tool: string) => `Undone: the pin of ${item} for ${tool} is remembered again.`,
+    rememberPinUndone: (item: string, tool: string) => `Undone: the pin of ${item} for ${tool} is forgotten again.`,
+    unpinned: (item: string, tool: string) => `Unpinned ${item}. ${tool} follows your library again.`,
+    pinUndone: (item: string, tool: string) => `Undone: ${tool} follows your library's ${item} again, and every file is as it was.`,
+    unpinUndone: (item: string, tool: string) => `Undone: ${item} is pinned for ${tool} again, and every file is as it was.`,
     uninstallUndone: (item: string) => `Undone: ${item} is back in your library, and every file is as it was.`,
     uninstallUnfinished: (item: string) => `Started uninstalling ${item}, but iskillo stopped before it finished. Undo puts everything back.`,
     // Any other change iskillo stopped partway through (closed, or the computer turned off); `what` is the change in the past tense.
@@ -419,6 +434,7 @@ export const en = {
     setByOrganization: (skill: string, tool: string) => `Your organization's settings decide whether ${skill} is on in ${tool}, so it can't be changed here.`,
     saveShared: "Save shared via git instead",
     // A Just-me change written to the one file the whole repository reads (a subfolder project, or a worktree).
+    npxSkillsReplacesPin: (tool: string) => `npx skills update and npx skills remove replace a copy pinned for ${tool} with its link to your library again. iskillo tells you if that happens.`,
     appliesToRepository: (tool: string, repository: string) => `${tool} keeps one Just-me file for all of ${repository}, so this applies to all of ${repository}: its other folders and worktrees too.`,
   },
 
@@ -675,6 +691,7 @@ export const en = {
     plugin: "Plugin",
     from: (repository: string) => `From ${repository}`,
     newVersion: (version: string) => `Version ${version}`,
+    pinned: (tools: string) => `Pinned for ${tools}`,
     review: "Review update",
     reviewLabel: (name: string) => `Review update for ${name}`,
   },
@@ -845,6 +862,17 @@ export const en = {
   install: {
     title: (name: string) => `Install ${name}`,
     lede: (link: string) => `Skill from ${link}, exactly as checked, at commit `,
+    ledeFor: {
+      skill: (link: string) => `Skill from ${link}, exactly as checked, at commit `,
+      plugin: (link: string) => `Plugin from ${link}, exactly as checked, at commit `,
+      mcpServer: (link: string, version: string | null) =>
+        `MCP server from ${link}${version ? `, version ${version} of its package` : ""}. The safety check read this repository at commit `,
+    },
+    // What the safety check didn't read, for an MCP server.
+    mcpNotChecked: (isPackage: boolean) =>
+      isPackage
+        ? "Its AI tools download the package from its registry when they start it. That download and the packages it needs weren't checked, only this repository, whose own package file names the same version."
+        : "It runs on someone else's server. Nothing on that server was checked, only this repository.",
     where: "Where",
     everywhere: "Everywhere",
     onlyInOneProject: "Only in one project",
@@ -858,8 +886,11 @@ export const en = {
     noteTurnedOffThere: (tool: string) => `${tool} reads your library, so iskillo turns it off there for you.`,
     noteEverywhereOnly: (project: string) =>
       `Codex has one setting for this skill, used everywhere, so it can't keep it to ${project}. Tick it to use it everywhere in Codex, or leave it unticked to keep Codex out.`,
+    notePinnedThere: (tool: string) => `${tool} keeps its pinned copy of a skill of this name, so this one stays off there. To use this one there instead, Unpin it there after installing.`,
     noteNoJustMe:
       "OpenCode can't keep a project setting just for you: it only reads the project's own files, which your team gets through git. Ticked, this setting is shared via git.",
+    noteCantLoad: (tool: string) => `${tool} can't load this.`,
+    noteNoOffSwitch: (tool: string) => `${tool} can't keep an MCP server off everywhere, so it only gets it turned on.`,
     turnOn: "Turn on right after installing",
     turnOnHelp: "Turn this off to install it and try it later.",
     turnOnRisky: "It starts off because the safety check found high risks. You can turn it on later from My setup.",
@@ -877,7 +908,11 @@ export const en = {
       link: "Link it in from your library",
       turnOffEverywhere: (project: string | null) => (project ? `Turn it off everywhere except ${project}` : "Turn it off"),
       turnOn: (project: string | null) => (project ? `Turn it on for ${project}` : "Turn it on"),
+      addItem: (item: string, isFolder: boolean) => (isFolder ? `Copy ${item} in, exactly as checked` : `Add ${item} to its settings`),
     },
+    // An MCP server's secrets are never written: it reads them from the environment.
+    needsSetup: (variables: string[], tools: string[]) =>
+      `Needs setup: set ${listOf(variables)} in your environment, then restart ${listOf(tools)}. iskillo writes only ${variables.length === 1 ? "a reference to it" : "references to them"}, never the value.`,
     outcome: {
       getsIt: (project: string | null, tools: string[], all: boolean) => {
         const list = all ? "all 3 AI tools" : listOf(tools);
@@ -905,8 +940,23 @@ export const en = {
       changedOutside: (what: string) => `${what} changed outside iskillo, so nothing was installed. Here's the plan as it is now; try again if it still looks right.`,
       alreadyInstalled: (name: string, folder: string) => `${name} is already in your library (${folder}). Replacing it comes in a later version.`,
       alreadyInHarness: (name: string, tool: string, at: string) => `${tool} already has something called ${name} (${at}), so nothing was installed.`,
-      pluginNotYet: (plugin: string) => `${plugin} is a plugin. Installing plugins comes in a later version; for now you can only install skills.`,
-      noSkill: "There's no skill in what was checked, so there's nothing to install here yet.",
+      pluginAlreadyInstalled: (name: string, at: string) => `${name} is already installed (${at}). Replacing it comes in a later version.`,
+      choosePlugin: (plugins: string[]) => `What was checked has several plugins (${plugins.join(", ")}). Installing one of several comes in a later version.`,
+      mcpNotPinned: (server: string, version: string | null) =>
+        `${server} doesn't name one exact version of its package${version ? ` (it says ${version})` : ""}, so iskillo can't install exactly what was checked.`,
+      mcpNotSupported: (server: string, reason: string) => `iskillo can't install ${server} yet: ${reason}.`,
+      mcpUnsupported: {
+        noWayToRun: "it has no package iskillo can run and no remote address",
+        registry: (registry: string) => `its package comes from ${registry}, and iskillo installs only npm and PyPI packages so far`,
+        arguments: "its package needs command-line arguments, which iskillo doesn't write yet",
+        template: "a value in it is filled in from parts iskillo doesn't fill in yet",
+        unsafeName: "a name in it isn't one iskillo can write safely",
+        notHttps: "its remote address isn't an https:// address",
+        notTheCheckedPackage: "the package its server.json names isn't the one in this repository (its own package.json or pyproject.toml names another package or version)",
+      },
+      noOffSwitch: (tool: string) => `${tool} can't keep an MCP server off everywhere. Turn it on, or leave ${tool} out.`,
+      cantLoad: (tool: string) => `${tool} can't load this. Leave ${tool} out.`,
+      noSkill: "There's nothing iskillo can install in what was checked yet: no skill, plugin or MCP server it can install exactly.",
       chooseSkill: "Pick which skill to install.",
       nestedSkills: (skill: string, nested: string[]) =>
         `${skill}'s folder also holds other skills (${nested.join(", ")}). Codex would load those even while ${skill} is off, so iskillo can't install it yet.`,
@@ -1010,6 +1060,8 @@ export const en = {
     keptShared: (tool: string, project: string) => `Stays: its setting for ${project} in ${tool}, which your team shares via git and may still use.`,
     keptOthers: (tool: string, skills: string) => `Stays: its setting in ${tool}, which is also about ${skills}.`,
     keptOutside: (tool: string, project: string) => `Stays: its setting for ${project} in ${tool}, whose file leads outside the project.`,
+    keptPinnedSwitch: (tool: string) => `Stays: its setting in ${tool} that keeps the library's copy off while the pinned copy is on.`,
+    keptPinned: (tool: string) => `Stays: the copy pinned for ${tool}. It keeps working at the version you pinned.`,
     backup: "Every file is backed up first, and the skill's folder is kept, so you can undo this in Activity.",
     keep: "Keep it",
     confirm: "Uninstall from everywhere",
@@ -1022,6 +1074,30 @@ export const en = {
     changedOutside: (file: string) => `${file} changed after this was shown, so nothing was uninstalled. Here's what would change now.`,
     desktopOnly: "Uninstall works when iskillo runs as the desktop app.",
     failed: (reason: string) => `Nothing was uninstalled: ${reason}`,
+  },
+  // Why Pin a copy or Unpin isn't possible (src/pins.ts words the core's reasons).
+  pin: {
+    notFound: "This skill isn't there any more.",
+    notSeen: (tool: string) => `${tool} doesn't load this skill.`,
+    installedBy: "Orchestra installed it and keeps it updated.",
+    comesWithPlugin: (plugin: string) => `It comes with the ${plugin} plugin, which keeps it updated.`,
+    notInLibrary: "It isn't in your library: it's already a plain folder that library updates don't reach.",
+    alreadyPinned: (tool: string) => `It's already pinned for ${tool}.`,
+    notPinned: (tool: string) => `It isn't pinned for ${tool}.`,
+    notLinked: (tool: string) => `${tool} doesn't reach it through a link in its own skills folder, so there's no link to replace with a copy.`,
+    notNative: (tool: string) => `${tool} doesn't read it straight from your library, so there's nothing to turn off there for a copy.`,
+    reachedTwice: (tool: string, n: number) => `${tool} finds it in ${n} places, so a copy in one of them would still leave the library's copy loaded.`,
+    openCodeKeysByName: "OpenCode turns skills on and off by name and keeps one skill per name, so it can't keep the library's copy off while a pinned copy is on.",
+    openCodeReadsClaudeFolder:
+      "OpenCode also reads Claude Code's skills folder, so a pinned copy there would be a second skill of the same name for OpenCode. To pin it, first stop OpenCode reading that folder: run `opencode service set env OPENCODE_DISABLE_CLAUDE_CODE_SKILLS 1`, then `opencode service restart`.",
+    sharedFolder: (tool: string, folder: string) => `${tool}'s own skills folder (${folder}) is the same folder as your library or another AI tool's, so a copy there would reach them too.`,
+    inTheWay: (place: string) => `Something is already at ${place}, where the copy would go.`,
+    nestedSkills: (nested: string) => `Its folder also holds ${nested}, which a copy would load too.`,
+    libraryGone: (folder: string) => `It's gone from your library (${folder}), so there's nothing to go back to. The pinned copy stays.`,
+    unreadable: (file: string) => `iskillo couldn't read ${file}.`,
+    notReplaced: (tool: string) => `The copy pinned for ${tool} is still there. Unpin it instead.`,
+    changedOutside: (file: string) => `${file} changed outside iskillo, so nothing was written. Here's the current state.`,
+    desktopOnly: "Pin a copy works when iskillo runs as the desktop app.",
   },
   detail: {
     crumbLabel: "Breadcrumb",
@@ -1066,12 +1142,14 @@ export const en = {
       orchestraFolder: (tool: string) => `${tool} doesn't read Orchestra's folder, and Orchestra didn't link it in.`,
       plugin: (tool: string, owner: string) => `It comes with a ${owner} plugin, and ${tool} can't load ${owner} plugins.`,
       onlyIn: (tool: string, folder: string) => `It's only in ${folder}, which ${tool} doesn't read.`,
+      pinned: (tool: string, copy: string) => `${tool} uses a pinned copy instead, at ${copy}.`,
     },
     notesLabel: "How it gets to each AI tool",
     reach: {
       native: (tool: string, folder: string) => `${tool} reads it straight from ${folder}.`,
       linked: (tool: string, folder: string, target: string) => `${tool} sees it through a link in ${folder}, which points to ${target}.`,
       ownFolder: (tool: string, folder: string) => `It's a plain folder in ${folder}, which ${tool} reads.`,
+      pinned: (tool: string, folder: string) => `It's a frozen copy in ${folder}, which ${tool} reads.`,
       plugin: (plugin: string) => `It comes with the ${plugin} plugin, which turns it on and off.`,
       seenTwice: (tool: string, n: number) => `${tool} finds it ${n} times, in more than one folder.`,
       orchestraLinked: "Orchestra linked it there and keeps it updated.",
@@ -1081,7 +1159,29 @@ export const en = {
     saveAs: "Save project changes as",
     saveAsHint: "For AI tools that can keep a project setting just for you. OpenCode always saves in the project's files.",
     advanced: "Advanced",
-    advancedBody: "Pinning a copy, so library updates no longer reach this AI tool, is coming soon.",
+    advancedLabel: (tool: string) => `Advanced, ${tool}`,
+    pinBody: (tool: string) => `Pin a frozen copy for ${tool}, so it keeps this version when your library's copy changes.`,
+    // What a pin holds against, per AI tool (verified in pins.rs).
+    pinHolds: {
+      claude: "Careful: npx skills update and npx skills remove replace a copy pinned for Claude Code with its link to your library again. iskillo tells you if that happens.",
+      codex: "Library updates, npx skills update included, leave a copy pinned for Codex as it is.",
+      opencode: "",
+    },
+    pinReplaced: (tool: string, copy: string) => `npx skills replaced the copy pinned for ${tool} (${copy}) with its link to your library again, so ${tool} uses your library's copy now.`,
+    pinGone: (tool: string, copy: string) => `The copy pinned for ${tool} (${copy}) is gone.`,
+    pinReplacedSince: (date: string) => `It was pinned on ${date}. Pin again to freeze the version your library has now, or forget the pin.`,
+    pinAgain: "Pin again",
+    pinAgainLabel: (item: string, tool: string) => `Pin again, ${item} for ${tool}`,
+    forgetPin: "Forget this pin",
+    forgetPinLabel: (item: string, tool: string) => `Forget this pin, ${item} for ${tool}`,
+    pin: "Pin a copy",
+    pinLabel: (item: string, tool: string) => `Pin a copy of ${item} for ${tool}`,
+    pinnedSince: (date: string, copy: string) => `Pinned: frozen copy since ${date}, at ${copy}.`,
+    unpin: "Unpin",
+    unpinLabel: (item: string, tool: string) => `Unpin ${item} for ${tool}`,
+    unpinBody: (tool: string) => `Unpin to follow your library again in ${tool}. The copy is kept in iskillo's data folder, so you can undo this in Activity.`,
+    pinUnavailable: (reason: string) => `Pin isn't available here. ${reason}`,
+    unpinUnavailable: (reason: string) => `Unpin isn't available. ${reason}`,
     removeHeading: "Remove from everywhere",
     removeHint: "To stop using it in one place, turn it off there instead. Uninstall removes it from your library and every AI tool.",
     uninstall: "Uninstall…",
@@ -1092,6 +1192,36 @@ export const en = {
     uninstallWithPlugin: (plugin: string) => `Uninstall the ${plugin} plugin instead`,
     uninstallWithPluginHint: (plugin: string) => `This skill comes with the ${plugin} plugin, so it goes when the plugin is uninstalled.`,
     openItem: (item: string) => `Open ${item}`,
+  },
+  // Make available in Codex (#37): link a skill Orchestra keeps where Codex doesn't look into Codex's own skills folder.
+  makeAvailable: {
+    action: "Make available in Codex",
+    // On a skill's page, the button in Codex's Everywhere cell.
+    cellLabel: (skill: string) => `Make available in Codex: ${skill}`,
+    // On a group row in My setup.
+    groupLabel: (group: string, n: number) => `Make available in Codex: ${n === 1 ? "the skill" : `all ${n} skills`} in ${group}`,
+    hint: "Links it from Orchestra's folder into Codex's skills folder, turned off. Orchestra still owns and updates it. Undo in Activity.",
+    made: (what: string) => `Made ${what} available in Codex, turned off there. Orchestra still owns and updates it.`,
+    madeMany: (n: number) => `Made ${n} skills available in Codex, turned off there. Orchestra still owns and updates them.`,
+    // A group change that left some skills alone: each with why.
+    leftAlone: (n: number, which: string[]) => `${n} ${n === 1 ? "skill was" : "skills were"} left alone: ${which.join("; ")}.`,
+    leftAloneBecause: (skill: string, why: string) => `${skill}, because ${why}`,
+    why: {
+      notFound: "iskillo can't find it",
+      alreadyInCodex: "Codex already sees it",
+      notAnotherInstallers: "it isn't a skill another installer keeps where Codex doesn't look",
+      inTheWay: (at: string) => `something is already at ${at}`,
+      sameFolderName: (other: string) => `it has the same folder name as ${other}`,
+    },
+    undone: (what: string) => `Undone: Codex doesn't see ${what} any more.`,
+    undoneMany: (n: number) => `Undone: Codex doesn't see those ${n} skills any more.`,
+    // The fix for a link iskillo made whose skill its owner uninstalled.
+    linkRemoved: (skill: string) => `Removed the link to ${skill} from Codex's skills folder.`,
+    linkRemovedUndone: (skill: string) => `Undone: the link to ${skill} is back in Codex's skills folder.`,
+    danglingDetail: (skill: string, target: string) => `iskillo linked ${skill} into Codex's skills folder. Its owner uninstalled it, so the link points to ${target}, which isn't there any more, and Codex warns about it.`,
+    danglingFix: "Remove the link",
+    danglingOutcome: (skill: string) => `The link iskillo made for ${skill} goes, with Codex's setting for it.`,
+    danglingStep: (link: string) => `Remove the link ${link}`,
   },
 };
 

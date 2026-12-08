@@ -51,6 +51,12 @@ pub(crate) fn done(step: &Step) -> String {
         Change::Reinstall { item } => ("Put back in your library:", item),
         Change::ClearSetting { item } => ("Cleared the setting for", item),
         Change::RestoreSetting { item } => ("Put back the setting for", item),
+        Change::AddItem { item } => ("Add", item),
+        Change::RemoveItem { item } => ("Remove", item),
+        Change::Pin { item } => ("Pinned a copy of", item),
+        Change::Unpin { item } => ("Unpinned", item),
+        Change::ForgetPin { item } => ("Forgot the pin of", item),
+        Change::RememberPin { item } => ("Put back the pin record of", item),
     };
     match step.harness {
         Some(harness) => format!("{verb} {item} in {harness} {}.", where_(step)),
@@ -83,6 +89,19 @@ pub(crate) fn plan(out: &mut dyn Write, plan: &Plan) -> io::Result<()> {
     for step in &plan.steps {
         let who = step.harness.map_or("Library".to_owned(), |h| h.to_string());
         writeln!(out, "  {who}: writes {}", step.file.shown)?;
+    }
+    for folder in &plan.folders {
+        let what = match folder {
+            iskillo_core::FolderWrite::AddFolder { .. } => "makes a copy at",
+            iskillo_core::FolderWrite::RemoveFolder { .. } => "removes the folder",
+            iskillo_core::FolderWrite::AddLink { .. } => "makes the link",
+            iskillo_core::FolderWrite::RemoveLink { .. } => "removes the link",
+            iskillo_core::FolderWrite::MoveAside { .. } => "keeps in iskillo's data folder",
+            iskillo_core::FolderWrite::MoveBack { .. } => "puts back",
+            iskillo_core::FolderWrite::MakeFolder { .. } => "makes the folder",
+            iskillo_core::FolderWrite::RemoveEmptyFolder { .. } => "removes the empty folder",
+        };
+        writeln!(out, "  {what} {}", folder.at().shown)?;
     }
     for note in &plan.notes {
         writeln!(out, "Note: {note}")?;
@@ -243,11 +262,21 @@ pub(crate) fn uninstall_preview(
                 format!("it's also about {}", skills.join(", "))
             }
             iskillo_core::KeptReason::OutsideProject => "it leads outside the project".to_owned(),
+            iskillo_core::KeptReason::PinnedThere => {
+                "it keeps the library's copy off while the pinned copy is on".to_owned()
+            }
         };
         writeln!(
             out,
             "  Stays: {}'s setting in {} ({why}).",
             kept.harness, kept.file.shown
+        )?;
+    }
+    for pinned in &preview.pinned {
+        writeln!(
+            out,
+            "  Stays: the copy pinned for {} at {}, which keeps working.",
+            pinned.harness, pinned.copy.shown
         )?;
     }
     writeln!(

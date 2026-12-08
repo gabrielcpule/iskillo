@@ -21,8 +21,21 @@ export function installFailureWords(failure: InstallFailure): string {
       return f.alreadyInstalled(failure.name, failure.folder);
     case "already-in-harness":
       return f.alreadyInHarness(failure.name, copy.harness[failure.harness], failure.at);
-    case "plugin-not-yet":
-      return f.pluginNotYet(failure.plugin);
+    case "plugin-already-installed":
+      return f.pluginAlreadyInstalled(failure.name, failure.at);
+    case "choose-a-plugin":
+      return f.choosePlugin(failure.plugins);
+    case "mcp-not-pinned":
+      return f.mcpNotPinned(failure.server, failure.version);
+    case "mcp-not-supported": {
+      const r = failure.reason;
+      const reason = r.kind === "registry" ? f.mcpUnsupported.registry(r.registry) : f.mcpUnsupported[r.kind];
+      return f.mcpNotSupported(failure.server, reason);
+    }
+    case "no-off-switch":
+      return f.noOffSwitch(copy.harness[failure.harness]);
+    case "cant-load":
+      return f.cantLoad(copy.harness[failure.harness]);
     case "no-skill":
       return f.noSkill;
     case "choose-a-skill":
@@ -86,7 +99,7 @@ export function InstallDialog({
   const report = result.report;
   const highRisk = report.findings.some((f) => f.severity === "high-risk");
   const highTitles = report.findings.filter((f) => f.severity === "high-risk").map((f) => f.title.replace(/\.$/, ""));
-  const [choices, setChoices] = useState<InstallChoices>({ skill: null, project: null, harnesses: null, turnOn: startOn && !highRisk, riskAcknowledged: false });
+  const [choices, setChoices] = useState<InstallChoices>({ skill: null, plugin: null, mcpServer: null, project: null, harnesses: null, turnOn: startOn && !highRisk, riskAcknowledged: false });
   const [plan, setPlan] = useState<InstallPlan | null>(null);
   // The AI tools to choose from: the last plan's, or a refusal's that leaves the choice open.
   const [knownTargets, setKnownTargets] = useState<InstallTarget[]>([]);
@@ -164,6 +177,10 @@ export function InstallDialog({
   const skills = report.inventory.skills;
   const name = plan?.skill ?? skills.find((s) => s.path === choices.skill)?.name ?? (skills[0]?.name || report.source.repository);
   const ready = plan !== null && failure === null && !planning;
+  // What it is: the plan says; before one, what the check found.
+  const kind = plan?.kind ?? (report.inventory.plugins.length > 0 ? "plugin" : "skill");
+  const link = copy.safety.displayLink(report.source.link);
+  const lede = kind === "mcpServer" ? copy.install.ledeFor.mcpServer(link, plan?.version ?? null) : copy.install.ledeFor[kind](link);
   const turnedOn = plan?.choices.turnOn ?? choices.turnOn;
 
   const onInstall = async () => {
@@ -198,8 +215,9 @@ export function InstallDialog({
     >
       <div className="install">
         <p className="install-lede">
-          {copy.install.lede(copy.safety.displayLink(report.source.link))}
+          {lede}
           <code title={report.source.commit}>{report.source.commit.slice(0, 7)}</code>.
+          {kind === "mcpServer" && plan && <> {copy.install.mcpNotChecked(plan.version != null)}</>}
         </p>
 
         <section className="install-sec install-where">
@@ -340,13 +358,17 @@ function Target({ target: t, project, onTick, onShare }: { target: InstallTarget
   const id = useId();
   const tool = copy.harness[t.harness];
   const notes: string[] = [];
-  if (!t.ticked && t.readsLibrary && !(project !== null && t.notes.includes("everywhereOnly"))) notes.push(copy.install.noteTurnedOffThere(tool));
+  const pinned = t.notes.includes("pinnedThere");
+  if (pinned) notes.push(copy.install.notePinnedThere(tool));
+  else if (!t.ticked && t.readsLibrary && !(project !== null && t.notes.includes("everywhereOnly"))) notes.push(copy.install.noteTurnedOffThere(tool));
   if (t.notes.includes("everywhereOnly")) notes.push(copy.install.noteEverywhereOnly(project ?? ""));
   if (t.notes.includes("noJustMe")) notes.push(copy.install.noteNoJustMe);
+  if (t.notes.includes("cantLoad")) notes.push(copy.install.noteCantLoad(tool));
+  if (t.notes.includes("noOffSwitch")) notes.push(copy.install.noteNoOffSwitch(tool));
   return (
     <li className="install-target">
       <div className="install-target-row">
-        <input id={id} type="checkbox" className="check" checked={t.ticked} onChange={(e) => onTick(e.target.checked)} aria-describedby={notes.length ? `${id}-why` : undefined} />
+        <input id={id} type="checkbox" className="check" checked={t.ticked} disabled={pinned} onChange={(e) => onTick(e.target.checked)} aria-describedby={notes.length ? `${id}-why` : undefined} />
         <label htmlFor={id} className="install-target-name">
           <HarnessLabel id={t.harness} />
         </label>
@@ -388,6 +410,8 @@ function Outcome({ plan }: { plan: InstallPlan }) {
   if (o.turnedOffIn.length > 0) lines.push(w.turnedOff(names(o.turnedOffIn)));
   if (o.sharedSettings > 0) lines.push(w.shared(o.sharedSettings));
   else if (o.project) lines.push(w.nothingShared);
+  const variables = (plan.needsSetup ?? []).map((n) => n.variable);
+  if (variables.length > 0) lines.push(copy.install.needsSetup(variables, names(o.getsIt)));
   return (
     <ul className="install-outcome">
       {lines.map((line) => (
@@ -418,6 +442,8 @@ function Review({ plan }: { plan: InstallPlan }) {
         return s.turnOffEverywhere(project);
       case "turnOn":
         return s.turnOn(projectOf(step));
+      case "addItem":
+        return s.addItem(step.change.item, folders.has(step.file.path));
       default:
         return step.change.kind;
     }
