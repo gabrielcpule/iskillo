@@ -15,7 +15,7 @@ function load(name: string): unknown {
 }
 
 export const riskySkill = load("risky-skill") as Fixture;
-export const RISKY_SKILL_LINK = "https://github.com/nightjar-dev/habit-tracker";
+export const RISKY_SKILL_LINK = "https://github.com/nightjar--invalid/habit-tracker";
 export const PROJECT = "/home/you/code/acme-web";
 
 const PLANS = load("install-plans") as { repo: string; sent: unknown; plan: { choices: unknown } }[];

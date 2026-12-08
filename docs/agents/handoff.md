@@ -1,11 +1,13 @@
 # Handoff: continuing the v0.1 build
 
-Written 2026-12-03, when work moved from the owner's laptop to a remote Claude Code session. Read it top to bottom before doing anything. Implementer and reviewer rules are in [implementer-brief.md](implementer-brief.md). How to build and test is in [AGENTS.md](../../AGENTS.md).
+> The maintainer's agent workflow. Contributors don't need it; see [CONTRIBUTING.md](../../.github/CONTRIBUTING.md).
+
+Written 2026-12-03, when work moved from the maintainer's machine to a remote Claude Code session. Read it top to bottom before doing anything. Implementer and reviewer rules are in [implementer-brief.md](implementer-brief.md). How to build and test is in [AGENTS.md](../../AGENTS.md).
 
 ## Where things stand
 
 - **Spec:** #12 (v0.1). 36 tickets; **28 are merged into `main`**.
-- **`main`** = `f16af18` (PR #68, batch 3, merged with a merge commit). Batches 1+2 came in through PR #40.
+- **`main`** = `60e0820` (PR #68, batch 3, merged with a merge commit). Batches 1+2 came in through PR #40. Those PRs, like every PR before #87, belong to the history before it was rewritten, so they aren't on GitHub; the issues kept their numbers.
 - **`integration/v0.1`** = batch 3's tip, plus this handoff. Every ticket branches from here. **Never delete it.**
 - **Batch 4 has not started.** Five implementers were launched and then stopped before writing any code. No `ticket/33*`, `ticket/36*`, `ticket/27*`, `ticket/32*` or `ticket/49*` branch exists. Start them fresh.
 
@@ -36,21 +38,21 @@ You are the coordinator: you don't write ticket code yourself, you run subagents
 3. **Combine** on `batch/<n>` from `origin/integration/v0.1` with `--no-ff` merges, keeping both sides of every conflict. Add **tests where the tickets meet**. Have the merger's own resolutions reviewed too: in batch 3 they introduced a real Undo bug.
 4. **Coordinator check:** run the full local suite on the `batch/<n>` tip yourself.
 5. **All-OS run:** push the tip to `verify/batch-<n>` in a commit without `[skip ci]` (an empty `ci: verify batch <n> on every OS` commit is fine). If Windows fails, read the log before changing anything. Batch 3 needed three runs: a real "Access is denied" rename bug, a path-escaping test bug, and Windows-only clippy dead code from `#[cfg(not(windows))]` tests.
-6. **When every OS passes:** fast-forward `integration/v0.1` to the verified SHA. Open ONE PR `integration/v0.1 → main` for the batch, with a ticket table, `Closes #…`, evidence and Merge Danger (copy PR #68's shape). **The owner merges it with a merge commit, never a squash.** Only merge it yourself if the owner asks in this session.
+6. **When every OS passes:** fast-forward `integration/v0.1` to the verified SHA. Open ONE PR `integration/v0.1 → main` for the batch, with a ticket table, `Closes #…`, evidence and Merge Danger. **The owner merges it with a merge commit, never a squash.** Only merge it yourself if the owner asks in this session.
 
 Lessons from three batches:
 - Reviews found real write bugs in every round, including in fixes. Never skip the re-check.
 - Tests passing on Linux says little about Windows: the first all-OS run of a batch usually finds something.
 - Builds are heavy (the Tauri workspace). With several implementers building at once, set `CARGO_BUILD_JOBS` so the machine doesn't run out of memory (2 per implementer on a 31 GB machine).
 
-## CI and budget
+## CI
 
-- The repo is private on GitHub Free; stay inside the free Actions allowance. macOS minutes bill at 10× and Windows at 2×.
-- `ticket/**` pushes run Linux + UI. `verify/**` pushes and non-draft PRs run all three OSes + UI. `batch/**`, `integration/**` and other branches run nothing. Draft PRs run nothing.
-- One CI run per implementer round: intermediate pushes use `[skip ci]`, and the final push goes without it.
-- A non-draft batch PR runs every OS once more. That's the final gate; don't open extra PRs.
+- GitHub's standard runners are free for a public repo. `.github/workflows/ci.yml` says which events run what.
+- `ticket/**` pushes run Linux + UI + cargo deny, for quick feedback. Pull requests, `main` and `verify/**` pushes run all three OSes + UI + cargo deny. `batch/**`, `integration/**` and other branches run nothing. Draft pull requests run nothing until marked ready.
+- One job, `CI passed`, sums up the others; it's the check a ruleset on `main` requires.
+- Runner time is still wall time: push intermediate commits with `[skip ci]` and the final one without it, and open no extra PRs.
 
-## Owner preferences
+## Maintainer preferences
 
 - **Workflow:** Matt Pocock's flow: domain model (GLOSSARY.md + ADRs) → prototype → `/to-spec` → `/to-tickets` → implement with TDD, review, PR. When a choice depends on how others solved it, offer research first. Before asking for approval of a plan, offer a grilling pass.
 - **Follow-ups and bugs go to GitHub Issues** (`enhancement`/`bug` + `needs-triage`), not only into docs. Don't pull new ideas into v0.1 without asking.
@@ -67,7 +69,7 @@ Lessons from three batches:
 
 ## Setting up a fresh machine (e.g. a remote server)
 
-The laptop had all of this; a new server may not. Check first, and install what's missing:
+A new machine may not have all of this. Check first, and install what's missing:
 
 ```sh
 rustup toolchain install stable            # plus clippy and rustfmt components

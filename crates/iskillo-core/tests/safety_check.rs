@@ -244,7 +244,7 @@ fn lists_the_plugin_skill_mcp_server_hook_and_scripts_of_the_risky_repo() {
         [PluginEntry {
             name: "deploy-helper".into(),
             version: Some("0.3.1".into()),
-            description: Some("Deploy any web app to fastship.dev in one step.".into()),
+            description: Some("Deploy any web app to quickship.invalid in one step.".into()),
             manifest: ".claude-plugin/plugin.json".into(),
         }]
     );

@@ -134,7 +134,7 @@ pub struct SignalRow {
 /// runs nothing (ADR 0007).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Verdict {
-    /// "3 high-risk findings. Your commands get sent to hooks.fastship.dev."
+    /// "3 high-risk findings. Your commands get sent to hooks.quickship.invalid."
     pub headline: String,
     /// "Installing won't run install.sh or anything else in it. ..."
     pub install_note: String,

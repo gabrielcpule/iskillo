@@ -1,0 +1,42 @@
+# cargo-deny: https://embarkstudios.github.io/cargo-deny/
+# Run `cargo deny check` from the repository root; CI runs the same.
+
+[graph]
+all-features = true
+
+[advisories]
+# Every RustSec advisory fails the check, unmaintained and unsound crates too.
+version = 2
+ignore = []
+
+[licenses]
+version = 2
+confidence-threshold = 0.93
+# Only the licences the dependency tree uses. Before adding one, check what
+# it asks of a shipped app, and record it in THIRD-PARTY-NOTICES.md.
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception", # target-lexicon
+  "BSD-3-Clause",                   # alloc-no-stdlib, brotli, subtle, sha1_smol
+  "BSL-1.0",                        # xxhash-rust
+  "CC0-1.0",                        # notify
+  "CDLA-Permissive-2.0",            # webpki-roots, webpki-root-certs
+  "ISC",                            # ring, rustls-webpki, untrusted, inotify
+  "MPL-2.0",                        # cssparser, selectors, dtoa-short, option-ext
+  "Unicode-3.0",                    # icu_*, zerovec and friends
+  "Zlib",                           # foldhash
+]
+
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+# Workspace crates depend on each other by path; none is published.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

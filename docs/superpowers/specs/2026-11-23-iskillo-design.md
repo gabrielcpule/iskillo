@@ -2,19 +2,8 @@
 
 > Status: approved 2026-11-23 (brainstorming + prior-art research + 3 grilling rounds). Decision record for `/to-spec` (v0.1). Research: [`docs/research/2026-11-23-prior-art.md`](../../research/2026-11-23-prior-art.md).
 
-## After approval — route (per `/ask-matt`, main flow; user-chosen)
-Matt's engineering skills are user-invoked (`disable-model-invocation`): the user types each command, or asks me to follow its SKILL.md (as done for ask-matt). `/to-spec` → `/to-tickets` **replaces** `superpowers:writing-plans`; this design doc remains the decision record.
-
-1. **Persist** (done): Save this design → `docs/superpowers/specs/2026-11-23-iskillo-design.md`, research → `docs/research/2026-11-23-prior-art.md`. Save memory "iskillo scope + Later list + Idea board" (+ `MEMORY.md` pointer). Commit (Co-Authored-By trailer).
-2. **GitHub, private**: check `gh auth status`; create private repo `iskillo` under the user's account (`gh repo create --private --source . --push`); public at v0.1. (GitHub MCP is failing this session → use `gh` CLI.)
-3. **`/setup-matt-pocock-skills`**: issue tracker = GitHub Issues; doc layout (`GLOSSARY.md` at root, `docs/adr/`); writes the `## Agent skills` section in CLAUDE.md/AGENTS.md.
-4. **`domain-modeling`** (the docs half of grill-with-docs; no re-interview): write `GLOSSARY.md` from the Domain model section; ADRs for: adopt `~/.agents` library; Turn off = native switch only; Tauri 2 + Rust core; no lock-in; scanned = installed (+ MCP version pinning); personal-by-default project scope.
-5. **Phase boundary** → if context is near the smart-zone limit, `/compact` here ("next: prototype detour then to-spec for v0.1").
-6. **Prototype detour**: `/handoff` → fresh session: `/prototype` a throwaway clickable UI (Scope view with ~154 skills + bulk actions/filters, Safety Check screen, first-launch "Check my setup" report) on branch `prototype/ui`, using fixture data shaped like this machine → `/handoff` learnings back into this thread.
-7. **`/to-spec`** scoped to **v0.1** (milestones M0–M6) → GitHub issue, `ready-for-agent`. Agree test seams with the user (expected: `iskillo-core` adapter trait over fixture home dirs + CLI as the highest seam).
-8. **`/to-tickets`**: tracer-bullet tickets with blocking edges as native GitHub links.
-9. **Build**: `/implement` per ticket (with `/clear` between) for the foundation (scaffold/CI, first adapter), then `/implement-spec` once the frontier widens; `/tdd` per slice, `/code-review` per ticket / integration branch; `/pr` for PR bodies; `/retro` after.
-No product code before step 9.
+## After approval
+The design went through a clickable prototype (branch `prototype/ui`), then `/to-spec` (the v0.1 spec, #12) and `/to-tickets`. This document stays the decision record.
 
 ## Context / intent
 People using AI coding tools (Claude Code, Codex, OpenCode, …) extend them with skills, MCP servers and plugins, but each tool stores these in different files and formats (JSON, JSONC, TOML, symlinked folders), with different install flows. Users who aren't comfortable editing config files, or who find hunting through each tool's install/search flow tedious, have no single, friendly place to see what they have, add new things safely, and turn them on/off per tool or per project.
@@ -192,7 +181,7 @@ No iskillo telemetry. Network calls for user-initiated search/install/update/sca
 - **Q21** v0.1 English-only, strings externalized for i18n, fully keyboard-navigable, WCAG AA contrast.
 
 ## UI decisions from the prototype (2026-11-24)
-Prototype: branch `prototype/ui` (`app/ui-prototype/`, run `npm run proto`), primary source for v0.1 UI; never merged. Alternative variants were explored on `prototype/ui` (`?screen=…&variant=A|B|C`) and `prototype/ui-install-detail` (48f745e).
+Prototype: branch `prototype/ui` (`app/ui-prototype/`, run `npm run proto`), primary source for v0.1 UI; never merged. Alternative variants were explored on `prototype/ui` (`?screen=…&variant=A|B|C`) and `prototype/ui-install-detail` (43426be).
 
 **Chosen variants (user):**
 - **My setup / Scope view** = A, switchboard list: Where column (Everywhere + Projects, worktrees grouped), Items grouped by Source, one switch column per AI tool. Plus a **group switch per AI tool** (on / off / mixed; asks first with a count when >5 Items or mixed; undoable).
