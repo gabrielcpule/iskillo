@@ -53,7 +53,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          status=$(gh api "repos/$REPO/compare/main...$GITHUB_SHA" --jq .status)
+          # refs/heads/: a tag named `main` would otherwise win over the branch.
+          status=$(gh api "repos/$REPO/compare/refs/heads/main...$GITHUB_SHA" --jq .status)
           if [ "$status" != identical ] && [ "$status" != behind ]; then
             echo "::error::The tagged commit $GITHUB_SHA isn't on main ($status)."
             exit 1

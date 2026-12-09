@@ -78,7 +78,7 @@ Settings → Rules → Rulesets → New ruleset → Import a ruleset, twice ([av
 - [`.github/rulesets/release-tags.json`](../../.github/rulesets/release-tags.json) stops anyone deleting, moving or force-updating a `v*` tag. It has no bypass: a bad tag is replaced by the next patch version, never moved.
 - [`.github/rulesets/release-tag-creation.json`](../../.github/rulesets/release-tag-creation.json) lets only repository admins create a `v*` tag (the admin role is its one bypass actor). It is a separate ruleset because a bypass applies to every rule in its ruleset, and the first must have none.
 
-The workflow also refuses a tag whose commit isn't on `main` ("Check the tagged commit is on main"), before any secret is reachable.
+The workflow also refuses a tag whose commit isn't on `main` ("Check the tagged commit is on main"), before any secret is reachable. That only means "reviewed and merged" as long as `main` itself is protected, which the `main` ruleset does (pull requests required, no force pushes).
 
 Optionally turn on [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) (Settings → General → Releases). A published release's tag and assets are then locked; the workflow only changes a draft, so it still works, but a mistake after publishing needs a new version.
 
