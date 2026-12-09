@@ -27,7 +27,9 @@
 //! clears nothing), then the log marks the entries cleared, and only then is
 //! what was set aside deleted. What can't be deleted (a file another program
 //! holds open on Windows) is named in [`ClearedHistory::not_removed`] and
-//! cleared by the next Clear history.
+//! cleared by the next Clear history. If iskillo stops after setting a
+//! folder aside but before marking its entry, the next Clear history counts
+//! that entry as one to clear (its backups are already out of reach).
 //!
 //! Deleting never follows a link: each path is looked at with
 //! `symlink_metadata`, and a link (a symlink, or a junction on Windows,
@@ -125,7 +127,14 @@ fn clearing(data_dir: &Path) -> Result<Clearing, WriteError> {
     let log = ActivityLog::load(data_dir)?;
     let backups = data_dir.join(BACKUPS);
     let names = names_in(&backups)?;
-    let has_backups = |id: u64| names.iter().any(|name| *name == id.to_string());
+    // An entry's folder, or what's left of it set aside by a Clear history
+    // that stopped before it marked the entry (iskillo killed): that entry
+    // is cleared now, so its Undo says why it can't.
+    let has_backups = |id: u64| {
+        names
+            .iter()
+            .any(|name| *name == id.to_string() || name.starts_with(&format!("{CLEARING}{id}-")))
+    };
     let mut entries = Vec::new();
     let mut left = Vec::new();
     let mut folders = Vec::new();
@@ -148,7 +157,10 @@ fn clearing(data_dir: &Path) -> Result<Clearing, WriteError> {
             if entry.history_cleared_at.is_none() {
                 entries.push(entry.id);
             }
-            folders.push(entry.id.to_string());
+            // A folder set aside is cleared with the leftovers below.
+            if names.contains(&entry.id.to_string()) {
+                folders.push(entry.id.to_string());
+            }
         }
     }
     // No entry owns these: a change put back entirely, one that stopped
@@ -323,14 +335,22 @@ fn remove_tree(path: &Path) -> io::Result<()> {
 /// object, say) refuses deleting, so it's made writable first.
 fn remove_file(path: &Path) -> io::Result<()> {
     #[cfg(windows)]
-    if let Ok(metadata) = fs::symlink_metadata(path) {
-        let mut permissions = metadata.permissions();
-        if permissions.readonly() {
-            permissions.set_readonly(false);
-            fs::set_permissions(path, permissions)?;
-        }
-    }
+    make_writable(path)?;
     crate::atomic::retried(|| fs::remove_file(path))
+}
+
+/// Clears the read-only attribute of `path`, and nothing else: that's all
+/// it is on Windows (on Unix it would make the file world-writable, hence
+/// the lint).
+#[cfg(windows)]
+#[allow(clippy::permissions_set_readonly_false)]
+fn make_writable(path: &Path) -> io::Result<()> {
+    let mut permissions = fs::symlink_metadata(path)?.permissions();
+    if permissions.readonly() {
+        permissions.set_readonly(false);
+        fs::set_permissions(path, permissions)?;
+    }
+    Ok(())
 }
 
 /// Called with what's about to be set aside or removed.
@@ -446,13 +466,21 @@ mod tests {
         stop_watching();
 
         assert!(
-            matches!(refused, Err(ClearHistoryError::Write(WriteError::Io { .. }))),
+            matches!(
+                refused,
+                Err(ClearHistoryError::Write(WriteError::Io { .. }))
+            ),
             "{refused:?}"
         );
         // The first folder is back in place; nothing is marked cleared.
         let after = names_in(&backups).unwrap();
         assert_eq!(after, before[..1], "nothing is left set aside");
-        assert!(backups.join(&before[0]).join("0-settings.json.before").is_file());
+        assert!(
+            backups
+                .join(&before[0])
+                .join("0-settings.json.before")
+                .is_file()
+        );
         assert!(
             iskillo
                 .activity()

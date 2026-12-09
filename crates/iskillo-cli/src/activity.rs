@@ -200,6 +200,8 @@ pub(crate) fn list(out: &mut dyn Write, entries: &[ActivityEntry]) -> io::Result
                 "      Its undo stopped partway. Finish it with: iskillo undo {}",
                 entry.id
             )?;
+        } else if entry.history_cleared_at.is_some() && entry.undone_at.is_none() {
+            writeln!(out, "      Can't be undone: history cleared.")?;
         }
         for file in &entry.files {
             writeln!(out, "      {}", file.file.shown)?;
@@ -214,6 +216,87 @@ fn time(at: &str) -> String {
         (Some(date), Some(clock)) if at.ends_with('Z') => format!("{date} {clock} UTC"),
         _ => at.to_owned(),
     }
+}
+
+/// "1 change" or "3 changes".
+fn changes(n: usize) -> String {
+    if n == 1 {
+        "1 change".to_owned()
+    } else {
+        format!("{n} changes")
+    }
+}
+
+/// A size in plain words, as the app words it.
+fn size(bytes: u64) -> String {
+    const K: u64 = 1024;
+    match bytes {
+        b if b < K => format!("{b} bytes"),
+        b if b < K * K => format!("{} KB", (b + K / 2) / K),
+        b if b < K * K * K => format!("{:.1} MB", b as f64 / (K * K) as f64),
+        b => format!("{:.1} GB", b as f64 / (K * K * K) as f64),
+    }
+}
+
+/// The changes Clear history leaves alone, and why.
+fn left_alone(out: &mut dyn Write, left: &[iskillo_core::LeftAlone]) -> io::Result<()> {
+    for entry in left {
+        let why = match entry.reason {
+            iskillo_core::LeftReason::Unfinished => "iskillo didn't finish it",
+            iskillo_core::LeftReason::Undoing => "iskillo didn't finish undoing it",
+        };
+        writeln!(
+            out,
+            "  Kept: #{} ({why}; its backups stay so it can still be undone)",
+            entry.id
+        )?;
+    }
+    Ok(())
+}
+
+/// `iskillo clear-history --dry-run`: how many changes, how much, and what
+/// stays.
+pub(crate) fn clear_preview(
+    out: &mut dyn Write,
+    preview: &iskillo_core::ClearHistory,
+) -> io::Result<()> {
+    if preview.entries.is_empty() && preview.bytes == 0 {
+        writeln!(out, "There's no history to clear.")?;
+    } else {
+        writeln!(
+            out,
+            "Would clear the history of {} (about {}): their backups go, so they can no longer be undone. Clearing can't be undone either.",
+            changes(preview.entries.len()),
+            size(preview.bytes)
+        )?;
+    }
+    left_alone(out, &preview.left)?;
+    writeln!(out, "Nothing was changed.")
+}
+
+/// After Clear history.
+pub(crate) fn cleared(
+    out: &mut dyn Write,
+    cleared: &iskillo_core::ClearedHistory,
+) -> io::Result<()> {
+    if cleared.entries.is_empty() && cleared.bytes == 0 {
+        writeln!(out, "There's no history to clear.")?;
+    } else {
+        writeln!(
+            out,
+            "Cleared the history of {}, freeing about {}. Activity still lists them, but they can no longer be undone.",
+            changes(cleared.entries.len()),
+            size(cleared.bytes)
+        )?;
+    }
+    left_alone(out, &cleared.left)?;
+    for path in &cleared.not_removed {
+        writeln!(
+            out,
+            "  Couldn't delete {path} in iskillo's data folder (another program has it open). Clear history again later to remove it."
+        )?;
+    }
+    Ok(())
 }
 
 /// `iskillo uninstall --dry-run`: the impact preview.

@@ -37,6 +37,10 @@ export type AppFake = {
   updateStatus?: unknown;
   /** What search answers, per query; any other query finds nothing anywhere. */
   search?: Record<string, { value: unknown } | { pending: true } | { failure: unknown }>;
+  /** What plan_clear_history answers: the first until clear_history is called, then the next, and so on (the last one again after that); nothing to clear by default. */
+  clearPreviews?: unknown[];
+  /** How clear_history fails, once; otherwise it answers the preview it got back, with nothing left on disk. */
+  clearFailure?: Record<string, unknown>;
 };
 
 export const DEFAULT_SETTINGS = { settings: { explainHarness: null, checkForUpdates: true }, problem: null };
@@ -102,6 +106,16 @@ export async function fakeBridge(page: Page, answers: Record<string, FakeAnswer>
           if ("pending" in answer) return new Promise(() => {});
           if ("failure" in answer) return Promise.reject(answer.failure);
           return Promise.resolve(structuredClone(answer.value));
+        }
+        if (cmd === "plan_clear_history") {
+          const previews = app.clearPreviews ?? [{ entries: [], bytes: 0, left: [] }];
+          // The next preview after each clear_history (a dev build asks twice on open).
+          const tried = calls.filter((c) => c.cmd === "clear_history").length;
+          return Promise.resolve(structuredClone(previews[Math.min(tried, previews.length - 1)]));
+        }
+        if (cmd === "clear_history") {
+          if (app.clearFailure && calls.filter((c) => c.cmd === cmd).length === 1) return Promise.reject(app.clearFailure);
+          return Promise.resolve({ ...structuredClone(args.shown as object), notRemoved: [] });
         }
         if (cmd === "core_version") return Promise.resolve("0.1.0");
         return Promise.reject(new Error(`unknown command ${cmd}`));

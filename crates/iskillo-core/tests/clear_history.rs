@@ -169,7 +169,10 @@ fn clearing_history_removes_every_backup_and_kept_folder_and_keeps_activity() {
     }
     let words = WriteError::HistoryCleared(removed.id).to_string();
     assert!(words.contains("history was cleared"), "{words}");
-    assert_eq!(iskillo.undo(undone.id), Err(WriteError::AlreadyUndone(undone.id)));
+    assert_eq!(
+        iskillo.undo(undone.id),
+        Err(WriteError::AlreadyUndone(undone.id))
+    );
 }
 
 #[test]
@@ -184,7 +187,10 @@ fn changes_after_clearing_are_backed_up_and_undoable_again() {
 
     assert!(on.id > preview.entries[0], "ids keep counting up");
     iskillo.undo(on.id).expect("the new change undoes");
-    assert_eq!(fs::read(home.join(".claude/settings.json")).unwrap(), settings);
+    assert_eq!(
+        fs::read(home.join(".claude/settings.json")).unwrap(),
+        settings
+    );
     let again = iskillo.plan_clear_history().expect("previews");
     assert_eq!(again.entries, vec![on.id], "only the new entry is left");
 }
@@ -214,7 +220,10 @@ fn an_unfinished_or_undoing_entry_keeps_its_backups_and_its_undo() {
     let cleared = iskillo.clear_history(&preview).expect("clears");
 
     assert_eq!(cleared.left, preview.left);
-    assert!(kept.join("SKILL.md").is_file(), "the unfinished entry's folder stays");
+    assert!(
+        kept.join("SKILL.md").is_file(),
+        "the unfinished entry's folder stays"
+    );
     for entry in [&stopped, &undoing] {
         for backup in backups_of(entry) {
             assert!(
@@ -248,7 +257,9 @@ fn a_link_inside_a_kept_folder_is_removed_as_a_link_and_what_it_leads_to_survive
     let removed = uninstall(&iskillo, LEGACY);
     let kept = kept_folder(&iskillo, &removed);
     let precious = home.write("outside/precious/notes.md", "keep me\n");
-    let in_home = kept.strip_prefix(home.path()).expect("the data folder is in the fake home");
+    let in_home = kept
+        .strip_prefix(home.path())
+        .expect("the data folder is in the fake home");
     let in_home = in_home.to_string_lossy().replace('\\', "/");
     // A directory link (a junction on Windows) inside the kept Skill folder,
     // leading out of the data folder.
@@ -351,8 +362,14 @@ fn an_undo_planned_before_clearing_is_refused_once_the_history_is_cleared() {
     let preview = iskillo.plan_clear_history().expect("previews");
     iskillo.clear_history(&preview).expect("clears");
 
-    assert_eq!(iskillo.apply(&plan), Err(WriteError::HistoryCleared(off.id)));
-    assert_eq!(fs::read(home.join(".claude/settings.json")).unwrap(), settings);
+    assert_eq!(
+        iskillo.apply(&plan),
+        Err(WriteError::HistoryCleared(off.id))
+    );
+    assert_eq!(
+        fs::read(home.join(".claude/settings.json")).unwrap(),
+        settings
+    );
 }
 
 #[test]
@@ -392,4 +409,29 @@ fn leftover_backups_no_entry_owns_are_cleared_too() {
     assert_eq!(preview.entries, vec![off.id], "only real entries count");
     iskillo.clear_history(&preview).expect("clears");
     assert!(!iskillo.data_dir().join("backups/9").exists());
+}
+
+#[test]
+fn an_entry_set_aside_by_a_clear_history_that_stopped_is_cleared_by_the_next_one() {
+    let (_home, iskillo) = machine();
+    let off = turn(&iskillo, "csv-wrangler", false);
+    let on = turn(&iskillo, "csv-wrangler", true);
+    // iskillo was killed after setting #1's backups aside, before it marked
+    // the entry cleared.
+    let backups = iskillo.data_dir().join("backups");
+    fs::rename(
+        backups.join(off.id.to_string()),
+        backups.join(format!(".clearing-{}-0", off.id)),
+    )
+    .unwrap();
+
+    let preview = iskillo.plan_clear_history().expect("previews");
+
+    assert_eq!(preview.entries, vec![off.id, on.id]);
+    iskillo.clear_history(&preview).expect("clears");
+    assert!(!backups.exists() || fs::read_dir(&backups).unwrap().next().is_none());
+    assert_eq!(
+        iskillo.undo(off.id),
+        Err(WriteError::HistoryCleared(off.id))
+    );
 }

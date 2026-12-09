@@ -3,7 +3,7 @@
 //! [`checks`] keeps the Safety Checks the app has run; [`explain`] runs
 //! Explain this on them; [`install`] installs from them; [`updates`] runs the launch-time update checks (iskillo's own, and Item Updates);
 //! [`watch`] notices outside edits and tells the UI; [`bulk`] turns many Skills
-//! on or off as one change.
+//! on or off as one change; [`history`] is Settings' Clear history.
 
 use std::sync::Mutex;
 use tauri::{Emitter, Manager};
@@ -15,6 +15,7 @@ pub mod bundles;
 pub mod checks;
 pub mod commands;
 pub mod explain;
+pub mod history;
 pub mod install;
 pub mod make_available;
 pub mod mcp;
@@ -86,6 +87,8 @@ pub fn run() {
             mcp::set_mcp_state,
             commands::list_activity,
             commands::undo_activity,
+            history::plan_clear_history,
+            history::clear_history,
             commands::use_everywhere,
             commands::item_detail,
             commands::list_projects,
