@@ -93,9 +93,15 @@ fn filled(seed: &str, size: usize) -> String {
 /// makes it `(8 + 64q) / (1 + q)`: at 11 any such part above about 1/18 of
 /// the rest fails. Windows runners measure linear work at up to about 12.4
 /// (runs 46969743629 and 46981552983, where Linux measures 7.8), so Windows
-/// gets 16 (above about 1/6). The code is the same everywhere, so Linux, which
-/// every ticket runs on, still holds the tight limit.
-const ALLOWANCE: u32 = if cfg!(windows) { 16 } else { 11 };
+/// gets 16 (above about 1/6). macOS runners measured 12.2 on linear work, the
+/// same case failing on two runs in a row (48157647935 and 48157906763), so
+/// macOS gets 16 too. The code is the same everywhere, so Linux, which every
+/// ticket runs on, still holds the tight limit.
+const ALLOWANCE: u32 = if cfg!(any(windows, target_os = "macos")) {
+    16
+} else {
+    11
+};
 
 /// Fails when `run` takes far more than eight times as long on eight times
 /// as much (see [`ALLOWANCE`]). Each size is timed up to five times and the

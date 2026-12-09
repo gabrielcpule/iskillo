@@ -1,10 +1,13 @@
 # Dependency updates, grouped so each ecosystem opens one pull request for
 # its minor and patch releases. The cooldown waits out freshly published
 # versions. After a cargo or npm update, run scripts/third-party-notices.sh.
+# Updates target integration/v0.1, so they reach main in a batch pull request
+# like every other change.
 version: 2
 updates:
   - package-ecosystem: cargo
     directory: /
+    target-branch: integration/v0.1
     schedule:
       interval: weekly
     cooldown:
@@ -16,6 +19,7 @@ updates:
 
   - package-ecosystem: npm # pnpm uses the npm ecosystem
     directory: /app/ui
+    target-branch: integration/v0.1
     schedule:
       interval: weekly
     cooldown:
@@ -27,6 +31,7 @@ updates:
 
   - package-ecosystem: github-actions
     directory: /
+    target-branch: integration/v0.1
     schedule:
       interval: monthly
     groups:

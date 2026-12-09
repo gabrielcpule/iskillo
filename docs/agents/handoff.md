@@ -2,47 +2,42 @@
 
 > The maintainer's agent workflow. Contributors don't need it; see [CONTRIBUTING.md](../../.github/CONTRIBUTING.md).
 
-Written 2026-12-03, when work moved from the maintainer's machine to a remote Claude Code session. Read it top to bottom before doing anything. Implementer and reviewer rules are in [implementer-brief.md](implementer-brief.md). How to build and test is in [AGENTS.md](../../AGENTS.md).
+Written 2026-12-03, when work moved from the maintainer's machine to a remote Claude Code session; updated 2026-12-08 after batch 5. Read it top to bottom before doing anything. Implementer and reviewer rules are in [implementer-brief.md](implementer-brief.md). How to build and test is in [AGENTS.md](../../AGENTS.md).
 
 ## Where things stand
 
-- **Spec:** #12 (v0.1). 36 tickets; **28 are merged into `main`**.
-- **`main`** = `60e0820` (PR #68, batch 3, merged with a merge commit). Batches 1+2 came in through PR #40. Those PRs, like every PR before #87, belong to the history before it was rewritten, so they aren't on GitHub; the issues kept their numbers.
-- **`integration/v0.1`** = batch 3's tip, plus this handoff. Every ticket branches from here. **Never delete it.**
-- **Batch 4 has not started.** Five implementers were launched and then stopped before writing any code. No `ticket/33*`, `ticket/36*`, `ticket/27*`, `ticket/32*` or `ticket/49*` branch exists. Start them fresh.
+- **Spec:** #12 (v0.1). Batches 1–5 are merged into `main`: every ticket except the three that need the owner (below).
+- **History:** batch 4 merged as PR #78 and batch 5 as PR #96, both with a merge commit. PRs before #87 belong to the history before it was rewritten, so they aren't on GitHub; the issues kept their numbers.
+- **The repository is public** (since 2026-12-08). #88 (PR #90) prepared it: licence, README, community files, hardened CI, cargo deny, Dependabot. A ruleset on `main` requires a PR, merge commits only and the `CI passed` check, and blocks force pushes and deletion. Another ruleset blocks deleting or force-pushing `integration/v0.1`.
+- **`integration/v0.1`** = `main`'s second parent after each batch PR. Every ticket branches from here. **Never delete it.**
+- **Dependabot** opens its PRs against `integration/v0.1`, once that setting is on `main`. Handle updates in a batch; a major version (TypeScript 7, `@types/node` 26, rusqlite 0.43) is a ticket of its own.
 
-### Next batches
+### What's next
 
-| Batch | Tickets | Notes |
+| Work | Tickets | Notes |
 |---|---|---|
-| **4 (next)** | #33 Uninstall with impact preview · #36 Fix OpenCode duplicates · #27 Bundles shown as one card · #32 One search across all catalogs · #49 Detect Item Updates | Little overlap between them. #49's MCP part waits for #31 (the ticket allows that). |
-| **5** | #26 Pin a copy · #37 Make available in Codex · #31 Install plugins and MCP servers | #26 and #37 depend on how #33 records what it removes. #31 is large and security-heavy. |
-| Needs the owner | #39 release packaging and signing (keys; steps on the issue) · #44 verify Explain this against real Claude Code / Codex runs · #45 decide backup retention (needs-triage) | Don't start these without the owner. |
+| **Needs the owner** | #39 release packaging and signing (keys; steps on the issue) · #44 verify Explain this against real Claude Code / Codex runs · #45 decide backup retention (needs-triage) | Don't start these without the owner. |
+| **Before v0.1** | #79 shown plans send whole settings-file texts (secrets) to the webview | Privacy; fix before release. |
+| **Candidates for batch 6** | #64 Check my setup: hooks and loose commands/agents · #82 Codex pin with a deleted copy stays off · #84 `CODEX_HOME` ignored · #76 flaky timing tests | Ask the owner which go into v0.1. |
 
-Open follow-ups, filed on purpose and not part of any batch yet: #56, #60, #61, #63 (remaining items), #64, #65, #66, #67. Older idea-board issues #2–#10 are out of v0.1 unless the owner says otherwise.
-
-### Per-ticket notes for batch 4
-
-- **#33 Uninstall:** ONE Activity entry whose Undo brings the Library folder back byte-exact, so move it aside into the data folder; don't delete it. Lock-file writes go through `library::LockWrite`. Folders go through `folders.rs`. Refuse Items another installer owns ("Uninstall it with Orchestra"). In the preview, say what stops working for Projects/Harnesses that reach the Skill through links.
-- **#36 OpenCode duplicates:** read the issue's comment. On a real machine there were 153 doubles, 126 of them in OpenCode's own folder AND the Library AND Claude Code's folder. Preference order: own folder → Library → Claude Code's. Permissions are keyed by folder name. **Verify from OpenCode's own source** (sst/opencode via `gh api`; never run OpenCode) what the "don't read Claude Code's folder" setting hides. If it hides more than Skills (agents, commands, CLAUDE.md), the copy "Nothing gets turned off" would be false: stop and ask the owner. The fix builds on Check my setup's seen-twice Finding and `plan_setup_fix`.
-- **#27 Bundles:** start from [docs/research/2026-12-03-bundle-parts.md](../research/2026-12-03-bundle-parts.md): what headroom, RTK, graphify and caveman install per AI tool, with commit-pinned sources (re-check the details marked uncertain). Definitions are data files, following the pattern of `crates/iskillo-core/rules/safety/`. Cite each tool's repo for what it installs. The PATH heuristic only checks whether a file exists; it never runs a binary. Switching reuses `plan_turn` / `plan_mcp_turn` / `plan_turn_plugin`, or bulk (`bulk.rs`). No new writer.
-- **#32 Search:** all network access goes through `SourceClient`, allowlisted hosts only. Extend the no-telemetry test's allowlist only with justified hosts. Tests use canned answers. Record each endpoint and its source in the module docs. One failing catalog doesn't hide the others. A result hands off to the existing Safety Check flow.
-- **#49 Updates:** follow the issue body. The cache lives in the data folder, written through `write_atomic`, and creates no Activity entry. Run checks in the background from the Tauri side and emit an event. Wire `ItemDetail.update` (`detail.rs`), which is currently always `None`. Never apply updates.
+Other open follow-ups (#56, #60, #61, #63, #65–#67, #70–#75, #77, #80, #81, #83, #85, #89) wait for the owner's triage. Older idea-board issues #2–#10 are out of v0.1 unless the owner says otherwise.
 
 ## How the build runs (the coordinator loop)
 
-You are the coordinator: you don't write ticket code yourself, you run subagents. This loop has worked for three batches:
+You are the coordinator: you don't write ticket code yourself, you run subagents. This loop has worked for five batches:
 
 1. **One implementer subagent per ticket**, in parallel, each in its own worktree on `ticket/<n>-<slug>` from `origin/integration/v0.1`. Give each one [implementer-brief.md](implementer-brief.md), the ticket notes above, and the issue (`gh issue view <n> --comments`).
 2. **Independent adversarial review** of anything that writes files or decides what's "checked", and a privacy review for anything that touches the network. A fresh reviewer gets the code, not your conclusions. Must-fixes go back to the implementer, then **the same reviewer re-checks**. Edge cases that aren't must-fix go to a follow-up issue (cap the rounds).
 3. **Combine** on `batch/<n>` from `origin/integration/v0.1` with `--no-ff` merges, keeping both sides of every conflict. Add **tests where the tickets meet**. Have the merger's own resolutions reviewed too: in batch 3 they introduced a real Undo bug.
 4. **Coordinator check:** run the full local suite on the `batch/<n>` tip yourself.
 5. **All-OS run:** push the tip to `verify/batch-<n>` in a commit without `[skip ci]` (an empty `ci: verify batch <n> on every OS` commit is fine). If Windows fails, read the log before changing anything. Batch 3 needed three runs: a real "Access is denied" rename bug, a path-escaping test bug, and Windows-only clippy dead code from `#[cfg(not(windows))]` tests.
-6. **When every OS passes:** fast-forward `integration/v0.1` to the verified SHA. Open ONE PR `integration/v0.1 → main` for the batch, with a ticket table, `Closes #…`, evidence and Merge Danger. **The owner merges it with a merge commit, never a squash.** Only merge it yourself if the owner asks in this session.
+6. **When every OS passes:** fast-forward `integration/v0.1` to the verified SHA. Open ONE PR `integration/v0.1 → main` for the batch, with a ticket table, `Closes #…`, evidence and Merge Danger. **It merges with a merge commit, never a squash.** The owner merges it, unless they ask you to in this session. The ruleset requires `CI passed` on the PR.
 
-Lessons from three batches:
+Lessons from five batches:
 - Reviews found real write bugs in every round, including in fixes. Never skip the re-check.
 - Tests passing on Linux says little about Windows: the first all-OS run of a batch usually finds something.
+- A test that compares a home folder before and after must skip iskillo's data folder and the folders above it: on Windows it lives under `AppData\Roaming`, which a change can create.
+- Commit as the owner's noreply identity, ending with `Co-Authored-By: Claude …` and no session link (AGENTS.md, Commits). Check `git config user.email` in a fresh checkout.
 - Builds are heavy (the Tauri workspace). With several implementers building at once, set `CARGO_BUILD_JOBS` so the machine doesn't run out of memory (2 per implementer on a 31 GB machine).
 
 ## CI
