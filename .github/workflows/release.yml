@@ -38,13 +38,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write
+      contents: write # create the draft release; no secrets, no build
     outputs:
       release-id: ${{ steps.draft.outputs.release-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Only a commit already on main is released: a tag pushed on a branch
+      # commit never gets as far as the signing secrets.
+      - name: Check the tagged commit is on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          status=$(gh api "repos/$REPO/compare/main...$GITHUB_SHA" --jq .status)
+          if [ "$status" != identical ] && [ "$status" != behind ]; then
+            echo "::error::The tagged commit $GITHUB_SHA isn't on main ($status)."
+            exit 1
+          fi
 
       - name: Check the tag matches the version
         env:
@@ -103,9 +116,9 @@ jobs:
     # approves each run, and only v* tags may deploy to it.
     environment: release
     permissions:
-      contents: write # upload to the draft release
+      contents: write # upload installers and latest.json to the draft release
       id-token: write # sign the build provenance (actions/attest)
-      attestations: write
+      attestations: write # store that provenance (actions/attest)
     strategy:
       fail-fast: false
       matrix:
@@ -188,10 +201,11 @@ jobs:
 
       # ---- Windows code signing: OFF for v0.1 -------------------------------
       # v0.1's Windows installer is unsigned by choice (the README warns about
-      # SmartScreen; signing is #99). Updates are still verified with the
-      # updater key. docs/agents/releasing.md ("Windows signing") compares the
-      # options. With Azure Artifact Signing or an OV certificate, switching
-      # it on is:
+      # SmartScreen; signing is #99). v0.1 never downloads an update itself;
+      # users download installers by hand and can check them with
+      # `gh attestation verify`. docs/agents/releasing.md ("Windows
+      # signing") compares the options. With Azure Artifact Signing or an OV
+      # certificate, switching it on is:
       #   1. app/src-tauri/tauri.windows-signing.conf.json with
       #      bundle.windows.signCommand (Azure: `trusted-signing-cli ... %1`)
       #      or bundle.windows.certificateThumbprint (OV), and
@@ -234,8 +248,9 @@ jobs:
           # The UI's `tauri` script runs the CLI from app/, where src-tauri is.
           projectPath: app
           tauriScript: pnpm --dir ui tauri
-          # The release overlay adds createUpdaterArtifacts; `-- --locked`
-          # builds with exactly Cargo.lock.
+          # The release overlay adds createUpdaterArtifacts and skips
+          # beforeBuildCommand (the UI was built above, without secrets);
+          # `-- --locked` builds with exactly Cargo.lock.
           args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config src-tauri/tauri.release.conf.json -- --locked
           # latest.json, which the app reads from
           # releases/latest/download/latest.json.
@@ -293,7 +308,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write
+      contents: write # read the draft release (drafts are hidden with less); writes nothing
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -306,13 +321,16 @@ jobs:
           RELEASE_ID: ${{ needs.draft.outputs.release-id }}
           TAG: ${{ github.ref_name }}
         run: |
-          asset=$(gh api --paginate "repos/$REPO/releases/$RELEASE_ID/assets" --jq '.[] | select(.name == "latest.json") | .id')
+          gh api --paginate "repos/$REPO/releases/$RELEASE_ID/assets" | jq -s '[.[][]]' > "$RUNNER_TEMP/assets.json"
+          asset=$(jq -r '.[] | select(.name == "latest.json") | .id' "$RUNNER_TEMP/assets.json")
           if [ -z "$asset" ]; then
             echo "::error::The draft has no latest.json."
             exit 1
           fi
           gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$asset" > "$RUNNER_TEMP/latest.json"
-          scripts/check-updater.sh manifest "$RUNNER_TEMP/latest.json" "${TAG#v}"
+          # Every download latest.json names must be one of this draft's assets.
+          jq -r '.[].id' "$RUNNER_TEMP/assets.json" > "$RUNNER_TEMP/asset-ids.txt"
+          scripts/check-updater.sh manifest "$RUNNER_TEMP/latest.json" "${TAG#v}" "$RUNNER_TEMP/asset-ids.txt"
 
   # The same builds with the release overlay, unsigned, with a throwaway
   # updater key made in the job (so createUpdaterArtifacts is exercised; the
@@ -324,7 +342,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     permissions:
-      contents: read
+      contents: read # checkout only
     strategy:
       fail-fast: false
       matrix:

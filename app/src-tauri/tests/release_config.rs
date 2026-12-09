@@ -74,8 +74,26 @@ fn only_the_release_overlay_makes_updater_artifacts() {
     );
     // The overlay adds updater artifacts and nothing that changes what the
     // app reaches: no other plugin settings, no window or security changes.
-    assert_eq!(overlay.as_object().unwrap().len(), 1, "only `bundle`");
+    let keys: Vec<&String> = overlay.as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["build", "bundle"]);
     assert_eq!(overlay["bundle"].as_object().unwrap().len(), 1);
+}
+
+#[test]
+fn the_release_build_runs_no_frontend_build_with_the_secrets() {
+    // release.yml builds the UI in a step with no secrets; the overlay stops
+    // `tauri build`, which has the signing keys, from building it again.
+    let overlay = json("tauri.release.conf.json");
+    assert_eq!(
+        overlay["build"],
+        serde_json::json!({ "beforeBuildCommand": "" })
+    );
+    // A local `pnpm tauri build` still builds the UI first.
+    let base = json("tauri.conf.json");
+    assert_eq!(
+        base["build"]["beforeBuildCommand"],
+        Value::from("pnpm --dir ../ui build")
+    );
 }
 
 #[test]

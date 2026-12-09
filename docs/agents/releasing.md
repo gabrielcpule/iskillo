@@ -10,7 +10,7 @@ A `v*` tag runs [`.github/workflows/release.yml`](../../.github/workflows/releas
 | Windows x64 | NSIS `-setup.exe` (per-user, no admin rights) | **Unsigned for v0.1, by choice** ([#99](https://github.com/gabrielcpule/iskillo/issues/99)) |
 | Linux x64 (built on Ubuntu 22.04 for an older glibc) | `.AppImage`, `.deb`, `.rpm` | None: Linux doesn't require it. Users verify with the attestations; an AppImage could also carry a GPG signature ([Tauri](https://v2.tauri.app/distribute/sign/linux/)), not set up |
 
-Every installer also carries an updater signature (`.sig`), made with iskillo's own key, so the app verifies any update it downloads on every platform. Every installer bundles `LICENSE-MIT`, `LICENSE-APACHE` and `THIRD-PARTY-NOTICES.md` (`bundle.resources` in `tauri.conf.json`): the licences of the bundled crates and fonts ask for their notices to travel with the binary, and a release asset could be separated from it.
+Each updater file also gets an updater signature (`.sig`) made with iskillo's own key, listed in `latest.json`. v0.1 never downloads or installs an update: its update check only reads `latest.json` and tells the user a new version exists, and they download the installer from Releases by hand. What they can check a download with is the build attestation (`gh attestation verify <file> --repo gabrielcpule/iskillo`); the updater signatures matter only once a later version installs updates itself. Every installer bundles `LICENSE-MIT`, `LICENSE-APACHE` and `THIRD-PARTY-NOTICES.md` (`bundle.resources` in `tauri.conf.json`): the licences of the bundled crates and fonts ask for their notices to travel with the binary, and a release asset could be separated from it.
 
 ## One-time setup
 
@@ -54,7 +54,7 @@ After the build, the workflow checks the app with `codesign --verify --deep --st
 
 ### 4. Windows: unsigned for v0.1
 
-The owner chose to ship v0.1's Windows installer unsigned. Users see SmartScreen's "Windows protected your PC" until they click More info → Run anyway, and Windows 11 with Smart App Control on blocks unsigned apps with no per-app override ([Smart App Control](https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/overview)). The README says so, as Microsoft recommends telling early users ([SmartScreen reputation](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation#minimizing-smartscreen-warnings-in-practice)). Updates are still verified with the updater key. Signing is [#99](https://github.com/gabrielcpule/iskillo/issues/99).
+The owner chose to ship v0.1's Windows installer unsigned. Users see SmartScreen's "Windows protected your PC" until they click More info → Run anyway, and Windows 11 with Smart App Control on blocks unsigned apps: "There is currently no way to bypass Smart App Control protection for individual apps" ([Microsoft's Smart App Control FAQ](https://support.microsoft.com/en-us/topic/smart-app-control-frequently-asked-questions-285ea03d-fa88-4d56-882e-6698afdb7003); see also the [developer overview](https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/overview)). The README says so, as Microsoft recommends telling early users ([SmartScreen reputation](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation#minimizing-smartscreen-warnings-in-practice)). iskillo only tells users a new version exists; they download it by hand and can check it with `gh attestation verify`. Signing is [#99](https://github.com/gabrielcpule/iskillo/issues/99).
 
 Signed or not, a new app shows SmartScreen warnings until it builds reputation; signing every release with the same identity lets that reputation carry across releases. An EV certificate no longer skips this ([Microsoft](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/distribution-feature-status#smartscreen-reputation-ev-certificates-no-longer-grant-instant-bypass)).
 
@@ -73,7 +73,12 @@ The options, in the order to consider them:
 
 ### 5. The tag ruleset
 
-Settings → Rules → Rulesets → New ruleset → Import a ruleset, and pick [`.github/rulesets/release-tags.json`](../../.github/rulesets/release-tags.json). It stops anyone deleting, moving or force-updating a `v*` tag ([available rules](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)). It has no bypass: a bad tag is replaced by the next patch version, never moved.
+Settings → Rules → Rulesets → New ruleset → Import a ruleset, twice ([available rules](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)):
+
+- [`.github/rulesets/release-tags.json`](../../.github/rulesets/release-tags.json) stops anyone deleting, moving or force-updating a `v*` tag. It has no bypass: a bad tag is replaced by the next patch version, never moved.
+- [`.github/rulesets/release-tag-creation.json`](../../.github/rulesets/release-tag-creation.json) lets only repository admins create a `v*` tag (the admin role is its one bypass actor). It is a separate ruleset because a bypass applies to every rule in its ruleset, and the first must have none.
+
+The workflow also refuses a tag whose commit isn't on `main` ("Check the tagged commit is on main"), before any secret is reachable.
 
 Optionally turn on [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) (Settings → General → Releases). A published release's tag and assets are then locked; the workflow only changes a draft, so it still works, but a mistake after publishing needs a new version.
 
@@ -90,8 +95,8 @@ Optionally turn on [immutable releases](https://docs.github.com/en/code-security
    git tag -a v0.1.0 -m "iskillo 0.1.0" <commit on main>
    git push origin v0.1.0
    ```
-4. **"Draft the release"** runs without approval: it checks the versions and creates the draft (or reuses it on a re-run). It fails if that version is already published.
-5. **Approve the builds:** the run shows "Review deployments" for `release`. Approve once; the four builds start.
+4. **"Draft the release"** runs without approval: it checks the tagged commit is on `main` and the versions match, and creates the draft (or reuses it on a re-run). It fails if that version is already published.
+5. **Approve the builds:** the run shows "Review deployments" for `release`. Before approving, check the run's commit (shown at the top of the run) is the merge commit on `main` you tagged, and that the run was started by your tag push. Approve once; the four builds start. They build the UI before any secret is in the job, and `tauri build` (which has the keys) doesn't build it again.
 6. **Wait for every job to pass**: four builds and "Check the updater manifest". A build that fails may already have uploaded some files to the draft; don't publish. Re-run the failed jobs: tauri-action replaces that platform's files and merges `latest.json` again. If only "Check the updater manifest" fails with a missing platform (two builds finished together and one overwrote the other's entry), re-run that platform's build, then the check.
 7. **Check the draft** (Releases → the draft):
    - It has two `.dmg`, two `.app.tar.gz`, the `-setup.exe`, `.AppImage`, `.deb`, `.rpm`, a `.sig` beside each updater file, and `latest.json`.
@@ -109,6 +114,6 @@ curl -fsSL -o latest.json https://github.com/gabrielcpule/iskillo/releases/lates
 scripts/check-updater.sh manifest latest.json 0.1.0
 ```
 
-It checks that `latest.json` names that version; has `darwin-aarch64`, `darwin-x86_64`, `linux-x86_64` and `windows-x86_64`; points each download into this repository's releases (tauri-action v1 writes `https://api.github.com/repos/gabrielcpule/iskillo/releases/assets/<id>` addresses); and that every signature was made with the key whose public half the app has. `tauri build` only warns about a wrong key, and the app would then refuse every update; `scripts/check-updater.sh sigs <file.sig>…` checks single files, and each build runs it on its own.
+It checks that `latest.json` names that version; has `darwin-aarch64`, `darwin-x86_64`, `linux-x86_64` and `windows-x86_64`; points each download at exactly `https://api.github.com/repos/gabrielcpule/iskillo/releases/assets/<id>`, the address tauri-action v1 writes, with nothing after the numeric id (with a third argument, a file of the release's asset ids, each id must be one of them, as the workflow checks against the draft's asset list); and that every signature was made with the key whose public half the app has. `tauri build` only warns about a wrong key, and a later iskillo that installs updates itself would refuse them all; `scripts/check-updater.sh sigs <file.sig>…` checks single files, and each build runs it on its own.
 
 Last, with an older iskillo installed and the update check on in Settings, launch it: it should show that the new version is available.

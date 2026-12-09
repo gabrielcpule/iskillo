@@ -6,10 +6,13 @@
 #   scripts/check-updater.sh sigs <file.sig>...
 #       Each .sig was made with the private key whose public half the app has.
 #       `tauri build` only warns when they differ; this fails.
-#   scripts/check-updater.sh manifest <latest.json> <version>
+#   scripts/check-updater.sh manifest <latest.json> <version> [<asset-ids>]
 #       latest.json names <version>, lists every platform iskillo ships, points
-#       each one into this repository's releases, and each signature was made
-#       with the app's key.
+#       each one at exactly a release asset of this repository
+#       (https://api.github.com/repos/<repo>/releases/assets/<id>, as
+#       tauri-action v1 writes it, nothing after the id), and each signature
+#       was made with the app's key. With <asset-ids> (a file, one id per
+#       line: the release's own assets), each id must be one of them.
 #
 # A minisign key or signature file (base64 in tauri.conf.json, a .sig file and
 # latest.json) holds, on its second line, base64 of: algorithm (2 bytes), key
@@ -62,8 +65,9 @@ check_sigs() {
 }
 
 check_manifest() {
-  [ "$#" -eq 2 ] || fail "usage: manifest <latest.json> <version>"
-  local manifest=$1 version=${2#v} want got url platform found
+  [ "$#" -eq 2 ] || [ "$#" -eq 3 ] || fail "usage: manifest <latest.json> <version> [<asset-ids>]"
+  local manifest=$1 version=${2#v} ids=${3:-} want got url id platform found
+  [ -z "$ids" ] || [ -f "$ids" ] || fail "$ids: not found"
   [ -f "$manifest" ] || fail "$manifest: not found"
   want=$(app_key_id)
 
@@ -77,11 +81,13 @@ check_manifest() {
 
   while IFS= read -r platform; do
     url=$(jq_raw --arg p "$platform" '.platforms[$p].url' "$manifest")
-    case "$url" in
-      "https://github.com/$releases/releases/download/v$version/"*) ;;
-      "https://api.github.com/repos/$releases/releases/assets/"*) ;;
-      *) fail "$platform: its download isn't in $releases's v$version release" ;;
+    id=${url#"https://api.github.com/repos/$releases/releases/assets/"}
+    case "$id" in
+      "$url" | "" | *[!0-9]*) fail "$platform: its download isn't exactly a release asset of $releases" ;;
     esac
+    if [ -n "$ids" ] && ! tr -d '\r' < "$ids" | grep -qx "$id"; then
+      fail "$platform: asset $id isn't one of this release's assets"
+    fi
     got=$(key_id "$(jq_raw --arg p "$platform" '.platforms[$p].signature' "$manifest")" 2>/dev/null) \
       || got=""
     [ "$got" = "$want" ] || fail "$platform: signed with key ${got:-?}, but the app trusts key $want"
@@ -92,5 +98,5 @@ check_manifest() {
 case "${1:-}" in
   sigs) shift; check_sigs "$@" ;;
   manifest) shift; check_manifest "$@" ;;
-  *) fail "usage: $0 sigs <file.sig>... | manifest <latest.json> <version>" ;;
+  *) fail "usage: $0 sigs <file.sig>... | manifest <latest.json> <version> [<asset-ids>]" ;;
 esac

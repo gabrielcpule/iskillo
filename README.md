@@ -34,11 +34,13 @@ The macOS app is signed and notarised by Apple. The Windows installer isn't
 code-signed yet ([#99](https://github.com/gabrielcpule/iskillo/issues/99)), so
 SmartScreen may show "Windows protected your PC": click **More info → Run
 anyway**. On Windows 11 with Smart App Control on, unsigned apps are blocked
-and can't be allowed one by one. Updates are still verified with iskillo's
-own update key on every system.
+and can't be allowed one by one
+([Microsoft](https://support.microsoft.com/en-us/topic/smart-app-control-frequently-asked-questions-285ea03d-fa88-4d56-882e-6698afdb7003)).
 
-To check a download was built by this repository's release workflow:
-`gh attestation verify <file> -R gabrielcpule/iskillo`.
+iskillo never downloads or installs an update itself: if the update check is
+on, it only tells you a new version exists. You download it from Releases, as
+above. To check a download was built by this repository's release workflow:
+`gh attestation verify <file> --repo gabrielcpule/iskillo`.
 
 Or build it from source (below).
 

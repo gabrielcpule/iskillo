@@ -1,8 +1,9 @@
 name: Release build setup
 description: >
   The toolchains and packages the release workflow's builds need (release.yml),
-  shared by the release and dry-run jobs. No caches: a release is built from
-  the tag alone.
+  and the built UI, shared by the release and dry-run jobs. Runs before any
+  secret is in the job's environment. No caches: a release is built from the
+  tag alone.
 inputs:
   target:
     description: The Rust target triple to build for.
@@ -39,3 +40,11 @@ runs:
       shell: bash
       working-directory: app/ui
       run: pnpm install --frozen-lockfile
+
+    # Built here, before any step has a secret, so vite and the npm packages
+    # never run with the signing keys or a write token in their environment.
+    # tauri.release.conf.json empties beforeBuildCommand to match.
+    - name: Build the UI
+      shell: bash
+      working-directory: app/ui
+      run: pnpm build
