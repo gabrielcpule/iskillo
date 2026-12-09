@@ -31,7 +31,17 @@ fn main() -> ExitCode {
     #[allow(deprecated)] // fine since Rust 1.85, as in `Environment::for_this_machine`
     let home = std::env::home_dir();
     let prepared = match Prepared::new(options.fixture) {
-        Ok(prepared) => prepared,
+        // A tool that ignores its folder could write next to it, in the
+        // home, or where it was started.
+        Ok(prepared) => prepared.looking_also_in(
+            [
+                Some(std::env::temp_dir()),
+                home.clone(),
+                std::env::current_dir().ok(),
+            ]
+            .into_iter()
+            .flatten(),
+        ),
         Err(error) => {
             eprintln!("Couldn't write the fixture: {error}");
             return ExitCode::from(2);
@@ -66,6 +76,9 @@ fn main() -> ExitCode {
             "Note: this runs inside a Claude Code session (CLAUDECODE is set), unlike the app. \
              For the real check, run it from a plain terminal."
         );
+    }
+    for note in check::key_notes(options.harness, |name| std::env::var_os(name).is_some()) {
+        println!("{note}");
     }
     println!();
     let _ = io::stdout().flush();
