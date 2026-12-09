@@ -4,6 +4,7 @@
 //! whether Pin is available and why not, from `ItemDetail.pins`.
 
 use crate::commands::AppState;
+use iskillo_core::ShownEntry;
 use iskillo_core::{ActivityEntry, Harness, Iskillo, PinError, WriteError};
 use serde::Serialize;
 use tauri::State;
@@ -79,13 +80,14 @@ pub async fn forget_pin(
     item_id: String,
     harness: Harness,
     state: State<'_, AppState>,
-) -> Result<ActivityEntry, PinFailure> {
+) -> Result<ShownEntry, PinFailure> {
     let iskillo = state
         .iskillo()
         .ok_or_else(|| PinFailure::other("iskillo couldn't open your home folder"))?;
     tauri::async_runtime::spawn_blocking(move || forget_in(&iskillo, &item_id, harness))
         .await
         .map_err(PinFailure::other)?
+        .map(ShownEntry::from)
 }
 
 /// Pins a copy of the Library Skill `item_id` in `harness`: library updates
@@ -95,13 +97,14 @@ pub async fn pin_skill(
     item_id: String,
     harness: Harness,
     state: State<'_, AppState>,
-) -> Result<ActivityEntry, PinFailure> {
+) -> Result<ShownEntry, PinFailure> {
     let iskillo = state
         .iskillo()
         .ok_or_else(|| PinFailure::other("iskillo couldn't open your home folder"))?;
     tauri::async_runtime::spawn_blocking(move || pin_in(&iskillo, &item_id, harness, true))
         .await
         .map_err(PinFailure::other)?
+        .map(ShownEntry::from)
 }
 
 /// Unpins the Skill `item_id` (the Library Skill or its pinned copy) in
@@ -112,13 +115,14 @@ pub async fn unpin_skill(
     item_id: String,
     harness: Harness,
     state: State<'_, AppState>,
-) -> Result<ActivityEntry, PinFailure> {
+) -> Result<ShownEntry, PinFailure> {
     let iskillo = state
         .iskillo()
         .ok_or_else(|| PinFailure::other("iskillo couldn't open your home folder"))?;
     tauri::async_runtime::spawn_blocking(move || pin_in(&iskillo, &item_id, harness, false))
         .await
         .map_err(PinFailure::other)?
+        .map(ShownEntry::from)
 }
 
 #[cfg(test)]

@@ -388,7 +388,7 @@ export const en = {
     turnedManyIn: (on: boolean, n: number, tools: string, project: string) => `Turned ${on ? "on" : "off"} ${n} skills in ${tools} in ${project}.`,
     undoneManyIn: (n: number, tools: string, project: string) => `Undone: ${n} skills in ${tools} are as they were in ${project}.`,
     // A bulk change: the setup changed between showing the change and making it.
-    changedSinceShown: "Your setup changed since this was shown, so nothing was written. Here's the current state. Try again if you still want the change.",
+    changedSinceShown: "What was shown is out of date, so nothing was written. Here's the current state; look again and retry if you still want the change.",
     nothingToChange: "There's nothing left to change.",
     justMeNote: "Just me: teammates don't get it.",
     sharedNote: "Shared via git: teammates get it once the project's files are committed.",

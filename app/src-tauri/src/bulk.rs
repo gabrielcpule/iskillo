@@ -13,6 +13,7 @@
 
 use crate::commands::{AppState, TurnFailure};
 use crate::shown::{Kept, ShownPlans};
+use iskillo_core::ShownEntry;
 use iskillo_core::{
     ActivityEntry, BulkTurn, Harness, InstallConflict, Iskillo, Plan, Scope, Sharing, ShownPath,
 };
@@ -147,8 +148,17 @@ pub fn preview_in(
     project: Option<&str>,
 ) -> BulkPreview {
     let bulk = plan_in(iskillo, turns, on, project);
-    let number = shown.keep(Kept::Bulk(bulk.plan.clone()));
+    let number = shown.keep(Kept::Bulk {
+        asked: asked(turns, on, project),
+        plan: Box::new(bulk.plan.clone()),
+    });
     BulkPreview::of(bulk, number)
+}
+
+/// The bulk change asked for, as one string: a newer preview of the same
+/// one replaces the older (see [`ShownPlans`]).
+fn asked(turns: &[SkillTurn], on: bool, project: Option<&str>) -> String {
+    serde_json::to_string(&(turns, on, project)).unwrap_or_default()
 }
 
 fn plan_in(iskillo: &Iskillo, turns: &[SkillTurn], on: bool, project: Option<&str>) -> BulkTurn {
@@ -170,7 +180,7 @@ pub async fn set_skills_state(
     project: Option<String>,
     shown: u64,
     state: State<'_, AppState>,
-) -> Result<ActivityEntry, TurnFailure> {
+) -> Result<ShownEntry, TurnFailure> {
     let iskillo = core(&state)?;
     let kept = state.shown();
     tauri::async_runtime::spawn_blocking(move || {
@@ -180,6 +190,7 @@ pub async fn set_skills_state(
     .map_err(|e| TurnFailure::Other {
         message: e.to_string(),
     })?
+    .map(ShownEntry::from)
 }
 
 /// Makes the change shown as `number` (see [`set_skills_state`]).
@@ -191,7 +202,7 @@ pub fn set_in(
     project: Option<&str>,
     number: u64,
 ) -> Result<ActivityEntry, TurnFailure> {
-    let Some(Kept::Bulk(kept)) = shown.get(number) else {
+    let Some(Kept::Bulk { plan: kept, .. }) = shown.get(number) else {
         return Err(TurnFailure::ChangedSinceShown);
     };
     let fresh = plan_in(iskillo, turns, on, project).plan;

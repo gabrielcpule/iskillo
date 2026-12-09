@@ -81,6 +81,46 @@ pub struct ActivityFile {
     pub undone: bool,
 }
 
+/// An Activity entry as it's shown outside the core (the app's webview):
+/// all of it but each file's `edits`, the keys' values before and after,
+/// which are pieces of settings files (#79). The log on disk keeps them, for
+/// Undo; the UI never reads them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShownEntry(pub ActivityEntry);
+
+impl From<ActivityEntry> for ShownEntry {
+    fn from(entry: ActivityEntry) -> ShownEntry {
+        ShownEntry(entry)
+    }
+}
+
+impl std::ops::Deref for ShownEntry {
+    type Target = ActivityEntry;
+    fn deref(&self) -> &ActivityEntry {
+        &self.0
+    }
+}
+
+impl Serialize for ShownEntry {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        // Everything the entry serializes, so a field added later is shown
+        // too, less the values.
+        let mut value = serde_json::to_value(&self.0).map_err(serde::ser::Error::custom)?;
+        if let Some(files) = value
+            .get_mut("files")
+            .and_then(serde_json::Value::as_array_mut)
+        {
+            for file in files
+                .iter_mut()
+                .filter_map(serde_json::Value::as_object_mut)
+            {
+                file.remove("edits");
+            }
+        }
+        value.serialize(serializer)
+    }
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct LogFile {
     version: u32,

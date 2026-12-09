@@ -7,7 +7,7 @@
 
 use crate::commands::{AppState, TurnFailure};
 use iskillo_core::{
-    ActivityEntry, Harness, Iskillo, MakeAvailableError, MakeAvailableSkip, WriteError,
+    Harness, Iskillo, MakeAvailableError, MakeAvailableSkip, ShownEntry, WriteError,
 };
 use serde::Serialize;
 use tauri::State;
@@ -17,7 +17,8 @@ use tauri::State;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MadeAvailable {
-    pub entry: ActivityEntry,
+    /// As the webview gets it: without the keys' values (#79).
+    pub entry: ShownEntry,
     pub skipped: Vec<MakeAvailableSkip>,
 }
 
@@ -30,7 +31,7 @@ pub fn make_available_in_codex(
     let planned = iskillo.plan_make_available(item_ids).map_err(failure)?;
     let entry = iskillo.make_available(&planned).map_err(failure)?;
     Ok(MadeAvailable {
-        entry,
+        entry: entry.into(),
         skipped: planned.skipped,
     })
 }

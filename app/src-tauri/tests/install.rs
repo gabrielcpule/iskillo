@@ -330,3 +330,28 @@ fn a_plan_the_app_no_longer_keeps_or_from_another_check_fails_as_changed_since_s
     let again = install::install(&app.iskillo, &app.checks, &app.shown, &id, plan.shown);
     assert_eq!(again.unwrap_err(), InstallFailure::ChangedSinceShown);
 }
+
+#[test]
+fn each_new_choice_plans_again_and_the_plan_shown_last_installs() {
+    let repo = FakeRepo::known_clean();
+    let app = app_serving(std::slice::from_ref(&repo));
+    let id = app.checks.run(&app.iskillo, &repo.link()).unwrap().id;
+    let off = InstallChoices::default();
+
+    // The dialog plans again on each change of choice: on, off, on, off.
+    let plans: Vec<u64> = [on(), off.clone(), on(), off]
+        .iter()
+        .map(|choices| {
+            install::plan_install(&app.iskillo, &app.checks, &app.shown, &id, choices)
+                .expect("plans")
+                .shown
+        })
+        .collect();
+
+    // Only the last two are kept for this check: an older one is refused.
+    let replaced = install::install(&app.iskillo, &app.checks, &app.shown, &id, plans[0]);
+    assert_eq!(replaced.unwrap_err(), InstallFailure::ChangedSinceShown);
+    let entry = install::install(&app.iskillo, &app.checks, &app.shown, &id, plans[3])
+        .expect("the plan shown last installs");
+    assert!(entry.summary.contains("web-design-guidelines"));
+}

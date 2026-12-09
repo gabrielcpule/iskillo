@@ -8,6 +8,7 @@ use super::{Problem, Source};
 use crate::ShownPath;
 use crate::detect::join;
 use crate::library::{self, SkillLock};
+use crate::mcp::mask::without_credentials;
 use std::path::{Path, PathBuf};
 
 /// Orchestra's store, relative to the home: `<category>/<skill>` folders, or
@@ -59,11 +60,13 @@ pub(crate) fn origin(
         let library_name = first_component(&rel).unwrap_or_else(|| entry.folder_name.clone());
         let place = Some(folder::shown(home, &store));
         return match lock.and_then(|lock| lock.entry(&library_name)) {
+            // The lock keeps addresses as given, credentials included: never
+            // shown (#79), and so never in an id either.
             Some(record) => Origin {
-                group_id: format!("npx-skills:{}", record.source),
+                group_id: format!("npx-skills:{}", without_credentials(&record.source)),
                 source: Source::NpxSkills {
-                    repository: record.source,
-                    url: record.source_url,
+                    repository: without_credentials(&record.source),
+                    url: record.source_url.as_deref().map(without_credentials),
                 },
                 place,
                 category: None,

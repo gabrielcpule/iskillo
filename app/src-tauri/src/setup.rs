@@ -3,6 +3,7 @@
 //! `app/ui/src/bridge/core.ts`.
 
 use crate::commands::{AppState, TurnFailure};
+use iskillo_core::ShownEntry;
 use iskillo_core::{ActivityEntry, Iskillo, Plan, SetupCheck, WriteError};
 use tauri::State;
 
@@ -24,7 +25,7 @@ pub async fn check_setup(state: State<'_, AppState>) -> Result<SetupCheck, Strin
 pub async fn fix_setup_finding(
     finding_id: String,
     state: State<'_, AppState>,
-) -> Result<ActivityEntry, TurnFailure> {
+) -> Result<ShownEntry, TurnFailure> {
     let iskillo = state.iskillo().ok_or_else(|| TurnFailure::Other {
         message: core_not_open(),
     })?;
@@ -33,6 +34,7 @@ pub async fn fix_setup_finding(
         .map_err(|e| TurnFailure::Other {
             message: e.to_string(),
         })?
+        .map(ShownEntry::from)
 }
 
 pub fn fix_in(iskillo: &Iskillo, finding_id: &str) -> Result<ActivityEntry, TurnFailure> {

@@ -56,7 +56,7 @@ mod uninstall;
 mod watch;
 mod writes;
 
-pub use activity::{ActivityEntry, ActivityFile};
+pub use activity::{ActivityEntry, ActivityFile, ShownEntry};
 pub use bulk::{BulkItem, BulkSkip, BulkTurn};
 pub use clock::{Clock, SystemClock};
 pub use config_doc::{Format, KeyEdit};
