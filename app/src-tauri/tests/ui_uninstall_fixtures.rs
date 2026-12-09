@@ -3,14 +3,15 @@
 //! the testkit's machine fixture (`FakeHome::machine`), by item id, with the
 //! temporary home shown as `/home/sam` and `/` separators, and each link's
 //! target as the folder it leads to (a Unix link holds a relative path, a
-//! Windows junction an absolute one). Each file's text
-//! before and after (which holds the home's real path inside settings) is
-//! left out: the dialog never shows it, and the app gets the core's own plan
-//! back. This test keeps the rest honest.
+//! Windows junction an absolute one). It's what the `plan_uninstall` command
+//! sends: each file by name only, never its text (#79), with the number the
+//! app keeps the plan under. This test keeps it honest.
 //!
 //! After changing Uninstall's plan, regenerate it with
 //! `UPDATE_UI_FIXTURES=1 cargo test -p iskillo-app --test ui_uninstall_fixtures`.
 
+use iskillo_app_lib::shown::ShownPlans;
+use iskillo_app_lib::uninstall;
 use iskillo_core::{Environment, Iskillo};
 use iskillo_testkit::FakeHome;
 use serde_json::{Map, Value};
@@ -79,15 +80,11 @@ fn fixture() -> Value {
             .display()
             .to_string(),
     ];
+    let shown = ShownPlans::default();
     let mut plans = Map::new();
     for id in ITEMS {
-        let plan = iskillo.plan_uninstall(id).expect("plans");
+        let plan = uninstall::plan_uninstall(&iskillo, &shown, id).expect("plans");
         let mut value = serde_json::to_value(plan).unwrap();
-        for file in value["plan"]["files"].as_array_mut().unwrap() {
-            file["before"] = Value::Null;
-            file["after"] = Value::Null;
-            file["edits"] = Value::Array(Vec::new());
-        }
         for folder in value["plan"]["folders"].as_array_mut().unwrap() {
             let led = match (folder["at"]["path"].as_str(), folder["target"].as_str()) {
                 (Some(at), Some(target)) => led_to(at, target),

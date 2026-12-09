@@ -102,6 +102,7 @@ fn install_plans() -> Value {
     })
     .expect("opens");
     let checks = Checks::default();
+    let shown = iskillo_app_lib::shown::ShownPlans::default();
     let clean_id = checks.run(&iskillo, &clean.link()).expect("checks").id;
     let risky_id = checks.run(&iskillo, &risky.link()).expect("checks").id;
     let plugin_id = checks.run(&iskillo, &plugin.link()).expect("checks").id;
@@ -164,7 +165,7 @@ fn install_plans() -> Value {
     let mut plans = Vec::new();
     let mut copies = Vec::new();
     for (repo, id, choices) in cases {
-        let plan = install::plan_install(&iskillo, &checks, id, &choices).expect("plans");
+        let plan = install::plan_install(&iskillo, &checks, &shown, id, &choices).expect("plans");
         copies.push(checks.copy(id).expect("kept").path().to_path_buf());
         plans.push(json!({ "repo": repo, "sent": choices, "plan": plan }));
     }

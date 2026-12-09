@@ -5,6 +5,7 @@
 use crate::checks::{CheckFailure, CheckResult, Checks, ReadFailure};
 use crate::explain::{self, ExplainFailure};
 use crate::install::{self, InstallFailure};
+use crate::shown::{Shown, ShownPlans};
 use crate::uninstall::{self, UninstallFailure};
 use crate::updates::{UpdateStatus, Updates};
 use iskillo_core::inventory::Listing;
@@ -18,13 +19,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::State;
 
-/// What the commands share: the core, opened once over this machine, and
-/// the Safety Checks run so far.
+/// What the commands share: the core, opened once over this machine, the
+/// Safety Checks run so far, and the plans shown (kept here, never sent
+/// whole to the webview: #79).
 pub struct AppState {
     /// The core, or why it couldn't open.
     iskillo: Result<Arc<Iskillo>, String>,
     checks: Arc<Checks>,
     updates: Arc<Updates>,
+    shown: Arc<ShownPlans>,
 }
 
 impl AppState {
@@ -38,6 +41,7 @@ impl AppState {
             iskillo,
             checks: Arc::new(Checks::default()),
             updates: Arc::new(Updates::default()),
+            shown: Arc::new(ShownPlans::default()),
         }
     }
 
@@ -54,6 +58,11 @@ impl AppState {
     /// The checks run so far, for later commands (Install, Explain this).
     pub fn checks(&self) -> &Checks {
         &self.checks
+    }
+
+    /// The plans shown so far, by the number the webview sends back.
+    pub fn shown(&self) -> Arc<ShownPlans> {
+        self.shown.clone()
     }
 }
 
@@ -586,64 +595,75 @@ pub async fn undo_activity(id: u64, state: State<'_, AppState>) -> Result<Activi
 
 /// The impact preview of uninstalling the Skill `item_id` (see
 /// `Iskillo::plan_uninstall`): every AI tool and file it changes, and what
-/// stays. Reads only; off the UI thread, since it reads every Project.
+/// stays, without any file's text, numbered for `uninstall`. Reads only; off
+/// the UI thread, since it reads every Project.
 #[tauri::command]
 pub async fn plan_uninstall(
     item_id: String,
     state: State<'_, AppState>,
-) -> Result<UninstallPlan, UninstallFailure> {
+) -> Result<Shown<UninstallPlan>, UninstallFailure> {
     let iskillo = state.iskillo.clone().map_err(UninstallFailure::other)?;
-    tauri::async_runtime::spawn_blocking(move || uninstall::plan_uninstall(&iskillo, &item_id))
-        .await
-        .map_err(UninstallFailure::other)?
+    let shown = state.shown();
+    tauri::async_runtime::spawn_blocking(move || {
+        uninstall::plan_uninstall(&iskillo, &shown, &item_id)
+    })
+    .await
+    .map_err(UninstallFailure::other)?
 }
 
-/// Uninstalls exactly what the preview `plan` showed (see
+/// Uninstalls exactly what the preview numbered `shown` showed (see
 /// `Iskillo::uninstall`): planned again, and refused as `changed-outside` if
-/// anything changed since. Returns the one Activity entry.
+/// anything changed since, or `changed-since-shown` if the app no longer has
+/// that preview. Returns the one Activity entry.
 #[tauri::command]
 pub async fn uninstall(
-    plan: UninstallPlan,
+    shown: u64,
     state: State<'_, AppState>,
 ) -> Result<ActivityEntry, UninstallFailure> {
     let iskillo = state.iskillo.clone().map_err(UninstallFailure::other)?;
-    tauri::async_runtime::spawn_blocking(move || uninstall::uninstall(&iskillo, &plan))
+    let kept = state.shown();
+    tauri::async_runtime::spawn_blocking(move || uninstall::uninstall(&iskillo, &kept, shown))
         .await
         .map_err(UninstallFailure::other)?
 }
 
 /// Plans installing a Skill from a kept check's copy (see
-/// `Iskillo::plan_install`): what the Install dialog shows. Reads only; off
-/// the UI thread. An id that's no longer kept fails as `unknown-check`, so
-/// the UI can ask to check again.
+/// `Iskillo::plan_install`): what the Install dialog shows, without any
+/// file's text, numbered for `install`. Reads only; off the UI thread. An id
+/// that's no longer kept fails as `unknown-check`, so the UI can ask to check
+/// again.
 #[tauri::command]
 pub async fn plan_install(
     check_id: String,
     choices: InstallChoices,
     state: State<'_, AppState>,
-) -> Result<InstallPlan, InstallFailure> {
+) -> Result<Shown<InstallPlan>, InstallFailure> {
     let iskillo = state.iskillo.clone().map_err(InstallFailure::other)?;
     let checks = state.checks.clone();
+    let shown = state.shown();
     tauri::async_runtime::spawn_blocking(move || {
-        install::plan_install(&iskillo, &checks, &check_id, &choices)
+        install::plan_install(&iskillo, &checks, &shown, &check_id, &choices)
     })
     .await
     .map_err(InstallFailure::other)?
 }
 
-/// Installs exactly the plan the Install dialog showed, from the same kept
-/// check's copy (see `Iskillo::install`): refuses as `changed-outside` if a
-/// file changed meanwhile. Returns the Activity entry, for the toast's Undo.
+/// Installs exactly the plan the Install dialog showed as number `shown`,
+/// from the same kept check's copy (see `Iskillo::install`): refuses as
+/// `changed-outside` if a file changed meanwhile, or `changed-since-shown`
+/// if the app no longer has that plan. Returns the Activity entry, for the
+/// toast's Undo.
 #[tauri::command]
 pub async fn install(
     check_id: String,
-    plan: InstallPlan,
+    shown: u64,
     state: State<'_, AppState>,
 ) -> Result<ActivityEntry, InstallFailure> {
     let iskillo = state.iskillo.clone().map_err(InstallFailure::other)?;
     let checks = state.checks.clone();
+    let kept = state.shown();
     tauri::async_runtime::spawn_blocking(move || {
-        install::install(&iskillo, &checks, &check_id, &plan)
+        install::install(&iskillo, &checks, &kept, &check_id, shown)
     })
     .await
     .map_err(InstallFailure::other)?

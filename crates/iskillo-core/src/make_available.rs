@@ -82,7 +82,9 @@ const CODEX_KEY: &str = "codex";
 const CODEX_SKILLS: &str = ".codex/skills";
 
 /// Making Skills available in Codex, worked out but not yet made.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Serialized without any file's contents, and never deserialized (see
+/// [`crate::plan`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MakeAvailable {
     /// The Skills asked for, by inventory id, as given: planned again from

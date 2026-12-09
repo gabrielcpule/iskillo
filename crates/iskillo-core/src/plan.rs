@@ -6,15 +6,24 @@
 //! happen", and the exact text each file will have afterwards.
 //! [`Iskillo::apply`](crate::Iskillo::apply) then performs exactly that plan
 //! through the safe-write pipeline, or nothing at all.
+//!
+//! A plan holds whole settings files, and settings hold secrets (an MCP
+//! Server's `env` and `headers`, #51). So a plan serialized out of the core
+//! (to the app's webview, as JSON) says only which files it writes and how,
+//! never their text or the values it changes ([`FileWrite`]'s `Serialize`,
+//! #79), and nothing deserializes a plan back in: a change is applied from a
+//! plan the core made, kept where it was made (the app keeps the plans it
+//! shows, `app/src-tauri/src/shown.rs`).
 
 use crate::config_doc::{Format, KeyEdit};
 use crate::inventory::ItemKind;
 use crate::{Harness, ShownPath};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use std::path::PathBuf;
 
-/// A change worked out but not yet made.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// A change worked out but not yet made. Serialized without any file's
+/// contents (see [`FileWrite`]), and never deserialized.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
     /// The outcome in one plain sentence, such as "Turn off chart-maker in
@@ -24,7 +33,8 @@ pub struct Plan {
     /// One step per Harness, change and file, in order.
     pub steps: Vec<Step>,
     /// Exactly what apply writes: each file's text as it was read when
-    /// planning, and the text it will have afterwards.
+    /// planning, and the text it will have afterwards. Serialized by name
+    /// only.
     pub files: Vec<FileWrite>,
     /// The folders and links it adds, removes or moves (Install, Uninstall,
     /// and their Undo).
@@ -281,8 +291,13 @@ pub enum Sharing {
 }
 
 /// One file a plan writes, with its text before and after.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+///
+/// Serialized, it's only `{ file, format, writes }`, where `writes` is
+/// `"creates"`, `"changes"` or `"removes"`: never `before`, `after` or the
+/// values in `edits`, which are the file's contents and can hold secrets
+/// (#79). It has no `Deserialize`, so a plan can't come back in from outside
+/// the core.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileWrite {
     pub file: ShownPath,
     pub format: Format,
@@ -295,6 +310,41 @@ pub struct FileWrite {
     /// The keys this write changes, kept in Activity so the change can be
     /// undone on its own later.
     pub edits: Vec<KeyEdit>,
+}
+
+/// What a [`FileWrite`] does to its file, as a serialized plan says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Writes {
+    /// The file isn't there yet.
+    Creates,
+    /// The file is there and stays, edited.
+    Changes,
+    /// The file goes (only an Undo of a change that created it).
+    Removes,
+}
+
+impl Serialize for FileWrite {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        /// The only fields that leave the core: no text, no value.
+        #[derive(Serialize)]
+        struct Shown<'a> {
+            file: &'a ShownPath,
+            format: Format,
+            writes: Writes,
+        }
+        let writes = match (&self.before, &self.after) {
+            (_, None) => Writes::Removes,
+            (None, Some(_)) => Writes::Creates,
+            (Some(_), Some(_)) => Writes::Changes,
+        };
+        Shown {
+            file: &self.file,
+            format: self.format,
+            writes,
+        }
+        .serialize(serializer)
+    }
 }
 
 /// A folder or link a plan adds, removes or moves. Install adds them; its

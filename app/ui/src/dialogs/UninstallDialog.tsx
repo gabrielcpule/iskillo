@@ -54,7 +54,7 @@ export function UninstallDialog({ itemId, name, onClose, onDone }: { itemId: str
     } catch (error) {
       const failure = error as UninstallFailure;
       setProblem(failureWords(failure));
-      if (failure.kind === "changed-outside") setReload((n) => n + 1);
+      if (failure.kind === "changed-outside" || failure.kind === "changed-since-shown") setReload((n) => n + 1);
       keep.current?.focus();
     } finally {
       setBusy(false);
@@ -195,6 +195,8 @@ function failureWords(failure: UninstallFailure): string {
       return words.nestedSkills(failure.item, copy.check.list(failure.nested));
     case "changed-outside":
       return words.changedOutside(failure.file);
+    case "changed-since-shown":
+      return words.changedSinceShown;
     case "desktop-only":
       return words.desktopOnly;
     case "other":
