@@ -15,6 +15,15 @@ pub enum HistoryFailure {
     /// Activity changed since the preview (a change was made or finished):
     /// look again.
     ChangedSinceShown,
+    /// A refusal partway, and the folders already set aside couldn't all be
+    /// moved back: those (`not_put_back`, in iskillo's data folder) hold the
+    /// backups of changes that can no longer be undone; the next Clear
+    /// history removes them. `message` is the core's words.
+    #[serde(rename_all = "camelCase")]
+    Stopped {
+        not_put_back: Vec<String>,
+        message: String,
+    },
     /// Anything else, in the core's words.
     Other { message: String },
 }
@@ -31,6 +40,16 @@ impl From<ClearHistoryError> for HistoryFailure {
     fn from(error: ClearHistoryError) -> HistoryFailure {
         match error {
             ClearHistoryError::ChangedSinceShown => HistoryFailure::ChangedSinceShown,
+            stopped @ ClearHistoryError::Stopped { .. } => {
+                let message = stopped.to_string();
+                let ClearHistoryError::Stopped { not_put_back, .. } = stopped else {
+                    unreachable!()
+                };
+                HistoryFailure::Stopped {
+                    not_put_back,
+                    message,
+                }
+            }
             other => HistoryFailure::other(other),
         }
     }
@@ -111,6 +130,29 @@ mod tests {
         assert_eq!(json["notRemoved"], serde_json::json!([]));
         let entry = serde_json::to_value(&iskillo.activity().unwrap()[0]).unwrap();
         assert!(entry["historyClearedAt"].is_string(), "{entry}");
+    }
+
+    #[test]
+    fn a_clear_that_couldnt_move_everything_back_names_the_folders() {
+        let failure = HistoryFailure::from(ClearHistoryError::Stopped {
+            reason: "refused".to_owned(),
+            entries: vec![1],
+            not_put_back: vec!["backups/.clearing-1-0".to_owned()],
+        });
+
+        let json = serde_json::to_value(&failure).unwrap();
+
+        assert_eq!(json["kind"], "stopped");
+        assert_eq!(
+            json["notPutBack"],
+            serde_json::json!(["backups/.clearing-1-0"])
+        );
+        assert!(
+            json["message"]
+                .as_str()
+                .unwrap()
+                .contains("can no longer be undone")
+        );
     }
 
     #[test]

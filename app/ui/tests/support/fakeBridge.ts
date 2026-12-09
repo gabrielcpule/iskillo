@@ -41,6 +41,8 @@ export type AppFake = {
   clearPreviews?: unknown[];
   /** How clear_history fails, once; otherwise it answers the preview it got back, with nothing left on disk. */
   clearFailure?: Record<string, unknown>;
+  /** What clear_history says it couldn't delete; nothing by default. */
+  clearNotRemoved?: string[];
 };
 
 export const DEFAULT_SETTINGS = { settings: { explainHarness: null, checkForUpdates: true }, problem: null };
@@ -115,7 +117,7 @@ export async function fakeBridge(page: Page, answers: Record<string, FakeAnswer>
         }
         if (cmd === "clear_history") {
           if (app.clearFailure && calls.filter((c) => c.cmd === cmd).length === 1) return Promise.reject(app.clearFailure);
-          return Promise.resolve({ ...structuredClone(args.shown as object), notRemoved: [] });
+          return Promise.resolve({ ...structuredClone(args.shown as object), notRemoved: app.clearNotRemoved ?? [] });
         }
         if (cmd === "core_version") return Promise.resolve("0.1.0");
         return Promise.reject(new Error(`unknown command ${cmd}`));

@@ -98,3 +98,31 @@ test("the question works from the keyboard: Escape keeps the history", async ({ 
   await expect(dialog(page)).toHaveCount(0);
   expect(await callsTo(page, "clear_history")).toEqual([]);
 });
+
+test("what couldn't be deleted is named, without guessing why", async ({ page }) => {
+  await openSettings(page, { clearPreviews: [PREVIEW], clearNotRemoved: ["backups/.clearing-3-0"] });
+  await openDialog(page);
+
+  await dialog(page).getByRole("button", { name: "Clear history", exact: true }).click();
+
+  await expect(history(page)).toContainText(
+    "Couldn't delete backups/.clearing-3-0 in iskillo's data folder. It may be in use or not writable. Clear history again later to try again, or delete it yourself.",
+  );
+  await expectNoAxeViolations(page);
+});
+
+test("a clear that stopped and couldn't move a folder back says those changes can no longer be undone", async ({ page }) => {
+  await openSettings(page, {
+    clearPreviews: [PREVIEW, { ...PREVIEW, entries: PREVIEW.entries.slice(1) }],
+    clearFailure: { kind: "stopped", notPutBack: ["backups/.clearing-1-0"], message: "couldn't clear history" },
+  });
+  await openDialog(page);
+
+  await dialog(page).getByRole("button", { name: "Clear history", exact: true }).click();
+
+  await expect(dialog(page).getByRole("alert")).toHaveText(
+    "Couldn't clear all of the history, and backups/.clearing-1-0 in iskillo's data folder couldn't be moved back. The changes whose backups it holds can no longer be undone. Clear history again to finish removing it.",
+  );
+  await expect(dialog(page)).toContainText("This removes the backups of 11 changes in Activity");
+  await expectNoAxeViolations(page);
+});

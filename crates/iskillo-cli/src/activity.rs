@@ -293,7 +293,7 @@ pub(crate) fn cleared(
     for path in &cleared.not_removed {
         writeln!(
             out,
-            "  Couldn't delete {path} in iskillo's data folder (another program has it open). Clear history again later to remove it."
+            "  Couldn't delete {path} in iskillo's data folder (it may be in use or not writable). Clear history again later to try again, or delete it yourself."
         )?;
     }
     Ok(())

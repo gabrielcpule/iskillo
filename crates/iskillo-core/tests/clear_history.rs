@@ -9,7 +9,7 @@
 
 use iskillo_core::{
     ActivityEntry, ClearHistoryError, DATA_LOCK_FILE, Environment, FolderWrite, Harness, Iskillo,
-    LeftReason, Scope, WriteError,
+    LeftReason, Scope, SetupFindingKind, WriteError,
 };
 use iskillo_testkit::{FakeHome, LinkTarget};
 use std::fs;
@@ -434,4 +434,55 @@ fn an_entry_set_aside_by_a_clear_history_that_stopped_is_cleared_by_the_next_one
         iskillo.undo(off.id),
         Err(WriteError::HistoryCleared(off.id))
     );
+}
+
+/// A leftover set-aside folder named for an id (from an earlier iskillo, or
+/// one Windows wouldn't let go of) never makes a later entry that took the
+/// same id count as having backups: an entry with none at all (Fix
+/// duplicates: links only) stays undoable. Found in review.
+#[test]
+fn a_stale_set_aside_folder_marks_a_links_only_entry_that_reused_its_id() {
+    let (_home, iskillo) = machine();
+    let found = iskillo
+        .check_my_setup()
+        .findings
+        .into_iter()
+        .find(|f| matches!(f.kind, SetupFindingKind::SeenTwice { .. }))
+        .expect("seen twice");
+    let plan = iskillo.plan_setup_fix(&found.id).expect("plans");
+    assert!(plan.files.is_empty(), "links only: {:?}", plan.files.len());
+    let backups = iskillo.data_dir().join("backups");
+    // The id the fix will take, left over from an orphan an earlier clear set
+    // aside but couldn't delete.
+    fs::create_dir_all(backups.join(".clearing-1-0")).unwrap();
+    fs::write(backups.join(".clearing-1-0/0-settings.json.before"), "{}").unwrap();
+    let fix = iskillo.apply(&plan).expect("fixes");
+    assert_eq!(fix.id, 1);
+    assert!(!backups.join("1").exists(), "the fix has no backups");
+
+    let preview = iskillo.plan_clear_history().unwrap();
+    iskillo.clear_history(&preview).unwrap();
+
+    assert_eq!(preview.entries, Vec::<u64>::new(), "wrongly listed");
+    assert!(!backups.join(".clearing-1-0").exists(), "the leftover goes");
+    assert!(iskillo.undo(fix.id).is_ok());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_read_only_folder_inside_a_kept_folder_is_still_removed() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_home, iskillo) = machine();
+    let removed = uninstall(&iskillo, LEGACY);
+    let kept = kept_folder(&iskillo, &removed);
+    let locked = kept.join("locked");
+    fs::create_dir_all(&locked).unwrap();
+    fs::write(locked.join("inside.md"), "x").unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+
+    let preview = iskillo.plan_clear_history().expect("previews");
+    let cleared = iskillo.clear_history(&preview).expect("clears");
+
+    assert!(cleared.not_removed.is_empty(), "{:?}", cleared.not_removed);
+    assert!(!kept.exists());
 }

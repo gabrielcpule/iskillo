@@ -1123,7 +1123,12 @@ export interface ClearedHistory extends ClearHistory {
 }
 
 /** Why Clear history wasn't worked out or done; nothing was removed. "changed-since-shown": Activity changed since the preview. */
-export type HistoryFailure = { kind: "changed-since-shown" } | { kind: "other"; message: string } | { kind: "desktop-only" };
+export type HistoryFailure =
+  | { kind: "changed-since-shown" }
+  /** Refused partway, and `notPutBack` (in iskillo's data folder) couldn't be moved back: the changes whose backups they hold can no longer be undone; the next Clear history removes them. */
+  | { kind: "stopped"; notPutBack: string[]; message: string }
+  | { kind: "other"; message: string }
+  | { kind: "desktop-only" };
 
 /** The preview of Clear history: how many changes, about how much, and which stay. Reads only. */
 export async function planClearHistory(): Promise<ClearHistory> {

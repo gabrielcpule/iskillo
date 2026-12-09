@@ -44,7 +44,7 @@ export function ClearHistoryDialog({ onClose, onCleared }: { onClose: () => void
     } catch (error) {
       const failure = error as HistoryFailure;
       setProblem(failureWords(failure));
-      if (failure.kind === "changed-since-shown") setReload((n) => n + 1);
+      if (failure.kind === "changed-since-shown" || failure.kind === "stopped") setReload((n) => n + 1);
       keep.current?.focus();
     } finally {
       setBusy(false);
@@ -109,6 +109,8 @@ function failureWords(failure: HistoryFailure): string {
   switch (failure.kind) {
     case "changed-since-shown":
       return words.changed;
+    case "stopped":
+      return words.stopped(failure.notPutBack);
     case "desktop-only":
       return words.desktopOnly;
     case "other":

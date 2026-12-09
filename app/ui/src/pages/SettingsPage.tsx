@@ -89,7 +89,7 @@ function HistorySection() {
       <p className="settings-saved" role="status">
         {cleared ? t.historyCleared(cleared.entries.length, cleared.bytes) : ""}
       </p>
-      {cleared && cleared.notRemoved.length > 0 && <p className="muted">{t.historyNotRemoved(cleared.notRemoved.length)}</p>}
+      {cleared && cleared.notRemoved.length > 0 && <p className="muted">{t.historyNotRemoved(cleared.notRemoved)}</p>}
       {open && (
         <ClearHistoryDialog
           onClose={() => setOpen(false)}
