@@ -1,0 +1,377 @@
+name: Release
+
+# How to cut a release, and the one-time setup it needs:
+# docs/agents/releasing.md.
+#
+#   push of a v* tag    -> a draft GitHub Release with signed installers for
+#                          macOS (Apple silicon, Intel), Windows and Linux,
+#                          the updater's latest.json and build attestations.
+#                          The owner checks the draft and publishes it by hand.
+#   workflow_dispatch   -> a dry run: the same builds, unsigned, as workflow
+#                          artifacts. No release, and it never touches the
+#                          `release` environment or its secrets.
+#
+# Never on pull_request, pull_request_target or workflow_run, and no caches:
+# a release is built from the tag alone, with nothing a branch or a pull
+# request could have written.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # Checks the tag names the version being released and makes the draft every
+  # build uploads to, so parallel builds never race to create it. Uses no
+  # secrets; the builds wait for the environment's reviewer.
+  draft:
+    name: Draft the release
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      release-id: ${{ steps.draft.outputs.release-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the tag matches the version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          cargo_version=$(sed -n '/^\[workspace\.package\]/,/^\[/ s/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          ui_version=$(jq -r .version app/ui/package.json)
+          tauri_version=$(jq -r '.version // empty' app/src-tauri/tauri.conf.json)
+          echo "Cargo.toml: $cargo_version, app/ui/package.json: $ui_version"
+          if [ "$TAG" != "v$cargo_version" ]; then
+            echo "::error::The tag isn't v + Cargo.toml's [workspace.package] version ($cargo_version)."
+            exit 1
+          fi
+          if [ "$ui_version" != "$cargo_version" ]; then
+            echo "::error::app/ui/package.json's version ($ui_version) isn't $cargo_version."
+            exit 1
+          fi
+          # tauri.conf.json has no version, so the app takes Cargo.toml's.
+          if [ -n "$tauri_version" ] && [ "$tauri_version" != "$cargo_version" ]; then
+            echo "::error::app/src-tauri/tauri.conf.json's version ($tauri_version) isn't $cargo_version."
+            exit 1
+          fi
+
+      - name: Create the draft release
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh api --paginate "repos/$REPO/releases" \
+            | jq -s --arg tag "$TAG" '[.[][] | select(.tag_name == $tag) | {id, draft}]' > "$RUNNER_TEMP/found.json"
+          if [ "$(jq '[.[] | select(.draft | not)] | length' "$RUNNER_TEMP/found.json")" != 0 ]; then
+            echo "::error::$TAG is already published. Tag a new version instead."
+            exit 1
+          fi
+          id=$(jq -r 'first(.[].id) // empty' "$RUNNER_TEMP/found.json")
+          if [ -n "$id" ]; then
+            echo "Re-using the draft for $TAG."
+          else
+            id=$(gh api "repos/$REPO/releases" \
+              -f tag_name="$TAG" \
+              -f name="iskillo ${TAG#v}" \
+              -f body="Draft made by the release workflow from $TAG. Publish it only once every job in the run passed; see docs/agents/releasing.md." \
+              -F draft=true \
+              --jq .id)
+          fi
+          echo "release-id=$id" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: build (${{ matrix.name }})
+    needs: draft
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    # The signing secrets live only in this environment: a required reviewer
+    # approves each run, and only v* tags may deploy to it.
+    environment: release
+    permissions:
+      contents: write # upload to the draft release
+      id-token: write # sign the build provenance (actions/attest)
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # macOS: one build per architecture, as in Tauri's GitHub pipeline
+          # guide (https://v2.tauri.app/distribute/pipelines/github/). The
+          # updater's default targets are darwin-aarch64 and darwin-x86_64
+          # (https://v2.tauri.app/plugin/updater/#static-json-file), so each
+          # Mac downloads only its own half and no custom target is needed.
+          - name: macOS Apple silicon
+            os: macos-latest
+            target: aarch64-apple-darwin
+            bundles: app,dmg
+            attest: |
+              target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+              target/aarch64-apple-darwin/release/bundle/macos/*.app.tar.gz
+          - name: macOS Intel
+            os: macos-latest
+            target: x86_64-apple-darwin
+            bundles: app,dmg
+            attest: |
+              target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
+              target/x86_64-apple-darwin/release/bundle/macos/*.app.tar.gz
+          # Linux: built on the oldest base with WebKitGTK 4.1, so the glibc
+          # it needs is old enough for most distributions
+          # (https://v2.tauri.app/distribute/appimage/).
+          - name: Linux x64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            bundles: appimage,deb,rpm
+            attest: |
+              target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage
+              target/x86_64-unknown-linux-gnu/release/bundle/deb/*.deb
+              target/x86_64-unknown-linux-gnu/release/bundle/rpm/*.rpm
+          # Windows: the NSIS setup.exe only. It installs for the current user
+          # without administrator rights by default
+          # (https://v2.tauri.app/distribute/windows-installer/#install-modes),
+          # which suits an app that edits that user's own files; an MSI is
+          # for managed fleets, and one installer means one updater artifact.
+          - name: Windows x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundles: nsis
+            attest: |
+              target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/release-setup
+        with:
+          target: ${{ matrix.target }}
+
+      # Without these, `tauri build` would sign nothing, or skip notarisation
+      # with only a warning. Prints the names that are missing, never a value.
+      - name: Check the release secrets are set
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
+        run: |
+          needed="TAURI_SIGNING_PRIVATE_KEY"
+          if [ "$RUNNER_OS" = macOS ]; then
+            needed="$needed APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID"
+          fi
+          missing=""
+          for name in $needed; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Not set in the release environment:$missing"
+            exit 1
+          fi
+
+      # ---- Windows code signing: OFF for v0.1 -------------------------------
+      # v0.1's Windows installer is unsigned by choice (the README warns about
+      # SmartScreen; signing is #99). Updates are still verified with the
+      # updater key. docs/agents/releasing.md ("Windows signing") compares the
+      # options. With Azure Artifact Signing or an OV certificate, switching
+      # it on is:
+      #   1. app/src-tauri/tauri.windows-signing.conf.json with
+      #      bundle.windows.signCommand (Azure: `trusted-signing-cli ... %1`)
+      #      or bundle.windows.certificateThumbprint (OV), and
+      #      `--config src-tauri/tauri.windows-signing.conf.json` added to the
+      #      build's args on Windows only (tauri-action merges each --config);
+      #   2. this step uncommented, with the provider's secrets added to the
+      #      `release` environment;
+      #   3. "Check the Windows files are signed" below uncommented.
+      # Tauri signs during the build, before it makes the updater signature,
+      # so latest.json stays right. SignPath signs after the build instead,
+      # which needs the updater signature made again: see the runbook.
+      #
+      # - name: Set up Windows code signing
+      #   if: runner.os == 'Windows'
+      #   env:
+      #     # <placeholder: the provider's secrets, from the release environment>
+      #   run: |
+      #     # Azure Artifact Signing: install trusted-signing-cli, pinned.
+      #     # OV certificate: import the .pfx into Cert:\CurrentUser\My.
+      # -----------------------------------------------------------------------
+
+      - name: Build, sign and upload to the draft
+        id: tauri
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          # The updater signature (every platform).
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Apple code signing and notarisation (macOS only)
+          # (https://v2.tauri.app/distribute/sign/macos/).
+          APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
+        with:
+          releaseId: ${{ needs.draft.outputs.release-id }}
+          # The UI's `tauri` script runs the CLI from app/, where src-tauri is.
+          projectPath: app
+          tauriScript: pnpm --dir ui tauri
+          # The release overlay adds createUpdaterArtifacts; `-- --locked`
+          # builds with exactly Cargo.lock.
+          args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config src-tauri/tauri.release.conf.json -- --locked
+          # latest.json, which the app reads from
+          # releases/latest/download/latest.json.
+          uploadUpdaterJson: true
+          updaterJsonPreferNsis: true
+
+      # `tauri build` only warns when the private key isn't the one whose
+      # public half the app has; every update would then be refused.
+      - name: Check the updater signatures match the app's key
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: scripts/check-updater.sh sigs target/"$TARGET"/release/bundle/*/*.sig
+
+      - name: Check the macOS app is signed and notarised
+        if: runner.os == 'macOS'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          bundle="target/$TARGET/release/bundle"
+          codesign --verify --deep --strict --verbose=2 "$bundle/macos/iskillo.app"
+          xcrun stapler validate "$bundle/macos/iskillo.app"
+          spctl --assess --type execute --verbose=4 "$bundle/macos/iskillo.app" 2>&1 | tee "$RUNNER_TEMP/spctl.txt"
+          grep -q "source=Notarized Developer ID" "$RUNNER_TEMP/spctl.txt"
+          for dmg in "$bundle"/dmg/*.dmg; do codesign --verify --verbose=2 "$dmg"; done
+
+      # Part of Windows code signing, OFF for v0.1: uncomment with the step
+      # above.
+      #
+      # - name: Check the Windows files are signed
+      #   if: runner.os == 'Windows'
+      #   shell: pwsh
+      #   env:
+      #     TARGET: ${{ matrix.target }}
+      #   run: |
+      #     $files = @("target/$env:TARGET/release/iskillo-app.exe") + (Get-ChildItem "target/$env:TARGET/release/bundle/nsis/*-setup.exe").FullName
+      #     foreach ($file in $files) {
+      #       $status = (Get-AuthenticodeSignature $file).Status
+      #       if ($status -ne 'Valid') { Write-Error "$file is not signed ($status)"; exit 1 }
+      #     }
+
+      # Build provenance, verifiable with
+      # `gh attestation verify <file> -R gabrielcpule/iskillo`.
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ matrix.attest }}
+
+  # Parallel builds each merge their platform into the draft's latest.json;
+  # two finishing together can drop one. This checks the merged file once all
+  # are done. contents: write only because a draft release is visible to
+  # nobody with less; it uploads nothing.
+  updater-manifest:
+    name: Check the updater manifest
+    needs: [draft, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check latest.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RELEASE_ID: ${{ needs.draft.outputs.release-id }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          asset=$(gh api --paginate "repos/$REPO/releases/$RELEASE_ID/assets" --jq '.[] | select(.name == "latest.json") | .id')
+          if [ -z "$asset" ]; then
+            echo "::error::The draft has no latest.json."
+            exit 1
+          fi
+          gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$asset" > "$RUNNER_TEMP/latest.json"
+          scripts/check-updater.sh manifest "$RUNNER_TEMP/latest.json" "${TAG#v}"
+
+  # The same builds with the release overlay, unsigned, with a throwaway
+  # updater key made in the job (so createUpdaterArtifacts is exercised; the
+  # key doesn't match the app's, which `tauri build` only warns about).
+  # No environment, no secrets, no release.
+  dry-run:
+    name: dry run (${{ matrix.name }})
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS Apple silicon
+            os: macos-latest
+            target: aarch64-apple-darwin
+            bundles: app,dmg
+          - name: macOS Intel
+            os: macos-latest
+            target: x86_64-apple-darwin
+            bundles: app,dmg
+          - name: Linux x64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            bundles: appimage,deb,rpm
+          - name: Windows x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundles: nsis
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/release-setup
+        with:
+          target: ${{ matrix.target }}
+
+      - name: Make a throwaway updater key
+        shell: bash
+        run: pnpm --dir app/ui tauri signer generate --ci -w "$RUNNER_TEMP/dry-run.key"
+
+      - name: Build (unsigned)
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ runner.temp }}/dry-run.key
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        with:
+          # No releaseId or tagName: build only, upload nothing.
+          projectPath: app
+          tauriScript: pnpm --dir ui tauri
+          args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config src-tauri/tauri.release.conf.json -- --locked
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dry-run-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/bundle/
+          if-no-files-found: error
+          retention-days: 7
