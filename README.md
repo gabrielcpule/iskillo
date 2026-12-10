@@ -5,14 +5,16 @@ Skills, MCP servers and Plugins each tool has, everywhere and per Project, and
 lets you install, update, turn on and turn off each one without editing
 settings files by hand.
 
-It supports **Claude Code**, **Codex** and **OpenCode**, on Linux, macOS and
-Windows. It's built with Tauri 2: a Rust core and a React/TypeScript UI.
+It supports **Claude Code**, **Codex** and **OpenCode**. It's built with
+Tauri 2: a Rust core and a React/TypeScript UI, and runs on Linux, macOS and
+Windows; v0.1's installers are for Linux (see [Install](#install)).
 
 ## Status
 
 Pre-release, heading for v0.1
 ([#12](https://github.com/gabrielcpule/iskillo/issues/12)). CI builds and
-tests every change on Linux, macOS and Windows.
+tests pull requests on Linux, and every change to `main` on Linux, macOS and
+Windows.
 
 The words iskillo uses (Skill, Harness, Project, Plan, Activity) are defined in
 [GLOSSARY.md](GLOSSARY.md). Design decisions are recorded in
@@ -20,29 +22,25 @@ The words iskillo uses (Skill, Harness, Project, Plan, Activity) are defined in
 
 ## Install
 
-From v0.1 on, download the installer for your system from
+Linux for now. From v0.1 on, download the installer from
 [GitHub Releases](https://github.com/gabrielcpule/iskillo/releases/latest):
 
 | System | File |
 |---|---|
-| macOS, Apple silicon | `.dmg` with `aarch64` in its name |
-| macOS, Intel | `.dmg` with `x64` in its name |
-| Windows 10 and 11 (x64) | `-setup.exe` (installs for your user, no admin rights needed) |
 | Linux (x64) | `.AppImage`, `.deb` (Debian, Ubuntu) or `.rpm` (Fedora, openSUSE) |
 
-The macOS app is signed and notarised by Apple. The Windows installer isn't
-code-signed yet ([#99](https://github.com/gabrielcpule/iskillo/issues/99)), so
-SmartScreen may show "Windows protected your PC": click **More info → Run
-anyway**. On Windows 11 with Smart App Control on, unsigned apps are blocked
-and can't be allowed one by one
-([Microsoft](https://support.microsoft.com/en-us/topic/smart-app-control-frequently-asked-questions-285ea03d-fa88-4d56-882e-6698afdb7003)).
+macOS and Windows are built and tested on every change to `main`, and their
+installers will ship after v0.1
+([#115](https://github.com/gabrielcpule/iskillo/issues/115)). Until then,
+build it from source there (below). On macOS and Windows, a build from source
+doesn't hear about new versions until those platforms ship.
 
 iskillo never downloads or installs an update itself: if the update check is
 on, it only tells you a new version exists. You download it from Releases, as
 above. To check a download was built by this repository's release workflow:
 `gh attestation verify <file> --repo gabrielcpule/iskillo`.
 
-Or build it from source (below).
+On Linux too, you can build it from source (below).
 
 ## What it reads, writes and sends
 

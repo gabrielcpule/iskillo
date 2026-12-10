@@ -3,13 +3,22 @@ name: Release
 # How to cut a release, and the one-time setup it needs:
 # docs/agents/releasing.md.
 #
-#   push of a v* tag    -> a draft GitHub Release with signed installers for
-#                          macOS (Apple silicon, Intel), Windows and Linux,
-#                          the updater's latest.json and build attestations.
-#                          The owner checks the draft and publishes it by hand.
+#   push of a v* tag    -> a draft GitHub Release with the Linux installers
+#                          (AppImage, .deb, .rpm), the updater's latest.json
+#                          and build attestations. The owner checks the draft
+#                          and publishes it by hand.
 #   workflow_dispatch   -> a dry run: the same builds, unsigned, as workflow
 #                          artifacts. No release, and it never touches the
 #                          `release` environment or its secrets.
+#
+# v0.1 ships Linux only (#115). The macOS and Windows builds are kept below,
+# commented out; grep for the blocks marked
+#   macOS: OFF for v0.1
+#   Windows: OFF for v0.1
+# CI still builds and tests both on every push to main and verify/**.
+# docs/agents/releasing.md ("Turning macOS back on", "Turning Windows back
+# on") lists each place to change, these header lines included, and
+# app/src-tauri/tests/release_config.rs checks they agree.
 #
 # Never on pull_request, pull_request_target or workflow_run, and no caches:
 # a release is built from the tag alone, with nothing a branch or a pull
@@ -123,26 +132,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Keep the dry run's matrix the same (release_config.rs checks it).
         include:
-          # macOS: one build per architecture, as in Tauri's GitHub pipeline
-          # guide (https://v2.tauri.app/distribute/pipelines/github/). The
-          # updater's default targets are darwin-aarch64 and darwin-x86_64
-          # (https://v2.tauri.app/plugin/updater/#static-json-file), so each
-          # Mac downloads only its own half and no custom target is needed.
-          - name: macOS Apple silicon
-            os: macos-latest
-            target: aarch64-apple-darwin
-            bundles: app,dmg
-            attest: |
-              target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
-              target/aarch64-apple-darwin/release/bundle/macos/*.app.tar.gz
-          - name: macOS Intel
-            os: macos-latest
-            target: x86_64-apple-darwin
-            bundles: app,dmg
-            attest: |
-              target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
-              target/x86_64-apple-darwin/release/bundle/macos/*.app.tar.gz
           # Linux: built on the oldest base with WebKitGTK 4.1, so the glibc
           # it needs is old enough for most distributions
           # (https://v2.tauri.app/distribute/appimage/).
@@ -154,17 +145,46 @@ jobs:
               target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage
               target/x86_64-unknown-linux-gnu/release/bundle/deb/*.deb
               target/x86_64-unknown-linux-gnu/release/bundle/rpm/*.rpm
-          # Windows: the NSIS setup.exe only. It installs for the current user
-          # without administrator rights by default
+          # ---- macOS: OFF for v0.1 (#115) ---------------------------------
+          # Uncomment with the Apple secrets in "Check the release secrets are
+          # set" and "Build, sign and upload to the draft" below; see
+          # docs/agents/releasing.md ("Turning macOS back on").
+          # One build per architecture, as in Tauri's GitHub pipeline guide
+          # (https://v2.tauri.app/distribute/pipelines/github/). The updater's
+          # default targets are darwin-aarch64 and darwin-x86_64
+          # (https://v2.tauri.app/plugin/updater/#static-json-file), so each
+          # Mac downloads only its own half and no custom target is needed.
+          #
+          # - name: macOS Apple silicon
+          #   os: macos-latest
+          #   target: aarch64-apple-darwin
+          #   bundles: app,dmg
+          #   attest: |
+          #     target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+          #     target/aarch64-apple-darwin/release/bundle/macos/*.app.tar.gz
+          # - name: macOS Intel
+          #   os: macos-latest
+          #   target: x86_64-apple-darwin
+          #   bundles: app,dmg
+          #   attest: |
+          #     target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
+          #     target/x86_64-apple-darwin/release/bundle/macos/*.app.tar.gz
+          # ---- Windows: OFF for v0.1 (#115) -------------------------------
+          # See docs/agents/releasing.md ("Turning Windows back on"); signing
+          # is #99 and the "Windows code signing" block below.
+          # The NSIS setup.exe only. It installs for the current user without
+          # administrator rights by default
           # (https://v2.tauri.app/distribute/windows-installer/#install-modes),
           # which suits an app that edits that user's own files; an MSI is
           # for managed fleets, and one installer means one updater artifact.
-          - name: Windows x64
-            os: windows-latest
-            target: x86_64-pc-windows-msvc
-            bundles: nsis
-            attest: |
-              target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+          #
+          # - name: Windows x64
+          #   os: windows-latest
+          #   target: x86_64-pc-windows-msvc
+          #   bundles: nsis
+          #   attest: |
+          #     target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+          # -----------------------------------------------------------------
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -176,16 +196,20 @@ jobs:
 
       # Without these, `tauri build` would sign nothing, or skip notarisation
       # with only a warning. Prints the names that are missing, never a value.
+      # On macOS it still asks for the Apple secrets, so a macOS build turned
+      # back on without them fails here.
       - name: Check the release secrets are set
         shell: bash
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE || '' }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
-          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && secrets.APPLE_SIGNING_IDENTITY || '' }}
-          APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
-          APPLE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
+          # macOS: OFF for v0.1 (#115). Nothing reads the Apple secrets until
+          # these lines are uncommented with the macOS matrix entries.
+          # APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE || '' }}
+          # APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          # APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          # APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
+          # APPLE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_PASSWORD || '' }}
+          # APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
         run: |
           needed="TAURI_SIGNING_PRIVATE_KEY"
           if [ "$RUNNER_OS" = macOS ]; then
@@ -201,8 +225,9 @@ jobs:
           fi
 
       # ---- Windows code signing: OFF for v0.1 -------------------------------
-      # v0.1's Windows installer is unsigned by choice (the README warns about
-      # SmartScreen; signing is #99). v0.1 never downloads an update itself;
+      # v0.1 builds no Windows installer (#115). When Windows comes back, its
+      # installer is unsigned until #99 (releasing.md keeps the SmartScreen
+      # note for the README). iskillo never downloads an update itself;
       # users download installers by hand and can check them with
       # `gh attestation verify`. docs/agents/releasing.md ("Windows
       # signing") compares the options. With Azure Artifact Signing or an OV
@@ -238,12 +263,13 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           # Apple code signing and notarisation (macOS only)
           # (https://v2.tauri.app/distribute/sign/macos/).
-          APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE || '' }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
-          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && secrets.APPLE_SIGNING_IDENTITY || '' }}
-          APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
-          APPLE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
+          # macOS: OFF for v0.1 (#115): uncomment with the macOS matrix entries.
+          # APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE || '' }}
+          # APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          # APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          # APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
+          # APPLE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_PASSWORD || '' }}
+          # APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
         with:
           releaseId: ${{ needs.draft.outputs.release-id }}
           # The UI's `tauri` script runs the CLI from app/, where src-tauri is.
@@ -256,6 +282,7 @@ jobs:
           # latest.json, which the app reads from
           # releases/latest/download/latest.json.
           uploadUpdaterJson: true
+          # Only matters once Windows is built again.
           updaterJsonPreferNsis: true
 
       # `tauri build` only warns when the private key isn't the one whose
@@ -266,6 +293,7 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: scripts/check-updater.sh sigs target/"$TARGET"/release/bundle/*/*.sig
 
+      # Runs only once the macOS entries are back in the matrix.
       - name: Check the macOS app is signed and notarised
         if: runner.os == 'macOS'
         env:
@@ -336,7 +364,10 @@ jobs:
   # The same builds with the release overlay, unsigned, with a throwaway
   # updater key made in the job (so createUpdaterArtifacts is exercised; the
   # key doesn't match the app's, which `tauri build` only warns about).
-  # No environment, no secrets, no release.
+  # No environment, no secrets, no release. It builds exactly what a tag
+  # builds, so for v0.1 that's Linux only: to try a platform before turning
+  # it back on, uncomment it here and in `build` on a branch and run this
+  # from that branch (Actions -> Release -> Run workflow).
   dry-run:
     name: dry run (${{ matrix.name }})
     if: github.event_name == 'workflow_dispatch'
@@ -347,23 +378,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # The same platforms as `build` (release_config.rs checks it).
         include:
-          - name: macOS Apple silicon
-            os: macos-latest
-            target: aarch64-apple-darwin
-            bundles: app,dmg
-          - name: macOS Intel
-            os: macos-latest
-            target: x86_64-apple-darwin
-            bundles: app,dmg
           - name: Linux x64
             os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             bundles: appimage,deb,rpm
-          - name: Windows x64
-            os: windows-latest
-            target: x86_64-pc-windows-msvc
-            bundles: nsis
+          # ---- macOS: OFF for v0.1 (#115), as in `build` ------------------
+          # - name: macOS Apple silicon
+          #   os: macos-latest
+          #   target: aarch64-apple-darwin
+          #   bundles: app,dmg
+          # - name: macOS Intel
+          #   os: macos-latest
+          #   target: x86_64-apple-darwin
+          #   bundles: app,dmg
+          # ---- Windows: OFF for v0.1 (#115), as in `build` ----------------
+          # - name: Windows x64
+          #   os: windows-latest
+          #   target: x86_64-pc-windows-msvc
+          #   bundles: nsis
+          # -----------------------------------------------------------------
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
