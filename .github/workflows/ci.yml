@@ -80,8 +80,9 @@ jobs:
 
       # The machine check contributors run (scripts/preflight.sh, #108): its
       # Rust half here, its UI half (with pnpm lint) in the ui job. Its repo
-      # checks are the Agent docs, Git hooks and Agent hook tests steps, which
-      # also run on Windows. Warnings don't fail it.
+      # checks are the Agent docs, Git hooks and Agent hook tests steps below
+      # (Git hooks on every OS, Agent hook tests on Linux and macOS). Warnings
+      # don't fail it.
       - name: Preflight (Rust)
         if: runner.os != 'Windows'
         run: scripts/preflight.sh --only rust
@@ -100,8 +101,11 @@ jobs:
       # The Claude Code hooks in .claude/hooks (#106, #110, #111): their case
       # tables, and rules.test.mjs, which runs the same cases through the
       # guard and the git hooks. With the runner's Node and the rustfmt
-      # installed above; in bash, which expands the glob, on every OS.
+      # installed above; in bash, which expands the glob. Linux and macOS
+      # only: the tests build POSIX PATHs and paths (a follow-up issue covers
+      # Windows).
       - name: Agent hook tests
+        if: runner.os != 'Windows'
         shell: bash
         run: node --test .claude/hooks/*.test.mjs
 

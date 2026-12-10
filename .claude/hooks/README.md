@@ -1,6 +1,6 @@
 # Claude Code hooks and permissions for iskillo
 
-`.claude/settings.json` wires these hooks for every Claude Code session on this repository, including the maintainer's coordinator and its subagents. They are Node scripts (Node is already needed for the UI), started through small `sh` launchers. The case tables keep this page honest: `node --test .claude/hooks/*.test.mjs` (CI runs them in the build job on every OS it builds on).
+`.claude/settings.json` wires these hooks for every Claude Code session on this repository, including the maintainer's coordinator and its subagents. They are Node scripts (Node is already needed for the UI), started through small `sh` launchers. The case tables keep this page honest: `node --test .claude/hooks/*.test.mjs` (CI runs them in the build job on Linux and macOS; not yet on Windows, where the tests build POSIX paths).
 
 | Hook | Event (matcher) | What it does |
 | :- | :- | :- |
