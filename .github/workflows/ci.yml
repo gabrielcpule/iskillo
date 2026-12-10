@@ -1,8 +1,11 @@
 name: CI
 
-#   pull requests, main, verify/** -> every OS + UI + cargo deny
+#   main, verify/** pushes         -> every OS + UI + cargo deny
+#   pull requests                  -> Linux + UI + cargo deny (#115)
 #   ticket/** pushes               -> Linux + UI + cargo deny (quick feedback)
 #   draft pull requests            -> nothing until marked ready
+# macOS and Windows problems surface at the verify/** run before a batch
+# moves integration/v0.1, or on main after an outside pull request merges.
 # Caches are restored everywhere but saved only from main, so pull requests
 # and other branches can't fill or poison them.
 on:
@@ -35,7 +38,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ticket/')) && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
+        # Every OS only for pushes to main and verify/**; Linux for the rest.
+        os: ${{ fromJSON((github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/verify/'))) && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest"]') }}
     steps:
       # The hosted Linux image ships SDKs this project never uses; drop the
       # biggest so the build, the tests and the cache fit.

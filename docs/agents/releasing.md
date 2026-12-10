@@ -4,11 +4,13 @@
 
 A `v*` tag runs [`.github/workflows/release.yml`](../../.github/workflows/release.yml). It builds the installers, signs them, uploads them to a **draft** GitHub Release with the updater's `latest.json` and build attestations, and checks the result. Nothing is published until you publish the draft by hand.
 
+**v0.1 ships Linux installers only** ([#115](https://github.com/gabrielcpule/iskillo/issues/115), which links the decision report). macOS and Windows stay in the code and in CI: every push to `main` and `verify/**` builds and tests them. Their release builds are still in `release.yml`, commented out in blocks marked "OFF for v0.1". They come back after v0.1, macOS first: see [Turning macOS back on](#turning-macos-back-on) and [Turning Windows back on](#turning-windows-back-on).
+
 | Platform | Installers | Signing |
 |---|---|---|
-| macOS, Apple silicon and Intel (one build each) | `.dmg`, and `.app.tar.gz` for the updater | Developer ID, notarised and stapled |
-| Windows x64 | NSIS `-setup.exe` (per-user, no admin rights) | **Unsigned for v0.1, by choice** ([#99](https://github.com/gabrielcpule/iskillo/issues/99)) |
 | Linux x64 (built on Ubuntu 22.04 for an older glibc) | `.AppImage`, `.deb`, `.rpm` | None: Linux doesn't require it. Users verify with the attestations; an AppImage could also carry a GPG signature ([Tauri](https://v2.tauri.app/distribute/sign/linux/)), not set up |
+| macOS, Apple silicon and Intel (one build each): **off for v0.1** | `.dmg`, and `.app.tar.gz` for the updater | Developer ID, notarised and stapled |
+| Windows x64: **off for v0.1** | NSIS `-setup.exe` (per-user, no admin rights) | Unsigned when it returns, until [#99](https://github.com/gabrielcpule/iskillo/issues/99) |
 
 Each updater file also gets an updater signature (`.sig`) made with iskillo's own key, listed in `latest.json`. v0.1 never downloads or installs an update: its update check only reads `latest.json` and tells the user a new version exists, and they download the installer from Releases by hand. What they can check a download with is the build attestation (`gh attestation verify <file> --repo gabrielcpule/iskillo`); the updater signatures matter only once a later version installs updates itself. Every installer bundles `LICENSE-MIT`, `LICENSE-APACHE` and `THIRD-PARTY-NOTICES.md` (`bundle.resources` in `tauri.conf.json`): the licences of the bundled crates and fonts ask for their notices to travel with the binary, and a release asset could be separated from it.
 
@@ -24,12 +26,19 @@ Settings → Environments → New environment, named `release`:
 
 - **Required reviewers:** yourself. Leave "Prevent self-review" off, or you can't approve your own runs ([environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)).
 - **Deployment branches and tags:** "Selected branches and tags", with one tag rule, `v*`. No branch can then reach the secrets.
-- **Environment secrets** (not repository secrets). The workflow reads exactly these names:
+- **Environment secrets** (not repository secrets). For v0.1 (Linux only) the workflow reads exactly these two:
 
 | Secret | What it is | Where it comes from |
 |---|---|---|
 | `TAURI_SIGNING_PRIVATE_KEY` | The updater private key: the contents of the key file `tauri signer generate` wrote | Your offline copy |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Its password | Chosen when you generated it |
+
+The build fails, naming what's missing, if `TAURI_SIGNING_PRIVATE_KEY` is unset, before `tauri build` runs.
+
+The Apple secrets below are needed only once macOS is back on. While it's off, nothing in the workflow reads them, and they needn't exist:
+
+| Secret | What it is | Where it comes from |
+|---|---|---|
 | `APPLE_CERTIFICATE` | The Developer ID Application certificate and key, as a base64 `.p12` | See step 3 |
 | `APPLE_CERTIFICATE_PASSWORD` | The `.p12`'s export password | Chosen when you export it |
 | `APPLE_SIGNING_IDENTITY` | The certificate's name, such as `Developer ID Application: Your Name (TEAMID)` | `security find-identity -v -p codesigning` on your Mac |
@@ -37,9 +46,9 @@ Settings → Environments → New environment, named `release`:
 | `APPLE_PASSWORD` | An app-specific password for that account (not your account password) | [Apple: app-specific passwords](https://support.apple.com/en-ca/HT204397) |
 | `APPLE_TEAM_ID` | Your 10-character Team ID | [Membership details](https://developer.apple.com/account#MembershipDetailsCard) |
 
-The build fails, naming what's missing, if any of these is unset (the Apple ones on macOS only). Without them `tauri build` would sign nothing or skip notarisation with only a warning.
+With macOS back on, a macOS build fails the same way, naming them, if any is unset: without them `tauri build` would sign nothing or skip notarisation with only a warning.
 
-### 3. Apple: certificate and notarisation
+### 3. Apple: certificate and notarisation (only once macOS is back on)
 
 From [Tauri's macOS signing guide](https://v2.tauri.app/distribute/sign/macos/):
 
@@ -52,9 +61,9 @@ Notarisation uses the Apple ID trio (`APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_I
 
 After the build, the workflow checks the app with `codesign --verify --deep --strict`, `xcrun stapler validate` and `spctl --assess` (which must report "Notarized Developer ID"), and the DMG with `codesign --verify`.
 
-### 4. Windows: unsigned for v0.1
+### 4. Windows: off for v0.1, unsigned when it returns
 
-The owner chose to ship v0.1's Windows installer unsigned. Users see SmartScreen's "Windows protected your PC" until they click More info → Run anyway, and Windows 11 with Smart App Control on blocks unsigned apps: "There is currently no way to bypass Smart App Control protection for individual apps" ([Microsoft's Smart App Control FAQ](https://support.microsoft.com/en-us/topic/smart-app-control-frequently-asked-questions-285ea03d-fa88-4d56-882e-6698afdb7003); see also the [developer overview](https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/overview)). The README says so, as Microsoft recommends telling early users ([SmartScreen reputation](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation#minimizing-smartscreen-warnings-in-practice)). iskillo only tells users a new version exists; they download it by hand and can check it with `gh attestation verify`. Signing is [#99](https://github.com/gabrielcpule/iskillo/issues/99).
+v0.1 builds no Windows installer. When Windows comes back ([Turning Windows back on](#turning-windows-back-on)), the owner chose to ship its installer unsigned until [#99](https://github.com/gabrielcpule/iskillo/issues/99) settles signing. Users then see SmartScreen's "Windows protected your PC" until they click More info → Run anyway, and Windows 11 with Smart App Control on blocks unsigned apps: "There is currently no way to bypass Smart App Control protection for individual apps" ([Microsoft's Smart App Control FAQ](https://support.microsoft.com/en-us/topic/smart-app-control-frequently-asked-questions-285ea03d-fa88-4d56-882e-6698afdb7003); see also the [developer overview](https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/overview)). The README must then say so, as Microsoft recommends telling early users ([SmartScreen reputation](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation#minimizing-smartscreen-warnings-in-practice)); the text is kept below, in [Turning Windows back on](#turning-windows-back-on). iskillo only tells users a new version exists; they download it by hand and can check it with `gh attestation verify`. Signing is [#99](https://github.com/gabrielcpule/iskillo/issues/99).
 
 Signed or not, a new app shows SmartScreen warnings until it builds reputation; signing every release with the same identity lets that reputation carry across releases. An EV certificate no longer skips this ([Microsoft](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/distribution-feature-status#smartscreen-reputation-ev-certificates-no-longer-grant-instant-bypass)).
 
@@ -69,7 +78,7 @@ The options, in the order to consider them:
 1. Add `app/src-tauri/tauri.windows-signing.conf.json` with the `bundle.windows` setting above, and add `--config src-tauri/tauri.windows-signing.conf.json` to the build's `args` on Windows only.
 2. Uncomment "Set up Windows code signing", install the tool (pinned) or import the certificate there, and add the provider's secrets to the `release` environment.
 3. Uncomment "Check the Windows files are signed", which fails the build unless the app and the installer have a valid Authenticode signature.
-4. Change the README's Windows note and the table at the top of this file.
+4. Change the README's Windows note (kept in [Turning Windows back on](#turning-windows-back-on) until then) and the table at the top of this file.
 
 ### 5. The tag ruleset
 
@@ -89,18 +98,18 @@ Optionally turn on [immutable releases](https://docs.github.com/en/code-security
    - `Cargo.lock`: run `cargo build` and commit the change; the release builds with `--locked`.
    - `app/ui/package.json` → `version`.
    - `app/src-tauri/tauri.conf.json` has no `version`, and should keep it that way: Tauri then uses `Cargo.toml`'s. The workflow fails if the tag, `Cargo.toml` and `package.json` disagree.
-2. **Optional dry run:** Actions → Release → Run workflow, on `main`. It runs the same builds, unsigned, with a throwaway updater key, and keeps the installers as workflow artifacts for 7 days. It makes no release and never touches the `release` environment.
+2. **Optional dry run:** Actions → Release → Run workflow, on `main`. It runs the same builds as a tag (Linux only for v0.1), unsigned, with a throwaway updater key, and keeps the installers as workflow artifacts for 7 days. It makes no release and never touches the `release` environment.
 3. **Tag the merge commit on `main` and push the tag:**
    ```sh
    git tag -a v0.1.0 -m "iskillo 0.1.0" <commit on main>
    git push origin v0.1.0
    ```
 4. **"Draft the release"** runs without approval: it checks the tagged commit is on `main` and the versions match, and creates the draft (or reuses it on a re-run). It fails if that version is already published.
-5. **Approve the builds:** the run shows "Review deployments" for `release`. Before approving, check the run's commit (shown at the top of the run) is the merge commit on `main` you tagged, and that the run was started by your tag push. Approve once; the four builds start. They build the UI before any secret is in the job, and `tauri build` (which has the keys) doesn't build it again.
-6. **Wait for every job to pass**: four builds and "Check the updater manifest". A build that fails may already have uploaded some files to the draft; don't publish. Re-run the failed jobs: tauri-action replaces that platform's files and merges `latest.json` again. If only "Check the updater manifest" fails with a missing platform (two builds finished together and one overwrote the other's entry), re-run that platform's build, then the check.
+5. **Approve the builds:** the run shows "Review deployments" for `release`. Before approving, check the run's commit (shown at the top of the run) is the merge commit on `main` you tagged, and that the run was started by your tag push. Approve once; the Linux build starts (one build per platform, once macOS and Windows are back). It builds the UI before any secret is in the job, and `tauri build` (which has the keys) doesn't build it again.
+6. **Wait for every job to pass**: the build and "Check the updater manifest". A build that fails may already have uploaded some files to the draft; don't publish. Re-run the failed jobs: tauri-action replaces that platform's files and merges `latest.json` again. Once there are several builds again: if only "Check the updater manifest" fails with a missing platform (two builds finished together and one overwrote the other's entry), re-run that platform's build, then the check.
 7. **Check the draft** (Releases → the draft):
-   - It has two `.dmg`, two `.app.tar.gz`, the `-setup.exe`, `.AppImage`, `.deb`, `.rpm`, a `.sig` beside each updater file, and `latest.json`.
-   - Install each on a real machine. macOS opens with only the usual "downloaded from the internet" question; Windows shows SmartScreen (expected while unsigned).
+   - It has the `.AppImage`, `.deb` and `.rpm`, a `.sig` beside each updater file, and `latest.json` (and no macOS or Windows files while they're off).
+   - Install each on a real Linux machine (AppImage, then the `.deb` or `.rpm` your distribution takes). Once they're back: macOS opens with only the usual "downloaded from the internet" question; Windows shows SmartScreen (expected while unsigned).
    - Attestations: `gh attestation verify <file> -R gabrielcpule/iskillo` for a few files.
    - `latest.json`: see below.
 8. **Publish:** write the notes, keep "Set as the latest release" ticked (`/releases/latest/` follows it), and publish. A pre-release (such as `v0.2.0-beta.1`, ticked as pre-release) is never "latest", so the update check doesn't offer it.
@@ -114,6 +123,49 @@ curl -fsSL -o latest.json https://github.com/gabrielcpule/iskillo/releases/lates
 scripts/check-updater.sh manifest latest.json 0.1.0
 ```
 
-It checks that `latest.json` names that version; has `darwin-aarch64`, `darwin-x86_64`, `linux-x86_64` and `windows-x86_64`; points each download at exactly `https://api.github.com/repos/gabrielcpule/iskillo/releases/assets/<id>`, the address tauri-action v1 writes, with nothing after the numeric id (with a third argument, a file of the release's asset ids, each id must be one of them, as the workflow checks against the draft's asset list); and that every signature was made with the key whose public half the app has. `tauri build` only warns about a wrong key, and a later iskillo that installs updates itself would refuse them all; `scripts/check-updater.sh sigs <file.sig>…` checks single files, and each build runs it on its own.
+It checks that `latest.json` names that version; has an entry for every platform the release builds (`platforms` in the script: only `linux-x86_64` for v0.1); points each download at exactly `https://api.github.com/repos/gabrielcpule/iskillo/releases/assets/<id>`, the address tauri-action v1 writes, with nothing after the numeric id (with a third argument, a file of the release's asset ids, each id must be one of them, as the workflow checks against the draft's asset list); and that every signature was made with the key whose public half the app has. `tauri build` only warns about a wrong key, and a later iskillo that installs updates itself would refuse them all; `scripts/check-updater.sh sigs <file.sig>…` checks single files, and each build runs it on its own.
 
 Last, with an older iskillo installed and the update check on in Settings, launch it: it should show that the new version is available.
+
+## Turning macOS back on
+
+After v0.1, macOS comes back first. Check [#100](https://github.com/gabrielcpule/iskillo/issues/100) (a Dock-launched app may not find `claude`) and [#104](https://github.com/gabrielcpule/iskillo/issues/104) (DMG notarisation) before shipping it. The change is one pull request:
+
+1. **Apple setup** (once): the Apple Developer Program membership, then [step 3](#3-apple-certificate-and-notarisation-only-once-macos-is-back-on) for the certificate, and the six Apple secrets in the `release` environment ([step 2](#2-the-release-environment-and-its-secrets)): `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`.
+2. **`.github/workflows/release.yml`:** uncomment, in the blocks marked "macOS: OFF for v0.1":
+   - the two macOS entries in `build`'s matrix, and the same two in `dry-run`'s;
+   - the six `APPLE_*` lines in "Check the release secrets are set" and in "Build, sign and upload to the draft".
+
+   "Check the macOS app is signed and notarised" is already there and runs on macOS only. The secrets check still asks for the Apple secrets on macOS, so a build without them fails, naming them.
+3. **`scripts/check-updater.sh`:** add `darwin-aarch64 darwin-x86_64` to `platforms`.
+4. **`app/src-tauri/tests/release_config.rs`:** `v0_1_releases_build_linux_only` holds that a release builds Linux only; change its expected targets (and its name) to include `aarch64-apple-darwin` and `x86_64-apple-darwin`. The other tests there fail if the dry run, the manifest check or the Apple secrets don't follow the matrix.
+5. **Try it before merging:** run the dry run from the pull request's branch (Actions → Release → Run workflow → that branch). It builds unsigned and needs no secrets.
+6. **Docs:** the table at the top of this file, the draft checks in "Cutting a release", the release paragraph in `AGENTS.md`, and the README's Install section, which gets back these rows and sentence:
+
+   ```markdown
+   | macOS, Apple silicon | `.dmg` with `aarch64` in its name |
+   | macOS, Intel | `.dmg` with `x64` in its name |
+
+   The macOS app is signed and notarised by Apple.
+   ```
+
+## Turning Windows back on
+
+Windows signing is [#99](https://github.com/gabrielcpule/iskillo/issues/99); decide it there first, or ship unsigned as planned for v0.1 (see [step 4](#4-windows-off-for-v01-unsigned-when-it-returns)). Then:
+
+1. **`.github/workflows/release.yml`:** uncomment the Windows entry in `build`'s matrix and in `dry-run`'s (blocks marked "Windows: OFF for v0.1"). For signing, also the "Windows code signing" block.
+2. **`scripts/check-updater.sh`:** add `windows-x86_64` to `platforms`.
+3. **`app/src-tauri/tests/release_config.rs`:** add `x86_64-pc-windows-msvc` to `v0_1_releases_build_linux_only`'s expected targets.
+4. **Try it** with the dry run from the branch, as for macOS.
+5. **Docs:** the table at the top of this file, `AGENTS.md`'s release paragraph, and the README's Install section, which gets back this row and, while the installer is unsigned, this note (Microsoft recommends telling early users; see [step 4](#4-windows-off-for-v01-unsigned-when-it-returns)):
+
+   ```markdown
+   | Windows 10 and 11 (x64) | `-setup.exe` (installs for your user, no admin rights needed) |
+
+   The Windows installer isn't code-signed yet
+   ([#99](https://github.com/gabrielcpule/iskillo/issues/99)), so
+   SmartScreen may show "Windows protected your PC": click **More info → Run
+   anyway**. On Windows 11 with Smart App Control on, unsigned apps are blocked
+   and can't be allowed one by one
+   ([Microsoft](https://support.microsoft.com/en-us/topic/smart-app-control-frequently-asked-questions-285ea03d-fa88-4d56-882e-6698afdb7003)).
+   ```

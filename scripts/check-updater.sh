@@ -7,8 +7,9 @@
 #       Each .sig was made with the private key whose public half the app has.
 #       `tauri build` only warns when they differ; this fails.
 #   scripts/check-updater.sh manifest <latest.json> <version> [<asset-ids>]
-#       latest.json names <version>, lists every platform iskillo ships, points
-#       each one at exactly a release asset of this repository
+#       latest.json names <version>, lists every platform iskillo ships
+#       (`platforms` below), points each one at exactly a release asset of
+#       this repository
 #       (https://api.github.com/repos/<repo>/releases/assets/<id>, as
 #       tauri-action v1 writes it, nothing after the id), and each signature
 #       was made with the app's key. With <asset-ids> (a file, one id per
@@ -26,7 +27,11 @@ set -euo pipefail
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
 config="$repo_root/app/src-tauri/tauri.conf.json"
 releases="gabrielcpule/iskillo"
-platforms=(darwin-aarch64 darwin-x86_64 linux-x86_64 windows-x86_64)
+# The platforms the release builds: Linux only for v0.1 (#115). Add
+# darwin-aarch64 and darwin-x86_64 with macOS, windows-x86_64 with Windows
+# (docs/agents/releasing.md); app/src-tauri/tests/release_config.rs checks
+# this list matches release.yml's matrix.
+platforms=(linux-x86_64)
 
 fail() {
   echo "check-updater: $*" >&2

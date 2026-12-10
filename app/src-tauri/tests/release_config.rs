@@ -111,3 +111,111 @@ fn installers_carry_the_licences_and_third_party_notices() {
         );
     }
 }
+
+// ---- Which platforms a release builds (#115) ------------------------------
+//
+// v0.1 ships Linux installers only. The macOS and Windows matrix entries stay
+// in release.yml, commented out; docs/agents/releasing.md lists what turning
+// them back on changes. These read release.yml and scripts/check-updater.sh
+// as text (no YAML parser in the workspace), skipping comment lines.
+
+fn repo_file(path: &str) -> String {
+    let path = Path::new(TAURI_DIR).join("../..").join(path);
+    std::fs::read_to_string(&path).unwrap_or_else(|_| panic!("{} exists", path.display()))
+}
+
+/// The lines of a file that aren't YAML or shell comments.
+fn live_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+}
+
+/// One job of release.yml (`  <name>:` under `jobs:`), comment lines left out.
+fn release_job(name: &str) -> Vec<String> {
+    let text = repo_file(".github/workflows/release.yml");
+    let header = format!("  {name}:");
+    let mut lines = live_lines(&text)
+        .skip_while(|line| *line != header)
+        .skip(1)
+        .take_while(|line| line.is_empty() || line.starts_with("   "));
+    let first = lines.next();
+    assert!(first.is_some(), "release.yml has a `{name}` job");
+    first.into_iter().chain(lines).map(str::to_owned).collect()
+}
+
+/// The Rust targets a release.yml job's matrix builds.
+fn matrix_targets(job: &str) -> Vec<String> {
+    release_job(job)
+        .iter()
+        .filter_map(|line| line.trim_start().strip_prefix("target: "))
+        .filter(|value| !value.starts_with("${{"))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The updater platform (a key in latest.json) a Rust target installs on.
+fn updater_platform(target: &str) -> &'static str {
+    match target {
+        "aarch64-apple-darwin" => "darwin-aarch64",
+        "x86_64-apple-darwin" => "darwin-x86_64",
+        "x86_64-unknown-linux-gnu" => "linux-x86_64",
+        "x86_64-pc-windows-msvc" => "windows-x86_64",
+        other => panic!("no updater platform known for {other}"),
+    }
+}
+
+#[test]
+fn v0_1_releases_build_linux_only() {
+    assert_eq!(
+        matrix_targets("build"),
+        ["x86_64-unknown-linux-gnu"],
+        "v0.1 ships Linux installers only (#115); docs/agents/releasing.md says how to turn macOS back on"
+    );
+}
+
+#[test]
+fn the_dry_run_builds_what_a_release_builds() {
+    assert_eq!(matrix_targets("dry-run"), matrix_targets("build"));
+}
+
+#[test]
+fn the_manifest_check_expects_exactly_the_platforms_built() {
+    let script = repo_file("scripts/check-updater.sh");
+    let line = live_lines(&script)
+        .find_map(|line| line.strip_prefix("platforms=("))
+        .expect("check-updater.sh lists its platforms");
+    let mut expected: Vec<&str> = line
+        .strip_suffix(')')
+        .expect("on one line")
+        .split_whitespace()
+        .collect();
+    expected.sort_unstable();
+
+    let mut built: Vec<&str> = matrix_targets("build")
+        .iter()
+        .map(|target| updater_platform(target))
+        .collect();
+    built.sort_unstable();
+    assert_eq!(expected, built);
+}
+
+#[test]
+fn the_apple_secrets_are_read_only_when_macos_is_built() {
+    let macos = matrix_targets("build")
+        .iter()
+        .any(|target| target.ends_with("-apple-darwin"));
+    let reads_apple = release_job("build")
+        .iter()
+        .any(|line| line.contains("secrets.APPLE_"));
+    assert_eq!(
+        reads_apple, macos,
+        "the build job reads the Apple secrets exactly when it builds macOS"
+    );
+    // The dry run never touches the release environment's secrets.
+    assert!(
+        !release_job("dry-run")
+            .iter()
+            .any(|line| line.contains("secrets.")),
+        "the dry run reads no secrets"
+    );
+}
