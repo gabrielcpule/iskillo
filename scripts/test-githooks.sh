@@ -383,6 +383,37 @@ check ok "git push of a fast-forward over an already-public agent commit" git pu
 check ok "the coordinator's verify push" env ISKILLO_COORDINATOR=1 git push -q origin ticket/4-w:verify/batch-4
 check ok "the coordinator's integration fast-forward" env ISKILLO_COORDINATOR=1 git push -q origin ticket/4-w:integration/v0.1
 
+# Annotated tags: their own message is checked; a tag of a tree can't be.
+check ok "git push of a plain annotated tag" git push -q origin "$(git tag -a v1 -m "Release 1" HEAD && echo v1)"
+git tag -a v2 -m "Release 2" -m "https://claude.ai/code/session_01ABC" HEAD
+check refused "git push of a tag whose message has a session link" git push -q origin v2
+said "the tag's message links to an agent session" "git push of a tag with a session link"
+git -c advice.nestedTag=false tag -a v3 -m "Points at v2" v2
+check refused "git push of a tag of a tag with a session link" git push -q origin v3
+git tag -d v2 v3 >/dev/null
+git tag -a tree-tag -m "A tree" "HEAD^{tree}"
+check refused "git push of a tag of a tree (can't be checked)" git push -q origin tree-tag
+said "can't be checked" "git push of a tag of a tree"
+git tag -d tree-tag >/dev/null
+
+# A Dependabot commit whose branch is gone from the remote, kept only on its
+# pull request ref (the coordinator's case, handoff.md).
+git checkout -q -b bump main
+git commit -q --allow-empty --no-verify -m "Bump a dependency" \
+	--author "dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>"
+git push -q --no-verify origin bump:refs/pull/7/head
+git checkout -q main
+git branch -q -D bump
+git fetch -q origin refs/pull/7/head
+git checkout -q -b batch/9 main
+git merge -q --no-ff -m "Merge the bump" FETCH_HEAD
+check refused "a batch push of a Dependabot commit fetched only into FETCH_HEAD" \
+	env ISKILLO_COORDINATOR=1 git push -q origin batch/9:verify/batch-9
+said "a GitHub App's identity" "a batch push of a Dependabot commit"
+git fetch -q origin refs/pull/7/head:refs/remotes/origin/pr/7
+check ok "the same push once the pull request ref is fetched to a remote-tracking ref" \
+	env ISKILLO_COORDINATOR=1 git push -q origin batch/9:verify/batch-9
+
 # ---------------------------------------------------------------------------
 
 echo "githooks: $passed passed, $failed failed"

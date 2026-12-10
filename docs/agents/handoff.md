@@ -79,6 +79,7 @@ git config core.hooksPath .githooks         # the commit and push hooks (replace
 ```
 
 - The hooks refuse pushes to `integration/*`, `batch/*` and `verify/*` unless `ISKILLO_COORDINATOR=1` is set: the coordinator pushes those as `ISKILLO_COORDINATOR=1 git push origin verify/batch-<n>`. Implementers never set it. No one, coordinator included, pushes `main` or force-pushes.
+- `pre-push` also refuses commits by a GitHub App identity that aren't on any remote-tracking ref yet. If it refuses a batch push over a Dependabot commit, run `git fetch origin` first. If its `dependabot/*` branch is gone, fetch its pull request ref into a remote-tracking ref: `git fetch origin refs/pull/<n>/head:refs/remotes/origin/pr/<n>` (a plain `git fetch origin refs/pull/<n>/head` only fills `FETCH_HEAD`, which the hook doesn't count). Never `--no-verify`.
 
 - If `gh` isn't available or authenticated, say so to the owner. The whole issue/PR/CI loop depends on it.
 - If the server can't install the Tauri packages, the core can still be built and tested alone with `cargo test -p iskillo-core -p iskillo-cli`. Say clearly that the app crate wasn't built.

@@ -26,9 +26,11 @@ SESSION_LINK="claude[.]ai/code/session_"
 #                              <noreply@openai.com>" (openai/codex bd88bcf,
 #                              codex-rs/ext/git-attribution/src/world_state.rs)
 #   cursoragent@cursor.com     Cursor's Cloud Agents "author and commit as
-#                              Cursor Agent <cursoragent@cursor.com>" (Cursor's
-#                              docs, Cloud Agent, "Commit author", listed in
-#                              cursor.com/docs/llms.txt)
+#                              `Cursor Agent <cursoragent@cursor.com>`" on
+#                              GitHub, and fall back to it on GitLab (Cloud
+#                              Agent docs, "Commit author":
+#                              docs.grok.com/build/agents-window/cloud-agent/security-network.md
+#                              and .../integrations/gitlab.md)
 #   198982749+copilot@users.noreply.github.com
 #                              GitHub Copilot's coding agent, which commits as
 #                              copilot-swe-agent[bot] with this address (no
