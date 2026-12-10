@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { REDIRECTING, shown } from './session-start.mjs';
+import { BUDGET_MS, CALL_MS, REDIRECTING, shown } from './session-start.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const githooks = path.join(here, '..', '..', '.githooks');
@@ -363,16 +363,26 @@ if (write && isWrite) {
 }
 
 const withGit = (env, fake, extra = {}) => ({ ...env, PATH: `${fake.bin}${path.delimiter}${env.PATH}`, ...extra });
+// The hook's design is at most BUDGET_MS of git calls, a call stopped at the
+// deadline taking a moment to exit; around that, the test measures `sh`, Node
+// and fake-git process starts, slow on some machines (macOS CI). So time
+// bounds give START_MS on top of what the design allows, and the tests that
+// matter assert which calls ran, not how long they took.
+const START_MS = 2500;
+
 const writes = (fake) => fake.calls().filter((c) => c.endsWith('config --local core.hooksPath .githooks'));
 
 test('a git that hangs: each call stops after about 2 s, and the hook quietly gives up', () => {
   const env = environment(AGENT_GLOBAL);
   const root = checkout(env);
   const began = Date.now();
-  const r = run(start(root), withGit(env, fakeGit({ wait: 30 })));
+  const fake30 = fakeGit({ wait: 30 });
+  const r = run(start(root), withGit(env, fake30));
   const took = Date.now() - began;
   assert.equal(r.stdout, '');
-  assert.ok(took < 5000, `gave up in ${took} ms`);
+  // The first call is stopped at CALL_MS, and the hook stops with it.
+  assert.ok(took < CALL_MS + START_MS, `gave up in ${took} ms`);
+  assert.equal(fake30.calls().length, 1, 'no call after the one that hung');
   assert.equal(localHooksPath(env, root), null);
 });
 
@@ -380,12 +390,18 @@ test('a slow git: the write never starts without time for it and a check after i
   const env = environment(PERSON_GLOBAL);
   const root = checkout(env);
   const began = Date.now();
-  // Three calls at 1.5 s leave 3.5 s of the 8: less than the 4 a write and its check may need.
-  const fake = fakeGit({ wait: 1.5 });
+  // Before the write come five reads: rev-parse --show-toplevel, git var
+  // GIT_AUTHOR_IDENT and GIT_COMMITTER_IDENT (the identity check runs
+  // first), config --get core.hooksPath and rev-parse --git-path hooks. At
+  // 1 s each they take at least 5 s of the 8, leaving less than the
+  // 2 * CALL_MS a write and its check need, however fast processes start;
+  // each stays under CALL_MS, so none is stopped on a normal machine.
+  const fake = fakeGit({ wait: 1 });
   const r = run(start(root), withGit(env, fake));
   const took = Date.now() - began;
-  assert.ok(took < 8000, `stopped in ${took} ms`);
-  assert.deepEqual(writes(fake), []);
+  assert.deepEqual(writes(fake), [], 'the write never started');
+  assert.ok(fake.calls().length >= 1 && fake.calls().length <= 5, `only the reads ran: ${fake.calls().join('; ')}`);
+  assert.ok(took < BUDGET_MS + START_MS, `stopped in ${took} ms`);
   assert.equal(r.stdout, '');
   assert.equal(localHooksPath(env, root), null);
   // The same with a short budget and a fast git.
@@ -403,7 +419,8 @@ test('a write stopped mid-way leaves no config.lock, and says nothing when it di
   const r = run(start(root), withGit(env, fake));
   const took = Date.now() - began;
   assert.equal(writes(fake).length, 1, 'the write started');
-  assert.ok(took < 8000, `stopped in ${took} ms`);
+  // Fast reads, the write stopped at CALL_MS, one fast check: well inside the budget.
+  assert.ok(took < BUDGET_MS + START_MS, `stopped in ${took} ms`);
   assert.ok(!fs.existsSync(path.join(root, '.git', 'config.lock')), 'no config.lock left behind');
   assert.equal(r.stdout, '');
   assert.equal(localHooksPath(env, root), null);
@@ -434,7 +451,7 @@ test('a write that ran out of time keeps the agent-identity warning', () => {
   assert.ok(context.indexOf('core.hooksPath=.githooks') < context.indexOf('noreply@anthropic.com'), 'the hooks path first');
   assert.match(message, /noreply@anthropic\.com/);
   // A git too slow for the write still gets the warning out.
-  const slow = output(run(start(checkout(env)), withGit(env, fakeGit({ wait: 1.5 }))));
+  const slow = output(run(start(checkout(env)), withGit(env, fakeGit({ wait: 1 }))));
   assert.match(slow.context, /noreply@anthropic\.com/);
 });
 

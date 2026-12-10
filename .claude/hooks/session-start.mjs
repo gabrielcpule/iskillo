@@ -35,8 +35,8 @@ const HOOKS = '.githooks';
 // The whole hook's time, and each git call's at most; past it, it stops.
 // The one write starts only with time left for itself and a check after it.
 // ISKILLO_SESSION_START_BUDGET_MS can only shorten the budget (for tests).
-const BUDGET_MS = 8000;
-const CALL_MS = 2000;
+export const BUDGET_MS = 8000;
+export const CALL_MS = 2000;
 // Variables that point git at another repository, config file, work tree or
 // object store than the checkout holding `cwd` (git(1), "ENVIRONMENT
 // VARIABLES"): with any set, `git config --local` could write elsewhere.
