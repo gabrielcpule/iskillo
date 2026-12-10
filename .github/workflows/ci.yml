@@ -79,7 +79,9 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
 
       # The machine check contributors run (scripts/preflight.sh, #108): its
-      # Rust half here, its UI half in the ui job. Warnings don't fail it.
+      # Rust half here, its UI half (with pnpm lint) in the ui job. Its repo
+      # checks are the Agent docs, Git hooks and Agent hook tests steps, which
+      # also run on Windows. Warnings don't fail it.
       - name: Preflight (Rust)
         if: runner.os != 'Windows'
         run: scripts/preflight.sh --only rust
@@ -96,9 +98,11 @@ jobs:
         run: scripts/check-agents-docs.sh
 
       # The Claude Code hooks in .claude/hooks (#106, #110, #111): their case
-      # tables, with the runner's Node and the rustfmt installed above.
+      # tables, and rules.test.mjs, which runs the same cases through the
+      # guard and the git hooks. With the runner's Node and the rustfmt
+      # installed above; in bash, which expands the glob, on every OS.
       - name: Agent hook tests
-        if: runner.os == 'Linux'
+        shell: bash
         run: node --test .claude/hooks/*.test.mjs
 
       - name: Build

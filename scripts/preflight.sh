@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
 # Preflight: checks that this machine has what iskillo's build and tests need,
-# and says what's missing, with a command to fix each miss. It changes nothing:
-# it installs nothing (not even the toolchain rustup would fetch when rustc
-# runs), writes no file and starts no server, and for a
-# credential it says only whether it's there, never its value.
+# and says what's missing, with a command to fix each miss; then runs the
+# quick checks CI runs that need no build. It changes nothing in the
+# repository or your home: it installs nothing (not even the toolchain rustup
+# would fetch when rustc runs, nor pnpm or packages before a pnpm script),
+# starts no server, and writes only the checks' own scratch folders under the
+# temp folder, which they remove. For a credential it says only whether it's
+# there, never its value.
 #
 # Linux and macOS, in bash (3.2 or newer, as macOS ships). Windows isn't
 # covered yet; CI still builds and tests there.
 #
 #   scripts/preflight.sh               every check
 #   scripts/preflight.sh --only rust   required checks for the Rust build only
-#   scripts/preflight.sh --only ui     required checks for the UI (app/ui) only
+#   scripts/preflight.sh --only ui     required checks for the UI (app/ui) only,
+#                                      and pnpm lint
+#   scripts/preflight.sh --only repo   the repository's own checks only
 #
 # Required (✗, exit 1 if any fails):
 #   rust: a stable Rust toolchain with clippy and rustfmt; a C compiler and
@@ -20,6 +25,12 @@
 #         app/ui/node_modules installed from pnpm-lock.yaml; Playwright's
 #         Chromium (asked of `pnpm exec playwright`, so PLAYWRIGHT_BROWSERS_PATH
 #         counts).
+# Checks (✗, exit 1 if any fails; ⚠ and skipped when its tool is missing),
+# the same commands as ci.yml's steps of the same names:
+#   ui:   Lint: pnpm lint (eslint.config.js), without pnpm installing first.
+#   repo: Agent docs: scripts/check-agents-docs.sh; Git hooks:
+#         sh scripts/test-githooks.sh (in a scratch repository); Agent hook
+#         tests: node --test .claude/hooks/*.test.mjs (needs rustfmt).
 # Recommended (⚠, exit 0), always run: gh signed in; cargo-deny and
 # cargo-about; free memory; free disk; port 5173 free; git user.email a GitHub
 # noreply address; core.hooksPath set to .githooks once that folder exists.
@@ -47,11 +58,13 @@ memory_gb_min=8
 
 usage() {
   cat <<'EOF'
-Usage: scripts/preflight.sh [--only rust|ui]
+Usage: scripts/preflight.sh [--only rust|ui|repo]
   (no option)   every check
   --only rust   required checks for the Rust build only
-  --only ui     required checks for the UI (app/ui) only
-Recommended checks always run. Exit 1 if a required check fails.
+  --only ui     required checks for the UI (app/ui) only, and pnpm lint
+  --only repo   the repository's own checks only (agent docs, git hooks'
+                and Claude Code hooks' tests)
+Recommended checks always run. Exit 1 if a required check or a CI check fails.
 EOF
 }
 
@@ -60,7 +73,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --only)
       [ $# -ge 2 ] || { usage >&2; exit 2; }
-      case "$2" in rust | ui) only="$2" ;; *) usage >&2; exit 2 ;; esac
+      case "$2" in rust | ui | repo) only="$2" ;; *) usage >&2; exit 2 ;; esac
       shift 2
       ;;
     -h | --help) usage; exit 0 ;;
@@ -303,6 +316,58 @@ EOF
   fi
 }
 
+# --- Checks ---------------------------------------------------------------
+
+# run_check <name> <fix> <command...>: runs the command from the repository
+# root; on failure prints the last lines of its output.
+run_check() {
+  local name=$1 fix=$2 out status
+  shift 2
+  out=$(cd "$root" && "$@" 2>&1)
+  status=$?
+  if [ "$status" = 0 ]; then
+    ok "$name"
+    return
+  fi
+  fail "$name failed (exit $status); its last lines:" "$fix"
+  printf '%s\n' "$out" | tail -n 15 | sed "s/^/    $dim|$reset /"
+}
+
+skip() { warn "$1: skipped, $2"; }
+
+check_agents_docs() {
+  run_check "Agent docs (scripts/check-agents-docs.sh)" "scripts/check-agents-docs.sh   # says what's missing" \
+    bash scripts/check-agents-docs.sh
+}
+
+check_githooks() {
+  if ! has git; then skip "Git hooks' tests" "git isn't on PATH"; return; fi
+  run_check "Git hooks' tests (sh scripts/test-githooks.sh)" "sh scripts/test-githooks.sh   # names each failing case" \
+    sh scripts/test-githooks.sh
+}
+
+check_claude_hooks() {
+  if ! has node; then skip "Claude Code hooks' tests" "node isn't on PATH"; return; fi
+  if ! has git; then skip "Claude Code hooks' tests" "git isn't on PATH"; return; fi
+  # The format and Stop hooks' tests run rustfmt.
+  if [ "$rust_ready" = 0 ] || ! (cd "$root" && rustfmt --version) >/dev/null 2>&1; then
+    skip "Claude Code hooks' tests" "they need rustfmt (the Rust checks above say how to install it)"
+    return
+  fi
+  run_check "Claude Code hooks' tests (node --test .claude/hooks/*.test.mjs)" "node --test .claude/hooks/*.test.mjs   # names each failing case" \
+    node --test "$root"/.claude/hooks/*.test.mjs
+}
+
+check_lint() {
+  if ! has node || ! has pnpm; then skip "pnpm lint" "it needs Node and pnpm (above)"; return; fi
+  if [ ! -f "$ui/node_modules/.pnpm/lock.yaml" ] || [ ! -e "$ui/node_modules/.bin/eslint" ]; then
+    skip "pnpm lint" "app/ui/node_modules isn't installed (cd app/ui && pnpm install --frozen-lockfile)"
+    return
+  fi
+  run_check "pnpm lint (app/ui/eslint.config.js)" "cd app/ui && pnpm lint   # names each file and rule" \
+    quiet_pnpm lint
+}
+
 # --- Recommended ----------------------------------------------------------
 
 check_gh() {
@@ -460,17 +525,32 @@ check_hooks_path() {
 
 # --- Run ------------------------------------------------------------------
 
-echo "Required"
-if [ "$only" != ui ]; then
+if [ "$only" != repo ]; then
+  echo "Required"
+fi
+if [ -z "$only" ] || [ "$only" = rust ]; then
   check_rust
   check_c_toolchain
   check_tauri_packages
 fi
-if [ "$only" != rust ]; then
+if [ -z "$only" ] || [ "$only" = ui ]; then
   check_node
   check_pnpm
   check_node_modules
   check_playwright
+fi
+
+if [ "$only" != rust ]; then
+  [ "$only" = repo ] || echo
+  echo "Checks (the commands CI runs)"
+fi
+if [ -z "$only" ] || [ "$only" = ui ]; then
+  check_lint
+fi
+if [ -z "$only" ] || [ "$only" = repo ]; then
+  check_agents_docs
+  check_githooks
+  check_claude_hooks
 fi
 
 echo
@@ -486,7 +566,7 @@ check_hooks_path
 
 echo
 if [ "$failures" -gt 0 ]; then
-  echo "$failures required check(s) failed, $warnings warning(s). Install commands: docs/agents/handoff.md."
+  echo "$failures check(s) failed, $warnings warning(s). Install commands: docs/agents/handoff.md."
   exit 1
 fi
-echo "Every required check passed, $warnings warning(s)."
+echo "Every required check and CI check passed, $warnings warning(s)."

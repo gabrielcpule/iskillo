@@ -86,7 +86,9 @@ function scratch() {
 }
 
 function hook(name, args, { repo, env }, extra = {}, input = '') {
-  const r = spawnSync('sh', [path.join(hooks, name), ...args], { cwd: repo, env: { ...env, ...extra }, input, encoding: 'utf8' });
+  // Forward slashes, which Git for Windows' sh reads as well as any other.
+  const script = path.join(hooks, name).replaceAll('\\', '/');
+  const r = spawnSync('sh', [script, ...args.map((a) => a.replaceAll('\\', '/'))], { cwd: repo, env: { ...env, ...extra }, input, encoding: 'utf8' });
   assert.ok(r.status === 0 || r.status === 1, `${name} ran (status ${r.status}): ${r.stderr}`);
   return r.status === 0 ? 'allow' : 'deny';
 }
