@@ -38,6 +38,8 @@ export const AGENT_ADDRESSES = ['noreply@anthropic.com', 'noreply@openai.com', '
 export const AGENT_ADDRESS_SUFFIX = '[bot]@users.noreply.github.com';
 const IDENTITY_VARIABLES = ['GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_EMAIL', 'EMAIL'];
 const IDENTITY_CONFIG = ['user.email', 'author.email', 'committer.email'];
+// `git config` options that take the next word as their value.
+const CONFIG_VALUE = ['-f', '--file', '--blob', '--type', '--default', '--comment', '--value', '--url'];
 
 /**
  * Decides on one Bash command line.
@@ -56,11 +58,11 @@ export function check(command, context = {}) {
     if (e instanceof ShellSyntaxError) return null;
     throw e;
   }
-  // The shell state the guard follows (cd, HOME, the opt-in, the identity
-  // variables), per subshell: a change inside ( … ) or $( … ), or in one part
-  // of a pipeline, doesn't reach the commands after it. { …; } runs in the
-  // current shell. A scope is copied shallowly, so `identity` is replaced,
-  // never changed in place.
+  // The shell state the guard follows (cd, HOME, the opt-in, and the
+  // variables git reads an identity from), per subshell: a change inside
+  // ( … ) or $( … ), or in one part of a pipeline, doesn't reach the commands
+  // after it. { …; } runs in the current shell. A scope is copied shallowly,
+  // so `vars` is replaced, never changed in place.
   const scopes = new Map([
     [
       0,
@@ -68,7 +70,7 @@ export function check(command, context = {}) {
         cwd: context.cwd ?? process.cwd(),
         home: env.HOME,
         optIn: env[OPT_IN] === '1',
-        identity: Object.fromEntries(IDENTITY_VARIABLES.map((name) => [name, env[name]])),
+        vars: { ...env },
       },
     ],
   ]);
@@ -110,7 +112,7 @@ function checkCommand(cmd, state, git) {
     // A bare assignment changes the shell's own variables. HOME is already
     // exported, so a new value reaches later commands; the opt-in needs export.
     if ('HOME' in assigned) state.home = assigned.HOME;
-    for (const name of IDENTITY_VARIABLES) if (name in assigned) state.identity = { ...state.identity, [name]: assigned[name] };
+    state.vars = { ...state.vars, ...assigned };
     return null;
   }
 
@@ -121,7 +123,7 @@ function checkCommand(cmd, state, git) {
   const env = {
     home: 'HOME' in assigned ? assigned.HOME : state.home,
     optIn: state.optIn || assigned[OPT_IN] === '1',
-    identity: { ...state.identity, ...Object.fromEntries(IDENTITY_VARIABLES.filter((n) => n in assigned).map((n) => [n, assigned[n]])) },
+    vars: { ...state.vars, ...assigned },
   };
 
   if (inv.packageName && HARNESS_PACKAGES.has(inv.packageName)) return harnessReason(inv.packageName);
@@ -137,13 +139,13 @@ function checkCommand(cmd, state, git) {
         if (!a) continue;
         if (a.name === 'HOME') state.home = a.value;
         if (a.name === OPT_IN) state.optIn = a.value === '1';
-        if (IDENTITY_VARIABLES.includes(a.name)) state.identity = { ...state.identity, [a.name]: a.value };
+        state.vars = { ...state.vars, [a.name]: a.value };
       }
       return null;
     case 'unset':
       for (const w of args) {
         if (w.value === OPT_IN) state.optIn = false;
-        if (IDENTITY_VARIABLES.includes(w.value)) state.identity = { ...state.identity, [w.value]: undefined };
+        state.vars = { ...state.vars, [w.value]: undefined };
       }
       return null;
     case 'git':
@@ -416,7 +418,9 @@ function checkGit(words, data, state, env, git) {
   while (j < args.length && args[j].startsWith('-')) {
     const a = args[j];
     if (a === '-C' && args[j + 1] !== undefined) dir = resolveDir(state, args[j + 1]);
-    if (a === '-c' && args[j + 1] !== undefined) configs.push(args[j + 1]);
+    if (a === '-c' && args[j + 1] !== undefined) configs.push({ text: args[j + 1] });
+    if (a === '--config-env' && args[j + 1] !== undefined) configs.push({ text: args[j + 1], fromEnv: true });
+    if (a.startsWith('--config-env=')) configs.push({ text: a.slice('--config-env='.length), fromEnv: true });
     j += GIT_GLOBAL_VALUE.includes(a) ? 2 : 1;
   }
   const sub = args[j];
@@ -440,32 +444,50 @@ function identityReason(how) {
 }
 
 /**
- * Any git command run with an agent's address as the author or committer
- * (GIT_AUTHOR_EMAIL, GIT_COMMITTER_EMAIL, EMAIL, `-c user.email=…`), a commit
- * with `--author` naming one, and `git config` setting one.
+ * Any git command run with an agent's address as the author or committer:
+ * GIT_AUTHOR_EMAIL, GIT_COMMITTER_EMAIL or EMAIL; user.email, author.email
+ * or committer.email given by `-c`, `--config-env` or GIT_CONFIG_KEY_<n> /
+ * GIT_CONFIG_VALUE_<n>; a commit with `--author` (or a prefix of it git
+ * accepts) naming one; and `git config` (`set`, `-f <file>`, …) setting one.
  */
 function checkIdentity(sub, args, configs, env) {
+  const vars = env.vars ?? {};
   for (const name of IDENTITY_VARIABLES) {
-    if (isAgentAddress(env.identity?.[name])) return identityReason(`git with ${name} set to an agent's address`);
+    if (isAgentAddress(vars[name])) return identityReason(`git with ${name} set to an agent's address`);
   }
-  for (const c of configs) {
-    const eq = c.indexOf('=');
-    if (eq > 0 && IDENTITY_CONFIG.includes(c.slice(0, eq).toLowerCase()) && isAgentAddress(c.slice(eq + 1))) {
-      return identityReason(`git -c ${c.slice(0, eq)}=<an agent's address>`);
+  for (const [name, key] of Object.entries(vars)) {
+    const n = /^GIT_CONFIG_KEY_(\d+)$/.exec(name)?.[1];
+    if (n !== undefined && IDENTITY_CONFIG.includes(String(key).toLowerCase()) && isAgentAddress(vars[`GIT_CONFIG_VALUE_${n}`])) {
+      return identityReason(`git with GIT_CONFIG_KEY_${n}=${String(key).toLowerCase()} and an agent's address`);
     }
+  }
+  for (const { text, fromEnv } of configs) {
+    const eq = text.indexOf('=');
+    if (eq <= 0 || !IDENTITY_CONFIG.includes(text.slice(0, eq).toLowerCase())) continue;
+    const value = fromEnv ? vars[text.slice(eq + 1)] : text.slice(eq + 1);
+    if (isAgentAddress(value)) return identityReason(`git ${fromEnv ? '--config-env' : '-c'} ${text.slice(0, eq)}=<an agent's address>`);
   }
   if (sub === 'commit') {
     for (let k = 0; k < args.length; k++) {
       const a = args[k];
       if (a === '--') break;
-      let author = null;
-      if (a === '--author') author = args[k + 1];
-      else if (a.startsWith('--author=')) author = a.slice('--author='.length);
-      if (author !== null && isAgentAddress(author)) return identityReason('git commit --author with an agent\'s address');
+      const eq = a.indexOf('=');
+      const opt = eq > 0 ? a.slice(0, eq) : a;
+      // git takes any unambiguous prefix: --au (git 2.43) up to --author.
+      if (opt.length < 4 || !'--author'.startsWith(opt)) continue;
+      const author = eq > 0 ? a.slice(eq + 1) : args[k + 1];
+      if (isAgentAddress(author)) return identityReason('git commit --author with an agent\'s address');
     }
   }
   if (sub === 'config') {
-    const positional = args.filter((a) => !a.startsWith('-'));
+    // Skip the options that take a value, and `set` (git 2.46+).
+    const positional = [];
+    for (let k = 0; k < args.length; k++) {
+      const a = args[k];
+      if (CONFIG_VALUE.includes(a)) k++;
+      else if (!a.startsWith('-')) positional.push(a);
+    }
+    if (positional[0] === 'set') positional.shift();
     const key = positional[0]?.toLowerCase();
     if (IDENTITY_CONFIG.includes(key) && positional.slice(1).some(isAgentAddress)) {
       return identityReason(`git config ${key} with an agent's address`);
