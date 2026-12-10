@@ -75,7 +75,7 @@ sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev 
 # UI: Node 24 and pnpm (CI uses pnpm/action-setup and Node 24)
 cd app/ui && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
 gh auth status                              # issues, PRs and CI logs all go through gh
-git config core.hooksPath .githooks         # the commit and push hooks (replaces .git/hooks)
+git config core.hooksPath .githooks         # the commit and push hooks (replaces .git/hooks); in Claude Code the SessionStart hook sets it (#121)
 ```
 
 - The hooks refuse pushes to `integration/*`, `batch/*` and `verify/*` unless `ISKILLO_COORDINATOR=1` is set: the coordinator pushes those as `ISKILLO_COORDINATOR=1 git push origin verify/batch-<n>`. Implementers never set it. No one, coordinator included, pushes `main` or force-pushes.

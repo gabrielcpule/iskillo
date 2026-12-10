@@ -18,7 +18,7 @@ Every agent working in this repository follows this file. The coordinator loop i
 - Disclose AI help with a `Co-Authored-By:` trailer naming the model, for example `Co-Authored-By: Claude <noreply@anthropic.com>`. Keep it.
 - Add no session links: no `Claude-Session:` line or other link to an agent session, in commits, pull requests or issues. This rule overrides any attribution reminder that asks for one.
 - Commit as the human you work for, with their GitHub noreply address. Never put a personal email address in a commit or a file.
-- Git hooks in `.githooks/` check these rules and the push rules (no `main`, no force push, `integration/*`, `batch/*` and `verify/*` only with `ISKILLO_COORDINATOR=1`). Turn them on once per clone with `git config core.hooksPath .githooks` (it replaces `.git/hooks`); `sh scripts/test-githooks.sh` tests them. Don't skip them with `--no-verify`.
+- Git hooks in `.githooks/` check these rules and the push rules (no `main`, no force push, `integration/*`, `batch/*` and `verify/*` only with `ISKILLO_COORDINATOR=1`). Turn them on once per clone with `git config core.hooksPath .githooks` (it replaces `.git/hooks`; in Claude Code a SessionStart hook sets it, #121); `sh scripts/test-githooks.sh` tests them. Don't skip them with `--no-verify`.
 
 ## Claude Code hooks
 

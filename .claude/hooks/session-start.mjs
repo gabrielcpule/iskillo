@@ -19,7 +19,10 @@
 //
 // Silent when there is nothing to do. It always exits 0 (SessionStart can't
 // block a session anyway), runs only git, never reaches the network, and
-// writes nothing but that one local setting. Details in README.md.
+// writes nothing but that one local setting. It acts only on an absolute
+// `cwd`, changes nothing while a variable such as GIT_DIR points git at
+// another repository, and gives up quietly after BUDGET_MS in all, so the
+// first prompt never waits long on it. Details in README.md.
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -29,7 +32,15 @@ import { AGENT_ADDRESSES, AGENT_ADDRESS_SUFFIX } from './guard.mjs';
 import { readInput } from './lib/hook.mjs';
 
 const HOOKS = '.githooks';
-const GIT_TIMEOUT_MS = 5000;
+// The whole hook's time, and each git call's at most; past it, it stops.
+const BUDGET_MS = 8000;
+const CALL_MS = 2000;
+// Variables that point git at another repository, config file, work tree or
+// object store than the checkout holding `cwd` (git(1), "ENVIRONMENT
+// VARIABLES"): with any set, `git config --local` could write elsewhere.
+export const REDIRECTING = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_CONFIG', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY'];
+
+class OutOfTime extends Error {}
 
 /** True for an AI agent's own address (any case), as pre-commit refuses it. */
 export function isAgentAddress(address) {
@@ -37,15 +48,24 @@ export function isAgentAddress(address) {
   return AGENT_ADDRESSES.includes(a) || a.endsWith(AGENT_ADDRESS_SUFFIX);
 }
 
-function runGit(env, dir, args) {
-  const r = spawnSync('git', ['-C', dir, ...args], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: GIT_TIMEOUT_MS });
+/** Runs git within what's left of the hook's time; throws OutOfTime past it. */
+function runGit(ctx, dir, args) {
+  const left = ctx.deadline - Date.now();
+  if (left <= 0) throw new OutOfTime();
+  const r = spawnSync('git', ['-C', dir, ...args], { env: ctx.env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: Math.min(CALL_MS, left), killSignal: 'SIGKILL' });
+  if (r.error?.code === 'ETIMEDOUT' || (r.status === null && r.signal)) throw new OutOfTime();
   if (r.error) return { status: null, out: '' };
   return { status: r.status, out: (r.stdout ?? '').replace(/\r?\n$/, '') };
 }
 
-/** A config value or path for a message: one line, no control characters, bounded. */
-function shown(text) {
-  const clean = String(text).replace(/[\u0000-\u001f\u007f]/g, '?');
+// Control characters, and the invisible and direction-changing ones that can
+// make text read as something else (bidi controls, zero-width characters,
+// the soft hyphen, variation selectors, the BOM).
+const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb]/g;
+
+/** A config value or path for a message: one line, nothing hidden, bounded. */
+export function shown(text) {
+  const clean = String(text).replace(HIDDEN, '?');
   return clean.length > 200 ? `${clean.slice(0, 200)}…` : clean;
 }
 
@@ -58,8 +78,8 @@ function isFile(p) {
 }
 
 /** The top of the iskillo checkout holding `cwd`, or null. */
-function checkoutTop(env, cwd) {
-  const top = runGit(env, cwd, ['rev-parse', '--show-toplevel']);
+function checkoutTop(ctx, cwd) {
+  const top = runGit(ctx, cwd, ['rev-parse', '--show-toplevel']);
   if (top.status !== 0 || !top.out) return null;
   const root = path.resolve(top.out);
   // Only iskillo's own checkouts: pointing another repository's git at its
@@ -83,23 +103,23 @@ function samePath(a, b) {
  * core.hooksPath as git reads it in `root`: null when unset, undefined when
  * it can't be read, else `{ value, where }`.
  */
-function hooksPath(env, root) {
-  const scoped = runGit(env, root, ['config', '--show-scope', '--show-origin', '--get', 'core.hooksPath']);
+function hooksPath(ctx, root) {
+  const scoped = runGit(ctx, root, ['config', '--show-scope', '--show-origin', '--get', 'core.hooksPath']);
   if (scoped.status === 1) return null;
   if (scoped.status === 0) {
     const [scope, origin, ...rest] = scoped.out.split('\t');
     return { value: rest.join('\t'), where: `${scope} git config, ${origin}` };
   }
   // git before 2.26 has no --show-scope.
-  const plain = runGit(env, root, ['config', '--get', 'core.hooksPath']);
+  const plain = runGit(ctx, root, ['config', '--get', 'core.hooksPath']);
   if (plain.status === 1) return null;
   if (plain.status === 0) return { value: plain.out, where: 'git config' };
   return undefined;
 }
 
 /** Hooks of the person's own in git's hooks folder (not git's `.sample` files). */
-function ownHooks(env, root) {
-  const dir = runGit(env, root, ['rev-parse', '--git-path', 'hooks']);
+function ownHooks(ctx, root) {
+  const dir = runGit(ctx, root, ['rev-parse', '--git-path', 'hooks']);
   if (dir.status !== 0 || !dir.out) return { dir: null, names: [] };
   const abs = path.resolve(root, dir.out);
   let names = [];
@@ -117,8 +137,8 @@ function ownHooks(env, root) {
 
 const PER_COMMAND = `\`git -c core.hooksPath=${HOOKS} commit …\` (the same for \`push\`) runs them for one command.`;
 
-function turnOnHooks(env, root, notes) {
-  const current = hooksPath(env, root);
+function turnOnHooks(ctx, root, notes) {
+  const current = hooksPath(ctx, root);
   if (current === undefined) return;
   if (current) {
     if (samePath(path.resolve(root, current.value), path.join(root, HOOKS))) return;
@@ -128,7 +148,7 @@ function turnOnHooks(env, root, notes) {
     notes.message.push(`the iskillo git hooks (${HOOKS}/) are off in this checkout: core.hooksPath is \`${shown(current.value)}\`, left as it is.`);
     return;
   }
-  const own = ownHooks(env, root);
+  const own = ownHooks(ctx, root);
   if (own.names.length) {
     const list = own.names.slice(0, 5).join(', ') + (own.names.length > 5 ? ', …' : '');
     notes.context.push(
@@ -137,7 +157,7 @@ function turnOnHooks(env, root, notes) {
     notes.message.push(`the iskillo git hooks (${HOOKS}/) are off in this checkout: setting core.hooksPath would stop your own hooks in .git/hooks (${shown(list)}).`);
     return;
   }
-  const set = runGit(env, root, ['config', '--local', 'core.hooksPath', HOOKS]);
+  const set = runGit(ctx, root, ['config', '--local', 'core.hooksPath', HOOKS]);
   if (set.status !== 0) {
     notes.context.push(`iskillo session-start: core.hooksPath is unset and \`git config --local core.hooksPath ${HOOKS}\` failed, so the iskillo git hooks don't run on their own in this checkout. ${PER_COMMAND}`);
     return;
@@ -145,25 +165,26 @@ function turnOnHooks(env, root, notes) {
   notes.context.push(
     `iskillo session-start: this repository's git config had no core.hooksPath; it now has core.hooksPath=${HOOKS} (local config), so git runs the iskillo git hooks (${HOOKS}/: pre-commit, commit-msg, pre-push) in this checkout and its other worktrees.`,
   );
+  notes.message.push(`turned on the iskillo git hooks in this clone with \`git config --local core.hooksPath ${HOOKS}\` (\`git config --local --unset core.hooksPath\` turns them off again).`);
 }
 
 /** The address in a "Name <address> 1700000000 +0000" ident, in lower case. */
-function identAddress(env, root, variable) {
-  const r = runGit(env, root, ['var', variable]);
+function identAddress(ctx, root, variable) {
+  const r = runGit(ctx, root, ['var', variable]);
   if (r.status !== 0) return null;
   const m = /<([^>]*)>/.exec(r.out);
   return m ? m[1].toLowerCase() : null;
 }
 
-function warnAboutIdentity(env, root, notes) {
+function warnAboutIdentity(ctx, root, notes) {
   const found = [];
   for (const [who, ident, variable] of [
     ['author', 'GIT_AUTHOR_IDENT', 'GIT_AUTHOR_EMAIL'],
     ['committer', 'GIT_COMMITTER_IDENT', 'GIT_COMMITTER_EMAIL'],
   ]) {
-    const address = identAddress(env, root, ident);
+    const address = identAddress(ctx, root, ident);
     if (!address || !isAgentAddress(address)) continue;
-    const fromVariable = String(env[variable] ?? '').toLowerCase() === address;
+    const fromVariable = String(ctx.env[variable] ?? '').toLowerCase() === address;
     found.push({ who, address, variable: fromVariable ? variable : null });
   }
   if (!found.length) return;
@@ -184,13 +205,32 @@ function warnAboutIdentity(env, root, notes) {
  * @returns {string} what to print on stdout ('' when there was nothing to do)
  */
 export function sessionStart(event, env = process.env) {
-  const cwd = typeof event?.cwd === 'string' && event.cwd ? event.cwd : process.cwd();
-  if (!fs.existsSync(cwd)) return '';
-  const root = checkoutTop(env, cwd);
-  if (!root) return '';
+  // Only the folder the input names: never the folder the hook happens to run in.
+  const cwd = event?.cwd;
+  if (typeof cwd !== 'string' || !cwd || !path.isAbsolute(cwd) || !fs.existsSync(cwd)) return '';
+  const ctx = { env, deadline: Date.now() + BUDGET_MS };
   const notes = { context: [], message: [] };
-  turnOnHooks(env, root, notes);
-  warnAboutIdentity(env, root, notes);
+  try {
+    // Which checkout `cwd` is in, found as git would without the redirecting variables.
+    const plain = Object.fromEntries(Object.entries(env).filter(([name]) => !REDIRECTING.includes(name)));
+    const root = checkoutTop({ ...ctx, env: plain }, cwd);
+    if (!root) return '';
+    const redirecting = REDIRECTING.filter((name) => env[name]);
+    if (redirecting.length) {
+      const names = redirecting.join(', ');
+      const verb = redirecting.length > 1 ? 'are' : 'is';
+      notes.context.push(
+        `iskillo session-start: ${names} ${verb} set in the session's environment, so git may read and write another repository's files than this checkout's. The hook changed nothing, and didn't check core.hooksPath or the commit identity. ${PER_COMMAND}`,
+      );
+      notes.message.push(`${names} ${verb} set, so the SessionStart hook left git's config alone and didn't turn on the iskillo git hooks.`);
+    } else {
+      turnOnHooks(ctx, root, notes);
+      warnAboutIdentity(ctx, root, notes);
+    }
+  } catch (e) {
+    // Out of time: report only what was already done (a setting written).
+    if (!(e instanceof OutOfTime)) throw e;
+  }
   if (!notes.context.length) return '';
   const out = { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: notes.context.join('\n\n') } };
   if (notes.message.length) out.systemMessage = `iskillo: ${notes.message.join(' ')}`;

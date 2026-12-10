@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { REDIRECTING, shown } from './session-start.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const githooks = path.join(here, '..', '..', '.githooks');
@@ -30,16 +31,25 @@ function tmp(prefix) {
   return dir;
 }
 
+// Every test folder is made directly in the temp folder, and git never looks
+// above it for a repository (GIT_CEILING_DIRECTORIES): with TMPDIR inside a
+// checkout, a "plain folder" must not turn out to be that checkout.
+const tmpRoot = fs.realpathSync(os.tmpdir());
+
 /**
  * A clean environment: a temp home and global git config (holding `global`,
- * git config text), no system config, no identity variables.
+ * git config text), no system config, no identity variables, and none of the
+ * variables that point git at another repository.
  */
 function environment(global = '', extra = {}) {
   const home = tmp('iskillo-start-home-');
   const globalFile = path.join(home, 'gitconfig');
   fs.writeFileSync(globalFile, global);
-  const env = { ...process.env, HOME: home, GIT_CONFIG_GLOBAL: globalFile, GIT_CONFIG_NOSYSTEM: '1', ISKILLO_HOOKS_STATE_DIR: tmp('iskillo-start-state-') };
-  for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'EMAIL', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS', 'ISKILLO_COORDINATOR']) delete env[name];
+  const env = { ...process.env };
+  for (const name of Object.keys(env)) {
+    if (/^GIT_/.test(name) || ['EMAIL', 'ISKILLO_COORDINATOR'].includes(name)) delete env[name];
+  }
+  Object.assign(env, { HOME: home, GIT_CONFIG_GLOBAL: globalFile, GIT_CONFIG_NOSYSTEM: '1', GIT_CEILING_DIRECTORIES: tmpRoot, ISKILLO_HOOKS_STATE_DIR: tmp('iskillo-start-state-') });
   return { ...env, ...extra };
 }
 
@@ -78,8 +88,8 @@ function checkout(env) {
 
 // The hook runs from a temp folder outside any repository: a test whose
 // input has no `cwd` must never reach the checkout the tests run from.
-function run(input, env) {
-  const r = spawnSync('sh', [path.join(here, 'session-start.sh')], { cwd: tmp('iskillo-start-cwd-'), input: typeof input === 'string' ? input : JSON.stringify(input), encoding: 'utf8', env });
+function run(input, env, cwd = tmp('iskillo-start-cwd-')) {
+  const r = spawnSync('sh', [path.join(here, 'session-start.sh')], { cwd, input: typeof input === 'string' ? input : JSON.stringify(input), encoding: 'utf8', env });
   assert.equal(r.status, 0, `the hook exits 0 (stderr: ${r.stderr})`);
   return r;
 }
@@ -102,7 +112,8 @@ test('core.hooksPath unset: set to .githooks in the local config, and Claude is 
   assert.equal(localHooksPath(env, root), '.githooks');
   assert.match(context, /core\.hooksPath/);
   assert.match(context, /\.githooks/);
-  assert.equal(message, '', 'nothing to warn the person about');
+  assert.match(message, /git config --local core\.hooksPath \.githooks/, 'the person sees their config changed');
+  assert.doesNotMatch(message, /\n/);
   // Nothing in the global config.
   assert.equal(fs.readFileSync(env.GIT_CONFIG_GLOBAL, 'utf8'), PERSON_GLOBAL);
 });
@@ -257,12 +268,23 @@ test('a worktree: set in the repository\'s shared config, where it resolves to e
   assert.equal(run(start(root), env).stdout, '');
 });
 
-test('unreadable input or no git: the session goes ahead, quietly', () => {
-  const env = environment(PERSON_GLOBAL);
-  for (const input of ['not json', '', '{}', '{"cwd": 5}']) {
-    const r = run(input, { ...env });
-    assert.equal(r.stderr, '');
+test('unreadable input, or no absolute cwd: nothing written, even when run from inside a checkout', () => {
+  const env = environment(AGENT_GLOBAL);
+  const root = checkout(env);
+  const before = fs.readFileSync(path.join(root, '.git', 'config'), 'utf8');
+  for (const input of ['not json', '', '{}', '{"cwd": 5}', '{"cwd": ""}', '{"cwd": "."}', '{"cwd": "crates"}', '{"cwd": "crates/iskillo-core"}']) {
+    for (const from of [root, path.join(root, 'crates')]) {
+      const r = run(input, env, from);
+      assert.equal(r.stdout, '', `quiet for ${input} from ${from}`);
+      assert.equal(r.stderr, '');
+    }
   }
+  assert.equal(fs.readFileSync(path.join(root, '.git', 'config'), 'utf8'), before);
+  assert.equal(localHooksPath(env, root), null);
+});
+
+test('no git: the session goes ahead, quietly', () => {
+  const env = environment(PERSON_GLOBAL);
   // A PATH holding only node and what the launcher needs: no git to run.
   const bin = tmp('iskillo-start-bin-');
   fs.symlinkSync(process.execPath, path.join(bin, 'node'));
@@ -273,6 +295,76 @@ test('unreadable input or no git: the session goes ahead, quietly', () => {
   assert.equal(r.status, 0);
   assert.equal(r.stdout, '');
   assert.equal(localHooksPath(env, root), null);
+});
+
+test('a variable pointing git at another repository: nothing written anywhere, with a warning', () => {
+  for (const name of REDIRECTING) {
+    const env = environment(PERSON_GLOBAL);
+    const root = checkout(env);
+    const other = checkout(env);
+    const value = {
+      GIT_DIR: path.join(other, '.git'),
+      GIT_COMMON_DIR: path.join(other, '.git'),
+      GIT_WORK_TREE: other,
+      GIT_CONFIG: path.join(other, '.git', 'config'),
+      GIT_INDEX_FILE: path.join(other, '.git', 'index'),
+      GIT_OBJECT_DIRECTORY: path.join(other, '.git', 'objects'),
+    }[name];
+    assert.ok(value, `a test value for ${name}`);
+    const configs = () => [root, other].map((dir) => fs.readFileSync(path.join(dir, '.git', 'config'), 'utf8'));
+    const before = configs();
+    const { context, message } = output(run(start(root), { ...env, [name]: value }));
+    assert.deepEqual(configs(), before, `${name}: both configs unchanged`);
+    assert.match(context, new RegExp(name));
+    assert.match(message, new RegExp(name));
+  }
+});
+
+/** A `git` on PATH that waits `seconds` before each call, then runs the real one. */
+function slowGit(seconds) {
+  const bin = tmp('iskillo-start-slow-');
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  // One Node process, so the hook's timeout kills everything holding its pipes.
+  fs.writeFileSync(
+    path.join(bin, 'git'),
+    `#!${process.execPath}\nconst { spawnSync } = require('node:child_process');\nconst until = Date.now() + ${seconds * 1000};\nwhile (Date.now() < until);\nprocess.exit(spawnSync(${JSON.stringify(real)}, process.argv.slice(2), { stdio: 'inherit' }).status ?? 1);\n`,
+    { mode: 0o755 },
+  );
+  return bin;
+}
+
+test('a git that hangs: each call stops after about 2 s, and the hook quietly gives up', () => {
+  const env = environment(AGENT_GLOBAL);
+  const root = checkout(env);
+  const began = Date.now();
+  const r = run(start(root), { ...env, PATH: `${slowGit(30)}${path.delimiter}${env.PATH}` });
+  const took = Date.now() - began;
+  assert.equal(r.stdout, '');
+  assert.ok(took < 5000, `gave up in ${took} ms`);
+  assert.equal(localHooksPath(env, root), null);
+});
+
+test('a slow git: the hook stops within its 8 s budget, telling only what it already did', () => {
+  const env = environment(AGENT_GLOBAL);
+  const root = checkout(env);
+  const began = Date.now();
+  // Six calls at 1.5 s each would take 9 s.
+  const r = run(start(root), { ...env, PATH: `${slowGit(1.5)}${path.delimiter}${env.PATH}` });
+  const took = Date.now() - began;
+  assert.ok(took < 9000, `stopped in ${took} ms`);
+  assert.equal(localHooksPath(env, root), '.githooks', 'the setting was written before the time ran out');
+  const { context } = output(r);
+  assert.match(context, /core\.hooksPath=\.githooks/);
+});
+
+test('values in messages show no hidden or direction-changing characters', () => {
+  assert.equal(shown('a\u202eb\u200bc\u2066d\u00ade\ufeff\n\u0007f'), 'a?b?c?d?e???f');
+  const env = environment(PERSON_GLOBAL);
+  const root = checkout(env);
+  ok(env, root, 'config', 'core.hooksPath', 'hooks\u202eskoog.');
+  const { context, message } = output(run(start(root), env));
+  assert.doesNotMatch(context + message, /\u202e/);
+  assert.match(context, /hooks\?skoog\./);
 });
 
 test('end to end: in a fresh clone, after the hook, pre-commit refuses a commit as noreply@anthropic.com', () => {

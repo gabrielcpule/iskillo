@@ -530,7 +530,7 @@ check_hooks_path() {
   if [ "$(git -C "$root" config core.hooksPath 2>/dev/null)" = .githooks ]; then
     ok "git core.hooksPath is .githooks"
   else
-    warn "git core.hooksPath isn't .githooks, so the repository's hooks don't run" \
+    warn "git core.hooksPath isn't .githooks, so the repository's hooks don't run (a Claude Code session's SessionStart hook sets it, #121)" \
       "git config core.hooksPath .githooks"
   fi
 }

@@ -22,7 +22,7 @@ Read `AGENTS.md`, the `docs/architecture/` page for each folder or feature the t
   - the full `cargo test --manifest-path <wt>/Cargo.toml --target-dir <wt>/target -j 1 --workspace --locked --no-fail-fast`;
   - and if the UI changed, `pnpm typecheck && pnpm lint && pnpm build && pnpm test` in `app/ui`;
   - and if you changed `AGENTS.md`, `docs/`, `.githooks/`, `.claude/` or `scripts/`, `scripts/preflight.sh --only repo` (the agent docs check and the git hooks' and Claude Code hooks' tests).
-- On a fresh machine, `scripts/preflight.sh` first: it says what's missing and installs nothing. Don't change the shared repository's git config: to run the git hooks from your worktree, give git the setting per command (`git -c core.hooksPath=.githooks commit …`, the same for `push`).
+- On a fresh machine, `scripts/preflight.sh` first: it says what's missing and installs nothing. The SessionStart hook sets `core.hooksPath` in the shared config when a session starts (#121). Don't set or unset it yourself. If `git config core.hooksPath` isn't `.githooks`, use `git -c core.hooksPath=.githooks …` per command (`commit`, `push`).
 - Keep build target dirs on a disk with room, one per worktree. Keep `-j` low (as above) if other builds share the machine.
 - If the guard (`.claude/hooks/README.md`) refuses a command, split it into plain commands. Never reword it or wrap it in a script to get past the guard, and never set `ISKILLO_COORDINATOR=1`: that opt-in is the coordinator's.
 
