@@ -22,8 +22,11 @@ const SECRETS: [&str; 3] = [
 
 fn clean(what: &str, sent: &impl Serialize) {
     let text = serde_json::to_string(sent).expect("serializes");
-    for secret in SECRETS {
-        assert!(!text.contains(secret), "{what} sends {secret}");
+    for (n, planted) in SECRETS.iter().enumerate() {
+        assert!(
+            !text.contains(planted),
+            "{what} sends planted value #{n} of SECRETS"
+        );
     }
 }
 
@@ -40,8 +43,11 @@ fn clean_entry(what: &str, entry: &ActivityEntry) {
 
 fn clean_err(what: &str, err: &impl std::fmt::Display) {
     let text = err.to_string();
-    for secret in SECRETS {
-        assert!(!text.contains(secret), "{what} error says {secret}");
+    for (n, planted) in SECRETS.iter().enumerate() {
+        assert!(
+            !text.contains(planted),
+            "{what} error says planted value #{n} of SECRETS"
+        );
     }
 }
 
@@ -303,8 +309,11 @@ http_headers = { Authorization = "Bearer SECRETX3-hdr" }
     let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
     let check = |what: &str, sent: &dyn erased::Ser| {
         let text = sent.json();
-        for secret in ODD {
-            assert!(!text.contains(secret), "{what} sends {secret}");
+        for (n, planted) in ODD.iter().enumerate() {
+            assert!(
+                !text.contains(planted),
+                "{what} sends planted value #{n} of ODD"
+            );
         }
     };
     let inventory = iskillo.inventory(Scope::Global);

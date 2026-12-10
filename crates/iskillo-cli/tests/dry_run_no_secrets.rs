@@ -32,10 +32,10 @@ fn dry_run_holds_no_secret(home: &FakeHome, args: &[&str]) {
     let shown = args.join(" ");
     assert_eq!(code, 0, "`iskillo {shown}` failed");
     assert!(out.contains("Nothing was changed."), "`iskillo {shown}`");
-    for secret in SECRETS {
+    for (n, planted) in SECRETS.iter().enumerate() {
         assert!(
-            !out.contains(secret),
-            "`iskillo {shown}` prints the secret {secret}"
+            !out.contains(planted),
+            "`iskillo {shown}` prints planted value #{n} of SECRETS"
         );
     }
 }

@@ -34,13 +34,13 @@ fn texts_hold(files: &[iskillo_core::FileWrite], secret: &str) -> bool {
 }
 
 /// Fails if `sent`, as the webview gets it, holds a fixture secret. Says
-/// which secret, never the text around it.
+/// which one by its number in `SECRETS`, never the value or the text around it.
 fn holds_no_secret(command: &str, sent: &impl Serialize) {
     let text = serde_json::to_string(sent).expect("serializes");
-    for secret in SECRETS {
+    for (n, planted) in SECRETS.iter().enumerate() {
         assert!(
-            !text.contains(secret),
-            "{command} sends the webview the secret {secret}"
+            !text.contains(planted),
+            "{command} sends the webview planted value #{n} of SECRETS"
         );
     }
 }

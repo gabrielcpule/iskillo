@@ -270,15 +270,16 @@ fn the_apple_secrets_are_read_only_when_macos_is_built() {
         "Build, sign and upload to the draft",
     ] {
         let lines = release_step("build", step);
-        for secret in APPLE_SECRETS {
-            let env = format!("{secret}: ");
-            let read = format!("secrets.{secret} ");
+        // `name` is a secret's name in the workflow, never its value.
+        for name in APPLE_SECRETS {
+            let env = format!("{name}: ");
+            let read = format!("secrets.{name} ");
             let reads = lines
                 .iter()
                 .any(|line| line.trim_start().starts_with(&env) && line.contains(&read));
             assert_eq!(
                 reads, macos,
-                "`{step}` reads {secret} exactly when the release builds macOS"
+                "`{step}` reads {name} exactly when the release builds macOS"
             );
         }
     }
