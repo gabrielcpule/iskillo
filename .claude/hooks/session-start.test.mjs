@@ -395,12 +395,16 @@ test('a slow git: the write never starts without time for it and a check after i
   // first), config --get core.hooksPath and rev-parse --git-path hooks. At
   // 1 s each they take at least 5 s of the 8, leaving less than the
   // 2 * CALL_MS a write and its check need, however fast processes start;
-  // each stays under CALL_MS, so none is stopped on a normal machine.
+  // each stays under CALL_MS, so none is stopped on a normal machine. git
+  // before 2.26 has no --show-scope, so a sixth read (config --get without
+  // it) comes before the last one there.
   const fake = fakeGit({ wait: 1 });
   const r = run(start(root), withGit(env, fake));
   const took = Date.now() - began;
   assert.deepEqual(writes(fake), [], 'the write never started');
-  assert.ok(fake.calls().length >= 1 && fake.calls().length <= 5, `only the reads ran: ${fake.calls().join('; ')}`);
+  const calls = fake.calls();
+  assert.ok(calls.length >= 5 && calls.length <= 6, `only the reads ran: ${calls.join('; ')}`);
+  assert.match(calls.at(-1), /rev-parse --git-path hooks$/, 'it reached the point where the write is decided');
   assert.ok(took < BUDGET_MS + START_MS, `stopped in ${took} ms`);
   assert.equal(r.stdout, '');
   assert.equal(localHooksPath(env, root), null);
@@ -419,8 +423,10 @@ test('a write stopped mid-way leaves no config.lock, and says nothing when it di
   const r = run(start(root), withGit(env, fake));
   const took = Date.now() - began;
   assert.equal(writes(fake).length, 1, 'the write started');
-  // Fast reads, the write stopped at CALL_MS, one fast check: well inside the budget.
-  assert.ok(took < BUDGET_MS + START_MS, `stopped in ${took} ms`);
+  // Fast reads, the write stopped at CALL_MS, one fast check: this test
+  // doesn't need the budget's room, and a write given longer than CALL_MS
+  // (an overrun of the design) fails here.
+  assert.ok(took < 2 * CALL_MS + START_MS, `stopped in ${took} ms`);
   assert.ok(!fs.existsSync(path.join(root, '.git', 'config.lock')), 'no config.lock left behind');
   assert.equal(r.stdout, '');
   assert.equal(localHooksPath(env, root), null);
