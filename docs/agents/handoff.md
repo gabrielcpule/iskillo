@@ -66,7 +66,7 @@ Lessons from five batches:
 
 ## Setting up a fresh machine (e.g. a remote server)
 
-A new machine may not have all of this. Check first, and install what's missing:
+A new machine may not have all of this. Run `scripts/preflight.sh` first: it checks each piece and says what's missing, without changing anything. Then install what it lists:
 
 ```sh
 rustup toolchain install stable            # plus clippy and rustfmt components

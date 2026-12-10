@@ -24,6 +24,7 @@ Every agent working in this repository follows this file. The coordinator loop i
 Needs a stable Rust toolchain (`rustup`). From the repo root:
 
 ```sh
+scripts/preflight.sh                          # check this machine has what the build and tests need (Linux, macOS); changes nothing
 cargo build                                   # everything
 cargo test                                    # every test, all crates
 cargo clippy --all-targets -- -D warnings     # lint; CI fails on warnings
