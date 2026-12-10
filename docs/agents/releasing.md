@@ -132,15 +132,19 @@ Last, with an older iskillo installed and the update check on in Settings, launc
 After v0.1, macOS comes back first. Check [#100](https://github.com/gabrielcpule/iskillo/issues/100) (a Dock-launched app may not find `claude`) and [#104](https://github.com/gabrielcpule/iskillo/issues/104) (DMG notarisation) before shipping it. The change is one pull request:
 
 1. **Apple setup** (once): the Apple Developer Program membership, then [step 3](#3-apple-certificate-and-notarisation-only-once-macos-is-back-on) for the certificate, and the six Apple secrets in the `release` environment ([step 2](#2-the-release-environment-and-its-secrets)): `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`.
-2. **`.github/workflows/release.yml`:** uncomment, in the blocks marked "macOS: OFF for v0.1":
+2. **`.github/workflows/release.yml`:** `grep -n "macOS: OFF for v0.1"` finds every block. Uncomment:
    - the two macOS entries in `build`'s matrix, and the same two in `dry-run`'s;
    - the six `APPLE_*` lines in "Check the release secrets are set" and in "Build, sign and upload to the draft".
 
-   "Check the macOS app is signed and notarised" is already there and runs on macOS only. The secrets check still asks for the Apple secrets on macOS, so a build without them fails, naming them.
+   Then reword the file's header comment: the `push of a v* tag` line (it names only the Linux installers) and the "v0.1 ships Linux only" paragraph below it. "Check the macOS app is signed and notarised" is already there and runs on macOS only. The secrets check still asks for the Apple secrets on macOS, so a build without them fails, naming them.
 3. **`scripts/check-updater.sh`:** add `darwin-aarch64 darwin-x86_64` to `platforms`.
-4. **`app/src-tauri/tests/release_config.rs`:** `v0_1_releases_build_linux_only` holds that a release builds Linux only; change its expected targets (and its name) to include `aarch64-apple-darwin` and `x86_64-apple-darwin`. The other tests there fail if the dry run, the manifest check or the Apple secrets don't follow the matrix.
+4. **`app/src-tauri/tests/release_config.rs`:** `v0_1_releases_build_linux_only` holds that a release builds Linux only; change its expected targets (and its name) to include `aarch64-apple-darwin` and `x86_64-apple-darwin`. The other tests there fail if the dry run or the manifest check doesn't follow the matrix, or if either step lacks any of the six Apple secrets.
 5. **Try it before merging:** run the dry run from the pull request's branch (Actions → Release → Run workflow → that branch). It builds unsigned and needs no secrets.
-6. **Docs:** the table at the top of this file, the draft checks in "Cutting a release", the release paragraph in `AGENTS.md`, and the README's Install section, which gets back these rows and sentence:
+6. **Docs:**
+   - this file: the table and the "v0.1 ships Linux installers only" paragraph at the top, and the draft checks in "Cutting a release";
+   - `AGENTS.md`: the release paragraph;
+   - `docs/agents/handoff.md`: the "Releases are Linux only for v0.1" bullet in its CI section;
+   - the README: the intro line ("v0.1's installers are for Linux"), the note that a build from source on macOS and Windows doesn't hear about new versions, and the Install section, which gets back these rows and sentence:
 
    ```markdown
    | macOS, Apple silicon | `.dmg` with `aarch64` in its name |
@@ -153,11 +157,15 @@ After v0.1, macOS comes back first. Check [#100](https://github.com/gabrielcpule
 
 Windows signing is [#99](https://github.com/gabrielcpule/iskillo/issues/99); decide it there first, or ship unsigned as planned for v0.1 (see [step 4](#4-windows-off-for-v01-unsigned-when-it-returns)). Then:
 
-1. **`.github/workflows/release.yml`:** uncomment the Windows entry in `build`'s matrix and in `dry-run`'s (blocks marked "Windows: OFF for v0.1"). For signing, also the "Windows code signing" block.
+1. **`.github/workflows/release.yml`:** `grep -n "Windows: OFF for v0.1"` finds both blocks. Uncomment the Windows entry in `build`'s matrix and in `dry-run`'s; for signing, also the "Windows code signing" block. Then reword the header comment, as for macOS: the `push of a v* tag` line and the "v0.1 ships Linux only" paragraph.
 2. **`scripts/check-updater.sh`:** add `windows-x86_64` to `platforms`.
-3. **`app/src-tauri/tests/release_config.rs`:** add `x86_64-pc-windows-msvc` to `v0_1_releases_build_linux_only`'s expected targets.
+3. **`app/src-tauri/tests/release_config.rs`:** add `x86_64-pc-windows-msvc` to `v0_1_releases_build_linux_only`'s expected targets, and rename the test to say what it now holds.
 4. **Try it** with the dry run from the branch, as for macOS.
-5. **Docs:** the table at the top of this file, `AGENTS.md`'s release paragraph, and the README's Install section, which gets back this row and, while the installer is unsigned, this note (Microsoft recommends telling early users; see [step 4](#4-windows-off-for-v01-unsigned-when-it-returns)):
+5. **Docs:**
+   - this file: the table and the "v0.1 ships Linux installers only" paragraph at the top, and the draft checks in "Cutting a release";
+   - `AGENTS.md`: the release paragraph;
+   - `docs/agents/handoff.md`: the "Releases are Linux only for v0.1" bullet in its CI section;
+   - the README: the intro line ("v0.1's installers are for Linux"), the note that a build from source on macOS and Windows doesn't hear about new versions, and the Install section, which gets back this row and, while the installer is unsigned, this note (Microsoft recommends telling early users; see [step 4](#4-windows-off-for-v01-unsigned-when-it-returns)):
 
    ```markdown
    | Windows 10 and 11 (x64) | `-setup.exe` (installs for your user, no admin rights needed) |

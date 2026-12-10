@@ -145,13 +145,65 @@ fn release_job(name: &str) -> Vec<String> {
 
 /// The Rust targets a release.yml job's matrix builds.
 fn matrix_targets(job: &str) -> Vec<String> {
-    release_job(job)
+    targets_in(&release_job(job))
+}
+
+/// The `target:` values in matrix lines, whether the key comes first in its
+/// entry (`- target: …`) or not; `${{ matrix.target }}` uses are skipped.
+fn targets_in(lines: &[String]) -> Vec<String> {
+    lines
         .iter()
-        .filter_map(|line| line.trim_start().strip_prefix("target: "))
+        .map(|line| line.trim_start())
+        .map(|line| line.strip_prefix("- ").unwrap_or(line))
+        .filter_map(|line| line.strip_prefix("target: "))
         .filter(|value| !value.starts_with("${{"))
         .map(str::to_owned)
         .collect()
 }
+
+#[test]
+fn a_target_is_found_wherever_it_is_in_its_matrix_entry() {
+    let lines: Vec<String> = [
+        "          - name: Linux x64",
+        "            target: x86_64-unknown-linux-gnu",
+        "          - target: aarch64-apple-darwin",
+        "            os: macos-latest",
+        "          target: ${{ matrix.target }}",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    assert_eq!(
+        targets_in(&lines),
+        ["x86_64-unknown-linux-gnu", "aarch64-apple-darwin"]
+    );
+}
+
+/// One step of a release.yml job (from `- name: <name>` to the next step).
+fn release_step(job: &str, name: &str) -> Vec<String> {
+    let lines = release_job(job);
+    let header = format!("- name: {name}");
+    let start = lines
+        .iter()
+        .position(|line| line.trim_start() == header)
+        .unwrap_or_else(|| panic!("release.yml's `{job}` job has a step `{name}`"));
+    let indent = lines[start].len() - lines[start].trim_start().len();
+    let step = std::iter::once(&lines[start]).chain(
+        lines[start + 1..]
+            .iter()
+            .take_while(|line| line.is_empty() || line.len() - line.trim_start().len() > indent),
+    );
+    step.cloned().collect()
+}
+
+/// Every Apple secret the macOS build signs and notarises with.
+const APPLE_SECRETS: [&str; 6] = [
+    "APPLE_CERTIFICATE",
+    "APPLE_CERTIFICATE_PASSWORD",
+    "APPLE_SIGNING_IDENTITY",
+    "APPLE_ID",
+    "APPLE_PASSWORD",
+    "APPLE_TEAM_ID",
+];
 
 /// The updater platform (a key in latest.json) a Rust target installs on.
 fn updater_platform(target: &str) -> &'static str {
@@ -211,6 +263,25 @@ fn the_apple_secrets_are_read_only_when_macos_is_built() {
         reads_apple, macos,
         "the build job reads the Apple secrets exactly when it builds macOS"
     );
+    // Each step that needs them reads all six, or none: a half turned-back-on
+    // macOS would build unsigned or skip the secrets check.
+    for step in [
+        "Check the release secrets are set",
+        "Build, sign and upload to the draft",
+    ] {
+        let lines = release_step("build", step);
+        for secret in APPLE_SECRETS {
+            let env = format!("{secret}: ");
+            let read = format!("secrets.{secret} ");
+            let reads = lines
+                .iter()
+                .any(|line| line.trim_start().starts_with(&env) && line.contains(&read));
+            assert_eq!(
+                reads, macos,
+                "`{step}` reads {secret} exactly when the release builds macOS"
+            );
+        }
+    }
     // The dry run never touches the release environment's secrets.
     assert!(
         !release_job("dry-run")

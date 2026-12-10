@@ -32,7 +32,8 @@ Linux for now. From v0.1 on, download the installer from
 macOS and Windows are built and tested on every change to `main`, and their
 installers will ship after v0.1
 ([#115](https://github.com/gabrielcpule/iskillo/issues/115)). Until then,
-build it from source there (below).
+build it from source there (below). On macOS and Windows, a build from source
+doesn't hear about new versions until those platforms ship.
 
 iskillo never downloads or installs an update itself: if the update check is
 on, it only tells you a new version exists. You download it from Releases, as
