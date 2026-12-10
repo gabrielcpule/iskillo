@@ -20,7 +20,7 @@ Read `AGENTS.md`, the issue with its comments (`gh issue view <n> --repo gabriel
   - the full `cargo test --workspace --locked --no-fail-fast`;
   - and if the UI changed, `pnpm typecheck && pnpm build && pnpm test` in `app/ui`.
 - Keep build target dirs on a disk with room. Set `CARGO_BUILD_JOBS` if other builds share the machine.
-- If a guard refuses a command, split it into plain commands. Never reword it or wrap it in a script to get past the guard.
+- If the guard (`.claude/hooks/README.md`) refuses a command, split it into plain commands. Never reword it or wrap it in a script to get past the guard, and never set `ISKILLO_COORDINATOR=1`: that opt-in is the coordinator's.
 
 ## Build
 
