@@ -320,41 +320,107 @@ test('a variable pointing git at another repository: nothing written anywhere, w
   }
 });
 
-/** A `git` on PATH that waits `seconds` before each call, then runs the real one. */
-function slowGit(seconds) {
-  const bin = tmp('iskillo-start-slow-');
+/**
+ * A `git` on PATH: one Node process that waits `wait` seconds before each
+ * call, then runs the real git, and logs each call's arguments to `log`.
+ * `write` changes the hook's one write, `config --local core.hooksPath
+ * .githooks`:
+ * - `{ lock: true }`: takes `.git/config.lock` and hangs, removing the lock
+ *   on SIGTERM as git does (and leaving it on SIGKILL, as git must);
+ * - `{ after: s }`: runs the real write, then hangs for `s` seconds.
+ */
+function fakeGit({ wait = 0, write = null } = {}) {
+  const bin = tmp('iskillo-start-fake-git-');
+  const log = path.join(bin, 'calls.log');
   const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
-  // One Node process, so the hook's timeout kills everything holding its pipes.
-  fs.writeFileSync(
-    path.join(bin, 'git'),
-    `#!${process.execPath}\nconst { spawnSync } = require('node:child_process');\nconst until = Date.now() + ${seconds * 1000};\nwhile (Date.now() < until);\nprocess.exit(spawnSync(${JSON.stringify(real)}, process.argv.slice(2), { stdio: 'inherit' }).status ?? 1);\n`,
-    { mode: 0o755 },
-  );
-  return bin;
+  const script = `#!${process.execPath}
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(log)}, args.join(' ') + '\\n');
+const pause = (s) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, s * 1000);
+pause(${wait});
+const write = ${JSON.stringify(write)};
+const isWrite = args.join(' ').endsWith('config --local core.hooksPath .githooks');
+const realGit = () => spawnSync(${JSON.stringify(real)}, args, { stdio: 'inherit' }).status ?? 1;
+if (write && isWrite) {
+  if (write.lock) {
+    const lock = path.join(args[args.indexOf('-C') + 1], '.git', 'config.lock');
+    fs.writeFileSync(lock, '', { flag: 'wx' });
+    process.on('SIGTERM', () => { fs.rmSync(lock, { force: true }); process.exit(143); });
+    setInterval(() => {}, 1000);
+  } else {
+    const status = realGit();
+    setTimeout(() => process.exit(status), write.after * 1000);
+  }
+} else {
+  process.exit(realGit());
 }
+`;
+  fs.writeFileSync(path.join(bin, 'git'), script, { mode: 0o755 });
+  return { bin, calls: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : []) };
+}
+
+const withGit = (env, fake, extra = {}) => ({ ...env, PATH: `${fake.bin}${path.delimiter}${env.PATH}`, ...extra });
+const writes = (fake) => fake.calls().filter((c) => c.endsWith('config --local core.hooksPath .githooks'));
 
 test('a git that hangs: each call stops after about 2 s, and the hook quietly gives up', () => {
   const env = environment(AGENT_GLOBAL);
   const root = checkout(env);
   const began = Date.now();
-  const r = run(start(root), { ...env, PATH: `${slowGit(30)}${path.delimiter}${env.PATH}` });
+  const r = run(start(root), withGit(env, fakeGit({ wait: 30 })));
   const took = Date.now() - began;
   assert.equal(r.stdout, '');
   assert.ok(took < 5000, `gave up in ${took} ms`);
   assert.equal(localHooksPath(env, root), null);
 });
 
-test('a slow git: the hook stops within its 8 s budget, telling only what it already did', () => {
+test('a slow git: the write never starts without time for it and a check after it', () => {
   const env = environment(AGENT_GLOBAL);
   const root = checkout(env);
   const began = Date.now();
-  // Six calls at 1.5 s each would take 9 s.
-  const r = run(start(root), { ...env, PATH: `${slowGit(1.5)}${path.delimiter}${env.PATH}` });
+  // Three calls at 1.5 s leave 3.5 s of the 8: less than the 4 a write and its check may need.
+  const fake = fakeGit({ wait: 1.5 });
+  const r = run(start(root), withGit(env, fake));
   const took = Date.now() - began;
-  assert.ok(took < 9000, `stopped in ${took} ms`);
-  assert.equal(localHooksPath(env, root), '.githooks', 'the setting was written before the time ran out');
-  const { context } = output(r);
+  assert.ok(took < 8000, `stopped in ${took} ms`);
+  assert.deepEqual(writes(fake), []);
+  assert.equal(r.stdout, '');
+  assert.equal(localHooksPath(env, root), null);
+  // The same with a short budget and a fast git.
+  const quick = fakeGit();
+  assert.equal(run(start(root), withGit(env, quick, { ISKILLO_SESSION_START_BUDGET_MS: '3000' })).stdout, '');
+  assert.deepEqual(writes(quick), []);
+  assert.ok(quick.calls().length >= 2, 'it read the setting first');
+});
+
+test('a write stopped mid-way leaves no config.lock, and says nothing when it did not land', () => {
+  const env = environment(AGENT_GLOBAL);
+  const root = checkout(env);
+  const fake = fakeGit({ write: { lock: true } });
+  const began = Date.now();
+  const r = run(start(root), withGit(env, fake));
+  const took = Date.now() - began;
+  assert.equal(writes(fake).length, 1, 'the write started');
+  assert.ok(took < 8000, `stopped in ${took} ms`);
+  assert.ok(!fs.existsSync(path.join(root, '.git', 'config.lock')), 'no config.lock left behind');
+  assert.equal(r.stdout, '');
+  assert.equal(localHooksPath(env, root), null);
+  // git config writes still work, such as the user.email the warning asks for.
+  ok(env, root, 'config', 'user.email', PERSON);
+});
+
+test('a write that landed but ran out of time is reported', () => {
+  const env = environment(AGENT_GLOBAL);
+  const root = checkout(env);
+  const fake = fakeGit({ write: { after: 30 } });
+  const r = run(start(root), withGit(env, fake));
+  assert.equal(localHooksPath(env, root), '.githooks');
+  assert.ok(!fs.existsSync(path.join(root, '.git', 'config.lock')));
+  const { context, message } = output(r);
   assert.match(context, /core\.hooksPath=\.githooks/);
+  assert.match(message, /git config --local core\.hooksPath \.githooks/);
 });
 
 test('values in messages show no hidden or direction-changing characters', () => {
