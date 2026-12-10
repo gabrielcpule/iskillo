@@ -79,7 +79,7 @@ git -C <wt> -c core.hooksPath=.githooks push -u origin <branch>
 ```
 
 - **Intermediate push:** the tip commit's message carries `[skip ci]`.
-- **Final push:** the tip commit's message is without it. If your last commit has it, add one without it (`git commit --allow-empty -m "ci: ticket <n> checks"` with the trailer is fine).
+- **Final push:** the tip commit's message is without it, anywhere: GitHub skips the run when the string is in the body too, even quoted in prose. If your last commit has it, add one without it (`git commit --allow-empty -m "ci: ticket <n> checks"` with the trailer is fine).
 - **Push rejected** (by a hook or by the remote): stop and tell the coordinator what git said. Push only fast-forwards, with the commands above as written; a force push or `--no-verify` is never the fix.
 
 ## 7. Watch CI (final push)

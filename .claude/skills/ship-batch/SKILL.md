@@ -60,7 +60,7 @@ Note the test counts for the PR body.
 
 ## 5. Every OS on `verify/batch-<n>` (handoff step 5)
 
-The tip commit's message must be without `[skip ci]`; otherwise commit `ci: verify batch <n> on every OS` (`--allow-empty`, with your session's `Co-Authored-By:` trailer and no session link) through `git -C <wt> -c core.hooksPath=.githooks commit`.
+The tip commit's message must be without `[skip ci]` anywhere, body included (GitHub skips the run on it even in prose); otherwise commit `ci: verify batch <n> on every OS` (`--allow-empty`, with your session's `Co-Authored-By:` trailer and no session link) through `git -C <wt> -c core.hooksPath=.githooks commit`.
 
 ```sh
 ISKILLO_COORDINATOR=1 git -C <wt> -c core.hooksPath=.githooks push origin batch/<n>:verify/batch-<n>
