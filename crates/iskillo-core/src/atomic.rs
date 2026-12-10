@@ -67,12 +67,18 @@ pub(crate) fn replace_file(target: &Path, bytes: &[u8]) -> io::Result<()> {
 /// [`std::fs::rename`], tried again for a moment on Windows while another
 /// program holds `from`, `to` or (for a folder) a file inside it.
 pub(crate) fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    retried(|| fs::rename(from, to))
+}
+
+/// Does `op`, tried again for a moment on Windows while another program
+/// holds what it's about (see [`rename`]); once elsewhere.
+pub(crate) fn retried(mut op: impl FnMut() -> io::Result<()>) -> io::Result<()> {
     #[cfg(windows)]
     {
         let until = Instant::now() + RETRY_FOR;
         let mut pause = Duration::from_millis(10);
         loop {
-            match fs::rename(from, to) {
+            match op() {
                 Err(e) if held(&e) && Instant::now() + pause < until => {
                     std::thread::sleep(pause);
                     pause = (pause * 2).min(Duration::from_millis(200));
@@ -82,7 +88,7 @@ pub(crate) fn rename(from: &Path, to: &Path) -> io::Result<()> {
         }
     }
     #[cfg(not(windows))]
-    fs::rename(from, to)
+    op()
 }
 
 /// Whether a refused rename may go through once another program lets go:

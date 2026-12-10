@@ -1,0 +1,50 @@
+name: Release build setup
+description: >
+  The toolchains and packages the release workflow's builds need (release.yml),
+  and the built UI, shared by the release and dry-run jobs. Runs before any
+  secret is in the job's environment. No caches: a release is built from the
+  tag alone.
+inputs:
+  target:
+    description: The Rust target triple to build for.
+    required: true
+runs:
+  using: composite
+  steps:
+    # The packages Tauri needs on Linux, as in ci.yml, plus what the AppImage
+    # bundler runs (https://v2.tauri.app/distribute/pipelines/github/).
+    - name: Install Tauri system packages
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils
+
+    # rust-toolchain's tags are branches; this is the master commit ci.yml
+    # pins, with the toolchain named explicitly.
+    - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+      with:
+        toolchain: stable
+        targets: ${{ inputs.target }}
+
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      with:
+        package_json_file: app/ui/package.json
+
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 24
+        package-manager-cache: false
+
+    - name: Install the UI's packages
+      shell: bash
+      working-directory: app/ui
+      run: pnpm install --frozen-lockfile
+
+    # Built here, before any step has a secret, so vite and the npm packages
+    # never run with the signing keys or a write token in their environment.
+    # tauri.release.conf.json empties beforeBuildCommand to match.
+    - name: Build the UI
+      shell: bash
+      working-directory: app/ui
+      run: pnpm build

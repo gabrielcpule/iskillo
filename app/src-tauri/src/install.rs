@@ -1,8 +1,11 @@
 //! Install from a Safety Check: the app's side of `Iskillo::plan_install`
 //! and `Iskillo::install`, working from a kept check's copy so what gets
-//! installed is exactly what was checked (ADR 0005).
+//! installed is exactly what was checked (ADR 0005). The plan shown stays in
+//! the app ([`ShownPlans`]); the webview gets it without any file's text and
+//! sends back only its number (#79).
 
 use crate::checks::Checks;
+use crate::shown::{Kept, Shown, ShownPlans};
 use iskillo_core::inventory::Listing;
 use iskillo_core::{
     ActivityEntry, Harness, InstallChoices, InstallConflict, InstallError, InstallPlan,
@@ -23,6 +26,9 @@ pub enum InstallFailure {
         harness: Option<Harness>,
         file: String,
     },
+    /// The app no longer has the plan that was shown (or it was for another
+    /// check): look again.
+    ChangedSinceShown,
     /// A Skill with that name is already in the Library.
     AlreadyInstalled { name: String, folder: String },
     /// That AI tool already has something with that name in its own folder.
@@ -169,31 +175,49 @@ impl InstallFailure {
     }
 }
 
-/// Plans installing from the copy of check `id`. Reads only.
+/// Plans installing from the copy of check `id`, and keeps the plan in
+/// `shown` under the number it's sent with. Reads only.
 pub fn plan_install(
     iskillo: &Iskillo,
     checks: &Checks,
+    shown: &ShownPlans,
     id: &str,
     choices: &InstallChoices,
-) -> Result<InstallPlan, InstallFailure> {
+) -> Result<Shown<InstallPlan>, InstallFailure> {
     let copy = checks.copy(id).ok_or(InstallFailure::UnknownCheck)?;
-    iskillo
+    let plan = iskillo
         .plan_install(&copy, choices)
-        .map_err(|e| InstallFailure::of(e, None))
+        .map_err(|e| InstallFailure::of(e, None))?;
+    let number = shown.keep(Kept::Install {
+        check: id.to_owned(),
+        plan: Box::new(plan.clone()),
+    });
+    Ok(Shown {
+        shown: number,
+        plan,
+    })
 }
 
-/// Installs exactly `plan` (as shown in the Install dialog) from the copy of
-/// check `id`. Returns the Activity entry, for the toast's Undo.
+/// Installs exactly the plan the Install dialog showed as `number`, from the
+/// copy of check `id`: the core plans again and installs only if that's the
+/// same change. Returns the Activity entry, for the toast's Undo.
 pub fn install(
     iskillo: &Iskillo,
     checks: &Checks,
+    shown: &ShownPlans,
     id: &str,
-    plan: &InstallPlan,
+    number: u64,
 ) -> Result<ActivityEntry, InstallFailure> {
     let copy = checks.copy(id).ok_or(InstallFailure::UnknownCheck)?;
-    iskillo
-        .install(&copy, plan)
-        .map_err(|e| InstallFailure::of(e, Some(plan)))
+    let plan = match shown.get(number) {
+        Some(Kept::Install { check, plan }) if check == id => plan,
+        _ => return Err(InstallFailure::ChangedSinceShown),
+    };
+    let entry = iskillo
+        .install(&copy, &plan)
+        .map_err(|e| InstallFailure::of(e, Some(&plan)))?;
+    shown.forget(number);
+    Ok(entry)
 }
 
 #[cfg(test)]

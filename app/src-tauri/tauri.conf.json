@@ -26,7 +26,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "PLACEHOLDER: the public key from `tauri signer generate`, added with release signing (issue #39)",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDhGQjU2OTZGNTIzRTU4MUEKUldRYVdENVNiMm0xajNVSDRkVzc3aTFjRkY5a3JSVlR6ZzZxb3dRSUExVWYwdjNoZWZ0SUNvWGgK",
       "endpoints": ["https://github.com/gabrielcpule/iskillo/releases/latest/download/latest.json"]
     }
   },
@@ -35,6 +35,11 @@
     "targets": "all",
     "license": "MIT OR Apache-2.0",
     "copyright": "Copyright (c) 2026 Gabriel Pule",
+    "resources": {
+      "../../LICENSE-MIT": "LICENSE-MIT",
+      "../../LICENSE-APACHE": "LICENSE-APACHE",
+      "../../THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

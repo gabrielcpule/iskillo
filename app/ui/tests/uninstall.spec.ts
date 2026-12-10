@@ -77,7 +77,8 @@ test("uninstalling sends the shown plan, goes to My setup, and the toast's Undo 
 
   await expect(page).toHaveURL(/#\/setup$/);
   const [sent] = await callsTo(page, "uninstall");
-  expect(sent.args.plan).toEqual(PLANS[RELEASE_NOTES]);
+  // Only the preview's number goes back: the app kept the plan itself (#79).
+  expect(sent.args).toEqual({ shown: (PLANS[RELEASE_NOTES] as { shown: number }).shown });
   const toast = page.locator(".toast");
   await expect(toast).toContainText("Uninstalled release-notes from your library and every AI tool.");
   await expect(page.getByRole("link", { name: "release-notes" })).toHaveCount(0);
@@ -100,6 +101,18 @@ test("a file changed since the preview changes nothing, says so and shows the pr
   await expect.poll(async () => (await callsTo(page, "plan_uninstall")).length).toBeGreaterThan(planned);
   await expect(impact(page)).toBeVisible();
   await expectNoAxeViolations(page);
+});
+
+test("a preview the app no longer keeps changes nothing, says so and shows the preview again", async ({ page }) => {
+  await openUninstall(page, RELEASE_NOTES, { refuseUninstall: { kind: "changed-since-shown" } });
+  await expect(impact(page)).toBeVisible();
+  const planned = (await callsTo(page, "plan_uninstall")).length;
+
+  await dialog(page).getByRole("button", { name: "Uninstall from everywhere" }).click();
+
+  await expect(dialog(page).getByRole("alert")).toContainText("This preview is out of date, so nothing was uninstalled.");
+  await expect.poll(async () => (await callsTo(page, "plan_uninstall")).length).toBeGreaterThan(planned);
+  await expect(impact(page)).toBeVisible();
 });
 
 test("a link to it inside the library is named as going too", async ({ page }) => {

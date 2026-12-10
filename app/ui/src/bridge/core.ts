@@ -1,7 +1,7 @@
 // The UI's only way to reach iskillo-core: one typed function per Tauri
 // command in app/src-tauri/src/commands.rs. Components call these, never
 // `invoke` directly, so command names and argument shapes live in one place.
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { HarnessId } from "../harness";
 import type { CheckFailure, CheckResult, FileContents, ReadFailure, Severity } from "./safety";
@@ -561,6 +561,8 @@ export interface ActivityEntry {
   undoing?: boolean;
   /** When it was undone, if it was (RFC 3339, UTC). */
   undoneAt: string | null;
+  /** When Clear history removed its backups (RFC 3339, UTC): it can't be undone any more. Absent otherwise. */
+  historyClearedAt?: string | null;
 }
 
 /**
@@ -664,8 +666,8 @@ export interface BulkEntry {
 
 /** What a bulk change will do, shown before it's made. */
 export interface BulkPreview {
-  /** The core's plan: sent back unchanged by {@link setSkillsState}. */
-  plan: unknown;
+  /** Which preview this is, for {@link setSkillsState}: the app keeps the plan itself (with the files' texts), so only this goes back. */
+  shown: number;
   /** The skills it changes. */
   changes: BulkEntry[];
   /** The skills already that way; not counted. */
@@ -693,12 +695,13 @@ export async function planSkillsState(turns: SkillTurn[], on: boolean, project: 
 }
 
 /**
- * Makes the change {@link planSkillsState} showed (`shown` is its plan): one
- * Activity entry with one Undo. The core plans it again and writes only if
- * that's the same change. Rejects with a {@link TurnFailure}, and nothing is
+ * Makes the change {@link planSkillsState} showed (`shown` is its preview's
+ * {@link BulkPreview.shown}): one Activity entry with one Undo. The core plans
+ * it again and writes only if that's the same change as the plan the app
+ * kept for that preview. Rejects with a {@link TurnFailure}, and nothing is
  * changed.
  */
-export async function setSkillsState(turns: SkillTurn[], on: boolean, project: string | null, shown: unknown): Promise<ActivityEntry> {
+export async function setSkillsState(turns: SkillTurn[], on: boolean, project: string | null, shown: number): Promise<ActivityEntry> {
   if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies TurnFailure;
   try {
     return await invoke<ActivityEntry>("set_skills_state", { turns, on, ...(project ? { project } : {}), shown });
@@ -754,13 +757,15 @@ export async function planInstall(checkId: string, choices: InstallChoices): Pro
 
 /**
  * Installs exactly `plan`, as the dialog showed it, from the same check's
- * copy. Resolves with the Activity entry (for Undo); rejects with an
+ * copy. Only the plan's `shown` number goes back: the app kept the plan
+ * itself, plans again and installs only if that's the same change.
+ * Resolves with the Activity entry (for Undo); rejects with an
  * {@link InstallFailure}, and nothing is changed.
  */
 export async function install(checkId: string, plan: InstallPlan): Promise<ActivityEntry> {
   if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies InstallFailure;
   try {
-    return await invoke<ActivityEntry>("install", { checkId, plan });
+    return await invoke<ActivityEntry>("install", { checkId, shown: plan.shown });
   } catch (error) {
     throw asFailure<InstallFailure>(error);
   }
@@ -783,15 +788,16 @@ export async function planUninstall(itemId: string): Promise<UninstallPlan> {
 }
 
 /**
- * Uninstalls exactly what the preview `plan` showed. Resolves with the one
- * Activity entry (for Undo); rejects with an {@link UninstallFailure}
+ * Uninstalls exactly what the preview `plan` showed. Only the preview's
+ * `shown` number goes back: the app kept the plan itself. Resolves with the
+ * one Activity entry (for Undo); rejects with an {@link UninstallFailure}
  * ("changed-outside" when anything changed since the preview), and nothing
  * is changed.
  */
 export async function uninstall(plan: UninstallPlan): Promise<ActivityEntry> {
   if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies UninstallFailure;
   try {
-    return await invoke<ActivityEntry>("uninstall", { plan });
+    return await invoke<ActivityEntry>("uninstall", { shown: plan.shown });
   } catch (error) {
     throw asFailure<UninstallFailure>(error);
   }
@@ -1031,10 +1037,26 @@ export interface SetupCheck {
   notChecked: NotCovered[];
 }
 
-/** Check my setup: reads only. Null outside the desktop app; rejects with the core's message. */
-export async function checkSetup(): Promise<SetupCheck | null> {
+/**
+ * How far a Check my setup has got (the core's SetupProgress): `checked` of
+ * `total` things read, and the one being read now by the name the lists show
+ * it under (null once all are done). Never a path or anything from its files.
+ */
+export interface SetupProgress {
+  checked: number;
+  total: number;
+  reading: string | null;
+}
+
+/**
+ * Check my setup: reads only. Null outside the desktop app; rejects with the
+ * core's message. `onProgress` hears how far it has got as it runs.
+ */
+export async function checkSetup(onProgress?: (progress: SetupProgress) => void): Promise<SetupCheck | null> {
   if (!inDesktopApp()) return null;
-  return invoke<SetupCheck>("check_setup");
+  const channel = new Channel<SetupProgress>();
+  if (onProgress) channel.onmessage = onProgress;
+  return invoke<SetupCheck>("check_setup", { onProgress: channel });
 }
 
 /**
@@ -1097,6 +1119,59 @@ export async function listActivity(): Promise<ActivityEntry[] | null> {
 export async function undoActivity(id: number): Promise<ActivityEntry> {
   if (!inDesktopApp()) throw new Error("desktop only");
   return invoke<ActivityEntry>("undo_activity", { id });
+}
+
+// --- Clear history (plan_clear_history, clear_history; app/src-tauri/src/history.rs)
+
+/** Why an Activity entry keeps its backups: iskillo didn't finish the change, or didn't finish undoing it. */
+export type LeftReason = "unfinished" | "undoing";
+
+/** What Clear history would remove. Sent back as it is to clear exactly that. */
+export interface ClearHistory {
+  /** The Activity entries whose backups go, oldest first; none can be undone afterwards. */
+  entries: number[];
+  /** Roughly how many bytes it frees. */
+  bytes: number;
+  /** Entries that keep their backups, and why. */
+  left: { id: number; reason: LeftReason }[];
+}
+
+/** What Clear history did. */
+export interface ClearedHistory extends ClearHistory {
+  /** What couldn't be deleted (another program had it open), relative to iskillo's data folder; the next Clear history tries again. */
+  notRemoved: string[];
+}
+
+/** Why Clear history wasn't worked out or done; nothing was removed. "changed-since-shown": Activity changed since the preview. */
+export type HistoryFailure =
+  | { kind: "changed-since-shown" }
+  /** Refused partway, and `notPutBack` (in iskillo's data folder) couldn't be moved back: the changes whose backups they hold can no longer be undone; the next Clear history removes them. */
+  | { kind: "stopped"; notPutBack: string[]; message: string }
+  | { kind: "other"; message: string }
+  | { kind: "desktop-only" };
+
+/** The preview of Clear history: how many changes, about how much, and which stay. Reads only. */
+export async function planClearHistory(): Promise<ClearHistory> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies HistoryFailure;
+  try {
+    return await invoke<ClearHistory>("plan_clear_history");
+  } catch (error) {
+    throw asFailure<HistoryFailure>(error);
+  }
+}
+
+/**
+ * Clears exactly the history the preview `shown` showed. Rejects with a
+ * {@link HistoryFailure} ("changed-since-shown" if Activity changed since),
+ * and nothing is removed. It can't be undone.
+ */
+export async function clearHistory(shown: ClearHistory): Promise<ClearedHistory> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies HistoryFailure;
+  try {
+    return await invoke<ClearedHistory>("clear_history", { shown });
+  } catch (error) {
+    throw asFailure<HistoryFailure>(error);
+  }
 }
 
 // --- Settings and the update check (get_settings, save_settings, update_status)

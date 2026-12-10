@@ -5,6 +5,7 @@
 
 use iskillo_app_lib::checks::{Checks, KEPT_CHECKS};
 use iskillo_app_lib::install::{self, InstallFailure};
+use iskillo_app_lib::shown::ShownPlans;
 use iskillo_core::stand_in::CannedSources;
 use iskillo_core::{Environment, InstallChoices, Iskillo};
 use iskillo_testkit::FakeHome;
@@ -15,6 +16,7 @@ struct App {
     home: FakeHome,
     iskillo: Iskillo,
     checks: Checks,
+    shown: ShownPlans,
 }
 
 fn app_serving(repos: &[FakeRepo]) -> App {
@@ -36,6 +38,7 @@ fn app_serving(repos: &[FakeRepo]) -> App {
         home,
         iskillo,
         checks: Checks::default(),
+        shown: ShownPlans::default(),
     }
 }
 
@@ -52,7 +55,8 @@ fn installs_from_a_kept_check_and_the_entry_reaches_the_ui_with_its_folders() {
     let app = app_serving(std::slice::from_ref(&repo));
     let id = app.checks.run(&app.iskillo, &repo.link()).unwrap().id;
 
-    let plan = install::plan_install(&app.iskillo, &app.checks, &id, &on()).expect("plans");
+    let plan =
+        install::plan_install(&app.iskillo, &app.checks, &app.shown, &id, &on()).expect("plans");
     let sent = serde_json::to_value(&plan).unwrap();
     assert_eq!(
         sent["itemId"],
@@ -71,10 +75,22 @@ fn installs_from_a_kept_check_and_the_entry_reaches_the_ui_with_its_folders() {
     assert_eq!(sent["plan"]["steps"][0]["change"]["kind"], "addToLibrary");
     assert_eq!(sent["plan"]["folders"][0]["kind"], "addFolder");
     assert_eq!(sent["targets"][0]["readsLibrary"], false);
-    // The UI sends the plan back as it got it.
-    let back: iskillo_core::InstallPlan = serde_json::from_value(sent).expect("parses back");
+    // Each file by name only, never its text (#79).
+    for file in sent["plan"]["files"].as_array().expect("files") {
+        let mut keys: Vec<&str> = file
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["file", "format", "writes"]);
+    }
+    // The UI sends back only the plan's number.
+    let shown = sent["shown"].as_u64().expect("a number");
 
-    let entry = install::install(&app.iskillo, &app.checks, &id, &back).expect("installs");
+    let entry =
+        install::install(&app.iskillo, &app.checks, &app.shown, &id, shown).expect("installs");
 
     let sent = serde_json::to_value(&entry).unwrap();
     assert_eq!(sent["folders"][1]["kind"], "addLink");
@@ -101,13 +117,13 @@ fn a_check_that_is_no_longer_kept_fails_as_unknown_check() {
     repos.push(clean.clone());
     let app = app_serving(&repos);
     let id = app.checks.run(&app.iskillo, &clean.link()).unwrap().id;
-    let plan = install::plan_install(&app.iskillo, &app.checks, &id, &on()).unwrap();
+    let plan = install::plan_install(&app.iskillo, &app.checks, &app.shown, &id, &on()).unwrap();
     for repo in &others {
         app.checks.run(&app.iskillo, &repo.link()).unwrap();
     }
 
-    let planned = install::plan_install(&app.iskillo, &app.checks, &id, &on());
-    let installed = install::install(&app.iskillo, &app.checks, &id, &plan);
+    let planned = install::plan_install(&app.iskillo, &app.checks, &app.shown, &id, &on());
+    let installed = install::install(&app.iskillo, &app.checks, &app.shown, &id, plan.shown);
 
     assert_eq!(planned.unwrap_err(), InstallFailure::UnknownCheck);
     let failure = installed.unwrap_err();
@@ -134,14 +150,15 @@ fn an_outside_edit_reaches_the_ui_as_changed_outside_naming_the_ai_tool() {
         }]),
         ..on()
     };
-    let plan = install::plan_install(&app.iskillo, &app.checks, &id, &choices).unwrap();
+    let plan = install::plan_install(&app.iskillo, &app.checks, &app.shown, &id, &choices).unwrap();
     // Someone turns it off in OpenCode meanwhile, so the plan no longer fits.
     app.home.write(
         ".config/opencode/opencode.jsonc",
         r#"{ "permissions": [{ "action": "skill", "resource": "web-design-guidelines", "effect": "deny" }] }"#,
     );
 
-    let failure = install::install(&app.iskillo, &app.checks, &id, &plan).unwrap_err();
+    let failure =
+        install::install(&app.iskillo, &app.checks, &app.shown, &id, plan.shown).unwrap_err();
 
     let sep = std::path::MAIN_SEPARATOR;
     assert_eq!(
@@ -175,7 +192,8 @@ fn a_just_me_install_into_a_tracked_settings_file_reaches_the_ui_as_shared_throu
         ..on()
     };
 
-    let refused = install::plan_install(&app.iskillo, &app.checks, &id, &here(None)).unwrap_err();
+    let refused =
+        install::plan_install(&app.iskillo, &app.checks, &app.shown, &id, &here(None)).unwrap_err();
 
     let sent = serde_json::to_value(&refused).unwrap();
     assert_eq!(sent["kind"], "shared-through-git");
@@ -185,6 +203,7 @@ fn a_just_me_install_into_a_tracked_settings_file_reaches_the_ui_as_shared_throu
     install::plan_install(
         &app.iskillo,
         &app.checks,
+        &app.shown,
         &id,
         &here(Some(iskillo_core::Sharing::SharedViaGit)),
     )
@@ -202,7 +221,8 @@ fn a_skill_in_the_way_reaches_the_ui_with_the_ai_tools_so_one_can_be_left_out() 
     let id = app.checks.run(&app.iskillo, &repo.link()).unwrap().id;
     let off = InstallChoices::default();
 
-    let refused = install::plan_install(&app.iskillo, &app.checks, &id, &off).unwrap_err();
+    let refused =
+        install::plan_install(&app.iskillo, &app.checks, &app.shown, &id, &off).unwrap_err();
 
     let sent = serde_json::to_value(&refused).unwrap();
     assert_eq!(sent["kind"], "would-change-others");
@@ -214,7 +234,7 @@ fn a_skill_in_the_way_reaches_the_ui_with_the_ai_tools_so_one_can_be_left_out() 
     assert_eq!(sent["targets"][2]["harness"], "opencode");
     assert_eq!(sent["targets"][2]["ticked"], true);
     // Asked for on, nothing else changes.
-    install::plan_install(&app.iskillo, &app.checks, &id, &on()).expect("plans");
+    install::plan_install(&app.iskillo, &app.checks, &app.shown, &id, &on()).expect("plans");
 }
 
 #[test]
@@ -232,7 +252,7 @@ fn refusals_reach_the_ui_as_kinds_it_can_word() {
 
     let failure = |id: &str| {
         serde_json::to_value(
-            install::plan_install(&app.iskillo, &app.checks, id, &on()).unwrap_err(),
+            install::plan_install(&app.iskillo, &app.checks, &app.shown, id, &on()).unwrap_err(),
         )
         .unwrap()
     };
@@ -246,13 +266,13 @@ fn refusals_reach_the_ui_as_kinds_it_can_word() {
             "folder": format!("~{sep}.agents{sep}skills{sep}web-design-guidelines"),
         })
     );
-    let plugin = install::plan_install(&app.iskillo, &app.checks, &plugin_id, &on())
+    let plugin = install::plan_install(&app.iskillo, &app.checks, &app.shown, &plugin_id, &on())
         .expect("a Plugin is planned as a Plugin");
     assert_eq!(serde_json::to_value(&plugin).unwrap()["kind"], "plugin");
 
     let nested_id = app.checks.run(&app.iskillo, &nested.link()).unwrap().id;
     let refused = |id: &str, choices: &InstallChoices| {
-        let plan = install::plan_install(&app.iskillo, &app.checks, id, choices);
+        let plan = install::plan_install(&app.iskillo, &app.checks, &app.shown, id, choices);
         serde_json::to_value(plan.unwrap_err()).unwrap()
     };
     let top = InstallChoices {
@@ -280,4 +300,58 @@ fn refusals_reach_the_ui_as_kinds_it_can_word() {
     let copy = app.checks.copy(&plain_id).unwrap();
     std::fs::write(copy.path().join("SKILL.md"), "changed").unwrap();
     assert_eq!(refused(&plain_id, &on()), json!({ "kind": "copy-changed" }));
+}
+
+#[test]
+fn a_plan_the_app_no_longer_keeps_or_from_another_check_fails_as_changed_since_shown() {
+    let (clean, other) = (FakeRepo::known_clean(), FakeRepo::risky_skill());
+    let app = app_serving(&[clean.clone(), other.clone()]);
+    let id = app.checks.run(&app.iskillo, &clean.link()).unwrap().id;
+    let other_id = app.checks.run(&app.iskillo, &other.link()).unwrap().id;
+    let plan = install::plan_install(&app.iskillo, &app.checks, &app.shown, &id, &on()).unwrap();
+
+    let unknown = install::install(&app.iskillo, &app.checks, &app.shown, &id, plan.shown + 1);
+    let elsewhere = install::install(&app.iskillo, &app.checks, &app.shown, &other_id, plan.shown);
+
+    for failure in [unknown.unwrap_err(), elsewhere.unwrap_err()] {
+        assert_eq!(
+            serde_json::to_value(&failure).unwrap(),
+            json!({ "kind": "changed-since-shown" })
+        );
+    }
+    assert!(
+        !app.home
+            .join(".agents/skills/web-design-guidelines")
+            .exists()
+    );
+    assert!(!app.home.join(".agents/skills/habit-tracker").exists());
+    // The plan shown still installs, once.
+    install::install(&app.iskillo, &app.checks, &app.shown, &id, plan.shown).expect("installs");
+    let again = install::install(&app.iskillo, &app.checks, &app.shown, &id, plan.shown);
+    assert_eq!(again.unwrap_err(), InstallFailure::ChangedSinceShown);
+}
+
+#[test]
+fn each_new_choice_plans_again_and_the_plan_shown_last_installs() {
+    let repo = FakeRepo::known_clean();
+    let app = app_serving(std::slice::from_ref(&repo));
+    let id = app.checks.run(&app.iskillo, &repo.link()).unwrap().id;
+    let off = InstallChoices::default();
+
+    // The dialog plans again on each change of choice: on, off, on, off.
+    let plans: Vec<u64> = [on(), off.clone(), on(), off]
+        .iter()
+        .map(|choices| {
+            install::plan_install(&app.iskillo, &app.checks, &app.shown, &id, choices)
+                .expect("plans")
+                .shown
+        })
+        .collect();
+
+    // Only the last two are kept for this check: an older one is refused.
+    let replaced = install::install(&app.iskillo, &app.checks, &app.shown, &id, plans[0]);
+    assert_eq!(replaced.unwrap_err(), InstallFailure::ChangedSinceShown);
+    let entry = install::install(&app.iskillo, &app.checks, &app.shown, &id, plans[3])
+        .expect("the plan shown last installs");
+    assert!(entry.summary.contains("web-design-guidelines"));
 }

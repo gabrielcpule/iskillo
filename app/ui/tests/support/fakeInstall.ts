@@ -52,10 +52,12 @@ export async function fakeInstall(page: Page, fake: InstallFake = {}) {
     ({ checks, plans, fake, inventory, projects, settings }) => {
       type Choice = { harness: string; sharing: string | null };
       type Choices = { project: string | null; harnesses: Choice[] | null; turnOn: boolean; riskAcknowledged: boolean };
-      type Plan = { kind?: string; choices: Choices; skill: string; itemId: string; at: string; plan: { summary: string; steps: unknown[]; files: { file: unknown; format: string }[]; folders?: unknown[] } };
+      type Plan = { shown: number; kind?: string; choices: Choices; skill: string; itemId: string; at: string; plan: { summary: string; steps: unknown[]; files: { file: unknown; format: string }[]; folders?: unknown[] } };
       const key = (repo: string, c: Choices) =>
         [repo, c.project ?? "everywhere", c.turnOn, c.riskAcknowledged, c.harnesses === null ? "default" : c.harnesses.map((h) => `${h.harness}:${h.sharing ?? ""}`).sort().join(",")].join("|");
       const byKey = new Map<string, unknown>();
+      // The plans plan_install answered, by number: install gets only that back, as from the app.
+      const shown = new Map<number, Plan>();
       for (const { repo, sent, plan } of plans as { repo: string; sent: Choices; plan: Plan }[]) {
         byKey.set(key(repo, sent), plan);
         byKey.set(key(repo, plan.choices), plan);
@@ -104,11 +106,13 @@ export async function fakeInstall(page: Page, fake: InstallFake = {}) {
             if ((args.choices as Choices).harnesses?.length === 0) return Promise.reject({ kind: "nothing-picked" });
             const plan = byKey.get(key(state.repo, args.choices as Choices));
             if (!plan) return Promise.reject({ kind: "other", message: `no fake plan for ${key(state.repo, args.choices as Choices)}` });
+            shown.set((plan as Plan).shown, plan as Plan);
             return Promise.resolve(structuredClone(plan));
           }
           if (cmd === "install") {
             if (fake.installFailure) return Promise.reject(fake.installFailure);
-            const plan = args.plan as Plan;
+            const plan = shown.get(Number(args.shown));
+            if (!plan) return Promise.reject({ kind: "changed-since-shown" });
             const id = state.entries.length + 1;
             const made = {
               id,

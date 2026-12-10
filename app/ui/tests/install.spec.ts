@@ -163,7 +163,8 @@ test("installing goes to My setup with the new skill highlighted, and the toast'
   const toast = page.locator(".toast");
   await expect(toast).toContainText("Installed web-design-guidelines.");
   const [sent] = await callsTo(page, "install");
-  expect(sent.args).toMatchObject({ checkId: "check-1", plan: { itemId: "npx-skills:brightline-labs/agent-skills/web-design-guidelines" } });
+  // Only the plan's number goes back: the app kept the plan itself (#79).
+  expect(sent.args).toEqual({ checkId: "check-1", shown: expect.any(Number) });
 
   await toast.getByRole("button", { name: "Undo" }).click();
 
@@ -279,7 +280,7 @@ test("a plugin installs for the AI tools that can load it, exactly as checked, a
   await expect(page).toHaveURL(/#\/setup\?highlight=claude%3Adeploy-helper%40iskillo&tab=plugins/);
   await expect(page.locator(".toast")).toContainText("Installed deploy-helper.");
   const [sent] = await callsTo(page, "install");
-  expect(sent.args).toMatchObject({ plan: { kind: "plugin", itemId: "claude:deploy-helper@iskillo" } });
+  expect(sent.args).toEqual({ checkId: expect.any(String), shown: expect.any(Number) });
 });
 
 test("an MCP server installs its exact version and says it needs setup, never asking for the secret", async ({ page }) => {

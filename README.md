@@ -5,20 +5,42 @@ Skills, MCP servers and Plugins each tool has, everywhere and per Project, and
 lets you install, update, turn on and turn off each one without editing
 settings files by hand.
 
-It supports **Claude Code**, **Codex** and **OpenCode**, on Linux, macOS and
-Windows. It's built with Tauri 2: a Rust core and a React/TypeScript UI.
+It supports **Claude Code**, **Codex** and **OpenCode**. It's built with
+Tauri 2: a Rust core and a React/TypeScript UI, and runs on Linux, macOS and
+Windows; v0.1's installers are for Linux (see [Install](#install)).
 
 ## Status
 
-Pre-release. There's no download yet: build it from source (below). The
-v0.1 scope is [#12](https://github.com/gabrielcpule/iskillo/issues/12), and
-release packaging and signing is
-[#39](https://github.com/gabrielcpule/iskillo/issues/39). CI builds and tests
-every change on Linux, macOS and Windows.
+Pre-release, heading for v0.1
+([#12](https://github.com/gabrielcpule/iskillo/issues/12)). CI builds and
+tests pull requests on Linux, and every change to `main` on Linux, macOS and
+Windows.
 
 The words iskillo uses (Skill, Harness, Project, Plan, Activity) are defined in
 [GLOSSARY.md](GLOSSARY.md). Design decisions are recorded in
 [docs/adr/](docs/adr/).
+
+## Install
+
+Linux for now. From v0.1 on, download the installer from
+[GitHub Releases](https://github.com/gabrielcpule/iskillo/releases/latest):
+
+| System | File |
+|---|---|
+| Linux (x64) | `.AppImage`, `.deb` (Debian, Ubuntu) or `.rpm` (Fedora, openSUSE) |
+
+macOS and Windows are built and tested on every change to `main`, and their
+installers will ship after v0.1
+([#115](https://github.com/gabrielcpule/iskillo/issues/115)). Until then,
+build it from source there (below). On macOS and Windows, a build from source
+doesn't hear about new versions until those platforms ship.
+
+iskillo never downloads or installs an update itself: if the update check is
+on, it only tells you a new version exists. You download it from Releases, as
+above. To check a download was built by this repository's release workflow:
+`gh attestation verify <file> --repo gabrielcpule/iskillo`.
+
+On Linux too, you can build it from source (below).
 
 ## What it reads, writes and sends
 
@@ -130,7 +152,8 @@ Licensed under either of
   <https://opensource.org/licenses/MIT>)
 
 at your option. Third-party software the app ships is listed in
-[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), which every installer
+includes.
 
 ### Contribution
 

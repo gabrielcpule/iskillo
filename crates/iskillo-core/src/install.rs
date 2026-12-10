@@ -79,7 +79,9 @@ pub struct HarnessChoice {
 }
 
 /// An install worked out but not yet made: what the Install dialog shows.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Serialized without any file's contents, and never deserialized (see
+/// [`crate::plan`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstallPlan {
     /// What it installs: a Skill, a Plugin or an MCP Server.

@@ -361,10 +361,34 @@ pub enum SetupFixError {
     Blocked(FixBlocked),
 }
 
+/// How far a Check my setup has got, for a front end to show while it runs
+/// (#98). Reading what's installed comes first and isn't counted; then each
+/// thing the rules run over is (see [`crate::setup_scan`]): a Skill's folder,
+/// a Plugin, an MCP Server, a Project's own, a folder in a Skills folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupProgress {
+    /// How many are done.
+    pub checked: usize,
+    /// How many there are in all; the same all through one check.
+    pub total: usize,
+    /// The one being read now, by the name the lists show it under (a
+    /// Skill's, a Plugin's, an MCP Server's, a folder's own name), never a
+    /// path or anything read from its files. `None` once all are done.
+    pub reading: Option<String>,
+}
+
 impl Iskillo {
     /// Check my setup: every Finding over what's installed, most severe
     /// first. Reads only; changes nothing.
     pub fn check_my_setup(&self) -> SetupCheck {
+        self.check_my_setup_with(&mut |_| {})
+    }
+
+    /// [`Iskillo::check_my_setup`], telling `progress` how far it has got:
+    /// as it starts on each thing it reads (the first with nothing checked
+    /// yet), and once when all are done. Called on this thread.
+    pub fn check_my_setup_with(&self, progress: &mut dyn FnMut(&SetupProgress)) -> SetupCheck {
         let inventory = self.inventory(Scope::Global);
         let mut findings = mismatches(self, &inventory);
         findings.extend(
@@ -374,7 +398,7 @@ impl Iskillo {
         );
         findings.extend(leftover_folders(self.home(), &inventory));
         findings.extend(problems(self, &inventory));
-        let scan = crate::setup_scan::scan(self, &inventory);
+        let scan = crate::setup_scan::scan(self, &inventory, progress);
         findings.extend(scan.findings);
         findings.sort_by_key(|f| std::cmp::Reverse(f.severity));
         unique_ids(&mut findings);

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { closeWalkthrough, firstLaunch, type SetupFinding } from "../bridge/core";
 import { useChanges } from "../changes";
+import { CheckProgress } from "../components/CheckProgress";
 import { Severity } from "../components/Severity";
 import { ToolsTable } from "../components/ToolsTable";
 import { copy } from "../copy";
@@ -126,6 +127,7 @@ function CheckResults({ check, onGoThrough }: { check: CheckState & { checkAgain
           {check.running ? copy.check.running : said}
         </span>
       </div>
+      <CheckProgress check={check} withResult />
     </>
   );
 }

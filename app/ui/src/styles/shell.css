@@ -42,5 +42,6 @@
 .setting-text { display: grid; gap: 2px; }
 .setting-label { font-weight: 600; font-size: var(--text-m); }
 .setting-detail { font-size: var(--text-s); }
+.clear-history-warning { font-weight: 600; }
 .update-note { font-size: var(--text-m); font-weight: 600; }
 .update-note a { color: var(--focus); }

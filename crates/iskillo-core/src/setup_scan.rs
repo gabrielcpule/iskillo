@@ -31,8 +31,8 @@ use crate::plugins::Installed;
 use crate::safety::tree::{Tree, TreeFile};
 use crate::safety::{self, Location, Severity, inventory as safety_inventory, rules};
 use crate::setup_check::{
-    ItemRef, NotCheckedItem, SKIPPED_SHOWN, SetupFinding, SetupFindingKind, SetupLocation, Skipped,
-    ids, inventory_shown, skills_folders,
+    ItemRef, NotCheckedItem, SKIPPED_SHOWN, SetupFinding, SetupFindingKind, SetupLocation,
+    SetupProgress, Skipped, ids, inventory_shown, skills_folders,
 };
 use crate::{Harness, Iskillo, ShownPath};
 use serde_json::json;
@@ -416,14 +416,29 @@ pub(crate) struct Scan {
 
 /// The Safety Check rules over each of [`roots`]. The Source-level rules (a
 /// missing licence) don't apply to what's already installed.
-pub(crate) fn scan(iskillo: &Iskillo, inventory: &Inventory) -> Scan {
+/// Tells `progress` how far it has got (see [`SetupProgress`]).
+pub(crate) fn scan(
+    iskillo: &Iskillo,
+    inventory: &Inventory,
+    progress: &mut dyn FnMut(&SetupProgress),
+) -> Scan {
     let home = iskillo.home();
     let rules = rules::RuleSet::builtin();
     let mut findings: Vec<SetupFinding> = Vec::new();
     let mut folded: Vec<String> = Vec::new();
     let (mut whole, mut partly) = (0, 0);
     let mut ordinary: Vec<NotCheckedItem> = Vec::new();
-    for root in roots(iskillo, inventory) {
+    let roots = roots(iskillo, inventory);
+    let total = roots.len();
+    let mut at = |checked: usize, reading: Option<&Root>| {
+        progress(&SetupProgress {
+            checked,
+            total,
+            reading: reading.map(|root| root.name.clone()),
+        });
+    };
+    for (checked, root) in roots.into_iter().enumerate() {
+        at(checked, Some(&root));
         let reading = match &root.what {
             What::Folder(path) => installed_scan::read(path, &root.prefix),
             What::File(path) => installed_scan::read_one(path, &name_of(path)),
@@ -558,6 +573,7 @@ pub(crate) fn scan(iskillo: &Iskillo, inventory: &Inventory) -> Scan {
         let id = listed.folder.shown.clone();
         findings.push(not_checked(&root, listed, &id));
     }
+    at(total, None);
     for finding in findings.iter_mut().filter(|f| folded.contains(&f.id)) {
         let mut files: Vec<&Path> = finding
             .location

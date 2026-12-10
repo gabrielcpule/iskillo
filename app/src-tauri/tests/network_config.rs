@@ -37,9 +37,8 @@ fn the_update_check_asks_only_github_releases_for_a_fixed_manifest() {
 
 #[test]
 fn the_updater_names_a_public_key_slot() {
-    // The real key comes with release signing (#39); until then a
-    // placeholder keeps the plugin starting. It's only used to verify a
-    // download, which iskillo never starts by itself.
+    // It's only used to verify a download, which iskillo never starts by
+    // itself. `release_config.rs` checks it's a real minisign key (#39).
     let pubkey = config()["plugins"]["updater"]["pubkey"].clone();
     assert!(pubkey.as_str().is_some_and(|k| !k.is_empty()));
 }

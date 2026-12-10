@@ -68,16 +68,18 @@ export type FolderWrite =
   | { kind: "makeFolder"; at: ShownPath }
   | { kind: "removeEmptyFolder"; at: ShownPath };
 
-/** A file a plan writes. */
+/**
+ * A file a plan writes, by name only: whether the change creates it, changes
+ * it or removes it. Never its text or the values it changes, since settings
+ * files hold secrets (#79).
+ */
 export interface PlanFile {
   file: ShownPath;
   format: ActivityFile["format"];
-  before: string | null;
-  after: string | null;
-  edits: unknown[];
+  writes: "creates" | "changes" | "removes";
 }
 
-/** A change worked out but not yet made. Sent back to the core as it came. */
+/** A change worked out but not yet made, without any file's contents. */
 export interface Plan {
   summary: string;
   steps: Step[];
@@ -97,6 +99,8 @@ export interface NeedsSetup {
 
 /** An install worked out but not yet made. */
 export interface InstallPlan {
+  /** Which plan this is, for `install` (./core.ts): the app keeps the plan itself (with the files' texts), so only this goes back. */
+  shown: number;
   kind?: InstallKind;
   choices: InstallChoices;
   /** The item's name (a skill's, a plugin's or an MCP server's). */
@@ -138,6 +142,7 @@ export type McpUnsupported =
 export type InstallFailure =
   | { kind: "unknown-check" }
   | { kind: "changed-outside"; harness: HarnessId | null; file: string }
+  | { kind: "changed-since-shown" }
   | { kind: "already-installed"; name: string; folder: string }
   | { kind: "already-in-harness"; name: string; harness: HarnessId; at: string }
   | { kind: "plugin-already-installed"; name: string; at: string }

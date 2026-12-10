@@ -3,7 +3,9 @@
 //! [`checks`] keeps the Safety Checks the app has run; [`explain`] runs
 //! Explain this on them; [`install`] installs from them; [`updates`] runs the launch-time update checks (iskillo's own, and Item Updates);
 //! [`watch`] notices outside edits and tells the UI; [`bulk`] turns many Skills
-//! on or off as one change.
+//! on or off as one change; [`history`] is Settings' Clear history;
+//! [`shown`] keeps the plans the UI was shown, which the webview gets
+//! without any file's text (#79).
 
 use std::sync::Mutex;
 use tauri::{Emitter, Manager};
@@ -15,12 +17,14 @@ pub mod bundles;
 pub mod checks;
 pub mod commands;
 pub mod explain;
+pub mod history;
 pub mod install;
 pub mod make_available;
 pub mod mcp;
 pub mod pin;
 pub mod plugins;
 pub mod setup;
+pub mod shown;
 pub mod uninstall;
 pub mod updates;
 pub mod watch;
@@ -51,9 +55,15 @@ pub fn run() {
                 for project in iskillo.projects().projects {
                     paths.extend(iskillo.watched_paths_in(&project.folder.path));
                 }
+                // A write to `~/.claude.json` counts only when it changed
+                // what iskillo reads there (#98).
+                let reader = iskillo.clone();
+                let digest = move |path: &std::path::Path| reader.watched_digest(path);
                 // Without a watcher the app still works; it just doesn't
                 // refresh on its own.
-                if let Ok(watching) = watch::Watching::start(paths, watch::QUIET, notify) {
+                if let Ok(watching) =
+                    watch::Watching::start_comparing(paths, watch::QUIET, digest, notify)
+                {
                     *lock(&app.state::<Watcher>().0) = Some(watching);
                 }
             }
@@ -86,6 +96,8 @@ pub fn run() {
             mcp::set_mcp_state,
             commands::list_activity,
             commands::undo_activity,
+            history::plan_clear_history,
+            history::clear_history,
             commands::use_everywhere,
             commands::item_detail,
             commands::list_projects,

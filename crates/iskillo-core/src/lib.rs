@@ -11,6 +11,7 @@ mod activity;
 mod atomic;
 mod bulk;
 pub mod bundles;
+mod claude_state;
 mod clock;
 mod config_doc;
 mod data_lock;
@@ -25,6 +26,7 @@ mod folders;
 mod git_ignore;
 mod harness;
 mod harness_runner;
+mod history;
 mod http;
 mod install;
 mod install_mcp;
@@ -56,7 +58,7 @@ mod uninstall;
 mod watch;
 mod writes;
 
-pub use activity::{ActivityEntry, ActivityFile};
+pub use activity::{ActivityEntry, ActivityFile, ShownEntry};
 pub use bulk::{BulkItem, BulkSkip, BulkTurn};
 pub use clock::{Clock, SystemClock};
 pub use config_doc::{Format, KeyEdit};
@@ -75,6 +77,7 @@ pub use explain::{
 pub use first_launch::WALKTHROUGH_FILE;
 pub use harness::Harness;
 pub use harness_runner::{CommandOutput, HarnessCommand, HarnessRunner, RunError};
+pub use history::{ClearHistory, ClearHistoryError, ClearedHistory, LeftAlone, LeftReason};
 pub use http::HttpSources;
 pub use install::{
     HarnessChoice, InstallChoices, InstallConflict, InstallError, InstallOutcome, InstallPlan,
@@ -103,7 +106,7 @@ pub use search::{
 pub use settings::{LoadedSettings, SETTINGS_FILE, Settings, SettingsError, SettingsProblem};
 pub use setup_check::{
     Covered, FixBlocked, FixTarget, ItemRef, NotCheckedItem, NotCovered, SetupCheck, SetupFinding,
-    SetupFindingKind, SetupFix, SetupFixError, SetupLocation, SkillsPlace, Skipped,
+    SetupFindingKind, SetupFix, SetupFixError, SetupLocation, SetupProgress, SkillsPlace, Skipped,
 };
 pub use source::{ALLOWED_HOSTS, SourceClient, SourceError, is_allowed};
 pub use turn::TurnError;
@@ -297,6 +300,19 @@ impl Iskillo {
         watch::project_paths(&self.environment.home, &project, self.environment.platform)
     }
 
+    /// For a watched file iskillo reads only part of, a digest of that part:
+    /// a front end counts a change to that file only when its digest changed.
+    /// So far that's Claude Code's `~/.claude.json`, which Claude Code also
+    /// keeps history and counters in and rewrites about once a minute while
+    /// a session is open (#98); its digest covers exactly what the inventory,
+    /// the MCP Servers list, the Projects list and Check my setup read there
+    /// (see `claude_state.rs`). `None` for every other path: any change to it
+    /// counts. Reads that one file.
+    pub fn watched_digest(&self, path: &Path) -> Option<u64> {
+        let state = detect::join(&self.environment.home, claude_state::FILE);
+        (path == state).then(|| claude_state::digest(&self.environment.home))
+    }
+
     /// iskillo's own data folder, where backups and Activity live.
     pub fn data_dir(&self) -> &Path {
         &self.environment.data_dir
@@ -392,6 +408,26 @@ impl Iskillo {
         let writing = self.start_writing()?;
         let plan = self.plan_undo(id)?;
         self.apply_holding(&writing, &plan)
+    }
+
+    /// The preview of Clear history: the finished Activity entries whose
+    /// backups (files' copies, Undo snapshots, folders Uninstall and Unpin
+    /// kept) it removes, so they can't be undone any more, roughly how many
+    /// bytes that frees, and the entries it leaves alone because iskillo
+    /// didn't finish them or their Undo. Reads only. See [`history`].
+    pub fn plan_clear_history(&self) -> Result<ClearHistory, WriteError> {
+        history::plan(&self.environment.data_dir)
+    }
+
+    /// Clears the history `shown` (from [`Iskillo::plan_clear_history`]):
+    /// works it out again holding the data folder, and refuses as
+    /// [`ClearHistoryError::ChangedSinceShown`] unless it's the same. The
+    /// Activity entries stay, marked cleared; their Undo is refused from
+    /// then on. Can't itself be undone, and isn't an Activity entry.
+    pub fn clear_history(&self, shown: &ClearHistory) -> Result<ClearedHistory, ClearHistoryError> {
+        let _writing = self.start_writing()?;
+        let now = clock::timestamp(self.environment.clock.now());
+        history::clear(&self.environment.data_dir, &now, shown)
     }
 }
 

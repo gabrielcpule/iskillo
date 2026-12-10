@@ -20,7 +20,7 @@ export function useBulkTurn(project: string | null, projectName: string | null):
   const changes = useChanges();
   const preview = useCallback((turns: SkillTurn[], on: boolean) => planSkillsState(turns, on, project), [project]);
   const { turnMany } = changes;
-  const apply = useCallback((turns: SkillTurn[], on: boolean, shown: BulkPreview, from?: HTMLElement | null) => turnMany(turns, on, project, shown.plan, from), [turnMany, project]);
+  const apply = useCallback((turns: SkillTurn[], on: boolean, shown: BulkPreview, from?: HTMLElement | null) => turnMany(turns, on, project, shown.shown, from), [turnMany, project]);
   return { preview, apply, where: projectName ? copy.bulk.inProject(projectName) : copy.bulk.everywhere };
 }
 

@@ -13,7 +13,8 @@ type Loaded =
 /**
  * Activity: every change iskillo made, newest first. Each entry shows its
  * files behind "Show files (N)" and has its own Undo, which reverses only
- * that change. An undone entry stays in the list, marked "Undone at …".
+ * that change. An undone entry stays in the list, marked "Undone at …"; one
+ * whose backups Clear history removed (Settings) says it can't be undone.
  */
 export function ActivityPage() {
   const changes = useChanges();
@@ -118,6 +119,8 @@ function Entry({ entry }: { entry: ActivityEntry }) {
         <span ref={undoneRef} tabIndex={-1} className="activity-undone">
           {copy.activity.undoneAt(copy.activity.time(new Date(entry.undoneAt), now))}
         </span>
+      ) : entry.historyClearedAt ? (
+        <span className="activity-undone activity-cleared">{copy.activity.historyCleared}</span>
       ) : (
         <button type="button" className="btn btn-sm" onClick={onUndo} disabled={busy} aria-label={copy.activity.undoLabel(what)}>
           {copy.activity.undo}

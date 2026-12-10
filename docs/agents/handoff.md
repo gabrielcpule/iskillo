@@ -16,7 +16,7 @@ Written 2026-12-03, when work moved from the maintainer's machine to a remote Cl
 
 | Work | Tickets | Notes |
 |---|---|---|
-| **Needs the owner** | #39 release packaging and signing (keys; steps on the issue) · #44 verify Explain this against real Claude Code / Codex runs · #45 decide backup retention (needs-triage) | Don't start these without the owner. |
+| **Needs the owner** | #39 release packaging and signing (Linux only for v0.1, #115; keys; steps on the issue) · #44 verify Explain this against real Claude Code / Codex runs · #45 decide backup retention (needs-triage) | Don't start these without the owner. |
 | **Before v0.1** | #79 shown plans send whole settings-file texts (secrets) to the webview | Privacy; fix before release. |
 | **Candidates for batch 6** | #64 Check my setup: hooks and loose commands/agents · #82 Codex pin with a deleted copy stays off · #84 `CODEX_HOME` ignored · #76 flaky timing tests | Ask the owner which go into v0.1. |
 
@@ -31,7 +31,7 @@ You are the coordinator: you don't write ticket code yourself, you run subagents
 3. **Combine** on `batch/<n>` from `origin/integration/v0.1` with `--no-ff` merges, keeping both sides of every conflict. Add **tests where the tickets meet**. Have the merger's own resolutions reviewed too: in batch 3 they introduced a real Undo bug.
 4. **Coordinator check:** run the full local suite on the `batch/<n>` tip yourself.
 5. **All-OS run:** push the tip to `verify/batch-<n>` in a commit without `[skip ci]` (an empty `ci: verify batch <n> on every OS` commit is fine). If Windows fails, read the log before changing anything. Batch 3 needed three runs: a real "Access is denied" rename bug, a path-escaping test bug, and Windows-only clippy dead code from `#[cfg(not(windows))]` tests.
-6. **When every OS passes:** fast-forward `integration/v0.1` to the verified SHA. Open ONE PR `integration/v0.1 → main` for the batch, with a ticket table, `Closes #…`, evidence and Merge Danger. **It merges with a merge commit, never a squash.** The owner merges it, unless they ask you to in this session. The ruleset requires `CI passed` on the PR.
+6. **When every OS passes:** fast-forward `integration/v0.1` to the verified SHA. Open ONE PR `integration/v0.1 → main` for the batch (its checks run Linux only; the verify run is the all-OS evidence, so link it), with a ticket table, `Closes #…`, evidence and Merge Danger. **It merges with a merge commit, never a squash.** The owner merges it, unless they ask you to in this session. The ruleset requires `CI passed` on the PR.
 
 Lessons from five batches:
 - Reviews found real write bugs in every round, including in fixes. Never skip the re-check.
@@ -43,7 +43,9 @@ Lessons from five batches:
 ## CI
 
 - GitHub's standard runners are free for a public repo. `.github/workflows/ci.yml` says which events run what.
-- `ticket/**` pushes run Linux + UI + cargo deny, for quick feedback. Pull requests, `main` and `verify/**` pushes run all three OSes + UI + cargo deny. `batch/**`, `integration/**` and other branches run nothing. Draft pull requests run nothing until marked ready.
+- `ticket/**` pushes and pull requests run Linux + UI + cargo deny, for quick feedback (#115). `main` and `verify/**` pushes run all three OSes + UI + cargo deny. `batch/**`, `integration/**` and other branches run nothing. Draft pull requests run nothing until marked ready.
+- So the `verify/batch-<n>` push (loop step 5) is the all-OS gate before `integration/v0.1` moves: the batch's pull request to `main` checks Linux only, and `main` runs all three again after the merge.
+- Releases are Linux only for v0.1 (#115). macOS and Windows stay in the code and in this CI; their release builds are switched off in `release.yml`. `docs/agents/releasing.md` says how to turn them back on.
 - One job, `CI passed`, sums up the others; it's the check a ruleset on `main` requires.
 - Runner time is still wall time: push intermediate commits with `[skip ci]` and the final one without it, and open no extra PRs.
 

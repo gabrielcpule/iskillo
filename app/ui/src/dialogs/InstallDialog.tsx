@@ -17,6 +17,8 @@ export function installFailureWords(failure: InstallFailure): string {
       return f.unknownCheck;
     case "changed-outside":
       return f.changedOutside(failure.harness ? copy.harness[failure.harness] : failure.file);
+    case "changed-since-shown":
+      return f.changedSinceShown;
     case "already-installed":
       return f.alreadyInstalled(failure.name, failure.folder);
     case "already-in-harness":

@@ -174,6 +174,24 @@ test("an Undo iskillo stopped partway through says to undo again to finish it", 
   await expect(row).not.toContainText("The undo stopped partway");
 });
 
+test("a change whose history was cleared stays listed and says it can't be undone, with no Undo", async ({ page }) => {
+  await fakeCore(page, {
+    activity: [
+      entry(2, true, "legacy-deploy", "2026-11-25T10:05:00Z"),
+      { ...entry(1, false, "csv-wrangler", "2026-11-25T10:00:00Z"), historyClearedAt: "2026-12-01T09:00:00Z" },
+    ],
+  });
+  await page.goto("/#/activity");
+
+  const items = page.getByRole("list", { name: "Changes, newest first" }).locator(":scope > li");
+  await expect(items.nth(1)).toContainText("Turned off csv-wrangler in Claude Code everywhere.");
+  await expect(items.nth(1)).toContainText("Can't be undone: history cleared");
+  await expect(items.nth(1).getByRole("button", { name: /Undo/ })).toHaveCount(0);
+  await expect(items.nth(0).getByRole("button", { name: /^Undo: / })).toBeEnabled();
+  await expectNoAxeViolations(page);
+  expect(await textUnder12px(page)).toEqual([]);
+});
+
 test("with no changes yet, Activity says how to make one", async ({ page }) => {
   await fakeCore(page);
   await page.goto("/#/activity");

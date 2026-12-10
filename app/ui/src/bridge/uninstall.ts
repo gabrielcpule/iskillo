@@ -31,8 +31,10 @@ export interface KeptSetting {
   reason: KeptReason;
 }
 
-/** An uninstall worked out but not yet made: what the preview shows. Sent back to the core as it came. */
+/** An uninstall worked out but not yet made: what the preview shows. */
 export interface UninstallPlan {
+  /** Which preview this is, for `uninstall` (./core.ts): the app keeps the plan itself (with the files' texts), so only this goes back. */
+  shown: number;
   itemId: string;
   skill: string;
   /** The skill's folder in the library. */
@@ -42,7 +44,7 @@ export interface UninstallPlan {
   kept: KeptSetting[];
   /** Frozen copies pinned from it, which stay where they are (absent when there are none). */
   pinned?: { harness: HarnessId; copy: ShownPath }[];
-  /** The steps and exact writes; the first step is the library folder. */
+  /** The steps and the files it writes (by name only); the first step is the library folder. */
   plan: Plan;
 }
 
@@ -50,7 +52,8 @@ export interface UninstallPlan {
  * Why an uninstall wasn't planned or made; nothing was changed.
  * "installed-by": another installer put it there (uninstall it with that
  * installer). "changed-outside": a file or the folder changed after the
- * preview, so look again.
+ * preview, so look again. "changed-since-shown": the app no longer has the
+ * preview that was shown, so look again.
  */
 export type UninstallFailure =
   | { kind: "not-found" }
@@ -60,5 +63,6 @@ export type UninstallFailure =
   | { kind: "not-a-folder"; item: string }
   | { kind: "nested-skills"; item: string; nested: string[] }
   | { kind: "changed-outside"; file: string }
+  | { kind: "changed-since-shown" }
   | { kind: "other"; message: string }
   | { kind: "desktop-only" };

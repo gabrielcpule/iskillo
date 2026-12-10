@@ -123,9 +123,46 @@ pub(crate) fn url(url: &str) -> String {
     shown
 }
 
+/// A Source's `address` as iskillo shows it: a URL without its user and
+/// password, every query value hidden, scheme, host and path kept (so it
+/// still leads to the repository); anything else (`owner/repo`,
+/// `git@host:path`, which has no password) as it is.
+pub(crate) fn without_credentials(address: &str) -> String {
+    match address.split_once("://") {
+        Some((scheme, rest)) => {
+            let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+            let (authority, tail) = rest.split_at(end);
+            let host = authority
+                .rsplit_once('@')
+                .map_or(authority, |(_, host)| host);
+            url(&format!("{scheme}://{host}{tail}"))
+        }
+        None => address.to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_source_address_loses_its_user_password_and_query_values() {
+        assert_eq!(
+            without_credentials("https://bot:tok3n@gitlab.invalid/a/b.git?private_token=x#main"),
+            format!("https://gitlab.invalid/a/b.git?private_token={HIDDEN}#…")
+        );
+        assert_eq!(
+            without_credentials("https://tok3n@host.invalid"),
+            "https://host.invalid"
+        );
+        assert_eq!(
+            without_credentials("https://github.com/acme/skills.git"),
+            "https://github.com/acme/skills.git"
+        );
+        for kept in ["acme/skills", "git@github.com:acme/skills.git"] {
+            assert_eq!(without_credentials(kept), kept);
+        }
+    }
 
     fn strings(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| s.to_string()).collect()

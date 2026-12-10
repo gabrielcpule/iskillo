@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { getSettings, saveSettings, type LoadedSettings, type Settings, type SettingsFailure } from "../bridge/core";
+import { getSettings, saveSettings, type ClearedHistory, type LoadedSettings, type Settings, type SettingsFailure } from "../bridge/core";
 import { HarnessShape } from "../components/HarnessShape";
 import { UpdateNote, useUpdateStatus } from "../components/UpdateNote";
 import { copy } from "../copy";
 import { AboutDialog } from "../dialogs/AboutDialog";
+import { ClearHistoryDialog } from "../dialogs/ClearHistoryDialog";
 import type { HarnessId } from "../harness";
 import { PageFrame } from "../shell/PageFrame";
 
@@ -58,6 +59,8 @@ export function SettingsPage() {
         <SettingsForm loaded={load.loaded} save={save} onChange={change} status={<UpdateNote status={status} showUpToDate />} />
       )}
 
+      {load.s !== "outside" && <HistorySection />}
+
       <section className="page-section" aria-labelledby="settings-about">
         <h2 id="settings-about">{t.aboutHeading}</h2>
         <button type="button" className="btn" onClick={() => setAboutOpen(true)}>
@@ -66,6 +69,37 @@ export function SettingsPage() {
       </section>
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
     </PageFrame>
+  );
+}
+
+/** History: Clear history, behind a confirmation that says what can no longer be undone. */
+function HistorySection() {
+  const t = copy.settings;
+  const [open, setOpen] = useState(false);
+  const [cleared, setCleared] = useState<ClearedHistory | null>(null);
+  return (
+    <section className="page-section settings-section" aria-labelledby="settings-history">
+      <h2 id="settings-history">{t.historyHeading}</h2>
+      <p className="settings-lede">{t.historyLede}</p>
+      <div>
+        <button type="button" className="btn" onClick={() => setOpen(true)}>
+          {t.clearHistory}
+        </button>
+      </div>
+      <p className="settings-saved" role="status">
+        {cleared ? t.historyCleared(cleared.entries.length, cleared.bytes) : ""}
+      </p>
+      {cleared && cleared.notRemoved.length > 0 && <p className="muted">{t.historyNotRemoved(cleared.notRemoved)}</p>}
+      {open && (
+        <ClearHistoryDialog
+          onClose={() => setOpen(false)}
+          onCleared={(done) => {
+            setCleared(done);
+            setOpen(false);
+          }}
+        />
+      )}
+    </section>
   );
 }
 

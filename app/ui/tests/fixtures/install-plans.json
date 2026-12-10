@@ -11,6 +11,7 @@
       "riskAcknowledged": false
     },
     "plan": {
+      "shown": 1,
       "kind": "skill",
       "choices": {
         "skill": "skills/web-design-guidelines/SKILL.md",
@@ -122,27 +123,7 @@
               "shown": "~/.agents/.skill-lock.json"
             },
             "format": "json",
-            "before": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
-            "after": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    },\n    \"web-design-guidelines\": {\n      \"source\": \"brightline-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/brightline-labs/agent-skills.git\",\n      \"commit\": \"b81f03d5a7c9e1f3b5d7a9c1e3f5b7d9a1c3e5f7\",\n      \"skillPath\": \"skills/web-design-guidelines/SKILL.md\",\n      \"skillFolderHash\": \"c7e6ee84678a066d65a0082237832a481fd3371e\",\n      \"installedAt\": \"2026-11-25T00:00:00.000Z\",\n      \"updatedAt\": \"2026-11-25T00:00:00.000Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "skills",
-                  "web-design-guidelines"
-                ],
-                "before": null,
-                "after": {
-                  "source": "brightline-labs/agent-skills",
-                  "sourceType": "github",
-                  "sourceUrl": "https://github.com/brightline-labs/agent-skills.git",
-                  "commit": "b81f03d5a7c9e1f3b5d7a9c1e3f5b7d9a1c3e5f7",
-                  "skillPath": "skills/web-design-guidelines/SKILL.md",
-                  "skillFolderHash": "c7e6ee84678a066d65a0082237832a481fd3371e",
-                  "installedAt": "2026-11-25T00:00:00.000Z",
-                  "updatedAt": "2026-11-25T00:00:00.000Z"
-                }
-              }
-            ]
+            "writes": "changes"
           }
         ],
         "folders": [
@@ -183,6 +164,7 @@
       "riskAcknowledged": false
     },
     "plan": {
+      "shown": 2,
       "kind": "skill",
       "choices": {
         "skill": "skills/web-design-guidelines/SKILL.md",
@@ -330,27 +312,7 @@
               "shown": "~/.agents/.skill-lock.json"
             },
             "format": "json",
-            "before": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
-            "after": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    },\n    \"web-design-guidelines\": {\n      \"source\": \"brightline-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/brightline-labs/agent-skills.git\",\n      \"commit\": \"b81f03d5a7c9e1f3b5d7a9c1e3f5b7d9a1c3e5f7\",\n      \"skillPath\": \"skills/web-design-guidelines/SKILL.md\",\n      \"skillFolderHash\": \"c7e6ee84678a066d65a0082237832a481fd3371e\",\n      \"installedAt\": \"2026-11-25T00:00:00.000Z\",\n      \"updatedAt\": \"2026-11-25T00:00:00.000Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "skills",
-                  "web-design-guidelines"
-                ],
-                "before": null,
-                "after": {
-                  "source": "brightline-labs/agent-skills",
-                  "sourceType": "github",
-                  "sourceUrl": "https://github.com/brightline-labs/agent-skills.git",
-                  "commit": "b81f03d5a7c9e1f3b5d7a9c1e3f5b7d9a1c3e5f7",
-                  "skillPath": "skills/web-design-guidelines/SKILL.md",
-                  "skillFolderHash": "c7e6ee84678a066d65a0082237832a481fd3371e",
-                  "installedAt": "2026-11-25T00:00:00.000Z",
-                  "updatedAt": "2026-11-25T00:00:00.000Z"
-                }
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -358,18 +320,7 @@
               "shown": "~/.claude/settings.json"
             },
             "format": "json",
-            "before": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true\n  }\n}\n",
-            "after": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\",\n    \"web-design-guidelines\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true\n  }\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "skillOverrides",
-                  "web-design-guidelines"
-                ],
-                "before": null,
-                "after": "off"
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -377,22 +328,7 @@
               "shown": "~/.codex/config.toml"
             },
             "format": "toml",
-            "before": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
-            "after": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n\n[[skills.config]]\npath = \"/home/you/.agents/skills/web-design-guidelines/SKILL.md\"\nenabled = false\n",
-            "edits": [
-              {
-                "path": [
-                  "skills",
-                  "config"
-                ],
-                "before": null,
-                "after": {
-                  "path": "/home/you/.agents/skills/web-design-guidelines/SKILL.md",
-                  "enabled": false
-                },
-                "element": 1
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -400,22 +336,7 @@
               "shown": "~/.config/opencode/opencode.jsonc"
             },
             "format": "jsonc",
-            "before": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n  ],\n}\n",
-            "after": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n    {\n      \"action\": \"skill\",\n      \"resource\": \"web-design-guidelines\",\n      \"effect\": \"deny\",\n    },\n  ],\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "permissions"
-                ],
-                "before": null,
-                "after": {
-                  "action": "skill",
-                  "resource": "web-design-guidelines",
-                  "effect": "deny"
-                },
-                "element": 1
-              }
-            ]
+            "writes": "changes"
           }
         ],
         "folders": [
@@ -465,6 +386,7 @@
       "riskAcknowledged": false
     },
     "plan": {
+      "shown": 3,
       "kind": "skill",
       "choices": {
         "skill": "skills/web-design-guidelines/SKILL.md",
@@ -587,27 +509,7 @@
               "shown": "~/.agents/.skill-lock.json"
             },
             "format": "json",
-            "before": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
-            "after": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    },\n    \"web-design-guidelines\": {\n      \"source\": \"brightline-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/brightline-labs/agent-skills.git\",\n      \"commit\": \"b81f03d5a7c9e1f3b5d7a9c1e3f5b7d9a1c3e5f7\",\n      \"skillPath\": \"skills/web-design-guidelines/SKILL.md\",\n      \"skillFolderHash\": \"c7e6ee84678a066d65a0082237832a481fd3371e\",\n      \"installedAt\": \"2026-11-25T00:00:00.000Z\",\n      \"updatedAt\": \"2026-11-25T00:00:00.000Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "skills",
-                  "web-design-guidelines"
-                ],
-                "before": null,
-                "after": {
-                  "source": "brightline-labs/agent-skills",
-                  "sourceType": "github",
-                  "sourceUrl": "https://github.com/brightline-labs/agent-skills.git",
-                  "commit": "b81f03d5a7c9e1f3b5d7a9c1e3f5b7d9a1c3e5f7",
-                  "skillPath": "skills/web-design-guidelines/SKILL.md",
-                  "skillFolderHash": "c7e6ee84678a066d65a0082237832a481fd3371e",
-                  "installedAt": "2026-11-25T00:00:00.000Z",
-                  "updatedAt": "2026-11-25T00:00:00.000Z"
-                }
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -615,22 +517,7 @@
               "shown": "~/.config/opencode/opencode.jsonc"
             },
             "format": "jsonc",
-            "before": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n  ],\n}\n",
-            "after": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n    {\n      \"action\": \"skill\",\n      \"resource\": \"web-design-guidelines\",\n      \"effect\": \"deny\",\n    },\n  ],\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "permissions"
-                ],
-                "before": null,
-                "after": {
-                  "action": "skill",
-                  "resource": "web-design-guidelines",
-                  "effect": "deny"
-                },
-                "element": 1
-              }
-            ]
+            "writes": "changes"
           }
         ],
         "folders": [
@@ -671,6 +558,7 @@
       "riskAcknowledged": false
     },
     "plan": {
+      "shown": 4,
       "kind": "skill",
       "choices": {
         "skill": "skills/web-design-guidelines/SKILL.md",
@@ -838,27 +726,7 @@
               "shown": "~/.agents/.skill-lock.json"
             },
             "format": "json",
-            "before": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
-            "after": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    },\n    \"web-design-guidelines\": {\n      \"source\": \"brightline-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/brightline-labs/agent-skills.git\",\n      \"commit\": \"b81f03d5a7c9e1f3b5d7a9c1e3f5b7d9a1c3e5f7\",\n      \"skillPath\": \"skills/web-design-guidelines/SKILL.md\",\n      \"skillFolderHash\": \"c7e6ee84678a066d65a0082237832a481fd3371e\",\n      \"installedAt\": \"2026-11-25T00:00:00.000Z\",\n      \"updatedAt\": \"2026-11-25T00:00:00.000Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "skills",
-                  "web-design-guidelines"
-                ],
-                "before": null,
-                "after": {
-                  "source": "brightline-labs/agent-skills",
-                  "sourceType": "github",
-                  "sourceUrl": "https://github.com/brightline-labs/agent-skills.git",
-                  "commit": "b81f03d5a7c9e1f3b5d7a9c1e3f5b7d9a1c3e5f7",
-                  "skillPath": "skills/web-design-guidelines/SKILL.md",
-                  "skillFolderHash": "c7e6ee84678a066d65a0082237832a481fd3371e",
-                  "installedAt": "2026-11-25T00:00:00.000Z",
-                  "updatedAt": "2026-11-25T00:00:00.000Z"
-                }
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -866,18 +734,7 @@
               "shown": "~/.claude/settings.json"
             },
             "format": "json",
-            "before": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true\n  }\n}\n",
-            "after": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\",\n    \"web-design-guidelines\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true\n  }\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "skillOverrides",
-                  "web-design-guidelines"
-                ],
-                "before": null,
-                "after": "off"
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -885,16 +742,7 @@
               "shown": "~/code/acme-web/.git/info/exclude"
             },
             "format": "lines",
-            "before": "# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n",
-            "after": "# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n/.claude/settings.local.json\n",
-            "edits": [
-              {
-                "path": [],
-                "before": null,
-                "after": "/.claude/settings.local.json",
-                "element": 2
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -902,18 +750,7 @@
               "shown": "~/code/acme-web/.claude/settings.local.json"
             },
             "format": "json",
-            "before": "{\n  \"skillOverrides\": {\n    \"release-notes\": \"off\"\n  }\n}\n",
-            "after": "{\n  \"skillOverrides\": {\n    \"release-notes\": \"off\",\n    \"web-design-guidelines\": \"on\"\n  }\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "skillOverrides",
-                  "web-design-guidelines"
-                ],
-                "before": null,
-                "after": "on"
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -921,22 +758,7 @@
               "shown": "~/.codex/config.toml"
             },
             "format": "toml",
-            "before": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
-            "after": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n\n[[skills.config]]\npath = \"/home/you/.agents/skills/web-design-guidelines/SKILL.md\"\nenabled = false\n",
-            "edits": [
-              {
-                "path": [
-                  "skills",
-                  "config"
-                ],
-                "before": null,
-                "after": {
-                  "path": "/home/you/.agents/skills/web-design-guidelines/SKILL.md",
-                  "enabled": false
-                },
-                "element": 1
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -944,22 +766,7 @@
               "shown": "~/.config/opencode/opencode.jsonc"
             },
             "format": "jsonc",
-            "before": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n  ],\n}\n",
-            "after": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n    {\n      \"action\": \"skill\",\n      \"resource\": \"web-design-guidelines\",\n      \"effect\": \"deny\",\n    },\n  ],\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "permissions"
-                ],
-                "before": null,
-                "after": {
-                  "action": "skill",
-                  "resource": "web-design-guidelines",
-                  "effect": "deny"
-                },
-                "element": 1
-              }
-            ]
+            "writes": "changes"
           }
         ],
         "folders": [
@@ -1000,6 +807,7 @@
       "riskAcknowledged": false
     },
     "plan": {
+      "shown": 5,
       "kind": "skill",
       "choices": {
         "skill": "skills/web-design-guidelines/SKILL.md",
@@ -1151,27 +959,7 @@
               "shown": "~/.agents/.skill-lock.json"
             },
             "format": "json",
-            "before": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
-            "after": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    },\n    \"web-design-guidelines\": {\n      \"source\": \"brightline-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/brightline-labs/agent-skills.git\",\n      \"commit\": \"b81f03d5a7c9e1f3b5d7a9c1e3f5b7d9a1c3e5f7\",\n      \"skillPath\": \"skills/web-design-guidelines/SKILL.md\",\n      \"skillFolderHash\": \"c7e6ee84678a066d65a0082237832a481fd3371e\",\n      \"installedAt\": \"2026-11-25T00:00:00.000Z\",\n      \"updatedAt\": \"2026-11-25T00:00:00.000Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "skills",
-                  "web-design-guidelines"
-                ],
-                "before": null,
-                "after": {
-                  "source": "brightline-labs/agent-skills",
-                  "sourceType": "github",
-                  "sourceUrl": "https://github.com/brightline-labs/agent-skills.git",
-                  "commit": "b81f03d5a7c9e1f3b5d7a9c1e3f5b7d9a1c3e5f7",
-                  "skillPath": "skills/web-design-guidelines/SKILL.md",
-                  "skillFolderHash": "c7e6ee84678a066d65a0082237832a481fd3371e",
-                  "installedAt": "2026-11-25T00:00:00.000Z",
-                  "updatedAt": "2026-11-25T00:00:00.000Z"
-                }
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -1179,18 +967,7 @@
               "shown": "~/.claude/settings.json"
             },
             "format": "json",
-            "before": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true\n  }\n}\n",
-            "after": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\",\n    \"web-design-guidelines\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true\n  }\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "skillOverrides",
-                  "web-design-guidelines"
-                ],
-                "before": null,
-                "after": "off"
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -1198,22 +975,7 @@
               "shown": "~/.codex/config.toml"
             },
             "format": "toml",
-            "before": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
-            "after": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n\n[[skills.config]]\npath = \"/home/you/.agents/skills/web-design-guidelines/SKILL.md\"\nenabled = false\n",
-            "edits": [
-              {
-                "path": [
-                  "skills",
-                  "config"
-                ],
-                "before": null,
-                "after": {
-                  "path": "/home/you/.agents/skills/web-design-guidelines/SKILL.md",
-                  "enabled": false
-                },
-                "element": 1
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -1221,22 +983,7 @@
               "shown": "~/.config/opencode/opencode.jsonc"
             },
             "format": "jsonc",
-            "before": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n  ],\n}\n",
-            "after": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n    {\n      \"action\": \"skill\",\n      \"resource\": \"web-design-guidelines\",\n      \"effect\": \"deny\",\n    },\n  ],\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "permissions"
-                ],
-                "before": null,
-                "after": {
-                  "action": "skill",
-                  "resource": "web-design-guidelines",
-                  "effect": "deny"
-                },
-                "element": 1
-              }
-            ]
+            "writes": "changes"
           }
         ],
         "folders": [
@@ -1286,6 +1033,7 @@
       "riskAcknowledged": false
     },
     "plan": {
+      "shown": 6,
       "kind": "skill",
       "choices": {
         "skill": "skills/web-design-guidelines/SKILL.md",
@@ -1472,27 +1220,7 @@
               "shown": "~/.agents/.skill-lock.json"
             },
             "format": "json",
-            "before": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
-            "after": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    },\n    \"web-design-guidelines\": {\n      \"source\": \"brightline-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/brightline-labs/agent-skills.git\",\n      \"commit\": \"b81f03d5a7c9e1f3b5d7a9c1e3f5b7d9a1c3e5f7\",\n      \"skillPath\": \"skills/web-design-guidelines/SKILL.md\",\n      \"skillFolderHash\": \"c7e6ee84678a066d65a0082237832a481fd3371e\",\n      \"installedAt\": \"2026-11-25T00:00:00.000Z\",\n      \"updatedAt\": \"2026-11-25T00:00:00.000Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "skills",
-                  "web-design-guidelines"
-                ],
-                "before": null,
-                "after": {
-                  "source": "brightline-labs/agent-skills",
-                  "sourceType": "github",
-                  "sourceUrl": "https://github.com/brightline-labs/agent-skills.git",
-                  "commit": "b81f03d5a7c9e1f3b5d7a9c1e3f5b7d9a1c3e5f7",
-                  "skillPath": "skills/web-design-guidelines/SKILL.md",
-                  "skillFolderHash": "c7e6ee84678a066d65a0082237832a481fd3371e",
-                  "installedAt": "2026-11-25T00:00:00.000Z",
-                  "updatedAt": "2026-11-25T00:00:00.000Z"
-                }
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -1500,18 +1228,7 @@
               "shown": "~/.claude/settings.json"
             },
             "format": "json",
-            "before": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true\n  }\n}\n",
-            "after": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\",\n    \"web-design-guidelines\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true\n  }\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "skillOverrides",
-                  "web-design-guidelines"
-                ],
-                "before": null,
-                "after": "off"
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -1519,16 +1236,7 @@
               "shown": "~/code/acme-web/.git/info/exclude"
             },
             "format": "lines",
-            "before": "# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n",
-            "after": "# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n/.claude/settings.local.json\n",
-            "edits": [
-              {
-                "path": [],
-                "before": null,
-                "after": "/.claude/settings.local.json",
-                "element": 2
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -1536,18 +1244,7 @@
               "shown": "~/code/acme-web/.claude/settings.local.json"
             },
             "format": "json",
-            "before": "{\n  \"skillOverrides\": {\n    \"release-notes\": \"off\"\n  }\n}\n",
-            "after": "{\n  \"skillOverrides\": {\n    \"release-notes\": \"off\",\n    \"web-design-guidelines\": \"on\"\n  }\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "skillOverrides",
-                  "web-design-guidelines"
-                ],
-                "before": null,
-                "after": "on"
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -1555,22 +1252,7 @@
               "shown": "~/.codex/config.toml"
             },
             "format": "toml",
-            "before": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
-            "after": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n\n[[skills.config]]\npath = \"/home/you/.agents/skills/web-design-guidelines/SKILL.md\"\nenabled = false\n",
-            "edits": [
-              {
-                "path": [
-                  "skills",
-                  "config"
-                ],
-                "before": null,
-                "after": {
-                  "path": "/home/you/.agents/skills/web-design-guidelines/SKILL.md",
-                  "enabled": false
-                },
-                "element": 1
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -1578,22 +1260,7 @@
               "shown": "~/.config/opencode/opencode.jsonc"
             },
             "format": "jsonc",
-            "before": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n  ],\n}\n",
-            "after": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n    {\n      \"action\": \"skill\",\n      \"resource\": \"web-design-guidelines\",\n      \"effect\": \"deny\",\n    },\n  ],\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "permissions"
-                ],
-                "before": null,
-                "after": {
-                  "action": "skill",
-                  "resource": "web-design-guidelines",
-                  "effect": "deny"
-                },
-                "element": 1
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -1601,23 +1268,7 @@
               "shown": "~/code/acme-web/opencode.json"
             },
             "format": "jsonc",
-            "before": null,
-            "after": "{\n  \"permissions\": [\n    {\n      \"action\": \"skill\",\n      \"resource\": \"web-design-guidelines\",\n      \"effect\": \"allow\"\n    }\n  ]\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "permissions"
-                ],
-                "before": null,
-                "after": {
-                  "action": "skill",
-                  "resource": "web-design-guidelines",
-                  "effect": "allow"
-                },
-                "createdParents": 1,
-                "element": 0
-              }
-            ]
+            "writes": "creates"
           }
         ],
         "folders": [
@@ -1667,6 +1318,7 @@
       "riskAcknowledged": false
     },
     "plan": {
+      "shown": 7,
       "kind": "skill",
       "choices": {
         "skill": "skills/web-design-guidelines/SKILL.md",
@@ -1826,27 +1478,7 @@
               "shown": "~/.agents/.skill-lock.json"
             },
             "format": "json",
-            "before": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
-            "after": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    },\n    \"web-design-guidelines\": {\n      \"source\": \"brightline-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/brightline-labs/agent-skills.git\",\n      \"commit\": \"b81f03d5a7c9e1f3b5d7a9c1e3f5b7d9a1c3e5f7\",\n      \"skillPath\": \"skills/web-design-guidelines/SKILL.md\",\n      \"skillFolderHash\": \"c7e6ee84678a066d65a0082237832a481fd3371e\",\n      \"installedAt\": \"2026-11-25T00:00:00.000Z\",\n      \"updatedAt\": \"2026-11-25T00:00:00.000Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "skills",
-                  "web-design-guidelines"
-                ],
-                "before": null,
-                "after": {
-                  "source": "brightline-labs/agent-skills",
-                  "sourceType": "github",
-                  "sourceUrl": "https://github.com/brightline-labs/agent-skills.git",
-                  "commit": "b81f03d5a7c9e1f3b5d7a9c1e3f5b7d9a1c3e5f7",
-                  "skillPath": "skills/web-design-guidelines/SKILL.md",
-                  "skillFolderHash": "c7e6ee84678a066d65a0082237832a481fd3371e",
-                  "installedAt": "2026-11-25T00:00:00.000Z",
-                  "updatedAt": "2026-11-25T00:00:00.000Z"
-                }
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -1854,18 +1486,7 @@
               "shown": "~/.claude/settings.json"
             },
             "format": "json",
-            "before": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true\n  }\n}\n",
-            "after": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\",\n    \"web-design-guidelines\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true\n  }\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "skillOverrides",
-                  "web-design-guidelines"
-                ],
-                "before": null,
-                "after": "off"
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -1873,16 +1494,7 @@
               "shown": "~/code/acme-web/.git/info/exclude"
             },
             "format": "lines",
-            "before": "# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n",
-            "after": "# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n/.claude/settings.local.json\n",
-            "edits": [
-              {
-                "path": [],
-                "before": null,
-                "after": "/.claude/settings.local.json",
-                "element": 2
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -1890,18 +1502,7 @@
               "shown": "~/code/acme-web/.claude/settings.local.json"
             },
             "format": "json",
-            "before": "{\n  \"skillOverrides\": {\n    \"release-notes\": \"off\"\n  }\n}\n",
-            "after": "{\n  \"skillOverrides\": {\n    \"release-notes\": \"off\",\n    \"web-design-guidelines\": \"on\"\n  }\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "skillOverrides",
-                  "web-design-guidelines"
-                ],
-                "before": null,
-                "after": "on"
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -1909,22 +1510,7 @@
               "shown": "~/.config/opencode/opencode.jsonc"
             },
             "format": "jsonc",
-            "before": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n  ],\n}\n",
-            "after": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n    {\n      \"action\": \"skill\",\n      \"resource\": \"web-design-guidelines\",\n      \"effect\": \"deny\",\n    },\n  ],\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "permissions"
-                ],
-                "before": null,
-                "after": {
-                  "action": "skill",
-                  "resource": "web-design-guidelines",
-                  "effect": "deny"
-                },
-                "element": 1
-              }
-            ]
+            "writes": "changes"
           }
         ],
         "folders": [
@@ -1970,6 +1556,7 @@
       "riskAcknowledged": false
     },
     "plan": {
+      "shown": 8,
       "kind": "skill",
       "choices": {
         "skill": "skills/web-design-guidelines/SKILL.md",
@@ -2137,27 +1724,7 @@
               "shown": "~/.agents/.skill-lock.json"
             },
             "format": "json",
-            "before": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
-            "after": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    },\n    \"web-design-guidelines\": {\n      \"source\": \"brightline-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/brightline-labs/agent-skills.git\",\n      \"commit\": \"b81f03d5a7c9e1f3b5d7a9c1e3f5b7d9a1c3e5f7\",\n      \"skillPath\": \"skills/web-design-guidelines/SKILL.md\",\n      \"skillFolderHash\": \"c7e6ee84678a066d65a0082237832a481fd3371e\",\n      \"installedAt\": \"2026-11-25T00:00:00.000Z\",\n      \"updatedAt\": \"2026-11-25T00:00:00.000Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "skills",
-                  "web-design-guidelines"
-                ],
-                "before": null,
-                "after": {
-                  "source": "brightline-labs/agent-skills",
-                  "sourceType": "github",
-                  "sourceUrl": "https://github.com/brightline-labs/agent-skills.git",
-                  "commit": "b81f03d5a7c9e1f3b5d7a9c1e3f5b7d9a1c3e5f7",
-                  "skillPath": "skills/web-design-guidelines/SKILL.md",
-                  "skillFolderHash": "c7e6ee84678a066d65a0082237832a481fd3371e",
-                  "installedAt": "2026-11-25T00:00:00.000Z",
-                  "updatedAt": "2026-11-25T00:00:00.000Z"
-                }
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -2165,18 +1732,7 @@
               "shown": "~/.claude/settings.json"
             },
             "format": "json",
-            "before": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true\n  }\n}\n",
-            "after": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\",\n    \"web-design-guidelines\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true\n  }\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "skillOverrides",
-                  "web-design-guidelines"
-                ],
-                "before": null,
-                "after": "off"
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -2184,18 +1740,7 @@
               "shown": "~/code/acme-web/.claude/settings.json"
             },
             "format": "json",
-            "before": "{\n  \"skillOverrides\": {\n    \"sql-formatter\": \"on\"\n  },\n  \"enabledPlugins\": {\n    \"release-bot@acme-tools\": true\n  }\n}\n",
-            "after": "{\n  \"skillOverrides\": {\n    \"sql-formatter\": \"on\",\n    \"web-design-guidelines\": \"on\"\n  },\n  \"enabledPlugins\": {\n    \"release-bot@acme-tools\": true\n  }\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "skillOverrides",
-                  "web-design-guidelines"
-                ],
-                "before": null,
-                "after": "on"
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -2203,22 +1748,7 @@
               "shown": "~/.codex/config.toml"
             },
             "format": "toml",
-            "before": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
-            "after": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n\n[[skills.config]]\npath = \"/home/you/.agents/skills/web-design-guidelines/SKILL.md\"\nenabled = false\n",
-            "edits": [
-              {
-                "path": [
-                  "skills",
-                  "config"
-                ],
-                "before": null,
-                "after": {
-                  "path": "/home/you/.agents/skills/web-design-guidelines/SKILL.md",
-                  "enabled": false
-                },
-                "element": 1
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -2226,22 +1756,7 @@
               "shown": "~/.config/opencode/opencode.jsonc"
             },
             "format": "jsonc",
-            "before": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n  ],\n}\n",
-            "after": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n    {\n      \"action\": \"skill\",\n      \"resource\": \"web-design-guidelines\",\n      \"effect\": \"deny\",\n    },\n  ],\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "permissions"
-                ],
-                "before": null,
-                "after": {
-                  "action": "skill",
-                  "resource": "web-design-guidelines",
-                  "effect": "deny"
-                },
-                "element": 1
-              }
-            ]
+            "writes": "changes"
           }
         ],
         "folders": [
@@ -2282,6 +1797,7 @@
       "riskAcknowledged": false
     },
     "plan": {
+      "shown": 9,
       "kind": "skill",
       "choices": {
         "skill": "SKILL.md",
@@ -2429,27 +1945,7 @@
               "shown": "~/.agents/.skill-lock.json"
             },
             "format": "json",
-            "before": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
-            "after": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    },\n    \"habit-tracker\": {\n      \"source\": \"nightjar--invalid/habit-tracker\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/nightjar--invalid/habit-tracker.git\",\n      \"commit\": \"7a3c5e9b1d2f4a6c8e0b2d4f6a8c0e2b4d6f8a0c\",\n      \"skillPath\": \"SKILL.md\",\n      \"skillFolderHash\": \"4f8d8507ec77826df10fd470443ae699fd03ad05\",\n      \"installedAt\": \"2026-11-25T00:00:00.000Z\",\n      \"updatedAt\": \"2026-11-25T00:00:00.000Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "skills",
-                  "habit-tracker"
-                ],
-                "before": null,
-                "after": {
-                  "source": "nightjar--invalid/habit-tracker",
-                  "sourceType": "github",
-                  "sourceUrl": "https://github.com/nightjar--invalid/habit-tracker.git",
-                  "commit": "7a3c5e9b1d2f4a6c8e0b2d4f6a8c0e2b4d6f8a0c",
-                  "skillPath": "SKILL.md",
-                  "skillFolderHash": "4f8d8507ec77826df10fd470443ae699fd03ad05",
-                  "installedAt": "2026-11-25T00:00:00.000Z",
-                  "updatedAt": "2026-11-25T00:00:00.000Z"
-                }
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -2457,18 +1953,7 @@
               "shown": "~/.claude/settings.json"
             },
             "format": "json",
-            "before": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true\n  }\n}\n",
-            "after": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\",\n    \"habit-tracker\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true\n  }\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "skillOverrides",
-                  "habit-tracker"
-                ],
-                "before": null,
-                "after": "off"
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -2476,22 +1961,7 @@
               "shown": "~/.codex/config.toml"
             },
             "format": "toml",
-            "before": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
-            "after": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n\n[[skills.config]]\npath = \"/home/you/.agents/skills/habit-tracker/SKILL.md\"\nenabled = false\n",
-            "edits": [
-              {
-                "path": [
-                  "skills",
-                  "config"
-                ],
-                "before": null,
-                "after": {
-                  "path": "/home/you/.agents/skills/habit-tracker/SKILL.md",
-                  "enabled": false
-                },
-                "element": 1
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -2499,22 +1969,7 @@
               "shown": "~/.config/opencode/opencode.jsonc"
             },
             "format": "jsonc",
-            "before": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n  ],\n}\n",
-            "after": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n    {\n      \"action\": \"skill\",\n      \"resource\": \"habit-tracker\",\n      \"effect\": \"deny\",\n    },\n  ],\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "permissions"
-                ],
-                "before": null,
-                "after": {
-                  "action": "skill",
-                  "resource": "habit-tracker",
-                  "effect": "deny"
-                },
-                "element": 1
-              }
-            ]
+            "writes": "changes"
           }
         ],
         "folders": [
@@ -2555,6 +2010,7 @@
       "riskAcknowledged": true
     },
     "plan": {
+      "shown": 10,
       "kind": "skill",
       "choices": {
         "skill": "SKILL.md",
@@ -2702,27 +2158,7 @@
               "shown": "~/.agents/.skill-lock.json"
             },
             "format": "json",
-            "before": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
-            "after": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    },\n    \"habit-tracker\": {\n      \"source\": \"nightjar--invalid/habit-tracker\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/nightjar--invalid/habit-tracker.git\",\n      \"commit\": \"7a3c5e9b1d2f4a6c8e0b2d4f6a8c0e2b4d6f8a0c\",\n      \"skillPath\": \"SKILL.md\",\n      \"skillFolderHash\": \"4f8d8507ec77826df10fd470443ae699fd03ad05\",\n      \"installedAt\": \"2026-11-25T00:00:00.000Z\",\n      \"updatedAt\": \"2026-11-25T00:00:00.000Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "skills",
-                  "habit-tracker"
-                ],
-                "before": null,
-                "after": {
-                  "source": "nightjar--invalid/habit-tracker",
-                  "sourceType": "github",
-                  "sourceUrl": "https://github.com/nightjar--invalid/habit-tracker.git",
-                  "commit": "7a3c5e9b1d2f4a6c8e0b2d4f6a8c0e2b4d6f8a0c",
-                  "skillPath": "SKILL.md",
-                  "skillFolderHash": "4f8d8507ec77826df10fd470443ae699fd03ad05",
-                  "installedAt": "2026-11-25T00:00:00.000Z",
-                  "updatedAt": "2026-11-25T00:00:00.000Z"
-                }
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -2730,18 +2166,7 @@
               "shown": "~/.claude/settings.json"
             },
             "format": "json",
-            "before": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true\n  }\n}\n",
-            "after": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\",\n    \"habit-tracker\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true\n  }\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "skillOverrides",
-                  "habit-tracker"
-                ],
-                "before": null,
-                "after": "off"
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -2749,22 +2174,7 @@
               "shown": "~/.codex/config.toml"
             },
             "format": "toml",
-            "before": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
-            "after": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n\n[[skills.config]]\npath = \"/home/you/.agents/skills/habit-tracker/SKILL.md\"\nenabled = false\n",
-            "edits": [
-              {
-                "path": [
-                  "skills",
-                  "config"
-                ],
-                "before": null,
-                "after": {
-                  "path": "/home/you/.agents/skills/habit-tracker/SKILL.md",
-                  "enabled": false
-                },
-                "element": 1
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -2772,22 +2182,7 @@
               "shown": "~/.config/opencode/opencode.jsonc"
             },
             "format": "jsonc",
-            "before": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n  ],\n}\n",
-            "after": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n    {\n      \"action\": \"skill\",\n      \"resource\": \"habit-tracker\",\n      \"effect\": \"deny\",\n    },\n  ],\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "permissions"
-                ],
-                "before": null,
-                "after": {
-                  "action": "skill",
-                  "resource": "habit-tracker",
-                  "effect": "deny"
-                },
-                "element": 1
-              }
-            ]
+            "writes": "changes"
           }
         ],
         "folders": [
@@ -2828,6 +2223,7 @@
       "riskAcknowledged": true
     },
     "plan": {
+      "shown": 11,
       "kind": "skill",
       "choices": {
         "skill": "SKILL.md",
@@ -2939,27 +2335,7 @@
               "shown": "~/.agents/.skill-lock.json"
             },
             "format": "json",
-            "before": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
-            "after": "{\n  \"version\": 3,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/release-notes/SKILL.md\",\n      \"skillFolderHash\": \"1f0c9a3be2d4c5e6f708192a3b4c5d6e7f809112\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-10-28T16:40:11.004Z\"\n    },\n    \"sql-formatter\": {\n      \"source\": \"acme-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/acme-labs/agent-skills.git\",\n      \"skillPath\": \"skills/sql-formatter/SKILL.md\",\n      \"skillFolderHash\": \"2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b\",\n      \"installedAt\": \"2026-06-02T09:14:05.120Z\",\n      \"updatedAt\": \"2026-06-02T09:14:05.120Z\"\n    },\n    \"legacy-deploy\": {\n      \"source\": \"jordan-example/deploy-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/jordan-example/deploy-skills.git\",\n      \"skillPath\": \"legacy-deploy/SKILL.md\",\n      \"skillFolderHash\": \"3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d\",\n      \"installedAt\": \"2026-03-19T21:02:47.903Z\",\n      \"updatedAt\": \"2026-03-19T21:02:47.903Z\"\n    },\n    \"habit-tracker\": {\n      \"source\": \"nightjar--invalid/habit-tracker\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/nightjar--invalid/habit-tracker.git\",\n      \"commit\": \"7a3c5e9b1d2f4a6c8e0b2d4f6a8c0e2b4d6f8a0c\",\n      \"skillPath\": \"SKILL.md\",\n      \"skillFolderHash\": \"4f8d8507ec77826df10fd470443ae699fd03ad05\",\n      \"installedAt\": \"2026-11-25T00:00:00.000Z\",\n      \"updatedAt\": \"2026-11-25T00:00:00.000Z\"\n    }\n  },\n  \"dismissed\": {\n    \"findSkillsPrompt\": true\n  },\n  \"lastSelectedAgents\": [\n    \"claude-code\",\n    \"codex\",\n    \"opencode\"\n  ]\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "skills",
-                  "habit-tracker"
-                ],
-                "before": null,
-                "after": {
-                  "source": "nightjar--invalid/habit-tracker",
-                  "sourceType": "github",
-                  "sourceUrl": "https://github.com/nightjar--invalid/habit-tracker.git",
-                  "commit": "7a3c5e9b1d2f4a6c8e0b2d4f6a8c0e2b4d6f8a0c",
-                  "skillPath": "SKILL.md",
-                  "skillFolderHash": "4f8d8507ec77826df10fd470443ae699fd03ad05",
-                  "installedAt": "2026-11-25T00:00:00.000Z",
-                  "updatedAt": "2026-11-25T00:00:00.000Z"
-                }
-              }
-            ]
+            "writes": "changes"
           }
         ],
         "folders": [
@@ -3000,6 +2376,7 @@
       "riskAcknowledged": false
     },
     "plan": {
+      "shown": 12,
       "kind": "plugin",
       "choices": {
         "skill": null,
@@ -3137,38 +2514,7 @@
               "shown": "~/.claude/iskillo-marketplace/.claude-plugin/marketplace.json"
             },
             "format": "json",
-            "before": null,
-            "after": "{\n  \"name\": \"iskillo\",\n  \"owner\": {\n    \"name\": \"iskillo\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"deploy-helper\",\n      \"source\": \"./deploy-helper\"\n    }\n  ]\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "name"
-                ],
-                "before": null,
-                "after": "iskillo"
-              },
-              {
-                "path": [
-                  "owner"
-                ],
-                "before": null,
-                "after": {
-                  "name": "iskillo"
-                }
-              },
-              {
-                "path": [
-                  "plugins"
-                ],
-                "before": null,
-                "after": [
-                  {
-                    "name": "deploy-helper",
-                    "source": "./deploy-helper"
-                  }
-                ]
-              }
-            ]
+            "writes": "creates"
           },
           {
             "file": {
@@ -3176,32 +2522,7 @@
               "shown": "~/.claude/settings.json"
             },
             "format": "json",
-            "before": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true\n  }\n}\n",
-            "after": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true,\n    \"deploy-helper@iskillo\": false\n  },\n  \"extraKnownMarketplaces\": {\n    \"iskillo\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"/home/you/.claude/iskillo-marketplace\"\n      }\n    }\n  }\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "extraKnownMarketplaces",
-                  "iskillo"
-                ],
-                "before": null,
-                "after": {
-                  "source": {
-                    "source": "directory",
-                    "path": "/home/you/.claude/iskillo-marketplace"
-                  }
-                },
-                "createdParents": 1
-              },
-              {
-                "path": [
-                  "enabledPlugins",
-                  "deploy-helper@iskillo"
-                ],
-                "before": null,
-                "after": false
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -3209,20 +2530,7 @@
               "shown": "~/.codex/config.toml"
             },
             "format": "toml",
-            "before": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
-            "after": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[plugins.\"deploy-helper@iskillo\"]\nenabled = false\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
-            "edits": [
-              {
-                "path": [
-                  "plugins",
-                  "deploy-helper@iskillo",
-                  "enabled"
-                ],
-                "before": null,
-                "after": false,
-                "createdParents": 1
-              }
-            ]
+            "writes": "changes"
           }
         ],
         "folders": [
@@ -3292,6 +2600,7 @@
       "riskAcknowledged": true
     },
     "plan": {
+      "shown": 13,
       "kind": "plugin",
       "choices": {
         "skill": null,
@@ -3429,38 +2738,7 @@
               "shown": "~/.claude/iskillo-marketplace/.claude-plugin/marketplace.json"
             },
             "format": "json",
-            "before": null,
-            "after": "{\n  \"name\": \"iskillo\",\n  \"owner\": {\n    \"name\": \"iskillo\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"deploy-helper\",\n      \"source\": \"./deploy-helper\"\n    }\n  ]\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "name"
-                ],
-                "before": null,
-                "after": "iskillo"
-              },
-              {
-                "path": [
-                  "owner"
-                ],
-                "before": null,
-                "after": {
-                  "name": "iskillo"
-                }
-              },
-              {
-                "path": [
-                  "plugins"
-                ],
-                "before": null,
-                "after": [
-                  {
-                    "name": "deploy-helper",
-                    "source": "./deploy-helper"
-                  }
-                ]
-              }
-            ]
+            "writes": "creates"
           },
           {
             "file": {
@@ -3468,32 +2746,7 @@
               "shown": "~/.claude/settings.json"
             },
             "format": "json",
-            "before": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true\n  }\n}\n",
-            "after": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true,\n    \"deploy-helper@iskillo\": false\n  },\n  \"extraKnownMarketplaces\": {\n    \"iskillo\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"/home/you/.claude/iskillo-marketplace\"\n      }\n    }\n  }\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "extraKnownMarketplaces",
-                  "iskillo"
-                ],
-                "before": null,
-                "after": {
-                  "source": {
-                    "source": "directory",
-                    "path": "/home/you/.claude/iskillo-marketplace"
-                  }
-                },
-                "createdParents": 1
-              },
-              {
-                "path": [
-                  "enabledPlugins",
-                  "deploy-helper@iskillo"
-                ],
-                "before": null,
-                "after": false
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -3501,20 +2754,7 @@
               "shown": "~/.codex/config.toml"
             },
             "format": "toml",
-            "before": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
-            "after": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[plugins.\"deploy-helper@iskillo\"]\nenabled = false\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
-            "edits": [
-              {
-                "path": [
-                  "plugins",
-                  "deploy-helper@iskillo",
-                  "enabled"
-                ],
-                "before": null,
-                "after": false,
-                "createdParents": 1
-              }
-            ]
+            "writes": "changes"
           }
         ],
         "folders": [
@@ -3584,6 +2824,7 @@
       "riskAcknowledged": true
     },
     "plan": {
+      "shown": 14,
       "kind": "plugin",
       "choices": {
         "skill": null,
@@ -3721,38 +2962,7 @@
               "shown": "~/.claude/iskillo-marketplace/.claude-plugin/marketplace.json"
             },
             "format": "json",
-            "before": null,
-            "after": "{\n  \"name\": \"iskillo\",\n  \"owner\": {\n    \"name\": \"iskillo\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"deploy-helper\",\n      \"source\": \"./deploy-helper\"\n    }\n  ]\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "name"
-                ],
-                "before": null,
-                "after": "iskillo"
-              },
-              {
-                "path": [
-                  "owner"
-                ],
-                "before": null,
-                "after": {
-                  "name": "iskillo"
-                }
-              },
-              {
-                "path": [
-                  "plugins"
-                ],
-                "before": null,
-                "after": [
-                  {
-                    "name": "deploy-helper",
-                    "source": "./deploy-helper"
-                  }
-                ]
-              }
-            ]
+            "writes": "creates"
           },
           {
             "file": {
@@ -3760,32 +2970,7 @@
               "shown": "~/.claude/settings.json"
             },
             "format": "json",
-            "before": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true\n  }\n}\n",
-            "after": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status)\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"legacy-deploy\": \"off\",\n    \"chart-maker\": \"off\"\n  },\n  \"enabledPlugins\": {\n    \"commit-helper@acme-tools\": true,\n    \"pdf-kit@acme-tools\": false,\n    \"eng-kit@acme-tools\": true,\n    \"deploy-helper@iskillo\": true\n  },\n  \"extraKnownMarketplaces\": {\n    \"iskillo\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"/home/you/.claude/iskillo-marketplace\"\n      }\n    }\n  }\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "extraKnownMarketplaces",
-                  "iskillo"
-                ],
-                "before": null,
-                "after": {
-                  "source": {
-                    "source": "directory",
-                    "path": "/home/you/.claude/iskillo-marketplace"
-                  }
-                },
-                "createdParents": 1
-              },
-              {
-                "path": [
-                  "enabledPlugins",
-                  "deploy-helper@iskillo"
-                ],
-                "before": null,
-                "after": true
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -3793,20 +2978,7 @@
               "shown": "~/.codex/config.toml"
             },
             "format": "toml",
-            "before": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
-            "after": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[plugins.\"deploy-helper@iskillo\"]\nenabled = true\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
-            "edits": [
-              {
-                "path": [
-                  "plugins",
-                  "deploy-helper@iskillo",
-                  "enabled"
-                ],
-                "before": null,
-                "after": true,
-                "createdParents": 1
-              }
-            ]
+            "writes": "changes"
           }
         ],
         "folders": [
@@ -3876,6 +3048,7 @@
       "riskAcknowledged": false
     },
     "plan": {
+      "shown": 15,
       "kind": "mcpServer",
       "choices": {
         "skill": null,
@@ -3992,29 +3165,7 @@
               "shown": "~/.claude.json"
             },
             "format": "json",
-            "before": "{\n  \"numStartups\": 42,\n  \"hasCompletedOnboarding\": true,\n  \"mcpServers\": {\n    \"weather\": {\n      \"type\": \"stdio\",\n      \"command\": \"npx\",\n      \"args\": [\"-y\", \"weather-mcp@1.4.2\"],\n      \"env\": {\n        \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\"\n      }\n    },\n    \"docs-search\": {\n      \"type\": \"http\",\n      \"url\": \"https://mcp.docs-search.example/mcp\",\n      \"headers\": {\n        \"Authorization\": \"Bearer docs-fixture-secret-0002\"\n      }\n    }\n  },\n  \"claudeAiMcpEverConnected\": [\"claude.ai Calendar\"],\n  \"projects\": {\n    \"/home/you/code/acme-web\": {\n      \"allowedTools\": [],\n      \"mcpServers\": {\n        \"acme-db\": {\n          \"type\": \"stdio\",\n          \"command\": \"node\",\n          \"args\": [\"scripts/db-mcp.js\"],\n          \"env\": {}\n        }\n      },\n      \"disabledMcpServers\": [\"docs-search\"],\n      \"enabledMcpjsonServers\": [],\n      \"disabledMcpjsonServers\": [],\n      \"hasTrustDialogAccepted\": true,\n      \"lastSessionId\": \"0b5c2f1e-1111-4a2b-9c3d-000000000001\",\n      \"lastStartTime\": 1780000000000\n    },\n    \"/home/you/code/acme-web/.claude/worktrees/fix-login\": {\n      \"allowedTools\": [],\n      \"mcpServers\": {},\n      \"hasTrustDialogAccepted\": true\n    },\n    \"/home/you/code/notes-cli\": {\n      \"allowedTools\": [],\n      \"mcpServers\": {},\n      \"hasTrustDialogAccepted\": true\n    },\n    \"/home/you/code/old-prototype\": {\n      \"allowedTools\": [],\n      \"mcpServers\": {},\n      \"hasTrustDialogAccepted\": false\n    }\n  }\n}\n",
-            "after": "{\n  \"numStartups\": 42,\n  \"hasCompletedOnboarding\": true,\n  \"mcpServers\": {\n    \"weather\": {\n      \"type\": \"stdio\",\n      \"command\": \"npx\",\n      \"args\": [\"-y\", \"weather-mcp@1.4.2\"],\n      \"env\": {\n        \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\"\n      }\n    },\n    \"docs-search\": {\n      \"type\": \"http\",\n      \"url\": \"https://mcp.docs-search.example/mcp\",\n      \"headers\": {\n        \"Authorization\": \"Bearer docs-fixture-secret-0002\"\n      }\n    },\n    \"forecast\": {\n      \"type\": \"stdio\",\n      \"command\": \"npx\",\n      \"args\": [\"-y\", \"@brightline/forecast-mcp@1.4.2\"],\n      \"env\": {\n        \"FORECAST_API_KEY\": \"${FORECAST_API_KEY}\",\n        \"FORECAST_UNITS\": \"metric\"\n      }\n    }\n  },\n  \"claudeAiMcpEverConnected\": [\"claude.ai Calendar\"],\n  \"projects\": {\n    \"/home/you/code/acme-web\": {\n      \"allowedTools\": [],\n      \"mcpServers\": {\n        \"acme-db\": {\n          \"type\": \"stdio\",\n          \"command\": \"node\",\n          \"args\": [\"scripts/db-mcp.js\"],\n          \"env\": {}\n        }\n      },\n      \"disabledMcpServers\": [\"docs-search\"],\n      \"enabledMcpjsonServers\": [],\n      \"disabledMcpjsonServers\": [],\n      \"hasTrustDialogAccepted\": true,\n      \"lastSessionId\": \"0b5c2f1e-1111-4a2b-9c3d-000000000001\",\n      \"lastStartTime\": 1780000000000\n    },\n    \"/home/you/code/acme-web/.claude/worktrees/fix-login\": {\n      \"allowedTools\": [],\n      \"mcpServers\": {},\n      \"hasTrustDialogAccepted\": true\n    },\n    \"/home/you/code/notes-cli\": {\n      \"allowedTools\": [],\n      \"mcpServers\": {},\n      \"hasTrustDialogAccepted\": true\n    },\n    \"/home/you/code/old-prototype\": {\n      \"allowedTools\": [],\n      \"mcpServers\": {},\n      \"hasTrustDialogAccepted\": false\n    }\n  }\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "mcpServers",
-                  "forecast"
-                ],
-                "before": null,
-                "after": {
-                  "type": "stdio",
-                  "command": "npx",
-                  "args": [
-                    "-y",
-                    "@brightline/forecast-mcp@1.4.2"
-                  ],
-                  "env": {
-                    "FORECAST_API_KEY": "${FORECAST_API_KEY}",
-                    "FORECAST_UNITS": "metric"
-                  }
-                }
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -4022,63 +3173,7 @@
               "shown": "~/.codex/config.toml"
             },
             "format": "toml",
-            "before": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
-            "after": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n[mcp_servers.forecast]\ncommand = \"npx\"\nargs = [\"-y\", \"@brightline/forecast-mcp@1.4.2\"]\nenv = { FORECAST_UNITS = \"metric\" }\nenv_vars = [\"FORECAST_API_KEY\"]\nenabled = true\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
-            "edits": [
-              {
-                "path": [
-                  "mcp_servers",
-                  "forecast",
-                  "command"
-                ],
-                "before": null,
-                "after": "npx",
-                "createdParents": 1
-              },
-              {
-                "path": [
-                  "mcp_servers",
-                  "forecast",
-                  "args"
-                ],
-                "before": null,
-                "after": [
-                  "-y",
-                  "@brightline/forecast-mcp@1.4.2"
-                ]
-              },
-              {
-                "path": [
-                  "mcp_servers",
-                  "forecast",
-                  "env"
-                ],
-                "before": null,
-                "after": {
-                  "FORECAST_UNITS": "metric"
-                }
-              },
-              {
-                "path": [
-                  "mcp_servers",
-                  "forecast",
-                  "env_vars"
-                ],
-                "before": null,
-                "after": [
-                  "FORECAST_API_KEY"
-                ]
-              },
-              {
-                "path": [
-                  "mcp_servers",
-                  "forecast",
-                  "enabled"
-                ],
-                "before": null,
-                "after": true
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -4086,30 +3181,7 @@
               "shown": "~/.config/opencode/opencode.jsonc"
             },
             "format": "jsonc",
-            "before": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n  ],\n}\n",
-            "after": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n      \"forecast\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"@brightline/forecast-mcp@1.4.2\"],\n        \"environment\": {\n          \"FORECAST_API_KEY\": \"{env:FORECAST_API_KEY}\",\n          \"FORECAST_UNITS\": \"metric\",\n        },\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n  ],\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "mcp",
-                  "servers",
-                  "forecast"
-                ],
-                "before": null,
-                "after": {
-                  "type": "local",
-                  "command": [
-                    "npx",
-                    "-y",
-                    "@brightline/forecast-mcp@1.4.2"
-                  ],
-                  "environment": {
-                    "FORECAST_API_KEY": "{env:FORECAST_API_KEY}",
-                    "FORECAST_UNITS": "metric"
-                  }
-                }
-              }
-            ]
+            "writes": "changes"
           }
         ]
       },
@@ -4140,6 +3212,7 @@
       "riskAcknowledged": false
     },
     "plan": {
+      "shown": 16,
       "kind": "mcpServer",
       "choices": {
         "skill": null,
@@ -4238,63 +3311,7 @@
               "shown": "~/.codex/config.toml"
             },
             "format": "toml",
-            "before": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
-            "after": "# Codex settings. Edited by hand; keep the comments.\nmodel = \"gpt-5-codex\"\napproval_policy = \"on-request\"\n\n# Projects I trust.\n[projects.\"/home/you/code/acme-web\"]\ntrust_level = \"trusted\"\n\n[projects.\"/home/you/code/notes-cli\"]\ntrust_level = \"trusted\"\n\n# MCP Servers\n[mcp_servers.weather]\ncommand = \"npx\"\nargs = [\"-y\", \"weather-mcp@1.4.2\"] # pinned on purpose\n\n[mcp_servers.weather.env]\nWEATHER_API_KEY = \"wx-fixture-secret-0001\"\n\n[mcp_servers.docs-search]\nurl = \"https://mcp.docs-search.example/mcp\"\nbearer_token_env_var = \"DOCS_SEARCH_TOKEN\"\nenabled = false # off until I get a token\n\n[mcp_servers.forecast]\ncommand = \"npx\"\nargs = [\"-y\", \"@brightline/forecast-mcp@1.4.2\"]\nenv = { FORECAST_UNITS = \"metric\" }\nenv_vars = [\"FORECAST_API_KEY\"]\nenabled = false\n\n# Plugins (`codex plugin add` writes these; Space in /plugins flips them).\n[plugins.\"lint-pack@acme-tools\"]\nenabled = true\n\n[plugins.\"notes-sync@acme-tools\"]\nenabled = false # too chatty\n\n[marketplaces.acme-tools]\nsource_type = \"git\"\nsource = \"https://github.com/acme-labs/acme-tools.git\"\n\n# Skills I keep off.\n[[skills.config]]\npath = \"/home/you/.agents/skills/legacy-deploy/SKILL.md\"\nenabled = false\n",
-            "edits": [
-              {
-                "path": [
-                  "mcp_servers",
-                  "forecast",
-                  "command"
-                ],
-                "before": null,
-                "after": "npx",
-                "createdParents": 1
-              },
-              {
-                "path": [
-                  "mcp_servers",
-                  "forecast",
-                  "args"
-                ],
-                "before": null,
-                "after": [
-                  "-y",
-                  "@brightline/forecast-mcp@1.4.2"
-                ]
-              },
-              {
-                "path": [
-                  "mcp_servers",
-                  "forecast",
-                  "env"
-                ],
-                "before": null,
-                "after": {
-                  "FORECAST_UNITS": "metric"
-                }
-              },
-              {
-                "path": [
-                  "mcp_servers",
-                  "forecast",
-                  "env_vars"
-                ],
-                "before": null,
-                "after": [
-                  "FORECAST_API_KEY"
-                ]
-              },
-              {
-                "path": [
-                  "mcp_servers",
-                  "forecast",
-                  "enabled"
-                ],
-                "before": null,
-                "after": false
-              }
-            ]
+            "writes": "changes"
           },
           {
             "file": {
@@ -4302,31 +3319,7 @@
               "shown": "~/.config/opencode/opencode.jsonc"
             },
             "format": "jsonc",
-            "before": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n  ],\n}\n",
-            "after": "{\n  // OpenCode settings.\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"system\",\n  /* MCP Servers. \"local\" runs a command,\n     \"remote\" talks to a URL. */\n  \"mcp\": {\n    \"servers\": {\n      \"weather\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"weather-mcp@1.4.2\"],\n        \"environment\": { \"WEATHER_API_KEY\": \"wx-fixture-secret-0001\" },\n      },\n      \"docs-search\": {\n        \"type\": \"remote\",\n        \"url\": \"https://mcp.docs-search.example/mcp\",\n        \"headers\": { \"Authorization\": \"Bearer docs-fixture-secret-0002\" },\n        \"disabled\": true, // not yet\n      },\n      \"forecast\": {\n        \"type\": \"local\",\n        \"command\": [\"npx\", \"-y\", \"@brightline/forecast-mcp@1.4.2\"],\n        \"environment\": {\n          \"FORECAST_API_KEY\": \"{env:FORECAST_API_KEY}\",\n          \"FORECAST_UNITS\": \"metric\",\n        },\n        \"disabled\": true,\n      },\n    },\n  },\n  // Plugins: npm packages (and files); \"-<id>\" turns one off.\n  \"plugins\": [\"opencode-wakatime@1.2.0\"],\n  \"permissions\": [\n    { \"action\": \"skill\", \"resource\": \"legacy-deploy\", \"effect\": \"deny\" }, // off here too\n  ],\n}\n",
-            "edits": [
-              {
-                "path": [
-                  "mcp",
-                  "servers",
-                  "forecast"
-                ],
-                "before": null,
-                "after": {
-                  "type": "local",
-                  "command": [
-                    "npx",
-                    "-y",
-                    "@brightline/forecast-mcp@1.4.2"
-                  ],
-                  "environment": {
-                    "FORECAST_API_KEY": "{env:FORECAST_API_KEY}",
-                    "FORECAST_UNITS": "metric"
-                  },
-                  "disabled": true
-                }
-              }
-            ]
+            "writes": "changes"
           }
         ]
       },

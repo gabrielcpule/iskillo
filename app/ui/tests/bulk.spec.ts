@@ -375,7 +375,7 @@ test("when the change isn't made, the selection stays", async ({ page }) => {
 
   await bar.getByRole("button", { name: "Turn off" }).click();
 
-  await expect(page.getByRole("alert")).toContainText("Your setup changed since this was shown, so nothing was written.");
+  await expect(page.getByRole("alert")).toContainText("What was shown is out of date, so nothing was written.");
   await expect(bar).toContainText("1 selected");
   await expect(page.getByRole("checkbox", { name: "Select csv-wrangler" })).toBeChecked();
 });

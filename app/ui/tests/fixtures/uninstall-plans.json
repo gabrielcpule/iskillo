@@ -1,5 +1,6 @@
 {
   "npx-skills:acme-labs/agent-skills/release-notes": {
+    "shown": 1,
     "itemId": "npx-skills:acme-labs/agent-skills/release-notes",
     "skill": "release-notes",
     "folder": {
@@ -98,9 +99,7 @@
             "shown": "~/.agents/.skill-lock.json"
           },
           "format": "json",
-          "before": null,
-          "after": null,
-          "edits": []
+          "writes": "changes"
         },
         {
           "file": {
@@ -108,9 +107,7 @@
             "shown": "~/code/acme-web/.claude/settings.local.json"
           },
           "format": "json",
-          "before": null,
-          "after": null,
-          "edits": []
+          "writes": "changes"
         }
       ],
       "folders": [
@@ -134,6 +131,7 @@
     }
   },
   "npx-skills:acme-labs/agent-skills/sql-formatter": {
+    "shown": 2,
     "itemId": "npx-skills:acme-labs/agent-skills/sql-formatter",
     "skill": "sql-formatter",
     "folder": {
@@ -228,9 +226,7 @@
             "shown": "~/.agents/.skill-lock.json"
           },
           "format": "json",
-          "before": null,
-          "after": null,
-          "edits": []
+          "writes": "changes"
         }
       ],
       "folders": [
