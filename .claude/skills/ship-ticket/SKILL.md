@@ -21,7 +21,7 @@ git -C <wt> log --oneline origin/<branch>..HEAD    # or origin/integration/v0.1.
 ```
 
 - The branch isn't `ticket/*`: stop and say so. This skill ships ticket branches only.
-- Nothing changed and nothing to push: say "nothing to ship" and stop.
+- Nothing to ship: no change and no commit beyond `origin/integration/v0.1`, or everything is pushed and the tip, without `[skip ci]`, already has its CI run. Say so and stop. A pushed tip with `[skip ci]` still owes its final run (step 6).
 - Uncommitted changes: commit them in step 6, or name what stays out.
 
 ## 2. Repository checks
@@ -87,7 +87,7 @@ git -C <wt> -c core.hooksPath=.githooks push -u origin <branch>
 ```sh
 git -C <wt> rev-parse HEAD
 gh run list --repo gabrielcpule/iskillo --branch <branch> --limit 5 --json databaseId,headSha,status,conclusion,url
-gh run watch <id> --repo gabrielcpule/iskillo --exit-status
+gh run watch <id> --repo gabrielcpule/iskillo --exit-status --interval 30
 ```
 
 Take the run whose `headSha` is the SHA you pushed; if it isn't listed yet, list again a little later. `gh run watch` lasts as long as CI does, so run it in the background and wait for it to end. Red: read `gh run view <id> --repo gabrielcpule/iskillo --log-failed`, fix, and start again from step 1. Cancelled rather than failed: say so in the report.

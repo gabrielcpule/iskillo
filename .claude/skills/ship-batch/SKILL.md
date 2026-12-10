@@ -5,21 +5,21 @@ description: Ship an iskillo batch - combine the reviewed ticket branches on bat
 
 # Ship a batch
 
-For the maintainer's coordinator session only: steps 3 to 6 of the loop in [handoff.md](../../../docs/agents/handoff.md#how-the-build-runs-the-coordinator-loop). `<n>` is the batch number, `<wt>` is `/home/user/wt/batch-<n>`, the repository is `gabrielcpule/iskillo`.
+For the maintainer's coordinator session only: steps 3 to 6 of the loop in [handoff.md](../../../docs/agents/handoff.md#how-the-build-runs-the-coordinator-loop). `<n>` is the batch number, `<wt>` is `/home/user/wt/batch-<n>`, each ticket's branch is `ticket/<issue>-<slug>`, the repository is `gabrielcpule/iskillo`.
 
 ## Rules
 
 - **One approval per batch plan.** Read-only steps (fetch, log, diff, local checks) run straight away. Before the first write (push, PR, label change), show the plan from step 2 and wait for the user's approval. Then run to the end without asking again, unless the plan changes: a ticket added or dropped, another merge order, another PR title or body. Then show the new plan and wait again.
 - **Merging the PR to `main`** needs the user's own say-so for that PR, in this session. Approving the plan isn't it.
 - **Protected pushes** (`batch/*`, `verify/*`, `integration/*`) carry `ISKILLO_COORDINATOR=1` as a prefix on the push command itself, through the git hooks: `ISKILLO_COORDINATOR=1 git -C <wt> -c core.hooksPath=.githooks push …`.
-- **A rejected push** (a hook or the remote): stop and tell the user what git said. Push only fast-forwards, and keep `integration/v0.1`.
+- **A rejected push** (a hook or the remote): stop and tell the user what git said. Push only fast-forwards; a force push, `--no-verify` or deleting `integration/v0.1` is never the fix.
 - Each step is one of the commands below, run as written: a hand-typed shortcut that skips part of a step doesn't count. At a failure, stop, fix it on `batch/<n>`, and go back to step 4.
 
 ## 1. Something to ship?
 
 ```sh
 git -C /home/user/iskillo fetch origin
-git -C /home/user/iskillo log --oneline origin/integration/v0.1..origin/ticket/<n>-<slug>   # each ticket branch
+git -C /home/user/iskillo log --oneline origin/integration/v0.1..origin/ticket/<issue>-<slug>   # each ticket branch
 ```
 
 A ticket goes in only when its reviewer said Ready (handoff step 2) and its branch has commits beyond `integration/v0.1`. None does: say "nothing to ship" and stop. Name each ticket left out and why.
@@ -28,29 +28,31 @@ A ticket goes in only when its reviewer said Ready (handoff step 2) and its bran
 
 - each ticket: issue number, branch, head SHA, reviewer's verdict;
 - the merge order (the ticket the others build on first);
-- the branches written: `batch/<n>`, `verify/batch-<n>`, `integration/v0.1`;
+- the branches written: `batch/<n>` (local), `verify/batch-<n>`, `integration/v0.1`;
 - the PR title and the whole body from step 7 (evidence lines left as placeholders until the runs finish).
 
 ## 3. Combine on `batch/<n>` (handoff step 3)
 
 ```sh
 git -C /home/user/iskillo worktree add <wt> -b batch/<n> origin/integration/v0.1
-git -C <wt> -c core.hooksPath=.githooks merge --no-ff origin/ticket/<n>-<slug>   # each ticket, in the planned order
+git -C <wt> -c core.hooksPath=.githooks merge --no-ff -m "Merge ticket/<issue>-<slug> into batch/<n>" -m "Co-Authored-By: …" origin/ticket/<issue>-<slug>
 ```
 
-- Keep both sides of every conflict.
+- Merge each ticket in the planned order, the trailer being your session's `Co-Authored-By:` line.
+- Keep both sides of every conflict, then commit the merge through the same hooks with a `Conflicts:` paragraph naming each file and how it was resolved.
 - Add **tests where the tickets meet**, as `crates/iskillo-core/tests/batch6_where_tickets_meet.rs` and `app/src-tauri/tests/batch6_where_tickets_meet.rs` do.
 - Have a fresh reviewer check your conflict resolutions and the new tests; in batch 3 a resolution introduced an Undo bug. Its must-fixes, then the same reviewer's re-check, come before step 4.
 
 ## 4. The full check on the tip (handoff step 4)
 
 ```sh
+cd <wt>/app/ui && pnpm install --frozen-lockfile
 cd <wt> && scripts/preflight.sh
 cargo fmt --manifest-path <wt>/Cargo.toml --all --check
 cargo clippy --manifest-path <wt>/Cargo.toml --target-dir <wt>/target -j 1 --workspace --all-targets --locked -- -D warnings
 cargo test --manifest-path <wt>/Cargo.toml --target-dir <wt>/target -j 1 --workspace --locked --no-fail-fast
 cd <wt> && cargo deny check
-cd <wt>/app/ui && pnpm install --frozen-lockfile && pnpm typecheck && pnpm lint && pnpm build && pnpm test
+cd <wt>/app/ui && pnpm typecheck && pnpm lint && pnpm build && pnpm test
 printf '{"cwd":"<wt>"}' | sh <wt>/.claude/hooks/check-before-stop.sh
 ```
 
@@ -64,7 +66,7 @@ The tip commit's message must be without `[skip ci]`; otherwise commit `ci: veri
 ISKILLO_COORDINATOR=1 git -C <wt> -c core.hooksPath=.githooks push origin batch/<n>:verify/batch-<n>
 git -C <wt> rev-parse HEAD
 gh run list --repo gabrielcpule/iskillo --branch verify/batch-<n> --limit 5 --json databaseId,headSha,status,conclusion,url
-gh run watch <id> --repo gabrielcpule/iskillo --exit-status
+gh run watch <id> --repo gabrielcpule/iskillo --exit-status --interval 30
 gh run view <id> --repo gabrielcpule/iskillo --json jobs --jq '.jobs[] | [.name, .conclusion] | @tsv'
 ```
 
@@ -95,7 +97,7 @@ Write the body to a file in your scratchpad, under the headings of `.github/pull
 gh api repos/gabrielcpule/iskillo/pulls -f title='<title>' -f head=integration/v0.1 -f base=main -F body=@<body-file>
 ```
 
-Watch its checks (Linux only; the verify run is the all-OS evidence) with `gh run list --repo gabrielcpule/iskillo --branch integration/v0.1` and `gh run watch`, or, in a remote session, by subscribing to the PR's activity. Either is fine.
+Watch its checks (Linux only; the verify run is the all-OS evidence) with `gh run list --repo gabrielcpule/iskillo --branch integration/v0.1 --event pull_request` and `gh run watch`, or, in a remote session, by subscribing to the PR's activity. Either is fine.
 
 Merge only once the user says so for this PR, and only with a merge commit:
 
