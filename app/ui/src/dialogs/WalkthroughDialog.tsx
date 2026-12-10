@@ -5,6 +5,7 @@ import { undoneWords, useChanges, type ToastMessage } from "../changes";
 import { HarnessShape } from "../components/HarnessShape";
 import { Modal } from "../components/Modal";
 import { Severity } from "../components/Severity";
+import { CheckProgress } from "../components/CheckProgress";
 import { Body as ToastBody } from "../components/Toast";
 import { ToolsTable } from "../components/ToolsTable";
 import { copy } from "../copy";
@@ -37,12 +38,17 @@ export function WalkthroughDialog({ mode, tools, counts, check, onClose }: { mod
   const toastSeq = useRef(0);
   const madeBy = useRef(new Map<number, string>());
 
-  const settled = tools.state !== "loading" && counts.state !== "loading" && !check.running && (check.check !== null || check.failed !== null);
+  // The first result is enough: a run after it (the setup changed meanwhile)
+  // replaces it when it's done, and never holds the walkthrough back.
+  const toolsRead = tools.state !== "loading" && counts.state !== "loading";
+  const answered = check.check !== null || check.failed !== null;
   useEffect(() => {
-    if (step !== "reading" || !settled) return;
-    setFindings(check.check?.findings ?? []);
-    setStep("summary");
-  }, [step, settled, check.check]);
+    if (step === "reading" && toolsRead && answered) setStep("summary");
+  }, [step, toolsRead, answered]);
+  // Until the walk begins, the findings follow the latest result.
+  useEffect(() => {
+    if (step === "reading" || step === "summary") setFindings(check.check?.findings ?? []);
+  }, [step, check.check]);
 
   // Each screen replaces the dialog's content: focus the dialog, so its new title is read.
   const focusDialog = () => body.current?.closest<HTMLElement>("[role=dialog]")?.focus();
@@ -104,12 +110,20 @@ export function WalkthroughDialog({ mode, tools, counts, check, onClose }: { mod
             </li>
           ))}
         </ul>
+        {!answered && <CheckProgress check={check} />}
       </>
     );
     actions = (
-      <button type="button" className="btn btn-quiet" onClick={onClose}>
-        {c.later}
-      </button>
+      <>
+        <button type="button" className="btn btn-quiet" onClick={onClose}>
+          {c.later}
+        </button>
+        {toolsRead && !answered && (
+          <button type="button" className="btn" onClick={() => setStep("summary")}>
+            {c.goOnWhileChecking}
+          </button>
+        )}
+      </>
     );
   } else if (step === "summary") {
     const fixable = findings.filter((f) => f.fix).length;
@@ -121,7 +135,13 @@ export function WalkthroughDialog({ mode, tools, counts, check, onClose }: { mod
         {tools.state === "failed" && <p className="tools-failed">{copy.tools.failed(tools.reason)}</p>}
         <p className="muted walk-note">{c.readNothingChanged}</p>
         <div className="walk-callout">
-          {check.failed !== null ? (
+          {!answered ? (
+            <>
+              <p>{c.checking}</p>
+              <CheckProgress check={check} />
+              <p className="muted walk-note">{copy.check.progress.background}</p>
+            </>
+          ) : check.failed !== null ? (
             <p className="tools-failed">{copy.check.failed(check.failed)}</p>
           ) : findings.length === 0 ? (
             <p>{copy.check.nothing}</p>
@@ -149,7 +169,11 @@ export function WalkthroughDialog({ mode, tools, counts, check, onClose }: { mod
       </>
     );
     actions =
-      findings.length === 0 ? (
+      !answered ? (
+        <button type="button" className="btn btn-primary" onClick={onClose}>
+          {c.goHome}
+        </button>
+      ) : findings.length === 0 ? (
         <button type="button" className="btn btn-primary" onClick={onClose}>
           {c.goHome}
         </button>
@@ -288,7 +312,8 @@ function readingLines(tools: Tools, counts: ToolCounts, check: CheckState): { ke
   else lines.push({ key: "tools", text: c.lookingForTools, done: false });
   if (counts.state === "read") lines.push({ key: "items", text: c.readSkills(counts.totals.skills, counts.totals.mcp), done: true });
   else lines.push({ key: "items", text: c.readingSkills, done: counts.state === "failed" });
-  const checked = !check.running && check.check !== null;
+  // Done at the first result, even while another run is under way.
+  const checked = check.check !== null;
   lines.push({ key: "check", text: checked ? c.checked : c.checking, done: checked });
   return lines;
 }

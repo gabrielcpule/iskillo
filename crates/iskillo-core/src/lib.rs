@@ -11,6 +11,7 @@ mod activity;
 mod atomic;
 mod bulk;
 pub mod bundles;
+mod claude_state;
 mod clock;
 mod config_doc;
 mod data_lock;
@@ -105,7 +106,7 @@ pub use search::{
 pub use settings::{LoadedSettings, SETTINGS_FILE, Settings, SettingsError, SettingsProblem};
 pub use setup_check::{
     Covered, FixBlocked, FixTarget, ItemRef, NotCheckedItem, NotCovered, SetupCheck, SetupFinding,
-    SetupFindingKind, SetupFix, SetupFixError, SetupLocation, SkillsPlace, Skipped,
+    SetupFindingKind, SetupFix, SetupFixError, SetupLocation, SetupProgress, SkillsPlace, Skipped,
 };
 pub use source::{ALLOWED_HOSTS, SourceClient, SourceError, is_allowed};
 pub use turn::TurnError;
@@ -297,6 +298,19 @@ impl Iskillo {
     pub fn watched_paths_in(&self, project: &Path) -> Vec<WatchedPath> {
         let project = dunce::canonicalize(project).unwrap_or_else(|_| project.to_path_buf());
         watch::project_paths(&self.environment.home, &project, self.environment.platform)
+    }
+
+    /// For a watched file iskillo reads only part of, a digest of that part:
+    /// a front end counts a change to that file only when its digest changed.
+    /// So far that's Claude Code's `~/.claude.json`, which Claude Code also
+    /// keeps history and counters in and rewrites about once a minute while
+    /// a session is open (#98); its digest covers exactly what the inventory,
+    /// the MCP Servers list, the Projects list and Check my setup read there
+    /// (see `claude_state.rs`). `None` for every other path: any change to it
+    /// counts. Reads that one file.
+    pub fn watched_digest(&self, path: &Path) -> Option<u64> {
+        let state = detect::join(&self.environment.home, claude_state::FILE);
+        (path == state).then(|| claude_state::digest(&self.environment.home))
     }
 
     /// iskillo's own data folder, where backups and Activity live.

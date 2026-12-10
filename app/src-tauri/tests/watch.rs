@@ -335,3 +335,94 @@ fn a_skills_folder_created_mid_session_is_watched_with_everything_in_it() {
 
     assert!(notified(&rx), "a write deep in the new folder is noticed");
 }
+
+// --- ~/.claude.json, which Claude Code rewrites for itself (#98) ---------------
+
+/// Starts watching what the core lists for `home`, as the app does: a write
+/// to `~/.claude.json` counts only when the core's digest of what iskillo
+/// reads there changed.
+fn watch_comparing(home: &FakeHome) -> (Watching, Receiver<()>) {
+    let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+    let paths = iskillo.watched_paths();
+    let (tx, rx) = mpsc::channel();
+    let watching = Watching::start_comparing(
+        paths,
+        QUIET,
+        move |path| iskillo.watched_digest(path),
+        move || {
+            let _ = tx.send(());
+        },
+    )
+    .expect("starts");
+    std::thread::sleep(Duration::from_millis(300));
+    while rx.try_recv().is_ok() {}
+    (watching, rx)
+}
+
+/// Rewrites `~/.claude.json` with `change` made to it, as Claude Code does.
+fn rewrite_claude_json(home: &FakeHome, change: impl FnOnce(&mut serde_json::Value)) {
+    let path = home.join(".claude.json");
+    let mut state: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    change(&mut state);
+    std::fs::write(&path, serde_json::to_string_pretty(&state).unwrap()).unwrap();
+}
+
+#[test]
+fn claude_code_writing_its_history_and_counters_is_not_a_change() {
+    let home = FakeHome::machine();
+    let (_watching, rx) = watch_comparing(&home);
+
+    for n in 43..46 {
+        rewrite_claude_json(&home, |state| {
+            state["numStartups"] = serde_json::json!(n);
+            state["tipsHistory"] = serde_json::json!({ "memory": n });
+        });
+    }
+
+    assert!(quiet(&rx), "nothing iskillo reads there changed");
+}
+
+#[test]
+fn a_change_to_an_mcp_server_in_claude_json_is_noticed() {
+    let home = FakeHome::machine();
+    let (_watching, rx) = watch_comparing(&home);
+
+    rewrite_claude_json(&home, |state| {
+        state["mcpServers"]["fetch"] =
+            serde_json::json!({ "command": "uvx", "args": ["mcp-server-fetch"] });
+    });
+
+    assert!(notified(&rx));
+}
+
+#[test]
+fn after_writes_that_change_nothing_a_real_change_is_still_noticed_once() {
+    let home = FakeHome::machine();
+    let (_watching, rx) = watch_comparing(&home);
+    rewrite_claude_json(&home, |state| state["numStartups"] = serde_json::json!(50));
+    assert!(quiet(&rx));
+
+    rewrite_claude_json(&home, |state| {
+        state["mcpServers"]
+            .as_object_mut()
+            .unwrap()
+            .remove("weather");
+    });
+    assert!(notified(&rx), "the server going is noticed");
+
+    // Counters again, after the change: still nothing.
+    rewrite_claude_json(&home, |state| state["numStartups"] = serde_json::json!(51));
+    assert!(quiet(&rx));
+}
+
+#[test]
+fn a_burst_with_counters_and_another_settings_file_still_counts() {
+    let home = FakeHome::machine();
+    let (_watching, rx) = watch_comparing(&home);
+
+    rewrite_claude_json(&home, |state| state["numStartups"] = serde_json::json!(60));
+    home.write(".claude/settings.json", "{ \"model\": \"opus\" }");
+
+    assert!(notified(&rx));
+}

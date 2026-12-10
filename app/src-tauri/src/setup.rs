@@ -4,18 +4,29 @@
 
 use crate::commands::{AppState, TurnFailure};
 use iskillo_core::ShownEntry;
-use iskillo_core::{ActivityEntry, Iskillo, Plan, SetupCheck, WriteError};
+use iskillo_core::{ActivityEntry, Iskillo, Plan, SetupCheck, SetupProgress, WriteError};
 use tauri::State;
+use tauri::ipc::Channel;
 
 /// Check my setup (see `Iskillo::check_my_setup`): every Finding over what's
 /// installed. Reads only; off the main thread, since it reads every
-/// installed Item's files.
+/// installed Item's files. How far it has got goes to `on_progress` as it
+/// runs (`SetupProgress`: counts and the name of what it's reading, as the
+/// lists show it), so the UI can show it's working (#98).
 #[tauri::command]
-pub async fn check_setup(state: State<'_, AppState>) -> Result<SetupCheck, String> {
+pub async fn check_setup(
+    on_progress: Channel<SetupProgress>,
+    state: State<'_, AppState>,
+) -> Result<SetupCheck, String> {
     let iskillo = state.iskillo().ok_or_else(core_not_open)?;
-    tauri::async_runtime::spawn_blocking(move || iskillo.check_my_setup())
-        .await
-        .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        // A window that went away just stops hearing about it.
+        iskillo.check_my_setup_with(&mut |progress| {
+            let _ = on_progress.send(progress.clone());
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Applies the fix for Finding `finding_id`, as it is now, through the
@@ -150,6 +161,31 @@ mod tests {
             serde_json::to_value(fix_in(&iskillo, id).expect_err("already fixed")).unwrap(),
             json!({ "kind": "other", "message": "your setup changed since this was found, so nothing was written; check again" })
         );
+    }
+
+    #[test]
+    fn progress_reaches_the_ui_in_the_shape_bridge_core_ts_expects() {
+        let home = FakeHome::machine();
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+        let mut sent = Vec::new();
+
+        iskillo.check_my_setup_with(&mut |progress| {
+            sent.push(serde_json::to_value(progress).expect("serializes"));
+        });
+
+        let total = sent[0]["total"].as_u64().expect("a total");
+        assert_eq!(sent[0]["checked"], 0);
+        assert!(sent[0]["reading"].is_string(), "{}", sent[0]);
+        assert_eq!(
+            sent.last(),
+            Some(&json!({ "checked": total, "total": total, "reading": null }))
+        );
+        let home_path = home.path().to_string_lossy().into_owned();
+        for progress in &sent {
+            let text = progress.to_string();
+            assert!(!text.contains(&home_path), "no paths: {text}");
+            assert!(!text.contains("fixture-secret"), "no secrets: {text}");
+        }
     }
 
     #[test]

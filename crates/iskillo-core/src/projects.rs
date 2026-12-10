@@ -305,13 +305,14 @@ fn merge<'a>(
 }
 
 fn claude_code(home: &Path) -> Vec<Listed> {
-    let Some(state) = crate::read::settings(&join(home, ".claude.json"))
-        .ok()
-        .and_then(|text| crate::parse::json::<serde_json::Value>(&text).ok())
-    else {
+    // Only the part iskillo reads (see `crate::claude_state`).
+    let Ok(Some(state)) = crate::claude_state::read(home) else {
         return Vec::new();
     };
-    let Some(projects) = state.get("projects").and_then(|p| p.as_object()) else {
+    let Some(projects) = state
+        .get(crate::claude_state::PROJECTS)
+        .and_then(|p| p.as_object())
+    else {
         return Vec::new();
     };
     projects
@@ -319,7 +320,9 @@ fn claude_code(home: &Path) -> Vec<Listed> {
         .map(|(folder, project)| Listed {
             folder: PathBuf::from(folder),
             found_in: FoundIn::ClaudeCode,
-            last_used: project.get("lastStartTime").and_then(|t| t.as_u64()),
+            last_used: project
+                .get(crate::claude_state::LAST_START)
+                .and_then(|t| t.as_u64()),
         })
         .collect()
 }

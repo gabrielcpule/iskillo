@@ -19,6 +19,12 @@
 //! - Only changes to the listed paths count: other files in the same folders
 //!   (`~/.claude/history.jsonl`, say) are ignored, and so is reading, so the
 //!   refresh a notification causes never sets off another.
+//! - A file iskillo reads only part of (Claude Code's `~/.claude.json`, which
+//!   Claude Code rewrites about once a minute for its history and counters)
+//!   counts only when that part changed: the core's digest of it
+//!   ([`iskillo_core::Iskillo::watched_digest`]) is taken at the start and
+//!   again after each burst that touched it (#98). That keeps the UI from
+//!   reading the setup again, and running Check my setup again, for nothing.
 
 use iskillo_core::{WatchedKind, WatchedPath};
 use notify::event::{EventKind, EventKindMask, ModifyKind};
@@ -60,6 +66,19 @@ impl Watching {
         quiet: Duration,
         changed: impl Fn() + Send + 'static,
     ) -> Result<Watching, String> {
+        Watching::start_comparing(paths, quiet, |_| None, changed)
+    }
+
+    /// Like [`Watching::start`], but a listed file that `digest` gives a
+    /// digest for (the core's [`iskillo_core::Iskillo::watched_digest`])
+    /// counts only when its digest changed since the last time it counted. A
+    /// burst that changed anything else counts as before.
+    pub fn start_comparing(
+        paths: Vec<WatchedPath>,
+        quiet: Duration,
+        digest: impl Fn(&Path) -> Option<u64> + Send + 'static,
+        changed: impl Fn() + Send + 'static,
+    ) -> Result<Watching, String> {
         let (tx, rx) = mpsc::channel();
         let events = tx.clone();
         let config = Config::default()
@@ -79,7 +98,10 @@ impl Watching {
         .map_err(|e| e.to_string())?;
         let mut state = State {
             listed: paths.len(),
-            targets: paths.iter().map(Target::new).collect(),
+            targets: paths
+                .iter()
+                .map(|path| Target::new(path, &digest))
+                .collect(),
             watcher,
             watched: BTreeMap::new(),
             parents: BTreeSet::new(),
@@ -89,22 +111,28 @@ impl Watching {
             .name("iskillo-watch".to_owned())
             .spawn(move || {
                 loop {
+                    let mut burst = Burst::default();
                     match rx.recv() {
-                        Ok(Message::Event(event)) if state.counts(&event) => {}
-                        Ok(Message::Event(_)) => continue,
+                        Ok(Message::Event(event)) => state.note(&event, &mut burst),
                         Ok(Message::Stop) | Err(_) => return,
                     }
-                    // Let the burst settle.
+                    if burst.is_empty() {
+                        continue;
+                    }
+                    // Let the burst settle, noting what else it changes.
                     loop {
                         match rx.recv_timeout(quiet) {
-                            Ok(Message::Event(_)) => continue,
+                            Ok(Message::Event(event)) => state.note(&event, &mut burst),
                             Err(RecvTimeoutError::Timeout) => break,
                             Ok(Message::Stop) | Err(RecvTimeoutError::Disconnected) => return,
                         }
                     }
+                    let counts = state.counts(&burst, &digest);
                     // Folders may have appeared or gone: move the watches.
                     state.arm();
-                    changed();
+                    if counts {
+                        changed();
+                    }
                 }
             })
             .map_err(|e| e.to_string())?;
@@ -142,15 +170,20 @@ struct Target {
     /// A folder a link in a listed folder leads to: watched on its own,
     /// without its subfolders.
     linked: bool,
+    /// For a file iskillo reads only part of, the digest of that part when
+    /// it last counted: a change that leaves it the same doesn't count.
+    digest: Option<u64>,
 }
 
 impl Target {
-    fn new(watched: &WatchedPath) -> Target {
+    fn new(watched: &WatchedPath, digest: &impl Fn(&Path) -> Option<u64>) -> Target {
         let path = watched.path.path.clone();
+        let folder = watched.kind == WatchedKind::Folder;
         Target {
             real: real(&path),
+            digest: if folder { None } else { digest(&path) },
             path,
-            folder: watched.kind == WatchedKind::Folder,
+            folder,
             linked: false,
         }
     }
@@ -174,6 +207,7 @@ impl Target {
                     real,
                     folder: true,
                     linked: true,
+                    digest: None,
                 })
             })
             .take(MOST_LINKED)
@@ -249,33 +283,84 @@ struct State {
     parents: BTreeSet<PathBuf>,
 }
 
+/// What one burst of changes touched.
+#[derive(Default)]
+struct Burst {
+    /// Something that can't be pinned to a path (the OS lost track, say):
+    /// everything counts.
+    anything: bool,
+    /// The targets (by index) a change concerned.
+    targets: BTreeSet<usize>,
+}
+
+impl Burst {
+    fn is_empty(&self) -> bool {
+        !self.anything && self.targets.is_empty()
+    }
+}
+
 impl State {
-    /// Whether `event` is a change to a listed path.
-    fn counts(&self, event: &notify::Result<Event>) -> bool {
+    /// Notes in `burst` what `event` changed among the listed paths.
+    fn note(&self, event: &notify::Result<Event>, burst: &mut Burst) {
         let Ok(event) = event else {
             // The OS lost track (an overflow, say): read everything again.
-            return true;
+            burst.anything = true;
+            return;
         };
         match event.kind {
-            EventKind::Access(_) | EventKind::Modify(ModifyKind::Metadata(_)) => return false,
+            EventKind::Access(_) | EventKind::Modify(ModifyKind::Metadata(_)) => return,
             _ => {}
         }
         if event.paths.is_empty() {
-            return true;
+            burst.anything = true;
+            return;
         }
         let appeared_or_went = !matches!(
             event.kind,
             EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Any)
         );
-        event
+        for changed in event
             .paths
             .iter()
             .filter(|changed| !self.parents.contains(*changed))
-            .any(|changed| {
-                self.targets
-                    .iter()
-                    .any(|t| t.concerns(changed, appeared_or_went))
-            })
+        {
+            for (at, target) in self.targets.iter().enumerate() {
+                if target.concerns(changed, appeared_or_went) {
+                    burst.targets.insert(at);
+                }
+            }
+        }
+    }
+
+    /// Whether `burst` changed what iskillo reads: anything at all but a
+    /// file whose digest is the same as when it last counted. Keeps each new
+    /// digest. Asked before [`State::arm`], which renumbers the linked
+    /// folders (the listed paths, the only ones with digests, come first and
+    /// keep their place).
+    fn counts(&mut self, burst: &Burst, digest: &impl Fn(&Path) -> Option<u64>) -> bool {
+        if burst.anything {
+            // Everything counts and is read again: keep each digest as it is
+            // now, so a later change back to what it was still counts.
+            for target in self.targets.iter_mut().filter(|t| t.digest.is_some()) {
+                target.digest = digest(&target.path);
+            }
+            return true;
+        }
+        let mut counts = false;
+        for &at in &burst.targets {
+            let target = &mut self.targets[at];
+            match target.digest {
+                None => counts = true,
+                Some(was) => {
+                    let now = digest(&target.path);
+                    if now != Some(was) {
+                        target.digest = now;
+                        counts = true;
+                    }
+                }
+            }
+        }
+        counts
     }
 
     /// Watches where each listed path can be watched from now, and stops
@@ -350,4 +435,53 @@ fn real(path: &Path) -> PathBuf {
         }
     }
     path.to_path_buf()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    /// A state watching one file with a digest, and nothing on disk.
+    fn one_digested_file(path: &Path, digest: u64) -> State {
+        State {
+            targets: vec![Target {
+                path: path.to_path_buf(),
+                real: path.to_path_buf(),
+                folder: false,
+                linked: false,
+                digest: Some(digest),
+            }],
+            listed: 1,
+            watcher: notify::recommended_watcher(|_| {}).expect("a watcher"),
+            watched: BTreeMap::new(),
+            parents: BTreeSet::new(),
+        }
+    }
+
+    #[test]
+    fn after_a_burst_the_os_lost_track_of_a_change_back_still_counts() {
+        let path = Path::new("state.json");
+        let mut state = one_digested_file(path, 1);
+        let now = Cell::new(2);
+        let digest = |_: &Path| Some(now.get());
+
+        // The OS lost track while the file changed from 1 to 2: that counts,
+        // and 2 is what it holds now.
+        let lost = Burst {
+            anything: true,
+            targets: BTreeSet::new(),
+        };
+        assert!(state.counts(&lost, &digest));
+
+        // Then it goes back to 1: a change, so it counts.
+        now.set(1);
+        let back = Burst {
+            anything: false,
+            targets: BTreeSet::from([0]),
+        };
+        assert!(state.counts(&back, &digest), "the change back counts");
+        // And a rewrite that leaves it at 1 doesn't.
+        assert!(!state.counts(&back, &digest));
+    }
 }
