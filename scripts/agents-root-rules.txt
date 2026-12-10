@@ -66,6 +66,7 @@ Where to read more
 # Git hooks, Claude Code hooks and the checks (batch 7: #107, #106, #108, #113)
 Git hooks in `.githooks/` check these rules and the push rules
 Turn them on once per clone with `git config core.hooksPath .githooks`
+in Claude Code a SessionStart hook sets it, #121
 Don't skip them with `--no-verify`
 `.claude/settings.json` runs project hooks in every Claude Code session here
 Only the maintainer's coordinator opts in to the protected pushes, with `ISKILLO_COORDINATOR=1 git push …`
