@@ -1,0 +1,74 @@
+#!/bin/sh
+# iskillo pre-push hook: where a push may go (AGENTS.md, "Who this file is for").
+#
+# Turned on with `git config core.hooksPath .githooks`. git gives one line per
+# ref it's about to update on stdin: <local ref> <local sha> <remote ref>
+# <remote sha>, with all zeros for a ref being deleted (local) or made
+# (remote). For each, in order:
+#
+# - main: refused, deleting it too. Changes reach main through pull requests.
+# - integration/*, batch/*, verify/*: refused, deleting them too, unless
+#   ISKILLO_COORDINATOR=1 is set (the maintainer's coordinator session moves
+#   these: `ISKILLO_COORDINATOR=1 git push origin verify/batch-7`).
+# - Deleting any other branch, or making a new one: allowed.
+# - Any other update must be a fast-forward (`git merge-base --is-ancestor`),
+#   so a force push is refused on every ref, coordinator or not. When the
+#   remote's commit isn't here, the hook can't tell: refused, asking for a
+#   `git fetch` first.
+#
+# POSIX sh only, so it runs in Git for Windows' sh too.
+
+remote=${1:-origin}
+refused=0
+
+refuse() {
+	echo "iskillo pre-push: refused: $1" >&2
+	echo "  Instead: $2" >&2
+	refused=1
+}
+
+is_zero() {
+	case $1 in
+	*[!0]*) return 1 ;;
+	*) return 0 ;;
+	esac
+}
+
+while read -r _local_ref local_sha remote_ref remote_sha; do
+	[ -n "$remote_ref" ] || continue
+	name=${remote_ref#refs/heads/}
+	if is_zero "$local_sha"; then action="deleting"; else action="pushing to"; fi
+
+	case $remote_ref in
+	refs/heads/main)
+		refuse "$action main." "push your ticket/<n>-<slug> branch and open a pull request against main."
+		continue
+		;;
+	refs/heads/integration/* | refs/heads/batch/* | refs/heads/verify/*)
+		if [ "${ISKILLO_COORDINATOR:-}" != 1 ]; then
+			refuse "$action $name, which only the maintainer's coordinator moves." "push your ticket/<n>-<slug> branch (the coordinator sets ISKILLO_COORDINATOR=1 for these pushes)."
+			continue
+		fi
+		;;
+	esac
+
+	# A deletion or a new ref has nothing to fast-forward from.
+	if is_zero "$local_sha" || is_zero "$remote_sha"; then
+		continue
+	fi
+
+	if ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+		refuse "can't tell whether pushing to $name is a force push: its commit on $remote, $remote_sha, isn't here." "run \`git fetch $remote\`, then push again."
+		continue
+	fi
+
+	if ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+		refuse "pushing to $name would replace commits on $remote (a force push)." "merge $remote's $name into your branch and push without --force, or push to a new branch."
+	fi
+done
+
+if [ "$refused" != 0 ]; then
+	echo "  A person who knows why can skip this hook with --no-verify." >&2
+	exit 1
+fi
+exit 0

@@ -75,7 +75,10 @@ sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev 
 # UI: Node 24 and pnpm (CI uses pnpm/action-setup and Node 24)
 cd app/ui && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
 gh auth status                              # issues, PRs and CI logs all go through gh
+git config core.hooksPath .githooks         # the commit and push hooks (replaces .git/hooks)
 ```
+
+- The hooks refuse pushes to `integration/*`, `batch/*` and `verify/*` unless `ISKILLO_COORDINATOR=1` is set: the coordinator pushes those as `ISKILLO_COORDINATOR=1 git push origin verify/batch-<n>`. Implementers never set it. No one, coordinator included, pushes `main` or force-pushes.
 
 - If `gh` isn't available or authenticated, say so to the owner. The whole issue/PR/CI loop depends on it.
 - If the server can't install the Tauri packages, the core can still be built and tested alone with `cargo test -p iskillo-core -p iskillo-cli`. Say clearly that the app crate wasn't built.

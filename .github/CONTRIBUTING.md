@@ -29,6 +29,33 @@ If you changed the core or the app's commands, regenerate the UI fixtures with
 the `UPDATE_UI_FIXTURES=1` commands in AGENTS.md. If you changed a dependency,
 run `scripts/third-party-notices.sh`.
 
+### Git hooks
+
+The commit and push rules below are also git hooks in `.githooks/`, plain
+`sh` that runs anywhere git does, Git for Windows included. Turn them on once
+per clone:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+This replaces `.git/hooks` for this clone, so any hooks you keep there stop
+running; call them from a copy of `.githooks` if you need both. The hooks:
+
+- `commit-msg` refuses a message with a `Claude-Session:` line or a
+  `claude.ai/code/session` link.
+- `pre-commit` (and `pre-merge-commit`, for merges) refuses an AI agent's own
+  address as the author or committer (`noreply@anthropic.com`,
+  `noreply@openai.com`, a GitHub App's `[bot]` address): those belong in a
+  `Co-Authored-By:` trailer. Any address that isn't a GitHub noreply address
+  only gets a warning; you may commit with your own.
+- `pre-push` refuses pushing to or deleting `main`, `integration/*`,
+  `batch/*` and `verify/*`, and any force push. If the remote has a commit you
+  never fetched, it asks you to `git fetch` first.
+
+Each refusal says what to do instead. If you know why a rule doesn't fit your
+case, `--no-verify` skips the hook. `sh scripts/test-githooks.sh` tests them.
+
 Rules that apply to everyone, not only to agents:
 
 - Never run a writing command (`iskillo off`, `on`, `undo`, the app's

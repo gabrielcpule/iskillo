@@ -1,0 +1,49 @@
+#!/bin/sh
+# iskillo commit-msg hook: no links to agent sessions (AGENTS.md, "Commits").
+#
+# Turned on with `git config core.hooksPath .githooks`. Runs for `git commit`
+# and for the merge commit `git merge` makes. Refuses a message with a
+# Claude-Session trailer (a line starting `Claude-Session:`, any letter case)
+# or a claude.ai/code/session link anywhere, and names each such line.
+# Comment lines and anything below the scissors line of `git commit -v` are
+# left out: git removes them before it makes the commit.
+#
+# POSIX sh and awk only, so it runs in Git for Windows' sh too.
+
+msg_file=$1
+[ -f "$msg_file" ] || exit 0
+
+# The comment prefix git uses. "auto" picks one of these characters per
+# message, so any of them starts a comment then.
+comment=$(git config --get core.commentString 2>/dev/null ||
+	git config --get core.commentChar 2>/dev/null || echo '#')
+
+bad=$(awk -v comment="$comment" '
+	function is_comment(line,  c) {
+		if (comment == "auto") {
+			c = substr(line, 1, 1)
+			return c != "" && index("#;@!$%^&|:", c) > 0
+		}
+		return comment != "" && index(line, comment) == 1
+	}
+	{
+		sub(/\r$/, "")
+		if (is_comment($0)) {
+			if (index($0, "------------------------ >8 ------------------------") > 0) exit
+			next
+		}
+		lower = tolower($0)
+		if (lower ~ /^[ \t]*claude-session[ \t]*:/ || index(lower, "claude.ai/code/session") > 0)
+			printf "  line %d: %s\n", NR, $0
+	}
+' "$msg_file")
+
+[ -z "$bad" ] && exit 0
+
+{
+	echo "iskillo commit-msg: refused: the message links to an agent session (AGENTS.md, \"Commits\"):"
+	echo "$bad"
+	echo "  Instead: remove that line (keep the Co-Authored-By: trailer) and commit again; your message is in $msg_file."
+	echo "  A person who knows why can skip this hook with --no-verify."
+} >&2
+exit 1

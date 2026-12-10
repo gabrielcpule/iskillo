@@ -54,6 +54,12 @@ jobs:
         with:
           persist-credentials: false
 
+      # The commit and push hooks in .githooks (#107). POSIX sh, so this also
+      # checks they run in Git for Windows' sh on the all-OS runs.
+      - name: Git hooks
+        shell: bash
+        run: sh scripts/test-githooks.sh
+
       # rust-toolchain's tags are branches; this is its master at the time of
       # pinning, with the toolchain named explicitly.
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
