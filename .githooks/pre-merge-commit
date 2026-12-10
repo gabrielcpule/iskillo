@@ -1,0 +1,5 @@
+#!/bin/sh
+# iskillo pre-merge-commit hook: the same author and committer check as
+# pre-commit, for the merge commit `git merge` makes (a merge that stops on a
+# conflict is finished with `git commit`, which runs pre-commit itself).
+exec "$(dirname -- "$0")/pre-commit" pre-merge-commit

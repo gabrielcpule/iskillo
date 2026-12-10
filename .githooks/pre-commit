@@ -1,0 +1,63 @@
+#!/bin/sh
+# iskillo pre-commit hook: who a commit is by (AGENTS.md, "Commits").
+#
+# Turned on with `git config core.hooksPath .githooks`; pre-merge-commit runs
+# it for the merge commit `git merge` makes. Reads the author and committer
+# with `git var`, which sees --author, --amend and GIT_AUTHOR_* as git will.
+#
+# - Refuses an AI agent's own identity as author or committer (the list, with
+#   a source for each, is `agent` in rules.sh). Those addresses belong in a
+#   Co-Authored-By trailer.
+# - Warns, and still commits, when an address isn't a GitHub noreply address
+#   (@users.noreply.github.com): a person may commit with their own address,
+#   but an agent commits with the noreply address of the person it works for.
+#
+# git cherry-pick, rebase and am run no pre-commit hook; pre-push checks the
+# commits they make before they leave.
+#
+# POSIX sh only, so it runs in Git for Windows' sh too.
+
+# shellcheck source-path=SCRIPTDIR source=rules.sh
+. "$(dirname -- "$0")/rules.sh"
+
+hook=${1:-pre-commit}
+
+# The address in a "Name <address> 1700000000 +0000" ident, in lower case.
+address() {
+	git var "$1" 2>/dev/null | sed -n 's/^[^<]*<\([^>]*\)>.*$/\1/p' |
+		tr '[:upper:]' '[:lower:]'
+}
+
+author=$(address GIT_AUTHOR_IDENT)
+committer=$(address GIT_COMMITTER_IDENT)
+
+refused=0
+warned=
+for who in author committer; do
+	if [ "$who" = author ]; then email=$author; else email=$committer; fi
+	[ -n "$email" ] || continue
+	if agent "$email"; then
+		echo "iskillo $hook: refused: the $who is $email, $AGENT, which is an AI agent, not a person." >&2
+		refused=1
+		continue
+	fi
+	case $email in
+	*@users.noreply.github.com) ;;
+	*)
+		[ "$email" = "$warned" ] && continue
+		warned=$email
+		{
+			echo "iskillo $hook: warning: the $who address $email is not a GitHub noreply address (@users.noreply.github.com)."
+			echo "  A person may commit as themselves. An agent commits as the person it works for, with their noreply address (AGENTS.md, \"Commits\")."
+		} >&2
+		;;
+	esac
+done
+
+[ "$refused" = 0 ] && exit 0
+
+{
+	echo "  Instead: commit as the person the agent works for (git config user.email <id>+<login>@users.noreply.github.com) and name the agent in a Co-Authored-By: trailer."
+	echo "$NO_VERIFY"
+} >&2
+exit 1

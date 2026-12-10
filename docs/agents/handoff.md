@@ -30,8 +30,8 @@ You are the coordinator: you don't write ticket code yourself, you run subagents
 2. **Independent adversarial review** of anything that writes files or decides what's "checked", and a privacy review for anything that touches the network. A fresh reviewer gets the code, not your conclusions. Must-fixes go back to the implementer, then **the same reviewer re-checks**. Edge cases that aren't must-fix go to a follow-up issue (cap the rounds).
 3. **Combine** on `batch/<n>` from `origin/integration/v0.1` with `--no-ff` merges, keeping both sides of every conflict. Add **tests where the tickets meet**. Have the merger's own resolutions reviewed too: in batch 3 they introduced a real Undo bug.
 4. **Coordinator check:** run the full local suite on the `batch/<n>` tip yourself.
-5. **All-OS run:** push the tip to `verify/batch-<n>` in a commit without `[skip ci]` (an empty `ci: verify batch <n> on every OS` commit is fine). If Windows fails, read the log before changing anything. Batch 3 needed three runs: a real "Access is denied" rename bug, a path-escaping test bug, and Windows-only clippy dead code from `#[cfg(not(windows))]` tests.
-6. **When every OS passes:** fast-forward `integration/v0.1` to the verified SHA. Open ONE PR `integration/v0.1 → main` for the batch (its checks run Linux only; the verify run is the all-OS evidence, so link it), with a ticket table, `Closes #…`, evidence and Merge Danger. **It merges with a merge commit, never a squash.** The owner merges it, unless they ask you to in this session. The ruleset requires `CI passed` on the PR.
+5. **All-OS run:** push the tip to `verify/batch-<n>` (`ISKILLO_COORDINATOR=1 git push origin batch/<n>:verify/batch-<n>`; the git hooks refuse it without the variable) in a commit without `[skip ci]` (an empty `ci: verify batch <n> on every OS` commit is fine). If Windows fails, read the log before changing anything. Batch 3 needed three runs: a real "Access is denied" rename bug, a path-escaping test bug, and Windows-only clippy dead code from `#[cfg(not(windows))]` tests.
+6. **When every OS passes:** fast-forward `integration/v0.1` to the verified SHA (`ISKILLO_COORDINATOR=1 git push origin <sha>:integration/v0.1`, never with `--force`). Open ONE PR `integration/v0.1 → main` for the batch (its checks run Linux only; the verify run is the all-OS evidence, so link it), with a ticket table, `Closes #…`, evidence and Merge Danger. **It merges with a merge commit, never a squash.** The owner merges it, unless they ask you to in this session. The ruleset requires `CI passed` on the PR.
 
 Lessons from five batches:
 - Reviews found real write bugs in every round, including in fixes. Never skip the re-check.
@@ -75,7 +75,11 @@ sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev 
 # UI: Node 24 and pnpm (CI uses pnpm/action-setup and Node 24)
 cd app/ui && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
 gh auth status                              # issues, PRs and CI logs all go through gh
+git config core.hooksPath .githooks         # the commit and push hooks (replaces .git/hooks)
 ```
+
+- The hooks refuse pushes to `integration/*`, `batch/*` and `verify/*` unless `ISKILLO_COORDINATOR=1` is set: the coordinator pushes those as `ISKILLO_COORDINATOR=1 git push origin verify/batch-<n>`. Implementers never set it. No one, coordinator included, pushes `main` or force-pushes.
+- `pre-push` also refuses commits by a GitHub App identity that aren't on any remote-tracking ref yet. If it refuses a batch push over a Dependabot commit, run `git fetch origin` first. If its `dependabot/*` branch is gone, fetch its pull request ref into a remote-tracking ref: `git fetch origin refs/pull/<n>/head:refs/remotes/origin/pr/<n>` (a plain `git fetch origin refs/pull/<n>/head` only fills `FETCH_HEAD`, which the hook doesn't count). Never `--no-verify`.
 
 - If `gh` isn't available or authenticated, say so to the owner. The whole issue/PR/CI loop depends on it.
 - If the server can't install the Tauri packages, the core can still be built and tested alone with `cargo test -p iskillo-core -p iskillo-cli`. Say clearly that the app crate wasn't built.
