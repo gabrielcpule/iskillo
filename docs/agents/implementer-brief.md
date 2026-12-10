@@ -13,16 +13,9 @@ Read `AGENTS.md`, the `docs/architecture/` page for each folder or feature the t
 - Work on branch `ticket/<n>-<slug>` from `origin/integration/v0.1`.
 - Never push to `main`, never force-push, never merge into `integration/v0.1`. Open no PRs and close no issues; the coordinator does those.
 - Commits end with the `Co-Authored-By:` line the session gives you, and carry no `Claude-Session:` line or other session link.
-- CI: one Linux+UI run per round. Push intermediate commits with `[skip ci]`, and the final push without it.
-- Before handing back, run `printf '{"cwd":"/home/user/wt/<ticket>"}' | sh /home/user/wt/<ticket>/.claude/hooks/check-before-stop.sh` (format, typecheck and fixture checks; `.claude/hooks/README.md`).
+- **Push with the [ship-ticket](../../.claude/skills/ship-ticket/SKILL.md) skill**, every push: it runs the checks in order, pushes, watches CI and writes the report below. If your session doesn't list it, or lists a copy (the main checkout's) that differs from your worktree's file, open the file in your worktree and follow that. CI is one Linux+UI run per round.
 - So the pre-approved commands match without a `cd`, give cargo the worktree as arguments: `cargo test --manifest-path /home/user/wt/<ticket>/Cargo.toml --target-dir /home/user/wt/<ticket>/target -j 1 …` (same for `build` and `clippy`).
-- Before the final push, run (`<wt>` is your worktree, `/home/user/wt/<ticket>`, written out in full):
-  - `cargo fmt --manifest-path <wt>/Cargo.toml --all --check`;
-  - `cargo clippy --manifest-path <wt>/Cargo.toml --target-dir <wt>/target -j 1 --workspace --all-targets --locked -- -D warnings` on the newest stable (a throwaway toolchain installed with `--no-self-update` is fine; remove it after);
-  - the full `cargo test --manifest-path <wt>/Cargo.toml --target-dir <wt>/target -j 1 --workspace --locked --no-fail-fast`;
-  - and if the UI changed, `pnpm typecheck && pnpm lint && pnpm build && pnpm test` in `app/ui`;
-  - and if you changed `AGENTS.md`, `docs/`, `.githooks/`, `.claude/` or `scripts/`, `scripts/preflight.sh --only repo` (the agent docs check and the git hooks' and Claude Code hooks' tests).
-- On a fresh machine, `scripts/preflight.sh` first: it says what's missing and installs nothing. Don't change the shared repository's git config: to run the git hooks from your worktree, give git the setting per command (`git -c core.hooksPath=.githooks commit …`, the same for `push`).
+- On a fresh machine, `scripts/preflight.sh` first: it says what's missing and installs nothing. The SessionStart hook sets `core.hooksPath` in the shared config when a session starts (#121). Don't set or unset it yourself. If `git config core.hooksPath` isn't `.githooks`, use `git -c core.hooksPath=.githooks …` per command (`commit`, `push`).
 - Keep build target dirs on a disk with room, one per worktree. Keep `-j` low (as above) if other builds share the machine.
 - If the guard (`.claude/hooks/README.md`) refuses a command, split it into plain commands. Never reword it or wrap it in a script to get past the guard, and never set `ISKILLO_COORDINATOR=1`: that opt-in is the coordinator's.
 

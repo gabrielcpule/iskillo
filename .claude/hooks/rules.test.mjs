@@ -17,6 +17,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AGENT_ADDRESSES, AGENT_ADDRESS_SUFFIX, OPT_IN, PROTECTED_WITH_OPT_IN, SESSION_LINK, SESSION_TRAILER, check } from './guard.mjs';
+import { isAgentAddress } from './session-start.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const hooks = path.join(here, '..', '..', '.githooks');
@@ -139,6 +140,8 @@ test('authors and committers: the guard and pre-commit agree', () => {
       assert.equal(byHook, expected, `pre-commit with ${variable}=${address}`);
       assert.equal(byGuard, expected, `the guard with ${variable}=${address}`);
     }
+    // The SessionStart hook (#121) warns about exactly the identities pre-commit refuses.
+    assert.equal(isAgentAddress(address) ? 'deny' : 'allow', expected, `session-start on ${address}`);
   }
 });
 

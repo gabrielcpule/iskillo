@@ -28,14 +28,17 @@ You are the coordinator: you don't write ticket code yourself, you run subagents
 
 1. **One implementer subagent per ticket**, in parallel, each in its own worktree on `ticket/<n>-<slug>` from `origin/integration/v0.1`. Give each one [implementer-brief.md](implementer-brief.md), the ticket notes above, the issue (`gh issue view <n> --comments`), and the [docs/architecture/](../architecture/) pages for what the ticket touches (AGENTS.md's "Where to read more" maps folders to pages).
 2. **Independent adversarial review** of anything that writes files or decides what's "checked", and a privacy review for anything that touches the network. A fresh reviewer gets the code, not your conclusions. Must-fixes go back to the implementer, then **the same reviewer re-checks**. Edge cases that aren't must-fix go to a follow-up issue (cap the rounds).
-3. **Combine** on `batch/<n>` from `origin/integration/v0.1` with `--no-ff` merges, keeping both sides of every conflict. Add **tests where the tickets meet**. Have the merger's own resolutions reviewed too: in batch 3 they introduced a real Undo bug.
-4. **Coordinator check:** run the full local suite on the `batch/<n>` tip yourself: `scripts/preflight.sh` (machine, agent docs, both kinds of hook tests, `pnpm lint`), then `cargo clippy --manifest-path /home/user/wt/batch-<n>/Cargo.toml --target-dir /home/user/wt/batch-<n>/target -j 1 --workspace --all-targets --locked -- -D warnings` and `cargo test` the same way, `cargo deny check`, and in `app/ui` `pnpm typecheck && pnpm lint && pnpm build && pnpm test`.
-5. **All-OS run:** push the tip to `verify/batch-<n>` (`ISKILLO_COORDINATOR=1 git push origin batch/<n>:verify/batch-<n>`; the git hooks refuse it without the variable) in a commit without `[skip ci]` (an empty `ci: verify batch <n> on every OS` commit is fine). If Windows fails, read the log before changing anything. Batch 3 needed three runs: a real "Access is denied" rename bug, a path-escaping test bug, and Windows-only clippy dead code from `#[cfg(not(windows))]` tests.
-6. **When every OS passes:** fast-forward `integration/v0.1` to the verified SHA (`ISKILLO_COORDINATOR=1 git push origin <sha>:integration/v0.1`, never with `--force`). Open ONE PR `integration/v0.1 → main` for the batch (its checks run Linux only; the verify run is the all-OS evidence, so link it), with a ticket table, `Closes #…`, evidence and Merge Danger. **It merges with a merge commit, never a squash.** The owner merges it, unless they ask you to in this session. The ruleset requires `CI passed` on the PR.
+
+Steps 3 to 6 are the [ship-batch](../../.claude/skills/ship-batch/SKILL.md) skill: run it (or, where it isn't listed, open that file and follow it). It shows the batch plan (branches, merge order, PR title and body) once for approval before the first push, and never merges the PR without the owner's say-so for that PR.
+
+3. **Combine** on `batch/<n>` with `--no-ff` merges and tests where the tickets meet; the merge resolutions get their own review.
+4. **Coordinator check:** the full local suite on the `batch/<n>` tip.
+5. **All-OS run** on `verify/batch-<n>`.
+6. **When every OS passes:** fast-forward `integration/v0.1` and open ONE PR `integration/v0.1 → main`, merged with a merge commit, never a squash. The owner merges it, unless they ask you to in this session. The ruleset requires `CI passed` on the PR.
 
 Lessons from five batches:
-- Reviews found real write bugs in every round, including in fixes. Never skip the re-check.
-- Tests passing on Linux says little about Windows: the first all-OS run of a batch usually finds something.
+- Reviews found real write bugs in every round, including in fixes. Never skip the re-check. In batch 3 the merger's own conflict resolutions introduced a real Undo bug.
+- Tests passing on Linux says little about Windows: the first all-OS run of a batch usually finds something. Batch 3 needed three runs: a real "Access is denied" rename bug, a path-escaping test bug, and Windows-only clippy dead code from `#[cfg(not(windows))]` tests.
 - A test that compares a home folder before and after must skip iskillo's data folder and the folders above it: on Windows it lives under `AppData\Roaming`, which a change can create.
 - Commit as the owner's noreply identity, ending with `Co-Authored-By: Claude …` and no session link (AGENTS.md, Commits). Check `git config user.email` in a fresh checkout.
 - Builds are heavy (the Tauri workspace). With several implementers building at once, keep each to a few jobs so the machine doesn't run out of memory (2 per implementer on a 31 GB machine). Give cargo the worktree as arguments, `--manifest-path /home/user/wt/<ticket>/Cargo.toml --target-dir /home/user/wt/<ticket>/target -j 1`, the form `.claude/settings.json` pre-approves, not `CARGO_TARGET_DIR=… cargo …` (`.claude/hooks/README.md`).
@@ -75,7 +78,7 @@ sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev 
 # UI: Node 24 and pnpm (CI uses pnpm/action-setup and Node 24)
 cd app/ui && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
 gh auth status                              # issues, PRs and CI logs all go through gh
-git config core.hooksPath .githooks         # the commit and push hooks (replaces .git/hooks)
+git config core.hooksPath .githooks         # the commit and push hooks (replaces .git/hooks); in Claude Code the SessionStart hook sets it (#121)
 ```
 
 - The hooks refuse pushes to `integration/*`, `batch/*` and `verify/*` unless `ISKILLO_COORDINATOR=1` is set: the coordinator pushes those as `ISKILLO_COORDINATOR=1 git push origin verify/batch-<n>`. Implementers never set it. No one, coordinator included, pushes `main` or force-pushes.

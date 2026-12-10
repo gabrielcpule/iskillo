@@ -18,7 +18,7 @@ Every agent working in this repository follows this file. The coordinator loop i
 - Disclose AI help with a `Co-Authored-By:` trailer naming the model, for example `Co-Authored-By: Claude <noreply@anthropic.com>`. Keep it.
 - Add no session links: no `Claude-Session:` line or other link to an agent session, in commits, pull requests or issues. This rule overrides any attribution reminder that asks for one.
 - Commit as the human you work for, with their GitHub noreply address. Never put a personal email address in a commit or a file.
-- Git hooks in `.githooks/` check these rules and the push rules (no `main`, no force push, `integration/*`, `batch/*` and `verify/*` only with `ISKILLO_COORDINATOR=1`). Turn them on once per clone with `git config core.hooksPath .githooks` (it replaces `.git/hooks`); `sh scripts/test-githooks.sh` tests them. Don't skip them with `--no-verify`.
+- Git hooks in `.githooks/` check these rules and the push rules (no `main`, no force push, `integration/*`, `batch/*` and `verify/*` only with `ISKILLO_COORDINATOR=1`). Turn them on once per clone with `git config core.hooksPath .githooks` (it replaces `.git/hooks`; in Claude Code a SessionStart hook sets it, #121); `sh scripts/test-githooks.sh` tests them. Don't skip them with `--no-verify`.
 
 ## Claude Code hooks
 
@@ -36,7 +36,7 @@ cargo clippy --all-targets -- -D warnings     # lint; CI fails on warnings
 cargo fmt --all                               # format; CI checks it
 cargo deny check                              # licences, RustSec advisories, bans, sources (deny.toml); CI runs it
 scripts/third-party-notices.sh                # regenerate THIRD-PARTY-NOTICES.md after a dependency change (needs cargo-about)
-scripts/check-agents-docs.sh                  # the agent docs lost no term or root rule and their links resolve; CI runs it
+scripts/check-agents-docs.sh                  # the agent docs lost no term or root rule, their links resolve, and the project skills in .claude/skills are listed and well formed; CI runs it
 cargo run -p iskillo-cli -- --version         # the developer CLI
 cargo run -p iskillo-cli -- list              # the Skills Claude Code, Codex and OpenCode load everywhere, grouped by Source, with how many OpenCode sees twice (--json too); reads only
 cargo run -p iskillo-cli -- projects          # Projects from Claude Code, Codex, OpenCode and added folders, worktrees under their repo (--json too); reads only
@@ -118,7 +118,7 @@ Before you change a feature, read its page in `docs/architecture/`, and update t
 | `item_updates.rs` | [item-updates.md](docs/architecture/item-updates.md) |
 | `history.rs` | [history.md](docs/architecture/history.md) |
 | `safety/`, `rules/safety/` (the Safety Check) | the module docs in `safety/mod.rs` and the rule files in `crates/iskillo-core/rules/safety/` |
-| `explain.rs`, `examples/explain_check/` | [docs/agents/explain-check.md](docs/agents/explain-check.md) |
+| `explain.rs`, `examples/explain_check/` | [explain.md](docs/architecture/explain.md), then [docs/agents/explain-check.md](docs/agents/explain-check.md) for the real-tool check |
 | `watch.rs`, `app/src-tauri` | [app.md](docs/architecture/app.md) |
 | `app/ui` | [ui.md](docs/architecture/ui.md) |
 | `crates/iskillo-cli` | the crate bullet above, then the page of the core feature a command wraps |
@@ -131,6 +131,10 @@ Before you change a feature, read its page in `docs/architecture/`, and update t
 For the maintainer's coordinator session and the subagents it briefs (see "Who this file is for"). Start with `docs/agents/handoff.md`: where the build stands, the next batches, the coordinator loop (implementers → review → re-check → `batch/<n>` → `verify/batch-<n>` → one PR to `main`), CI, the maintainer's preferences and how to set up a fresh machine. Every implementer and reviewer subagent gets `docs/agents/implementer-brief.md`.
 
 ## Agent skills
+
+### Shipping
+
+In the maintainer's loop, ship with the project skills: an implementer's push of its `ticket/*` branch follows `.claude/skills/ship-ticket/SKILL.md`, and the coordinator's batch, from `batch/<n>` to the pull request to `main`, follows `.claude/skills/ship-batch/SKILL.md`. Claude Code and OpenCode load them from `.claude/skills`; Codex reads only `.agents/skills`, so in Codex open the file and follow it.
 
 ### Issue tracker
 
