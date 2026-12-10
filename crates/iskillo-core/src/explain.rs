@@ -141,7 +141,17 @@ impl HarnessExplainRunner {
     /// Runs Harness command lines as processes, stopped after
     /// [`EXPLAIN_TIME_LIMIT`].
     pub fn for_this_machine() -> Self {
-        Self::new(ProcessHarnessRunner::new(EXPLAIN_TIME_LIMIT))
+        Self::for_this_machine_through(|process| process)
+    }
+
+    /// [`for_this_machine`](Self::for_this_machine), with each command line
+    /// going through `wrap` around the process runner. For the developer
+    /// check of #44 (`examples/explain_check`), which watches what a real run
+    /// does without changing how it runs.
+    pub fn for_this_machine_through<R: HarnessRunner + 'static>(
+        wrap: impl FnOnce(ProcessHarnessRunner) -> R,
+    ) -> Self {
+        Self::new(wrap(ProcessHarnessRunner::new(EXPLAIN_TIME_LIMIT)))
     }
 }
 

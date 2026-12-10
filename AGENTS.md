@@ -43,6 +43,7 @@ cargo run -p iskillo-cli -- make-available <skill>... --dry-run # Make available
 cargo run -p iskillo-cli -- pin <skill> --tool claude|codex [--dry-run] # Pin a copy of a Library Skill for one AI tool (`unpin` takes it back, `unpin --forget` forgets a pin whose copy is gone); one Activity entry each
 cargo run -p iskillo-cli -- search <query>     # Search skills.sh, the MCP Registry and Claude Code/Codex plugin marketplaces at once (--json too); sends only the query, installs nothing
 cargo run -p iskillo-cli -- check <github-url> # Safety Check a repo (--json too); fetches the exact commit, runs nothing; rules in crates/iskillo-core/rules/safety/
+cargo run -p iskillo-core --example explain_check -- --tool claude|codex [--fixture known-risky|write-a-file] [--keep] # #44: Explain this's real runner once on a fixture, flags any file written; RUNS the AI tool on a plan, so only the maintainer runs it (docs/agents/explain-check.md); agents never do
 ```
 
 Crates (`crates/`):
