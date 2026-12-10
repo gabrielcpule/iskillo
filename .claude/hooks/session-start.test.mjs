@@ -492,3 +492,31 @@ test('.claude/settings.json runs it on every SessionStart source', () => {
     [['command', 'sh "$CLAUDE_PROJECT_DIR/.claude/hooks/session-start.sh"']],
   );
 });
+
+// Batch 8, where #121 meets #109: ship-ticket runs the stop check by hand
+// before committing (step 6) and expects exit 0 on a clean worktree, and both
+// ship skills keep `git -c core.hooksPath=.githooks` as "redundant once the
+// SessionStart hook has set it, and harmless".
+test('batch 8: after the hook, the stop check finds nothing, and the skills\' per-command setting runs the same hooks', () => {
+  const env = environment(AGENT_GLOBAL);
+  const root = checkout(env);
+  const wt = path.join(tmp('iskillo-start-wt-'), '1-x');
+  ok(env, root, 'worktree', 'add', '-q', '-b', 'ticket/1-x', wt);
+  // A session started in the main checkout, as the maintainer's are.
+  const { context } = output(run(start(root), env));
+  assert.match(context, /noreply@anthropic\.com/);
+  assert.equal(localHooksPath(env, root), '.githooks');
+  // The hook wrote only git's config: neither checkout has anything to show.
+  for (const dir of [root, wt]) {
+    assert.equal(ok(env, dir, 'status', '--porcelain', '--untracked-files=all'), '', `${dir} is clean`);
+    const stop = spawnSync('sh', [path.join(here, 'check-before-stop.sh')], { input: JSON.stringify({ cwd: dir }), encoding: 'utf8', env });
+    assert.equal(stop.status, 0, `the stop check passes in ${dir}: ${stop.stdout}${stop.stderr}`);
+    assert.equal(stop.stdout.trim(), `iskillo check-before-stop: nothing to fix in ${dir}.`);
+  }
+  // In the worktree, with or without the skills' `-c`, its own pre-commit runs.
+  for (const extra of [[], ['-c', 'core.hooksPath=.githooks']]) {
+    const refused = git(env, wt, ...extra, 'commit', '--allow-empty', '-m', 'fix: a thing');
+    assert.equal(refused.status, 1, `refused with ${extra.join(' ') || 'no -c'}`);
+    assert.match(refused.err, /iskillo pre-commit: refused: the author is noreply@anthropic\.com/);
+  }
+});
