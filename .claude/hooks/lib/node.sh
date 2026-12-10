@@ -18,6 +18,7 @@ run_node() {
   mkdir -m 700 "$dir" 2>/dev/null
   # A real folder (find doesn't follow a link at "$dir") owned by us.
   if [ -n "$(find "$dir" -prune -type d -user "$(id -u)" 2>/dev/null)" ]; then
+    chmod 700 "$dir" 2>/dev/null
     # noclobber: the marker is created exclusively, never through a link.
     if (set -C; : >"$marker") 2>/dev/null; then
       : # first time this session: warn

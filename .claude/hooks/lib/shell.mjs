@@ -25,7 +25,9 @@ export class ShellSyntaxError extends Error {}
  *   `data` holds the text of the command's here-documents and here-strings;
  *   `pipeIn` is the command whose output is piped into this one; `scope` is
  *   the subshell it runs in (0 at the top level), `parentScope` that
- *   subshell's parent, so a `cd` in ( … ) can be kept inside it.
+ *   subshell's parent, so a `cd` in ( … ) can be kept inside it; `piped`
+ *   is true when its output goes into a pipe (with `pipeIn`, it marks the
+ *   parts of a pipeline, which also run in subshells of their own).
  */
 
 /**
@@ -76,6 +78,8 @@ class Parser {
     const flush = (pipe = false) => {
       let from = null;
       if (cur.words.length || cur.data.length) {
+        // A pipeline's parts each run in a subshell of their own.
+        if (pipe) cur.piped = true;
         out.push(cur);
         const first = cur.words[0];
         // One entry per leading `{`, so nested groups close one by one.
@@ -463,7 +467,7 @@ class Parser {
 }
 
 function newCommand(scope = 0, parentScope = null) {
-  return { words: [], data: [], pipeIn: null, scope, parentScope };
+  return { words: [], data: [], pipeIn: null, piped: false, scope, parentScope };
 }
 
 /** One command holding the words and data of a group, for a pipe after it. */

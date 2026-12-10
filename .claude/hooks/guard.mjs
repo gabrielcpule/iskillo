@@ -39,12 +39,14 @@ export function check(command, context = {}) {
     if (e instanceof ShellSyntaxError) return null;
     throw e;
   }
-  const state = {
-    cwd: context.cwd ?? process.cwd(),
-    home: env.HOME,
-    optIn: env[OPT_IN] === '1',
-  };
+  // The shell state the guard follows (cd, HOME, the opt-in), per subshell:
+  // a change inside ( … ) or $( … ), or in one part of a pipeline, doesn't
+  // reach the commands after it. { …; } runs in the current shell.
+  const scopes = new Map([[0, { cwd: context.cwd ?? process.cwd(), home: env.HOME, optIn: env[OPT_IN] === '1' }]]);
   for (const cmd of commands) {
+    if (!scopes.has(cmd.scope)) scopes.set(cmd.scope, { ...(scopes.get(cmd.parentScope) ?? scopes.get(0)) });
+    const shared = scopes.get(cmd.scope);
+    const state = cmd.piped || cmd.pipeIn ? { ...shared } : shared;
     const reason = checkCommand(cmd, state, git);
     if (reason) return reason;
   }

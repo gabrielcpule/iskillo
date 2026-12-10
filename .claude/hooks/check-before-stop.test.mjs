@@ -547,3 +547,12 @@ test('a cd inside ( … ) stays inside it, and node, npm and npx do not count', 
   assert.deepEqual(at('echo "$(cd /wt && cargo test)"; cargo fmt'), ['/wt', '/main']);
   assert.deepEqual(at('node x.mjs; npm view typescript version; npx some-tool'), []);
 });
+
+test('env -C, { …; } and pipelines move the folder as a shell would', () => {
+  const at = (cmd) => activeDirs(cmd, '/main');
+  assert.deepEqual(at('env -C /wt cargo test'), ['/wt']);
+  assert.deepEqual(at('env --chdir=/wt FOO=1 cargo test'), ['/wt']);
+  assert.deepEqual(at('{ cd /wt; }; cargo test'), ['/wt']);
+  assert.deepEqual(at('cd /wt | cargo test'), ['/main']);
+  assert.deepEqual(at('cd /wt; cargo test | tee log'), ['/wt']);
+});

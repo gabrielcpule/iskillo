@@ -249,16 +249,18 @@ export function activeDirs(command, cwd) {
   const where = new Map([[0, cwd]]);
   for (const cmd of commands) {
     if (!where.has(cmd.scope)) where.set(cmd.scope, where.get(cmd.parentScope) ?? cwd);
-    const here = where.get(cmd.scope);
+    const { words, dir: envDir } = unwrapWork(cmd.words);
+    const here = envDir ? path.resolve(where.get(cmd.scope), envDir) : where.get(cmd.scope);
     const resolve = (p) => path.resolve(here, p);
-    const words = unwrapWork(cmd.words);
+    // Each part of a pipeline runs in a subshell of its own.
+    const inPipeline = cmd.piped || cmd.pipeIn;
     const first = words[0];
     if (!first || first.dynamic) continue;
     const name = first.value.split(/[\\/]/).pop();
     const rest = words.slice(1);
     if (name === 'cd') {
       const target = rest.find((w) => !w.value.startsWith('-'));
-      if (target && !target.dynamic && !target.value.startsWith('~')) where.set(cmd.scope, resolve(target.value));
+      if (target && !target.dynamic && !target.value.startsWith('~') && !inPipeline) where.set(cmd.scope, resolve(target.value));
     } else if (name === 'cargo') {
       let j = rest[0]?.value.startsWith('+') ? 1 : 0;
       while (j < rest.length && rest[j].value.startsWith('-')) j += CARGO_VALUE.includes(rest[j].value) ? 2 : 1;
@@ -305,16 +307,29 @@ function valueOf(words, names) {
   return null;
 }
 
-/** The words from the program actually run: past assignments, env, timeout, time, nice. */
+const RESERVED = new Set(['{', '!', 'if', 'then', 'else', 'elif', 'do', 'while', 'until']);
+
+/**
+ * The words from the program actually run, past assignments, reserved words
+ * ({ runs in the current shell), env (and the folder `env -C` moves to),
+ * timeout, time and nice.
+ */
 function unwrapWork(words) {
   let i = 0;
-  for (let guard = 0; guard < 8; guard++) {
+  let dir = null;
+  for (let guard = 0; guard < 16; guard++) {
     while (words[i] && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i].value)) i++;
-    const v = words[i]?.dynamic ? '' : words[i]?.value;
-    if (v === 'env') {
+    const w = words[i];
+    const v = w?.dynamic ? '' : w?.value;
+    if (w?.plain && RESERVED.has(v)) {
+      i++;
+    } else if (v === 'env') {
       i++;
       while (words[i] && (words[i].value.startsWith('-') || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i].value))) {
-        i += ['-u', '-C', '-S'].includes(words[i].value) ? 2 : 1;
+        const o = words[i].value;
+        if ((o === '-C' || o === '--chdir') && words[i + 1] && !words[i + 1].dynamic) dir = words[i + 1].value;
+        if (o.startsWith('--chdir=')) dir = o.slice('--chdir='.length);
+        i += ['-u', '-C', '-S', '--chdir', '--unset'].includes(o) ? 2 : 1;
       }
     } else if (v === 'timeout') {
       i++;
@@ -330,7 +345,7 @@ function unwrapWork(words) {
       break;
     }
   }
-  return words.slice(i);
+  return { words: words.slice(i), dir };
 }
 
 /** The checks for one checkout's working tree. */
