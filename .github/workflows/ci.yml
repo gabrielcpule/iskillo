@@ -81,8 +81,8 @@ jobs:
       # The machine check contributors run (scripts/preflight.sh, #108): its
       # Rust half here, its UI half (with pnpm lint) in the ui job. Its repo
       # checks are the Agent docs, Git hooks and Agent hook tests steps below
-      # (Git hooks on every OS, Agent hook tests on Linux and macOS). Warnings
-      # don't fail it.
+      # (Git hooks on every OS, Agent docs and Agent hook tests on Linux and
+      # macOS). Warnings don't fail it.
       - name: Preflight (Rust)
         if: runner.os != 'Windows'
         run: scripts/preflight.sh --only rust
@@ -92,10 +92,13 @@ jobs:
         run: cargo fmt --all --check
 
       # AGENTS.md and docs/architecture/ still cite every term the old
-      # AGENTS.md did, the rules every change follows stay in AGENTS.md, and
-      # the docs' relative links and heading links resolve (#114).
+      # AGENTS.md did, the rules every change follows stay in AGENTS.md, the
+      # docs' relative links and heading links resolve (#114), and the
+      # project skills in .claude/skills are listed in AGENTS.md, have their
+      # frontmatter and name only paths that exist (#109). Linux and macOS
+      # (its bash and BSD tools); not Windows, like the Agent hook tests.
       - name: Agent docs
-        if: runner.os == 'Linux'
+        if: runner.os != 'Windows'
         run: scripts/check-agents-docs.sh
 
       # The Claude Code hooks in .claude/hooks (#106, #110, #111): their case
