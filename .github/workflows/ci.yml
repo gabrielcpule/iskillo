@@ -76,6 +76,12 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo fmt --all --check
 
+      # AGENTS.md and docs/architecture/ still cite every term the old
+      # AGENTS.md did, and their relative links resolve (#114).
+      - name: Agent docs
+        if: runner.os == 'Linux'
+        run: scripts/check-agents-docs.sh
+
       - name: Build
         run: cargo build --workspace --all-targets --locked
 

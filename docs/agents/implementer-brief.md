@@ -6,7 +6,7 @@ Give this file to every iskillo implementer subagent. Reviewers get **Start**, *
 
 ## Start
 
-Read `AGENTS.md`, the issue with its comments (`gh issue view <n> --repo gabrielcpule/iskillo --comments`), `GLOSSARY.md`, the relevant ADRs in `docs/adr/`, and the relevant part of `docs/superpowers/specs/2026-11-23-iskillo-design.md`. The UI reference is branch `prototype/ui` (d8395ae). Read its screens with `git show d8395ae:<path>`.
+Read `AGENTS.md`, the `docs/architecture/` page for each folder or feature the ticket touches (AGENTS.md's "Where to read more" says which; the coordinator names them in your brief), the issue with its comments (`gh issue view <n> --repo gabrielcpule/iskillo --comments`), `GLOSSARY.md`, the relevant ADRs in `docs/adr/`, and the relevant part of `docs/superpowers/specs/2026-11-23-iskillo-design.md`. The UI reference is branch `prototype/ui` (d8395ae). Read its screens with `git show d8395ae:<path>`.
 
 ## Git
 
@@ -30,7 +30,7 @@ Read `AGENTS.md`, the issue with its comments (`gh issue view <n> --repo gabriel
 - **Paths:** keep expected strings in tests OS-neutral (`MAIN_SEPARATOR`). JSON-escaped Windows paths (`C:\\…`) need care.
 - **Platform gates:** a helper used only by `#[cfg(not(windows))]` / `#[cfg(unix)]` tests needs the same gate, or Windows clippy fails on dead code.
 - **UI:** every string goes in `copy/en.ts`, in plain words. axe 0, focus kept, text ≥12px.
-- Update `AGENTS.md` for new modules or rules.
+- Update the `docs/architecture/` page of each module you change. A rule every change follows goes in `AGENTS.md`; a new module gets a page and a row in AGENTS.md's "Where to read more". `scripts/check-agents-docs.sh` must pass.
 
 ## Safety
 

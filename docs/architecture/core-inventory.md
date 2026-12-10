@@ -1,0 +1,31 @@
+# Inventory, Projects, switches, MCP Servers, Plugins and the Item page
+
+Moved from `AGENTS.md` (#114). Read the [rules every change follows](../../AGENTS.md#rules-every-change-follows) first; [writes.md](writes.md) has them in full. Core paths are under `crates/iskillo-core/`.
+
+## Claude Code's `~/.claude.json`
+
+Every reader of Claude Code's `~/.claude.json` goes through `claude_state::read`, which hands back only the keys iskillo reads (`mcpServers`, `claudeAiMcpEverConnected`, `projects.<folder>.{mcpServers, disabledMcpServers, lastStartTime}`), so its digest (`Iskillo::watched_digest`) changes exactly when what iskillo shows could; `tests/claude_state.rs` fails when another module names the file.
+
+## Projects and scope
+
+`Scope` is `Global` or `Project(folder)`; `Iskillo::projects()` finds Projects (`projects.rs`), and at Project scope each inventory entry carries a `ProjectSetting` (inherited or the Project's own, Just me / Shared via git, and how a switch saves there). What each Harness can do per Project is verified and written down in `inventory/project.rs` (a Codex Project switch only for a Skill Codex sees nowhere but the Project's own `.agents/skills` and whose real files are in the Project, refused as `AlsoInProject` when another known Project links to the same folder; Claude Code's older Just-me file beside a subfolder Project is a layer every Skill switch and "Use Everywhere" clears).
+
+## Switches
+
+Every switch (Skills, MCP Servers, Plugins) refuses a plan that edits nothing (`Plan::changes_nothing`, `TurnError::NothingToChange` and its MCP/Plugin twins: a bulk change skips those Items), and a Project switch planned without a chosen sharing that would write a Shared-via-git file is refused as `SharedNotChosen` (ADR 0006): the UI asks once per file (`dialogs/ShareDialog.tsx`), the CLI needs `--shared`. "Use Everywhere" that would edit a Shared-via-git file is refused the same way (`plan_use_everywhere_shared` once chosen; the `use_everywhere` command takes `sharing`); Undo never asks. A Claude Code Just-me write that lands in the repository root's file (a subfolder Project, a worktree) carries `PlanNote::AppliesToRepository` and says "applies to all of <repo>" in its summary. An edit refused because OpenCode fills the value in from `{env:…}` is `ValueFromEnv`, not "couldn't read". Every Just-me write first checks git won't commit the file: see [writes.md](writes.md).
+
+## The Item page
+
+`Iskillo::item_detail` (`detail.rs`) gives one Item's page: a cell per Harness × Scope (Everywhere, each Project, worktrees following it), the basic v0.1 Compatibility check, how it reaches each Harness, and who else manages it.
+
+## MCP Servers
+
+MCP Servers are `Inventory::mcp_servers` (`mcp/`, one adapter per Harness, verified shapes and off switches in `mcp/mod.rs`), switched with `plan_mcp_turn`; `Environment::claude_code_system` is Claude Code's system folder for the organization's servers (inside the fake home in stand-ins). Installing one is in [install.md](install.md).
+
+## Plugins
+
+Plugins are a separate list, `Iskillo::plugins(scope)` and `plan_turn_plugin(_as)` (`plugins/`): Claude Code `enabledPlugins`, Codex `[plugins."<id>"] enabled`, OpenCode `-<id>` in `plugins` (only where the id its code exports is certain; turning on never adds anything), each verified (with sources) in its adapter's module docs; a Plugin's Skills and MCP Servers show in their own lists as managed elsewhere, with the state the Plugins list gives. Installing one is in [install.md](install.md).
+
+## First launch
+
+`first_launch` / `close_walkthrough` keep the first-launch flag in the data folder.

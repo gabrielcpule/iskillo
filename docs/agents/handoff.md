@@ -2,7 +2,7 @@
 
 > The maintainer's agent workflow. Contributors don't need it; see [CONTRIBUTING.md](../../.github/CONTRIBUTING.md).
 
-Written 2026-12-03, when work moved from the maintainer's machine to a remote Claude Code session; updated 2026-12-08 after batch 5. Read it top to bottom before doing anything. Implementer and reviewer rules are in [implementer-brief.md](implementer-brief.md). How to build and test is in [AGENTS.md](../../AGENTS.md).
+Written 2026-12-03, when work moved from the maintainer's machine to a remote Claude Code session; updated 2026-12-08 after batch 5. Read it top to bottom before doing anything. Implementer and reviewer rules are in [implementer-brief.md](implementer-brief.md). How to build and test is in [AGENTS.md](../../AGENTS.md); each module's reference is in [docs/architecture/](../architecture/) (#114).
 
 ## Where things stand
 
@@ -26,7 +26,7 @@ Other open follow-ups (#56, #60, #61, #63, #65–#67, #70–#75, #77, #80, #81, 
 
 You are the coordinator: you don't write ticket code yourself, you run subagents. This loop has worked for five batches:
 
-1. **One implementer subagent per ticket**, in parallel, each in its own worktree on `ticket/<n>-<slug>` from `origin/integration/v0.1`. Give each one [implementer-brief.md](implementer-brief.md), the ticket notes above, and the issue (`gh issue view <n> --comments`).
+1. **One implementer subagent per ticket**, in parallel, each in its own worktree on `ticket/<n>-<slug>` from `origin/integration/v0.1`. Give each one [implementer-brief.md](implementer-brief.md), the ticket notes above, the issue (`gh issue view <n> --comments`), and the [docs/architecture/](../architecture/) pages for what the ticket touches (AGENTS.md's "Where to read more" maps folders to pages).
 2. **Independent adversarial review** of anything that writes files or decides what's "checked", and a privacy review for anything that touches the network. A fresh reviewer gets the code, not your conclusions. Must-fixes go back to the implementer, then **the same reviewer re-checks**. Edge cases that aren't must-fix go to a follow-up issue (cap the rounds).
 3. **Combine** on `batch/<n>` from `origin/integration/v0.1` with `--no-ff` merges, keeping both sides of every conflict. Add **tests where the tickets meet**. Have the merger's own resolutions reviewed too: in batch 3 they introduced a real Undo bug.
 4. **Coordinator check:** run the full local suite on the `batch/<n>` tip yourself.

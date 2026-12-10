@@ -14,7 +14,8 @@ saves us both time.
 ## Build and test
 
 [AGENTS.md](../AGENTS.md) is the reference for the code: every build, test and
-lint command, how the crates fit together, and the rules each part follows.
+lint command, how the crates fit together, and the rules every change follows;
+each part's own reference is in [docs/architecture/](../docs/architecture/).
 Before you open a pull request, run:
 
 ```sh
@@ -26,8 +27,9 @@ cd app/ui && pnpm install --frozen-lockfile && pnpm typecheck && pnpm build && p
 ```
 
 If you changed the core or the app's commands, regenerate the UI fixtures with
-the `UPDATE_UI_FIXTURES=1` commands in AGENTS.md. If you changed a dependency,
-run `scripts/third-party-notices.sh`.
+the `UPDATE_UI_FIXTURES=1` commands in
+[docs/architecture/ui.md](../docs/architecture/ui.md#fixtures). If you changed
+a dependency, run `scripts/third-party-notices.sh`.
 
 Rules that apply to everyone, not only to agents:
 
