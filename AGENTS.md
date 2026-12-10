@@ -30,7 +30,7 @@ cargo clippy --all-targets -- -D warnings     # lint; CI fails on warnings
 cargo fmt --all                               # format; CI checks it
 cargo deny check                              # licences, RustSec advisories, bans, sources (deny.toml); CI runs it
 scripts/third-party-notices.sh                # regenerate THIRD-PARTY-NOTICES.md after a dependency change (needs cargo-about)
-scripts/check-agents-docs.sh                  # every term the agent docs cite is still in AGENTS.md or docs/architecture/, every relative link resolves; CI runs it
+scripts/check-agents-docs.sh                  # the agent docs lost no term or root rule and their links resolve; CI runs it
 cargo run -p iskillo-cli -- --version         # the developer CLI
 cargo run -p iskillo-cli -- list              # the Skills Claude Code, Codex and OpenCode load everywhere, grouped by Source, with how many OpenCode sees twice (--json too); reads only
 cargo run -p iskillo-cli -- projects          # Projects from Claude Code, Codex, OpenCode and added folders, worktrees under their repo (--json too); reads only
@@ -74,12 +74,14 @@ Every module follows these; [docs/architecture/writes.md](docs/architecture/writ
 
 - **Plan, apply, Undo.** Every write is a `plan_*` call returning a `Plan`, then `Iskillo::apply(&plan)` through the safe-write pipeline (`writes.rs`), logged to Activity with its own Undo. Every change is in Activity as `unfinished` before its first write, and an Undo marks its entry `undoing`, so after a crash the entry's Undo puts back exactly what was written.
 - **Data folder lock.** A change holds iskillo's data folder (`data_lock.rs`) from its check to its Activity entry; a new writer goes through `Iskillo::apply`, or `start_writing` + `apply_holding` when it plans again under the lock.
-- **Whole-file replaces** go through `atomic.rs`; never `tempfile`'s `persist`.
+- **Whole-file replaces** go through `atomic.rs` (a new file is owner-only); never `tempfile`'s `persist`.
+- **Planners read the planned files.** Anything a switch's planner reads goes through `read_planned`/`open_edited`, not `read_optional`/`Edited::open`, because Bulk plans every Skill over them ([bulk.md](docs/architecture/bulk.md)).
 - **Parsing.** Every file is parsed through `parse.rs`: a `ParseFailure` says what the file isn't and the line and column, never its text (settings hold secrets; #51); `tests/no_quoted_contents.rs` fails when other code calls a parser.
 - **Reading.** Every file iskillo doesn't control is read through `read.rs` (#58): regular files only, up to a limit, refusals worded by file name only. `~/.claude.json` only through `claude_state::read`.
 - **The Project fence.** A link or junction in a Project that leads outside it (`read::Fence`) is neither read nor written through (`WriteError::OutsideProject`, checked right before each write and at Undo); the user's own settings may be links (dotfiles).
-- **Just-me writes and git.** A Just-me write in a git repo first checks git won't commit the file (`git_ignore.rs`): if git would, the same Plan adds a line to the repo's own `info/exclude`; if git tracks it, the change is refused as `TurnError::SharedThroughGit`.
+- **Just-me writes and git.** A Just-me write in a git repo first checks git won't commit the file (`git_ignore.rs`): if git would, the same Plan adds a line to the repo's own `info/exclude` (never a tracked `.gitignore`); if git tracks it, the change is refused as `TurnError::SharedThroughGit`.
 - **No texts to the webview (#79).** A `Plan` serializes without file texts and has no `Deserialize`; the app takes back only a shown plan's number (`app/src-tauri/src/shown.rs`) and sends Activity as `iskillo_core::ShownEntry`. Source addresses are shown without credentials (`mcp::mask::without_credentials`).
+- **Nothing runs, nothing leaks.** Nothing iskillo checks, installs or finds is ever run (ADR 0007; [install.md](docs/architecture/install.md)); Search sends only the query ([search.md](docs/architecture/search.md)); secret values (`McpEntry::unmasked`, hook commands) never leave the core ([check-my-setup.md](docs/architecture/check-my-setup.md), [bundles.md](docs/architecture/bundles.md)).
 
 ## Safety
 
@@ -93,25 +95,30 @@ CI (`.github/workflows/ci.yml`) runs fmt, the agent docs check, build, test and 
 
 ## Where to read more
 
-Before you change a feature, read its page in `docs/architecture/`, and update the page in the same commit. Core paths are under `crates/iskillo-core/src/`.
+Before you change a feature, read its page in `docs/architecture/`, and update the page in the same commit. Core paths are under `crates/iskillo-core/src/`; `rules/` and `examples/` are beside it.
 
 | Touching | Read |
 |---|---|
-| `writes.rs`, `folders.rs`, `plan.rs`, Undo | `writes.md` |
-| `inventory/`, `projects.rs`, `turn.rs`, `mcp/`, `plugins/`, `detail.rs`, `claude_state.rs` | `core-inventory.md` |
-| `setup_check.rs`, `setup_scan.rs`, `duplicates.rs` | `check-my-setup.md` |
-| `search/` | `search.md` |
-| `bundles/` | `bundles.md` |
-| `bulk.rs` | `bulk.md` |
-| `install*.rs` | `install.md` |
-| `uninstall.rs` | `uninstall.md` |
-| `make_available.rs` | `make-available.md` |
-| `pins.rs` | `pins.md` |
-| `item_updates.rs` | `item-updates.md` |
-| `history.rs` | `history.md` |
-| `app/src-tauri` | `app.md` |
-| `app/ui` | `ui.md` |
-| `release.yml`, `tauri.release.conf.json` | `releases.md`, then `docs/agents/releasing.md` |
+| `writes.rs`, `writes/`, `folders.rs`, `plan.rs`, `activity.rs`, `atomic.rs`, `data_lock.rs`, `read.rs`, `parse.rs`, `git_ignore.rs` | [writes.md](docs/architecture/writes.md) |
+| `inventory/`, `projects.rs`, `turn.rs`, `mcp/`, `plugins/`, `detail.rs`, `claude_state.rs`, `first_launch.rs` | [core-inventory.md](docs/architecture/core-inventory.md), and [bulk.md](docs/architecture/bulk.md) for planners |
+| `setup_check.rs`, `setup_scan.rs`, `installed_scan.rs`, `duplicates.rs`, `opencode.rs` | [check-my-setup.md](docs/architecture/check-my-setup.md) |
+| `search/` | [search.md](docs/architecture/search.md) |
+| `bundles/`, `rules/bundles/` | [bundles.md](docs/architecture/bundles.md) |
+| `bulk.rs` | [bulk.md](docs/architecture/bulk.md) |
+| `install.rs`, `install_plugin.rs`, `install_mcp.rs`, `library.rs` | [install.md](docs/architecture/install.md) |
+| `uninstall.rs` | [uninstall.md](docs/architecture/uninstall.md) |
+| `make_available.rs` | [make-available.md](docs/architecture/make-available.md) |
+| `pins.rs` | [pins.md](docs/architecture/pins.md) |
+| `item_updates.rs` | [item-updates.md](docs/architecture/item-updates.md) |
+| `history.rs` | [history.md](docs/architecture/history.md) |
+| `safety/`, `rules/safety/` (the Safety Check) | the module docs in `safety/mod.rs` and the rule files in `crates/iskillo-core/rules/safety/` |
+| `explain.rs`, `examples/explain_check/` | [docs/agents/explain-check.md](docs/agents/explain-check.md) |
+| `watch.rs`, `app/src-tauri` | [app.md](docs/architecture/app.md) |
+| `app/ui` | [ui.md](docs/architecture/ui.md) |
+| `crates/iskillo-cli` | the crate bullet above, then the page of the core feature a command wraps |
+| `crates/iskillo-testkit` | the crate bullet above and its module docs |
+| `release.yml`, `tauri.release.conf.json` | [releases.md](docs/architecture/releases.md), then [docs/agents/releasing.md](docs/agents/releasing.md) |
+| anything else | the rules above and the module's own docs |
 
 ## Continuing the v0.1 build
 
