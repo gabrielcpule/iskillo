@@ -42,6 +42,9 @@ pub enum ExplainError {
     NotOffered { harness: Harness },
     #[error("{harness} took too long and was stopped")]
     TimedOut { harness: Harness },
+    /// No answer came. When the Harness ran and failed, `reason` is one line
+    /// it printed (an error line in preference to a warning) or how it
+    /// stopped.
     #[error("{harness} couldn't explain it: {reason}")]
     Failed { harness: Harness, reason: String },
 }
@@ -193,7 +196,7 @@ impl ExplainRunner for HarnessExplainRunner {
             RunError::Failed { reason, .. } => failed(reason),
         })?;
         if output.exit_code != Some(0) {
-            let said = last_line(&output.stderr).or_else(|| last_line(&output.stdout));
+            let said = failure_line(&output.stdout, &output.stderr);
             return Err(failed(match (said, output.exit_code) {
                 (Some(line), _) => line.to_owned(),
                 (None, Some(code)) => format!("it stopped with exit code {code}"),
@@ -329,6 +332,44 @@ fn prefix_within(text: &str, bytes: usize) -> &str {
     &text[..end]
 }
 
+/// The one line of a failed run's output that best says why it failed: the
+/// last line that looks like an error, from the error output, else from the
+/// normal output; else, as before, the last line of the error output, else of
+/// the normal output. So a warning on the error output (Claude Code's sign-in
+/// expiry, in #44) doesn't hide the real error on the normal output (a 401).
+/// Only ever one line, as the tool printed it.
+fn failure_line<'a>(stdout: &'a str, stderr: &'a str) -> Option<&'a str> {
+    let last_error = |text: &'a str| lines(text).rfind(|line| looks_like_error(line));
+    last_error(stderr)
+        .or_else(|| last_error(stdout))
+        .or_else(|| last_line(stderr))
+        .or_else(|| last_line(stdout))
+}
+
+/// A line naming an error, a failure, a refusal or an HTTP 401 or 403, and not
+/// a warning or notice (which can mention an error it isn't).
+fn looks_like_error(line: &str) -> bool {
+    let line = line.to_lowercase();
+    let warning = ["warn", "notice"].iter().any(|word| line.contains(word));
+    let error = ["error", "fail", "denied", "invalid"]
+        .iter()
+        .any(|word| line.contains(word));
+    !warning && (error || has_number(&line, "401") || has_number(&line, "403"))
+}
+
+/// Whether `number` is in `line` with no digit on either side of it.
+fn has_number(line: &str, number: &str) -> bool {
+    line.match_indices(number).any(|(at, _)| {
+        let digit_before = line[..at].ends_with(|c: char| c.is_ascii_digit());
+        let digit_after = line[at + number.len()..].starts_with(|c: char| c.is_ascii_digit());
+        !digit_before && !digit_after
+    })
+}
+
+fn lines(text: &str) -> impl DoubleEndedIterator<Item = &str> {
+    text.lines().map(str::trim).filter(|line| !line.is_empty())
+}
+
 fn last_line(text: &str) -> Option<&str> {
-    text.lines().map(str::trim).rfind(|line| !line.is_empty())
+    lines(text).next_back()
 }

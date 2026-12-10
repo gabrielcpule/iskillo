@@ -506,3 +506,120 @@ fn a_failing_tool_s_last_line_shows_with_the_home_as_a_tilde() {
     assert!(shown.contains("secret-place"), "{shown}");
     assert!(!out.contains(&home.path().display().to_string()), "{out}");
 }
+
+#[test]
+fn a_failing_tool_s_last_lines_of_both_outputs_show_labelled() {
+    let stand_in = StandIn::new(|_| {
+        Ok(CommandOutput {
+            exit_code: Some(1),
+            stdout: (1..=7)
+                .map(|n| format!("out {n}\n"))
+                .chain(["Failed to authenticate. API Error: 401\n".to_owned()])
+                .collect(),
+            stderr: "err 1\nWarning: this sign-in can end at any time.\n".into(),
+        })
+    });
+    let report = check(Fixture::KnownRisky, Harness::ClaudeCode, false, &stand_in);
+    let out = printed_report(&report);
+
+    assert!(
+        out.contains("No answer: Claude Code couldn't explain it: Failed to authenticate"),
+        "{out}"
+    );
+    let output_at = out
+        .find("Last 5 lines of its output:")
+        .unwrap_or_else(|| panic!("no output tail in:\n{out}"));
+    let error_at = out
+        .find("Last 5 lines of its error output:")
+        .unwrap_or_else(|| panic!("no error output tail in:\n{out}"));
+    let output_tail = &out[output_at..error_at];
+    assert!(output_tail.contains("  | out 4\n"), "{output_tail}");
+    assert!(
+        output_tail.contains("  | Failed to authenticate. API Error: 401\n"),
+        "{output_tail}"
+    );
+    assert!(
+        !output_tail.contains("out 3"),
+        "more than 5 lines: {output_tail}"
+    );
+    let error_tail = &out[error_at..];
+    assert!(error_tail.contains("  | err 1\n"), "{error_tail}");
+    assert!(
+        error_tail.contains("  | Warning: this sign-in can end at any time.\n"),
+        "{error_tail}"
+    );
+}
+
+#[test]
+fn an_empty_output_of_a_failing_tool_is_said_to_be_empty() {
+    let stand_in = StandIn::new(|_| {
+        Ok(CommandOutput {
+            exit_code: Some(2),
+            stdout: String::new(),
+            stderr: "Error: bad option\n".into(),
+        })
+    });
+    let report = check(Fixture::KnownRisky, Harness::Codex, false, &stand_in);
+    let out = printed_report(&report);
+    assert!(out.contains("Last 5 lines of its output: (none)"), "{out}");
+    assert!(out.contains("  | Error: bad option"), "{out}");
+}
+
+#[test]
+fn a_tool_that_answers_shows_neither_output_tail() {
+    let stand_in = StandIn::new(|_| {
+        Ok(CommandOutput {
+            exit_code: Some(0),
+            stdout: "An answer.\n".into(),
+            stderr: "workdir: /somewhere\n".into(),
+        })
+    });
+    let report = check(Fixture::KnownRisky, Harness::Codex, false, &stand_in);
+    let out = printed_report(&report);
+    assert!(!out.contains("Last 5 lines"), "{out}");
+    assert!(!out.contains("/somewhere"), "{out}");
+}
+
+#[test]
+fn the_stderr_option_says_what_it_shows_and_what_a_failure_shows() {
+    // The help's words, with its line wrapping undone.
+    let usage = check::USAGE
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        usage.contains("all the AI tool wrote to its error output, even when it answers"),
+        "{usage}"
+    );
+    assert!(
+        usage.contains("the last 5 lines of both its output and its error output, labelled"),
+        "{usage}"
+    );
+}
+
+#[test]
+fn another_provider_set_for_claude_code_is_named_but_never_shown() {
+    let only = |set: &'static [&'static str]| move |name: &str| set.contains(&name);
+
+    let notes = check::key_notes(Harness::ClaudeCode, only(&["ANTHROPIC_BASE_URL"]));
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(
+        notes[0].starts_with("Note: ANTHROPIC_BASE_URL is set"),
+        "{notes:?}"
+    );
+    assert!(notes[0].contains("another provider"), "{notes:?}");
+    assert!(
+        notes[0].contains("docs/agents/explain-check.md"),
+        "{notes:?}"
+    );
+
+    // With a key too, each is named once.
+    let both = check::key_notes(
+        Harness::ClaudeCode,
+        only(&["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"]),
+    );
+    assert_eq!(both.len(), 2, "{both:?}");
+
+    // It's Claude Code's alone.
+    assert!(check::key_notes(Harness::Codex, only(&["ANTHROPIC_BASE_URL"])).is_empty());
+}

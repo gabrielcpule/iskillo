@@ -516,6 +516,94 @@ fn a_harness_that_fails_reports_the_last_thing_it_said() {
     );
 }
 
+/// Why Claude Code's failed run is shown, when it exits 1 having printed
+/// `stdout` and `stderr`.
+fn failure_shown(stdout: &str, stderr: &str) -> String {
+    let runner = ScriptedHarnessRunner::new().on_any(
+        "claude",
+        CommandOutput {
+            exit_code: Some(1),
+            stdout: stdout.into(),
+            stderr: stderr.into(),
+        },
+    );
+    match explain_with(runner) {
+        Err(ExplainError::Failed { reason, .. }) => reason,
+        other => panic!("not a failure: {other:?}"),
+    }
+}
+
+#[test]
+fn a_real_error_in_the_normal_output_beats_a_warning_in_the_error_output() {
+    // #44: Claude Code, pointed at another provider, exited 1 with only a
+    // sign-in warning on its error output and the real cause on its normal
+    // output.
+    assert_eq!(
+        failure_shown(
+            "Failed to authenticate. API Error: 401 {\"error\":\"invalid key\"}\n",
+            "Warning: this sign-in can end at any time. Sign in again to keep using it.\n",
+        ),
+        "Failed to authenticate. API Error: 401 {\"error\":\"invalid key\"}"
+    );
+}
+
+#[test]
+fn an_error_line_is_picked_out_of_either_output_whatever_comes_after_it() {
+    assert_eq!(
+        failure_shown("", "Starting…\nerror: permission denied\nBye.\n"),
+        "error: permission denied"
+    );
+    assert_eq!(
+        failure_shown("API returned 403\nRetrying later.\n", ""),
+        "API returned 403"
+    );
+    // The error output's error comes first, as its last line did before.
+    assert_eq!(
+        failure_shown("Error: one\n", "Invalid model name\n"),
+        "Invalid model name"
+    );
+}
+
+#[test]
+fn a_warning_that_mentions_an_error_is_still_a_warning() {
+    assert_eq!(
+        failure_shown(
+            "API Error: 403 Forbidden\n",
+            "warning: this option will be an error in the next version\n"
+        ),
+        "API Error: 403 Forbidden"
+    );
+}
+
+#[test]
+fn with_only_a_warning_the_last_line_shows_as_before() {
+    assert_eq!(
+        failure_shown(
+            "",
+            "Notice: something\nWarning: this sign-in can end at any time.\n"
+        ),
+        "Warning: this sign-in can end at any time."
+    );
+    // A number that holds 401 isn't a 401.
+    assert_eq!(
+        failure_shown("Read 14013 bytes\n", "Warning: slow network\n"),
+        "Warning: slow network"
+    );
+}
+
+#[test]
+fn with_only_an_error_that_line_shows() {
+    assert_eq!(
+        failure_shown("Error: no such model\n", ""),
+        "Error: no such model"
+    );
+}
+
+#[test]
+fn with_nothing_printed_the_exit_code_shows() {
+    assert_eq!(failure_shown("", " \n"), "it stopped with exit code 1");
+}
+
 #[test]
 fn a_harness_that_says_nothing_has_failed() {
     let runner = ScriptedHarnessRunner::new().on_any("claude", printed("  \n"));
