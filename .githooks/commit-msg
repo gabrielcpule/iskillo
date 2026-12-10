@@ -3,22 +3,49 @@
 #
 # Turned on with `git config core.hooksPath .githooks`. Runs for `git commit`
 # and for the merge commit `git merge` makes. Refuses a message with a
-# Claude-Session trailer (a line starting `Claude-Session:`, any letter case)
-# or a claude.ai/code/session link anywhere, and names each such line.
-# Comment lines and anything below the scissors line of `git commit -v` are
-# left out: git removes them before it makes the commit.
+# Claude-Session trailer or a claude.ai/code/session_ link (patterns in
+# rules.sh), and names each such line.
+#
+# Which lines count is what git will keep:
+# - No editor (`-m`, `-F`, `git merge -m`, `--no-edit`): git runs this hook
+#   with GIT_EDITOR=: and keeps every line, `#` lines and everything below a
+#   scissors line included, so every line is checked.
+# - An editor, with commit.cleanup unset, `default` or `strip`: git drops
+#   comment lines and everything below the scissors line of `git commit -v`,
+#   so those are left out. With commit.cleanup `scissors` only the part below
+#   the scissors line is left out; with `whitespace` or `verbatim` nothing is.
+# Limits: a `--cleanup=` option given to `git commit` itself isn't visible to
+# hooks, so an editor commit with `--cleanup=verbatim` can keep a comment line
+# this hook skipped (pre-push still checks every line of every commit before
+# it leaves). With core.commentChar `auto`, a line starting with any of the
+# characters git picks from counts as a comment.
 #
 # POSIX sh and awk only, so it runs in Git for Windows' sh too.
 
+# shellcheck source-path=SCRIPTDIR source=rules.sh
+. "$(dirname -- "$0")/rules.sh"
+
 msg_file=$1
 [ -f "$msg_file" ] || exit 0
+
+if [ "${GIT_EDITOR-}" = ":" ]; then
+	cleanup=none
+else
+	cleanup=$(git config --get commit.cleanup 2>/dev/null || echo default)
+fi
+case $cleanup in
+none | verbatim | whitespace) skip_comments=0 cut=0 ;;
+scissors) skip_comments=0 cut=1 ;;
+*) skip_comments=1 cut=1 ;;
+esac
 
 # The comment prefix git uses. "auto" picks one of these characters per
 # message, so any of them starts a comment then.
 comment=$(git config --get core.commentString 2>/dev/null ||
 	git config --get core.commentChar 2>/dev/null || echo '#')
 
-bad=$(awk -v comment="$comment" '
+bad=$(awk -v comment="$comment" -v skip_comments="$skip_comments" -v cut="$cut" \
+	-v trailer="$SESSION_TRAILER" -v link="$SESSION_LINK" '
 	function is_comment(line,  c) {
 		if (comment == "auto") {
 			c = substr(line, 1, 1)
@@ -29,11 +56,11 @@ bad=$(awk -v comment="$comment" '
 	{
 		sub(/\r$/, "")
 		if (is_comment($0)) {
-			if (index($0, "------------------------ >8 ------------------------") > 0) exit
-			next
+			if (cut && index($0, "------------------------ >8 ------------------------") > 0) exit
+			if (skip_comments) next
 		}
 		lower = tolower($0)
-		if (lower ~ /^[ \t]*claude-session[ \t]*:/ || index(lower, "claude.ai/code/session") > 0)
+		if (lower ~ trailer || lower ~ link)
 			printf "  line %d: %s\n", NR, $0
 	}
 ' "$msg_file")
@@ -44,6 +71,6 @@ bad=$(awk -v comment="$comment" '
 	echo "iskillo commit-msg: refused: the message links to an agent session (AGENTS.md, \"Commits\"):"
 	echo "$bad"
 	echo "  Instead: remove that line (keep the Co-Authored-By: trailer) and commit again; your message is in $msg_file."
-	echo "  A person who knows why can skip this hook with --no-verify."
+	echo "$NO_VERIFY"
 } >&2
 exit 1

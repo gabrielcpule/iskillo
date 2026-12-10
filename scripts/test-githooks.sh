@@ -21,7 +21,7 @@ trap 'rm -rf "$tmp"' EXIT INT TERM
 HOME=$tmp/home
 GIT_CONFIG_NOSYSTEM=1
 export HOME GIT_CONFIG_NOSYSTEM
-unset ISKILLO_COORDINATOR GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE \
+unset ISKILLO_COORDINATOR GIT_EDITOR GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE \
 	GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_AUTHOR_DATE \
 	GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL GIT_COMMITTER_DATE
 mkdir "$HOME"
@@ -73,13 +73,15 @@ for hook in commit-msg pre-commit pre-merge-commit pre-push; do
 		fail ".githooks/$hook is missing or not executable"
 	fi
 done
-# Committed as executable, so a fresh clone runs them.
+# Committed as executable, so a fresh clone runs them (rules.sh is sourced,
+# not run).
 if git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
 	git -C "$root" ls-files -s -- .githooks >"$tmp/modes"
 	while read -r mode _ _ path; do
 		: >"$out"
-		case $mode in
-		100755) passed=$((passed + 1)) ;;
+		case $path:$mode in
+		.githooks/rules.sh:*) ;;
+		*:100755) passed=$((passed + 1)) ;;
 		*) fail "$path is committed as $mode, not 100755" ;;
 		esac
 	done <"$tmp/modes"
@@ -97,10 +99,26 @@ git config user.name "A Person"
 git config user.email "1234+a-person@users.noreply.github.com"
 git config commit.gpgsign false
 
+# msg <line>...: commit-msg as git runs it after an editor (GIT_EDITOR is
+# whatever the person's is; unset here).
 msg() {
 	printf '%s\n' "$@" >"$tmp/msg"
 	"$repo/.githooks/commit-msg" "$tmp/msg"
 }
+
+# msg_no_editor <line>...: commit-msg as git runs it for -m, -F and
+# `git merge -m`, with GIT_EDITOR=: (git keeps every line then).
+msg_no_editor() {
+	printf '%s\n' "$@" >"$tmp/msg"
+	GIT_EDITOR=: "$repo/.githooks/commit-msg" "$tmp/msg"
+}
+
+# An editor that writes the message given in $EDITOR_MESSAGE.
+cat >"$tmp/editor" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$EDITOR_MESSAGE" >"$1"
+EOF
+chmod +x "$tmp/editor"
 
 # ---------------------------------------------------------------------------
 # commit-msg
@@ -108,11 +126,26 @@ msg() {
 check ok "a plain message" msg "Add a thing" "" "Why it's needed."
 quiet "a plain message"
 check ok "a Co-Authored-By trailer" msg "Add a thing" "" "Co-Authored-By: Claude <noreply@anthropic.com>"
-check ok "the trailer named in prose, mid-line" msg "docs: say commits carry no \`Claude-Session:\` line"
-check ok "a link in a comment line" msg "Add a thing" "# https://claude.ai/code/session_01ABC"
-check ok "a link below the scissors line (git commit -v)" msg "Add a thing" \
+check ok "the trailer named in prose, mid-line" msg_no_editor "docs: say commits carry no \`Claude-Session:\` line"
+check ok "the link named in prose, no session id" msg_no_editor "docs: the hooks refuse a claude.ai/code/session link"
+check ok "after an editor, a link in a comment line" msg "Add a thing" "# https://claude.ai/code/session_01ABC"
+check ok "after an editor, a link below the scissors line (git commit -v)" msg "Add a thing" \
 	"# ------------------------ >8 ------------------------" \
 	"+echo https://claude.ai/code/session_01ABC" "Claude-Session: x"
+check refused "no editor, a link in a # line (git keeps it)" msg_no_editor "Add a thing" "# https://claude.ai/code/session_01ABC"
+check refused "no editor, a trailer below a scissors line (git keeps it)" msg_no_editor "Add a thing" \
+	"# ------------------------ >8 ------------------------" "Claude-Session: x"
+git config commit.cleanup whitespace
+check refused "after an editor, commit.cleanup whitespace keeps # lines" msg "Add a thing" "# https://claude.ai/code/session_01ABC"
+git config commit.cleanup verbatim
+check refused "after an editor, commit.cleanup verbatim keeps # lines" msg "Add a thing" "# https://claude.ai/code/session_01ABC"
+git config commit.cleanup scissors
+check refused "after an editor, commit.cleanup scissors keeps # lines" msg "Add a thing" "# https://claude.ai/code/session_01ABC"
+check ok "after an editor, commit.cleanup scissors cuts at the scissors line" msg "Add a thing" \
+	"# ------------------------ >8 ------------------------" "Claude-Session: x"
+git config commit.cleanup strip
+check ok "after an editor, commit.cleanup strip drops # lines" msg "Add a thing" "# https://claude.ai/code/session_01ABC"
+git config --unset commit.cleanup
 check refused "a session trailer" msg "Add a thing" "" "Co-Authored-By: Claude <noreply@anthropic.com>" \
 	"Claude-Session: https://claude.ai/code/session_01ABC"
 said "line 4: Claude-Session: https://claude.ai/code/session_01ABC" "a session trailer"
@@ -132,6 +165,18 @@ git config --unset core.commentChar
 check ok "git commit, a good message" git commit -q --allow-empty -m "First" -m "Co-Authored-By: Claude <noreply@anthropic.com>"
 quiet "git commit, a good message"
 check refused "git commit, a session trailer" git commit -q --allow-empty -m "Second" -m "Claude-Session: https://claude.ai/code/session_01ABC"
+check refused "git commit -m, a link in a # line" git commit -q --allow-empty -m "Second" -m "# Session: https://claude.ai/code/session_01ABC"
+check refused "git commit -m, a trailer below a scissors line" git commit -q --allow-empty -m "Second" \
+	-m "# ------------------------ >8 ------------------------" -m "Claude-Session: x"
+printf 'Second\n\n# https://claude.ai/code/session_01ABC\n' >"$tmp/msg"
+# shellcheck disable=SC2016 # $1 is for the inner sh
+check refused "git commit -F -, a link in a # line" sh -c 'git commit -q --allow-empty -F - <"$1"' sh "$tmp/msg"
+check ok "git commit with an editor, a link only in a comment line" \
+	env GIT_EDITOR="$tmp/editor" EDITOR_MESSAGE="Edited
+# https://claude.ai/code/session_01ABC" git commit -q --allow-empty
+git log -1 --format=%B >"$out"
+if grep -q claude.ai "$out"; then fail "the editor commit kept its comment line"; else passed=$((passed + 1)); fi
+git reset -q --hard HEAD~1
 check ok "git commit --no-verify, a session trailer" git commit -q --allow-empty --no-verify -m "Second" -m "Claude-Session: x"
 git reset -q --hard HEAD~1
 
@@ -153,6 +198,9 @@ said "the author is noreply@anthropic.com" "Claude Code's address as author"
 check refused "Claude Code's address in another letter case" \
 	env GIT_AUTHOR_NAME=Claude GIT_AUTHOR_EMAIL=NoReply@Anthropic.COM git commit -q --allow-empty -m "Agent"
 check refused "Codex's address as author" git commit -q --allow-empty -m "Agent" --author "Codex <noreply@openai.com>"
+check refused "Cursor's agent as author" git commit -q --allow-empty -m "Agent" --author "Cursor Agent <cursoragent@cursor.com>"
+check refused "GitHub Copilot's coding agent as author" git commit -q --allow-empty -m "Agent" \
+	--author "copilot-swe-agent[bot] <198982749+Copilot@users.noreply.github.com>"
 check refused "a GitHub App bot as author" git commit -q --allow-empty -m "Agent" \
 	--author "claude[bot] <1+claude[bot]@users.noreply.github.com>"
 check refused "Claude Code's address as committer" \
@@ -177,6 +225,8 @@ check refused "git merge, an agent as committer" \
 said "iskillo pre-merge-commit: refused" "git merge, an agent as committer"
 git merge --abort 2>/dev/null
 check refused "git merge, a session link in the message" git merge -q --no-ff -m "Merge side" -m "https://claude.ai/code/session_01ABC" side
+git merge --abort 2>/dev/null
+check refused "git merge -m, a link in a # line" git merge -q --no-ff -m "Merge side" -m "# https://claude.ai/code/session_01ABC" side
 git merge --abort 2>/dev/null
 check ok "git merge, a good merge" git merge -q --no-ff -m "Merge side" side
 git log -1 --format=%s >"$out"
@@ -279,6 +329,59 @@ check refused "git push --force after fetching: a force push" git push -q --forc
 said "force push" "git push --force after fetching"
 git merge -q --no-edit origin/ticket/2-y
 check ok "git push after merging the remote's commits" git push -q origin ticket/2-y
+
+# The commits a push carries, whichever way they were made.
+git checkout -q -b ticket/3-z ticket/2-y
+git commit -q --allow-empty --no-verify -m "By an agent" --author "Claude <noreply@anthropic.com>"
+check refused "git push of a commit an agent authored" git push -q origin ticket/3-z
+said "the author is noreply@anthropic.com" "git push of a commit an agent authored"
+check refused "git push of that commit as the coordinator" env ISKILLO_COORDINATOR=1 git push -q origin ticket/3-z:verify/batch-3
+check ok "git push --no-verify of that commit" git push -q --no-verify origin ticket/3-z:ticket/3-public
+git reset -q --hard HEAD~1
+git commit -q --allow-empty --no-verify -m "Agent committer"
+git commit -q --allow-empty --amend --no-verify -m "Agent committer" --reset-author
+env GIT_COMMITTER_EMAIL=noreply@openai.com git commit -q --allow-empty --amend --no-verify -m "Agent committer"
+check refused "git push of a commit an agent committed" git push -q origin ticket/3-z
+said "the committer is noreply@openai.com" "git push of a commit an agent committed"
+git reset -q --hard HEAD~1
+git commit -q --allow-empty --no-verify -m "Linked" -m "See https://claude.ai/code/session_01ABC"
+check refused "git push of a commit with a session link" git push -q origin ticket/3-z
+said "links to an agent session" "git push of a commit with a session link"
+git reset -q --hard HEAD~1
+git commit -q --allow-empty --no-verify -m "Linked in a comment" -m "# https://claude.ai/code/session_01ABC"
+check refused "git push of a commit with a session link in a # line" git push -q origin ticket/3-z
+git reset -q --hard HEAD~1
+
+# Cherry-pick and rebase run no commit hook: pre-push still sees the result.
+git checkout -q -b agent-work ticket/2-y
+git commit -q --allow-empty --no-verify -m "Agent work" --author "Cursor Agent <cursoragent@cursor.com>"
+git commit -q --allow-empty --no-verify -m "Session work" -m "Claude-Session: https://claude.ai/code/session_01ABC"
+git checkout -q ticket/3-z
+git commit -q --allow-empty -m "Base for picks"
+check ok "git cherry-pick of an agent's commit (no hook runs)" git cherry-pick --allow-empty agent-work~1
+check refused "git push of a cherry-picked agent commit" git push -q origin ticket/3-z
+said "cursoragent@cursor.com" "git push of a cherry-picked agent commit"
+git reset -q --hard HEAD~1
+git checkout -q agent-work
+git reset -q --hard HEAD~1
+git commit -q --allow-empty --no-verify -m "Session work" -m "Claude-Session: https://claude.ai/code/session_01ABC" \
+	--author "A Person <1234+a-person@users.noreply.github.com>"
+git branch -q -f session-only HEAD
+git checkout -q session-only
+git rebase -q --onto ticket/3-z HEAD~1
+check refused "git push of a rebased commit that kept a session trailer" git push -q origin HEAD:ticket/3-z
+said "links to an agent session" "git push of a rebased commit"
+git checkout -q ticket/3-z
+check ok "git push of the clean branch" git push -q origin ticket/3-z
+
+# Commits already on a remote are public already: building on them is fine.
+git checkout -q -b ticket/4-w origin/ticket/3-public
+git commit -q --allow-empty -m "On top of a public agent commit"
+check ok "git push of a new branch on an already-public agent commit" git push -q origin ticket/4-w
+git commit -q --allow-empty -m "More on top"
+check ok "git push of a fast-forward over an already-public agent commit" git push -q origin ticket/4-w
+check ok "the coordinator's verify push" env ISKILLO_COORDINATOR=1 git push -q origin ticket/4-w:verify/batch-4
+check ok "the coordinator's integration fast-forward" env ISKILLO_COORDINATOR=1 git push -q origin ticket/4-w:integration/v0.1
 
 # ---------------------------------------------------------------------------
 

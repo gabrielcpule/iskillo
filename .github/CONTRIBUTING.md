@@ -43,15 +43,19 @@ This replaces `.git/hooks` for this clone, so any hooks you keep there stop
 running; call them from a copy of `.githooks` if you need both. The hooks:
 
 - `commit-msg` refuses a message with a `Claude-Session:` line or a
-  `claude.ai/code/session` link.
+  `claude.ai/code/session_…` link.
 - `pre-commit` (and `pre-merge-commit`, for merges) refuses an AI agent's own
-  address as the author or committer (`noreply@anthropic.com`,
-  `noreply@openai.com`, a GitHub App's `[bot]` address): those belong in a
-  `Co-Authored-By:` trailer. Any address that isn't a GitHub noreply address
-  only gets a warning; you may commit with your own.
+  address as the author or committer (Claude Code's, Codex's, Cursor's and
+  GitHub Copilot's agent addresses, or a GitHub App's `[bot]` address; the
+  list is in `.githooks/rules.sh`): those belong in a `Co-Authored-By:`
+  trailer. Any address that isn't a GitHub noreply address only gets a
+  warning; you may commit with your own.
 - `pre-push` refuses pushing to or deleting `main`, `integration/*`,
   `batch/*` and `verify/*`, and any force push. If the remote has a commit you
-  never fetched, it asks you to `git fetch` first.
+  never fetched, it asks you to `git fetch` first. It also checks every commit
+  the push carries that isn't on a remote yet, so commits made by
+  `cherry-pick`, `rebase` or `am`, or before you turned the hooks on, get the
+  same author and message checks.
 
 Each refusal says what to do instead. If you know why a rule doesn't fit your
 case, `--no-verify` skips the hook. `sh scripts/test-githooks.sh` tests them.

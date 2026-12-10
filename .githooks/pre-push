@@ -1,5 +1,6 @@
 #!/bin/sh
-# iskillo pre-push hook: where a push may go (AGENTS.md, "Who this file is for").
+# iskillo pre-push hook: where a push may go and what it may carry (AGENTS.md,
+# "Who this file is for" and "Commits").
 #
 # Turned on with `git config core.hooksPath .githooks`. git gives one line per
 # ref it's about to update on stdin: <local ref> <local sha> <remote ref>
@@ -9,14 +10,23 @@
 # - main: refused, deleting it too. Changes reach main through pull requests.
 # - integration/*, batch/*, verify/*: refused, deleting them too, unless
 #   ISKILLO_COORDINATOR=1 is set (the maintainer's coordinator session moves
-#   these: `ISKILLO_COORDINATOR=1 git push origin verify/batch-7`).
-# - Deleting any other branch, or making a new one: allowed.
+#   these: `ISKILLO_COORDINATOR=1 git push origin verify/batch-7`). The
+#   variable changes nothing else below.
+# - Deleting any other branch: allowed.
 # - Any other update must be a fast-forward (`git merge-base --is-ancestor`),
-#   so a force push is refused on every ref, coordinator or not. When the
-#   remote's commit isn't here, the hook can't tell: refused, asking for a
-#   `git fetch` first.
+#   so a force push is refused on every ref. When the remote's commit isn't
+#   here, the hook can't tell: refused, asking for a `git fetch` first.
+# - The commits the push carries, those not on the remote ref and not on any
+#   remote-tracking branch (already public), are checked like pre-commit and
+#   commit-msg check new ones (rules.sh): refused if any has an AI agent's own
+#   identity as author or committer, or a session link anywhere in its
+#   message. This catches commits that ran no hook: cherry-picks, rebases,
+#   `git am`, and commits made before the hooks were turned on.
 #
 # POSIX sh only, so it runs in Git for Windows' sh too.
+
+# shellcheck source-path=SCRIPTDIR source=rules.sh
+. "$(dirname -- "$0")/rules.sh"
 
 remote=${1:-origin}
 refused=0
@@ -32,6 +42,34 @@ is_zero() {
 	*[!0]*) return 1 ;;
 	*) return 0 ;;
 	esac
+}
+
+# check_commits <local sha> <remote sha, or empty for a new ref> <name>
+check_commits() {
+	found=
+	idents=$(git log --format='%h %ae %ce' "$1" --not ${2:+"$2"} --remotes -- 2>/dev/null |
+		tr '[:upper:]' '[:lower:]')
+	while read -r short author committer; do
+		[ -n "$short" ] || continue
+		if agent "$author"; then
+			found="$found
+  $short: the author is $author, $AGENT."
+		fi
+		if agent "$committer"; then
+			found="$found
+  $short: the committer is $committer, $AGENT."
+		fi
+	done <<EOF
+$idents
+EOF
+	links=$(git log -i -E --grep="$SESSION_TRAILER" --grep="$SESSION_LINK" --format='  %h: the message links to an agent session ("%s").' \
+		"$1" --not ${2:+"$2"} --remotes -- 2>/dev/null)
+	[ -n "$links" ] && found="$found
+$links"
+	[ -z "$found" ] && return 0
+	echo "iskillo pre-push: refused: commits for $3 break AGENTS.md's commit rules:$found" >&2
+	echo "  Instead: fix them first (\`git commit --amend --reset-author\` as yourself, or reword the message), then push again." >&2
+	refused=1
 }
 
 while read -r _local_ref local_sha remote_ref remote_sha; do
@@ -52,8 +90,11 @@ while read -r _local_ref local_sha remote_ref remote_sha; do
 		;;
 	esac
 
-	# A deletion or a new ref has nothing to fast-forward from.
-	if is_zero "$local_sha" || is_zero "$remote_sha"; then
+	# A deletion carries no commits.
+	is_zero "$local_sha" && continue
+
+	if is_zero "$remote_sha"; then
+		check_commits "$local_sha" "" "$name"
 		continue
 	fi
 
@@ -64,11 +105,14 @@ while read -r _local_ref local_sha remote_ref remote_sha; do
 
 	if ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
 		refuse "pushing to $name would replace commits on $remote (a force push)." "merge $remote's $name into your branch and push without --force, or push to a new branch."
+		continue
 	fi
+
+	check_commits "$local_sha" "$remote_sha" "$name"
 done
 
 if [ "$refused" != 0 ]; then
-	echo "  A person who knows why can skip this hook with --no-verify." >&2
+	echo "$NO_VERIFY" >&2
 	exit 1
 fi
 exit 0

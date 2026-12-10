@@ -5,23 +5,20 @@
 # it for the merge commit `git merge` makes. Reads the author and committer
 # with `git var`, which sees --author, --amend and GIT_AUTHOR_* as git will.
 #
-# - Refuses an AI agent's own identity as author or committer. These
-#   addresses belong in a Co-Authored-By trailer, never in the author:
-#     noreply@anthropic.com  Claude Code's trailer, "Co-Authored-By: <model>
-#                            <noreply@anthropic.com>" (the attribution setting,
-#                            code.claude.com/docs/en/settings-reference.md)
-#     noreply@openai.com     Codex's trailer, "Co-authored-by: Codex
-#                            <noreply@openai.com>" (openai/codex bd88bcf,
-#                            codex-rs/ext/git-attribution/src/world_state.rs)
-#     <name>[bot]@users.noreply.github.com
-#                            a GitHub App's identity (claude[bot],
-#                            dependabot[bot], ...); a commit made on this
-#                            computer is a person's.
+# - Refuses an AI agent's own identity as author or committer (the list, with
+#   a source for each, is `agent` in rules.sh). Those addresses belong in a
+#   Co-Authored-By trailer.
 # - Warns, and still commits, when an address isn't a GitHub noreply address
 #   (@users.noreply.github.com): a person may commit with their own address,
 #   but an agent commits with the noreply address of the person it works for.
 #
+# git cherry-pick, rebase and am run no pre-commit hook; pre-push checks the
+# commits they make before they leave.
+#
 # POSIX sh only, so it runs in Git for Windows' sh too.
+
+# shellcheck source-path=SCRIPTDIR source=rules.sh
+. "$(dirname -- "$0")/rules.sh"
 
 hook=${1:-pre-commit}
 
@@ -29,16 +26,6 @@ hook=${1:-pre-commit}
 address() {
 	git var "$1" 2>/dev/null | sed -n 's/^[^<]*<\([^>]*\)>.*$/\1/p' |
 		tr '[:upper:]' '[:lower:]'
-}
-
-# Which agent an address belongs to; fails for any other address.
-agent() {
-	case $1 in
-	noreply@anthropic.com) echo "Claude Code's Co-Authored-By address" ;;
-	noreply@openai.com) echo "Codex's Co-Authored-By address" ;;
-	*'[bot]@users.noreply.github.com') echo "a GitHub App's identity" ;;
-	*) return 1 ;;
-	esac
 }
 
 author=$(address GIT_AUTHOR_IDENT)
@@ -49,8 +36,8 @@ warned=
 for who in author committer; do
 	if [ "$who" = author ]; then email=$author; else email=$committer; fi
 	[ -n "$email" ] || continue
-	if what=$(agent "$email"); then
-		echo "iskillo $hook: refused: the $who is $email, $what, which is an AI agent, not a person." >&2
+	if agent "$email"; then
+		echo "iskillo $hook: refused: the $who is $email, $AGENT, which is an AI agent, not a person." >&2
 		refused=1
 		continue
 	fi
@@ -71,6 +58,6 @@ done
 
 {
 	echo "  Instead: commit as the person the agent works for (git config user.email <id>+<login>@users.noreply.github.com) and name the agent in a Co-Authored-By: trailer."
-	echo "  A person who knows why can skip this hook with --no-verify."
+	echo "$NO_VERIFY"
 } >&2
 exit 1
