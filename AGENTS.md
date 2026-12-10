@@ -75,7 +75,7 @@ Every module follows these; [docs/architecture/writes.md](docs/architecture/writ
 - **Plan, apply, Undo.** Every write is a `plan_*` call returning a `Plan`, then `Iskillo::apply(&plan)` through the safe-write pipeline (`writes.rs`), logged to Activity with its own Undo. Every change is in Activity as `unfinished` before its first write, and an Undo marks its entry `undoing`, so after a crash the entry's Undo puts back exactly what was written.
 - **Data folder lock.** A change holds iskillo's data folder (`data_lock.rs`) from its check to its Activity entry; a new writer goes through `Iskillo::apply`, or `start_writing` + `apply_holding` when it plans again under the lock.
 - **Whole-file replaces** go through `atomic.rs` (a new file is owner-only); never `tempfile`'s `persist`.
-- **Planners read the planned files.** Anything a switch's planner reads goes through `read_planned`/`open_edited`, not `read_optional`/`Edited::open`, because Bulk plans every Skill over them ([bulk.md](docs/architecture/bulk.md)).
+- **Planners read the planned files.** Anything the Skill switch's planner (`plan_turn_with` and what it calls) reads goes through `read_planned`/`open_edited`, not `read_optional`/`Edited::open`, because Bulk plans every Skill over them ([bulk.md](docs/architecture/bulk.md)). If Bulk ever plans MCP Servers or Plugins, their planners must move to it too.
 - **Parsing.** Every file is parsed through `parse.rs`: a `ParseFailure` says what the file isn't and the line and column, never its text (settings hold secrets; #51); `tests/no_quoted_contents.rs` fails when other code calls a parser.
 - **Reading.** Every file iskillo doesn't control is read through `read.rs` (#58): regular files only, up to a limit, refusals worded by file name only. `~/.claude.json` only through `claude_state::read`.
 - **The Project fence.** A link or junction in a Project that leads outside it (`read::Fence`) is neither read nor written through (`WriteError::OutsideProject`, checked right before each write and at Undo); the user's own settings may be links (dotfiles).
@@ -85,7 +85,7 @@ Every module follows these; [docs/architecture/writes.md](docs/architecture/writ
 
 ## Safety
 
-Never run a writing command (`iskillo off|on|undo`, the app's switches) against your real home while developing. For a manual check, point the CLI at a throwaway home: `env -i HOME=/tmp/some-fake-home target/debug/iskillo off <skill> [--tool codex]` (with `XDG_DATA_HOME` unset, iskillo's data folder lands inside that home too).
+Never run a writing command (`iskillo off|on|undo`, the app's switches) against your real home while developing. For a manual check, point the CLI at a throwaway home: `env -i HOME=/tmp/some-fake-home target/debug/iskillo off <skill> [--tool codex]` (with `XDG_DATA_HOME` unset, iskillo's data folder lands inside that home too). Agents never run the `explain_check` example: it runs a real AI tool, so only the maintainer runs it ([docs/agents/explain-check.md](docs/agents/explain-check.md)).
 
 ## Tests and CI
 

@@ -1,6 +1,7 @@
 # Phrases that must stay in the root AGENTS.md (#114): the rules every agent
 # needs whatever it touches. scripts/check-agents-docs.sh looks for each line,
-# word for word, in AGENTS.md alone. Lines starting with # are comments.
+# word for word, in AGENTS.md alone. Lines starting with # are comments, so
+# no phrase may start with #.
 # Reword a rule and you change its line here in the same commit.
 
 # Who this file is for
@@ -11,11 +12,15 @@ don't push `batch/*`, `verify/*`, `integration/*` or `main`
 Disclose AI help with a `Co-Authored-By:` trailer
 Add no session links
 no `Claude-Session:` line
+Commit as the human you work for, with their GitHub noreply address
 Never put a personal email address in a commit or a file
 
 # Safety and tests
 Never run a writing command (`iskillo off|on|undo`, the app's switches) against your real home
 No test may reach the network or run a Harness
+check files on disk and returned values, never internal calls
+only the maintainer runs it (docs/agents/explain-check.md); agents never do
+Agents never run the `explain_check` example: it runs a real AI tool, so only the maintainer runs it
 regenerate the UI fixtures with the `UPDATE_UI_FIXTURES=1` commands
 
 # Plan, apply, Undo; the data lock; whole-file replaces
@@ -26,7 +31,8 @@ A change holds iskillo's data folder (`data_lock.rs`)
 go through `atomic.rs` (a new file is owner-only); never `tempfile`'s `persist`
 
 # Planners
-Anything a switch's planner reads goes through `read_planned`/`open_edited`, not `read_optional`/`Edited::open`
+Anything the Skill switch's planner (`plan_turn_with` and what it calls) reads goes through `read_planned`/`open_edited`, not `read_optional`/`Edited::open`
+If Bulk ever plans MCP Servers or Plugins, their planners must move to it too
 
 # No quoted contents (#51), reading, the fence, git
 Every file is parsed through `parse.rs`
@@ -54,5 +60,5 @@ every UI string in `src/copy/en.ts`
 Tauri calls only through `src/bridge/core.ts`
 light theme only, text ≥12px, no purple "AI" styling, no side-stripe accents
 
-# The map
-## Where to read more
+# The map (a phrase can't start with #, which marks a comment)
+Where to read more
