@@ -37,11 +37,21 @@ fn edit(home: &FakeHome, change: impl FnOnce(&mut Value)) {
     .unwrap();
 }
 
+/// The acme-web Project's key in `~/.claude.json`, written the way the
+/// fixture writes it (`FakeHome::join`, native separators: on Windows,
+/// `Path::join("code/acme-web")` would keep the `/` and name another key).
 fn acme(home: &FakeHome) -> String {
-    home.path()
-        .join(names::ACME_WEB)
-        .to_string_lossy()
-        .into_owned()
+    home.join(names::ACME_WEB).to_string_lossy().into_owned()
+}
+
+/// `projects.<key>` in `state`, which must be there: indexing a missing key
+/// with `[]` would add a Project, and the digest would change for that.
+fn project<'a>(state: &'a mut Value, key: &str) -> &'a mut Value {
+    state["projects"]
+        .as_object_mut()
+        .expect("a projects object")
+        .get_mut(key)
+        .unwrap_or_else(|| panic!("no Project {key:?} in ~/.claude.json"))
 }
 
 /// Everything iskillo shows that reads `~/.claude.json`: the inventory (MCP
@@ -72,7 +82,7 @@ fn history_and_counters_leave_the_digest_and_everything_shown_the_same() {
         state["numStartups"] = json!(43);
         state["tipsHistory"] = json!({ "memory": 12 });
         state["cachedStatsigGates"] = json!({ "gate": true });
-        let project = &mut state["projects"][&acme];
+        let project = project(state, &acme);
         project["lastCost"] = json!(1.25);
         project["lastSessionId"] = json!("0b5c2f1e-1111-4a2b-9c3d-000000000002");
         project["history"] = json!([{ "display": "fix the login" }]);
@@ -120,13 +130,11 @@ fn a_change_to_anything_iskillo_reads_there_changes_the_digest() {
         ),
         (
             "a Project's local MCP server",
-            Box::new(|s, acme| {
-                s["projects"][acme]["mcpServers"]["acme-db"]["command"] = json!("bun")
-            }),
+            Box::new(|s, acme| project(s, acme)["mcpServers"]["acme-db"]["command"] = json!("bun")),
         ),
         (
             "a Project's off switches",
-            Box::new(|s, acme| s["projects"][acme]["disabledMcpServers"] = json!([])),
+            Box::new(|s, acme| project(s, acme)["disabledMcpServers"] = json!([])),
         ),
         (
             "claude.ai connectors",
@@ -140,7 +148,7 @@ fn a_change_to_anything_iskillo_reads_there_changes_the_digest() {
         ),
         (
             "when a Project was last used",
-            Box::new(|s, acme| s["projects"][acme]["lastStartTime"] = json!(1790000000000u64)),
+            Box::new(|s, acme| project(s, acme)["lastStartTime"] = json!(1790000000000u64)),
         ),
     ];
     for (what, change) in changes {
@@ -172,7 +180,7 @@ fn every_other_watched_path_has_no_digest_so_any_change_to_it_counts() {
     let home = FakeHome::machine();
     let iskillo = open(&home);
     let mut paths = iskillo.watched_paths();
-    paths.extend(iskillo.watched_paths_in(&home.path().join(names::ACME_WEB)));
+    paths.extend(iskillo.watched_paths_in(&home.join(names::ACME_WEB)));
     let with_digest: Vec<&Path> = paths
         .iter()
         .map(|watched| watched.path.path.as_path())
