@@ -2,6 +2,8 @@
 //! `historyClearedAt` and removes their backups; plans without texts (#79)
 //! sends every Activity entry to the webview as a `ShownEntry` (all but each
 //! file's `edits`) and keeps the plans it showed in the app, to apply later.
+//! Setup check progress (#98) gives the app's watcher a digest of
+//! `~/.claude.json`; Clear history must not move it or any watched file.
 
 use iskillo_core::{ActivityEntry, Environment, Harness, Iskillo, Scope, ShownEntry, WriteError};
 use iskillo_testkit::FakeHome;
@@ -197,4 +199,65 @@ fn a_kept_plan_whose_files_changed_since_is_refused_after_a_clear() {
         "nothing written"
     );
     assert_eq!(iskillo.activity().unwrap().len(), 2, "no entry for it");
+}
+
+/// The app's watcher (#98) reports a change when a watched file changes, or,
+/// for `~/.claude.json`, when the core's digest of it does. Clear history
+/// writes only Activity and `backups/` in the data folder, so every watched
+/// file keeps its bytes and the digest stays the same.
+#[test]
+fn clearing_the_history_changes_no_watched_file_and_no_digest() {
+    let (home, iskillo) = machine();
+    turn(&iskillo, "csv-wrangler", false);
+    let pin = iskillo
+        .plan_pin("release-notes", Harness::ClaudeCode)
+        .or_else(|_| iskillo.plan_pin("release-notes", Harness::Codex))
+        .expect("plans a pin");
+    iskillo.apply(&pin).expect("pins");
+    let uninstall = iskillo.plan_uninstall("legacy-deploy").expect("plans");
+    iskillo.uninstall(&uninstall).expect("uninstalls");
+
+    let watched: Vec<_> = iskillo
+        .watched_paths()
+        .into_iter()
+        .map(|watched| watched.path.path)
+        .collect();
+    let snapshot = |paths: &[std::path::PathBuf]| -> Vec<(String, Option<Vec<u8>>)> {
+        paths
+            .iter()
+            .flat_map(|path| {
+                if path.is_dir() {
+                    files_under(path)
+                } else {
+                    vec![path.display().to_string()]
+                }
+            })
+            .map(|file| {
+                let bytes = fs::read(&file).ok();
+                (file, bytes)
+            })
+            .collect()
+    };
+    let claude_json = home.join(".claude.json");
+    let before = snapshot(&watched);
+    let digest = iskillo.watched_digest(&claude_json);
+    assert!(digest.is_some(), "~/.claude.json has a digest");
+    assert!(
+        watched
+            .iter()
+            .any(|path| path.starts_with(iskillo.data_dir()) && path.exists()),
+        "a record in the data folder is watched"
+    );
+
+    assert_eq!(clear(&iskillo).len(), 3);
+
+    assert_eq!(snapshot(&watched), before);
+    assert_eq!(iskillo.watched_digest(&claude_json), digest);
+    assert!(
+        watched
+            .iter()
+            .all(|path| !path.starts_with(iskillo.data_dir().join("backups"))
+                && !path.ends_with("activity.json")),
+        "Activity and backups aren't watched"
+    );
 }

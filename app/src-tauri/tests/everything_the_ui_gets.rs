@@ -1,11 +1,12 @@
 //! Every value the app sends the webview (and the CLI's `--json`) is a core
 //! type serialized (#79). This drives every read and every change the app
-//! offers on the machine fixture, whose settings hold fixture secrets: each
-//! MCP Server, Plugin and Skill switch, Use Everywhere, Pin, setup fix and
-//! Uninstall, then Activity, every Undo and Clear history (#45), and
-//! searches what each returns for them. Activity entries are checked whole
-//! (as `iskillo activity --json` prints them) and as the webview gets them
-//! (`ShownEntry`, without the keys' values). A regression guard from the #79 review.
+//! offers on the machine fixture, whose settings hold fixture secrets: Check
+//! my setup with its progress (#98), each MCP Server, Plugin and Skill
+//! switch, Use Everywhere, Pin, setup fix and Uninstall, then Activity, every
+//! Undo and Clear history (#45), and searches what each returns for them.
+//! Activity entries are checked whole (as `iskillo activity --json` prints
+//! them) and as the webview gets them (`ShownEntry`, without the keys'
+//! values). A regression guard from the #79 review.
 
 use iskillo_app_lib::history;
 use iskillo_core::inventory::{Scope, State};
@@ -57,6 +58,24 @@ fn nothing_any_read_or_switch_returns_holds_a_secret() {
 
     clean("projects", &iskillo.projects());
     clean("check_my_setup", &iskillo.check_my_setup());
+    // What `check_setup` sends through its progress Channel (#98), and its
+    // result: no secret, and no path in what it says it's reading.
+    let mut progress = Vec::new();
+    let check = iskillo.check_my_setup_with(&mut |p| progress.push(p.clone()));
+    clean("check_setup", &check);
+    assert!(progress.len() > 2, "{progress:?}");
+    let home_text = home.path().display().to_string();
+    for sent in &progress {
+        clean("check_setup progress", sent);
+        let text = serde_json::to_string(sent).unwrap();
+        assert!(!text.contains(&home_text), "progress names a path: {text}");
+        if let Some(reading) = &sent.reading {
+            assert!(
+                !reading.starts_with(['/', '~', '\\']),
+                "progress names a path: {reading}"
+            );
+        }
+    }
     for scope in &scopes {
         let inventory = iskillo.inventory(scope.clone());
         clean("inventory", &inventory);
