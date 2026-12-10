@@ -2,11 +2,12 @@
 //! type serialized (#79). This drives every read and every change the app
 //! offers on the machine fixture, whose settings hold fixture secrets: each
 //! MCP Server, Plugin and Skill switch, Use Everywhere, Pin, setup fix and
-//! Uninstall, then Activity and every Undo, and searches what each returns
-//! for them. Activity entries are checked whole (as `iskillo activity
-//! --json` prints them) and as the webview gets them (`ShownEntry`, without
-//! the keys' values). A regression guard from the #79 review.
+//! Uninstall, then Activity, every Undo and Clear history (#45), and
+//! searches what each returns for them. Activity entries are checked whole
+//! (as `iskillo activity --json` prints them) and as the webview gets them
+//! (`ShownEntry`, without the keys' values). A regression guard from the #79 review.
 
+use iskillo_app_lib::history;
 use iskillo_core::inventory::{Scope, State};
 use iskillo_core::{ActivityEntry, Environment, Harness, Iskillo, Sharing, ShownEntry};
 use iskillo_testkit::{FakeHome, names};
@@ -223,6 +224,30 @@ fn nothing_any_read_or_switch_returns_holds_a_secret() {
         "list_activity after undo",
         &iskillo.activity().expect("activity"),
     );
+
+    // Settings' Clear history (#45): its preview and result, then Activity
+    // with the cleared entries marked, as the webview gets it.
+    let preview = history::preview(&iskillo).expect("plan_clear_history");
+    clean("plan_clear_history", &preview);
+    assert!(!preview.entries.is_empty(), "{preview:?}");
+    let cleared = history::clear(&iskillo, &preview).expect("clear_history");
+    clean("clear_history", &cleared);
+    let after = iskillo.activity().expect("activity");
+    for entry in &after {
+        clean_entry("list_activity after clear_history", entry);
+    }
+    let marked: Vec<&ActivityEntry> = after
+        .iter()
+        .filter(|entry| entry.history_cleared_at.is_some())
+        .collect();
+    assert_eq!(marked.len(), cleared.entries.len());
+    for entry in marked {
+        let shown = serde_json::to_value(ShownEntry::from(entry.clone())).unwrap();
+        assert!(shown["historyClearedAt"].is_string(), "{shown}");
+        if let Err(e) = iskillo.undo(entry.id) {
+            clean_err("undo_activity after clear_history", &e);
+        }
+    }
     eprintln!(
         "applied {applied} changes, {} Activity entries",
         activity.len()
