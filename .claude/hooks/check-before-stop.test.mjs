@@ -300,6 +300,19 @@ test('SubagentStop checks the worktrees its transcript shows, not only cwd', () 
   assert.match(r.json.reason, new RegExp(`In ${edited}: Rust files not formatted.*z\\.rs`));
 });
 
+test('a subagent that only ran the git hooks\' tests there is not flagged (batch 7)', () => {
+  // scripts/test-githooks.sh makes commits with agent addresses and session
+  // links, but in a scratch repository under the temp folder: the checkout
+  // it runs from is only read, like a folder the subagent looked at.
+  const main = checkout();
+  const wt = checkout();
+  write(wt, 'crates/iskillo-cli/src/x.rs', 'fn x(){let a=1;}\n');
+  const file = transcript([['Bash', { command: `cd ${wt} && sh scripts/test-githooks.sh` }]], { cwd: main });
+  const r = run({ ...stop(main), hook_event_name: 'SubagentStop', agent_id: 'a1', agent_transcript_path: file });
+  assert.equal(r.status, 0);
+  assert.equal(r.json, null, r.stdout);
+});
+
 test('Stop reads only the files the main session edited from its transcript', () => {
   const main = checkout();
   const looked = checkout();

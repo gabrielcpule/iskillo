@@ -2,6 +2,10 @@
 # What the iskillo git hooks look for, shared by pre-commit, commit-msg and
 # pre-push (they source this file). Not a hook itself: git runs only files
 # named after a hook. POSIX sh only, so it runs in Git for Windows' sh too.
+#
+# The Claude Code guard (.claude/hooks/guard.mjs) refuses the same session
+# links and agent addresses at the command line; .claude/hooks/rules.test.mjs
+# fails when one side changes alone, so change both together.
 
 tab=$(printf '\t')
 

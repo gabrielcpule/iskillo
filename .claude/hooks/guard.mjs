@@ -16,11 +16,28 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parse, ShellSyntaxError } from './lib/shell.mjs';
 
-const OPT_IN = 'ISKILLO_COORDINATOR';
+export const OPT_IN = 'ISKILLO_COORDINATOR';
 const HARNESS_PROGRAMS = new Set(['claude', 'codex', 'opencode']);
 const HARNESS_PACKAGES = new Set(['@anthropic-ai/claude-code', '@openai/codex', 'opencode-ai']);
 const ISKILLO_WRITES = new Set(['off', 'on', 'undo', 'uninstall', 'pin', 'unpin', 'make-available', 'install', 'clear-history']);
-const PROTECTED_WITH_OPT_IN = [/^integration\//, /^batch\//, /^verify\//];
+export const PROTECTED_WITH_OPT_IN = [/^integration\//, /^batch\//, /^verify\//];
+
+// The same rules as the git hooks' .githooks/rules.sh (#107), so an agent
+// hears the refusal before git does. rules.test.mjs fails when one side
+// changes alone.
+//
+// A session link, for one line of a message: a Claude-Session trailer at a
+// line's start, or a claude.ai/code/session_<id> link anywhere. Prose about
+// the rule ("no `Claude-Session:` line", "the claude.ai/code/session link")
+// matches neither, as in the git hooks.
+export const SESSION_TRAILER = /^[ \t]*claude-session[ \t]*:/i;
+export const SESSION_LINK = /claude[.]ai\/code\/session_/i;
+// An AI agent's own address, which belongs in a Co-Authored-By trailer and
+// never as a commit's author or committer (sources in .githooks/rules.sh).
+export const AGENT_ADDRESSES = ['noreply@anthropic.com', 'noreply@openai.com', 'cursoragent@cursor.com', '198982749+copilot@users.noreply.github.com'];
+export const AGENT_ADDRESS_SUFFIX = '[bot]@users.noreply.github.com';
+const IDENTITY_VARIABLES = ['GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_EMAIL', 'EMAIL'];
+const IDENTITY_CONFIG = ['user.email', 'author.email', 'committer.email'];
 
 /**
  * Decides on one Bash command line.
@@ -43,6 +60,7 @@ export function check(command, context = {}) {
     cwd: context.cwd ?? process.cwd(),
     home: env.HOME,
     optIn: env[OPT_IN] === '1',
+    identity: Object.fromEntries(IDENTITY_VARIABLES.map((name) => [name, env[name]])),
   };
   for (const cmd of commands) {
     const reason = checkCommand(cmd, state, git);
@@ -76,6 +94,7 @@ function checkCommand(cmd, state, git) {
     // A bare assignment changes the shell's own variables. HOME is already
     // exported, so a new value reaches later commands; the opt-in needs export.
     if ('HOME' in assigned) state.home = assigned.HOME;
+    for (const name of IDENTITY_VARIABLES) if (name in assigned) state.identity[name] = assigned[name];
     return null;
   }
 
@@ -83,7 +102,11 @@ function checkCommand(cmd, state, git) {
   if (!inv) return null;
   const { program, args } = inv;
   const name = programName(program);
-  const env = { home: 'HOME' in assigned ? assigned.HOME : state.home, optIn: state.optIn || assigned[OPT_IN] === '1' };
+  const env = {
+    home: 'HOME' in assigned ? assigned.HOME : state.home,
+    optIn: state.optIn || assigned[OPT_IN] === '1',
+    identity: { ...state.identity, ...Object.fromEntries(IDENTITY_VARIABLES.filter((n) => n in assigned).map((n) => [n, assigned[n]])) },
+  };
 
   if (inv.packageName && HARNESS_PACKAGES.has(inv.packageName)) return harnessReason(inv.packageName);
   if (HARNESS_PROGRAMS.has(name)) return harnessReason(name);
@@ -98,10 +121,14 @@ function checkCommand(cmd, state, git) {
         if (!a) continue;
         if (a.name === 'HOME') state.home = a.value;
         if (a.name === OPT_IN) state.optIn = a.value === '1';
+        if (IDENTITY_VARIABLES.includes(a.name)) state.identity[a.name] = a.value;
       }
       return null;
     case 'unset':
-      for (const w of args) if (w.value === OPT_IN) state.optIn = false;
+      for (const w of args) {
+        if (w.value === OPT_IN) state.optIn = false;
+        if (IDENTITY_VARIABLES.includes(w.value)) state.identity[w.value] = undefined;
+      }
       return null;
     case 'git':
       return checkGit(args, [...cmd.data, ...pipedText(cmd)], state, env, git);
@@ -364,15 +391,65 @@ function checkGit(words, data, state, env, git) {
   const args = words.map((w) => w.value);
   let dir = state.cwd;
   let j = 0;
+  const configs = [];
   while (j < args.length && args[j].startsWith('-')) {
     const a = args[j];
     if (a === '-C' && args[j + 1] !== undefined) dir = resolveDir(state, args[j + 1]);
+    if (a === '-c' && args[j + 1] !== undefined) configs.push(args[j + 1]);
     j += GIT_GLOBAL_VALUE.includes(a) ? 2 : 1;
   }
   const sub = args[j];
   const rest = words.slice(j + 1);
   if (sub === 'push') return checkPush(rest.map((w) => w.value), dir, env, git);
+  const identity = checkIdentity(sub, rest.map((w) => w.value), configs, env);
+  if (identity) return identity;
   if (sub === 'commit') return checkCommit(rest, data);
+  return null;
+}
+
+/** Whether an address (or a "Name <address>" ident) is an AI agent's own. */
+export function isAgentAddress(text) {
+  const m = /<([^>]*)>/.exec(text ?? '');
+  const address = (m ? m[1] : text ?? '').trim().toLowerCase();
+  return AGENT_ADDRESSES.includes(address) || address.endsWith(AGENT_ADDRESS_SUFFIX);
+}
+
+function identityReason(how) {
+  return `iskillo guard: refused ${how}: that address is an AI agent's own, and belongs only in a Co-Authored-By: trailer. Commit as the person you work for, with their GitHub noreply address (AGENTS.md "Commits").`;
+}
+
+/**
+ * Any git command run with an agent's address as the author or committer
+ * (GIT_AUTHOR_EMAIL, GIT_COMMITTER_EMAIL, EMAIL, `-c user.email=…`), a commit
+ * with `--author` naming one, and `git config` setting one.
+ */
+function checkIdentity(sub, args, configs, env) {
+  for (const name of IDENTITY_VARIABLES) {
+    if (isAgentAddress(env.identity?.[name])) return identityReason(`git with ${name} set to an agent's address`);
+  }
+  for (const c of configs) {
+    const eq = c.indexOf('=');
+    if (eq > 0 && IDENTITY_CONFIG.includes(c.slice(0, eq).toLowerCase()) && isAgentAddress(c.slice(eq + 1))) {
+      return identityReason(`git -c ${c.slice(0, eq)}=<an agent's address>`);
+    }
+  }
+  if (sub === 'commit') {
+    for (let k = 0; k < args.length; k++) {
+      const a = args[k];
+      if (a === '--') break;
+      let author = null;
+      if (a === '--author') author = args[k + 1];
+      else if (a.startsWith('--author=')) author = a.slice('--author='.length);
+      if (author !== null && isAgentAddress(author)) return identityReason('git commit --author with an agent\'s address');
+    }
+  }
+  if (sub === 'config') {
+    const positional = args.filter((a) => !a.startsWith('-'));
+    const key = positional[0]?.toLowerCase();
+    if (IDENTITY_CONFIG.includes(key) && positional.slice(1).some(isAgentAddress)) {
+      return identityReason(`git config ${key} with an agent's address`);
+    }
+  }
   return null;
 }
 
@@ -478,13 +555,27 @@ function currentBranch(dir, git) {
   return git(dir, ['symbolic-ref', '--short', '-q', 'HEAD']);
 }
 
-const SESSION_LINK = [/claude-session\s*:/i, /claude\.ai\/code\/session/i];
+/**
+ * Whether a text holds a session link, line by line as the git hooks read a
+ * message. The guard sees command text, not the message git will keep, so a
+ * `\n` or `\r` escape (printf, echo -e) also starts a line.
+ */
+export function hasSessionLink(text) {
+  return text.split(/\r?\n|\r|\\n|\\r/).some((line) => SESSION_TRAILER.test(line) || SESSION_LINK.test(line));
+}
 
 function checkCommit(words, data) {
-  const texts = [...words.map((w) => w.value), ...data];
+  const values = words.map((w) => w.value);
+  const texts = [...values, ...data];
+  // `--trailer Claude-Session=x` becomes the line "Claude-Session: x".
+  for (let k = 0; k < values.length; k++) {
+    const a = values[k];
+    const trailer = a === '--trailer' ? values[k + 1] : a.startsWith('--trailer=') ? a.slice('--trailer='.length) : null;
+    if (trailer != null) texts.push(trailer.replace(/^([ \t]*claude-session[ \t]*)=/i, '$1:'));
+  }
   for (const t of texts) {
-    if (SESSION_LINK.some((re) => re.test(t))) {
-      return 'iskillo guard: refused a commit message with a Claude-Session: line or a claude.ai/code/session link. Keep the Co-Authored-By: trailer and drop the session link (AGENTS.md "Commits").';
+    if (hasSessionLink(t)) {
+      return 'iskillo guard: refused a commit message with a Claude-Session: trailer or a claude.ai/code/session_ link. Keep the Co-Authored-By: trailer and drop the session link (AGENTS.md "Commits").';
     }
   }
   return null;

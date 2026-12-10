@@ -1,6 +1,6 @@
 # Claude Code hooks and permissions for iskillo
 
-`.claude/settings.json` wires these hooks for every Claude Code session on this repository, including the maintainer's coordinator and its subagents. They are Node scripts (Node is already needed for the UI), started through small `sh` launchers. The case tables keep this page honest: `node --test .claude/hooks/*.test.mjs` (CI runs them in the Linux build job).
+`.claude/settings.json` wires these hooks for every Claude Code session on this repository, including the maintainer's coordinator and its subagents. They are Node scripts (Node is already needed for the UI), started through small `sh` launchers. The case tables keep this page honest: `node --test .claude/hooks/*.test.mjs` (CI runs them in the build job on every OS it builds on).
 
 | Hook | Event (matcher) | What it does |
 | :- | :- | :- |
@@ -27,7 +27,8 @@ It splits the command line into simple commands the way a shell would (`lib/shel
 | `git push` to main | a push whose destination is `main` (`main`, `HEAD:main`, `x:refs/heads/main`, `x:heads/main`, `--delete main`, a bare push, `HEAD` or `@` while on `main`), and `--all`, `--branches`, `--mirror` and `:`, which push every branch | `ticket/*` and any other branch, tags |
 | Force push | `--force`, `-f` (also in a bundle such as `-uf`), `--force-with-lease[=…]`, `--force-if-includes`, a `+refspec` | `--dry-run` and other options |
 | Protected branches | a push to `integration/*`, `batch/*` or `verify/*` without the opt-in | the same with the opt-in |
-| Session links in commits | `git commit` whose arguments (`-m`, `--message`, `--trailer`, …), here-document or here-string, or the text of the commands piped into it (`printf … \| git commit -F -`, also from a `{ …; }` or `( … )` group), contain `Claude-Session:` or `claude.ai/code/session` (any case) | `Co-Authored-By:` trailers; the words in other commands |
+| Session links in commits | `git commit` whose arguments (`-m`, `--message`, `--trailer`, …), here-document or here-string, or the text of the commands piped into it (`printf … \| git commit -F -`, also from a `{ …; }` or `( … )` group), hold a line starting `Claude-Session:` (spaces allowed, any case; a `\n` or `\r` escape starts a line too, and `--trailer Claude-Session=…` counts) or a `claude.ai/code/session_` link anywhere: the git hooks' patterns (`.githooks/rules.sh`) | `Co-Authored-By:` trailers; the trailer or link named in prose (`no Claude-Session: line`, `the claude.ai/code/session link`), as the git hooks let through; the words in other commands |
+| Agent identities | any `git` command run with `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_EMAIL` or `EMAIL` (assigned, exported earlier in the line, or in the session's environment), or `git -c user.email=` / `author.email=` / `committer.email=`, set to an AI agent's own address; `git commit --author` naming one; `git config user.email` (or `author.email`, `committer.email`) setting one. The addresses are the git hooks' (`.githooks/rules.sh`): Claude Code's, Codex's, Cursor's and GitHub Copilot's agent addresses and any GitHub App `[bot]` address, any case | the address in a `Co-Authored-By:` trailer; `git log --author=…`; reading `git config user.email` |
 
 git accepts any unambiguous prefix of a long option, so for `git push` a long option of three or more characters that begins one of the refused options counts as it (`--force-w`, `--forc`, `--mir`); an ambiguous prefix makes git refuse the command anyway. A bare `git push [remote]` is judged by the current branch (`git symbolic-ref`), and also by its upstream when `push.default` is `upstream`. Text a shell would refuse (an unterminated quote) runs nothing and is let through.
 
@@ -39,6 +40,10 @@ A hook runs with the session's environment, not the command's, so the guard take
 - `ISKILLO_COORDINATOR=1` in the environment Claude Code was started with.
 
 The git hooks (#107) read the same variable from their environment, which the prefix form sets for the `git` process. The opt-in never allows a push to `main` or a force push.
+
+### The same rules as the git hooks
+
+The guard refuses what the git hooks (#107, `.githooks/`, turned on with `git config core.hooksPath .githooks`) refuse, so an agent hears it before git does: the same session-link patterns and AI agent addresses (`.githooks/rules.sh`), and pushes to the same branches with the same opt-in (`.githooks/pre-push`). `rules.test.mjs` compares them as text and runs the same cases through both; it fails when one side changes alone. The guard never reads a script's contents, so `sh scripts/test-githooks.sh`, which makes commits with agent addresses and session links in a scratch repository to test the hooks, runs.
 
 ### What it doesn't catch
 
