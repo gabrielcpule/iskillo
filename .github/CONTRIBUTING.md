@@ -48,7 +48,13 @@ git config core.hooksPath .githooks
 ```
 
 This replaces `.git/hooks` for this clone, so any hooks you keep there stop
-running; call them from a copy of `.githooks` if you need both. The hooks:
+running; call them from a copy of `.githooks` if you need both. If you use
+Claude Code, a `SessionStart` hook in `.claude/settings.json` runs that command
+for you when a session starts in a clone where no git config sets
+`core.hooksPath` and `.git/hooks` holds no hooks of your own; it leaves any
+other value alone and says so. It also tells the agent when git would commit
+as an AI agent's address, so your noreply address is set before it commits
+([.claude/hooks/README.md](../.claude/hooks/README.md)). The hooks:
 
 - `commit-msg` refuses a message with a `Claude-Session:` line or a
   `claude.ai/code/session_…` link.
