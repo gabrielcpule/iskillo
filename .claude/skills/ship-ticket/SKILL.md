@@ -90,7 +90,11 @@ gh run list --repo gabrielcpule/iskillo --branch <branch> --limit 5 --json datab
 gh run watch <id> --repo gabrielcpule/iskillo --exit-status --interval 30
 ```
 
-Take the run whose `headSha` is the SHA you pushed; if it isn't listed yet, list again a little later. `gh run watch` lasts as long as CI does, so run it in the background and wait for it to end. Red: read `gh run view <id> --repo gabrielcpule/iskillo --log-failed`, fix, and start again from step 1. Cancelled rather than failed: say so in the report.
+Take the run whose `headSha` is the SHA you pushed; if it isn't listed yet, list again a little later. `gh run watch` lasts as long as CI does, so run it in the background and wait for it to end. Red: read `gh run view <id> --repo gabrielcpule/iskillo --log-failed` first.
+
+- A failure your change causes: fix it and start again from step 1.
+- A test your change can't reach, which passed in step 3 and is a known flake (the timing tests of #76): rerun the failed jobs once (`gh api -X POST repos/gabrielcpule/iskillo/actions/runs/<id>/rerun-failed-jobs`), watch again, and name the test in the report. Red again: treat it as yours.
+- Cancelled rather than failed: say so in the report.
 
 ## 8. Report
 
