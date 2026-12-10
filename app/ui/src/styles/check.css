@@ -29,3 +29,14 @@
 .walk-toast .toast-text { flex: 1; }
 
 .tools-managed { display: block; margin-top: 2px; font-size: var(--text-s); font-weight: 400; color: var(--ink-3); }
+
+/* Check my setup at work (#98): how far it has got, and for how long. */
+.check-progress { display: grid; gap: 4px; min-width: 0; font-size: var(--text-s); color: var(--ink-2); }
+.check-progress-line { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.check-progress progress { flex: none; width: 160px; height: 6px; appearance: none; border: 0; border-radius: 3px; background: var(--line-2); overflow: hidden; }
+.check-progress progress::-webkit-progress-bar { background: var(--line-2); border-radius: 3px; }
+.check-progress progress::-webkit-progress-value { background: var(--on); border-radius: 3px; }
+.check-progress progress::-moz-progress-bar { background: var(--on); border-radius: 3px; }
+.check-progress-count { font-variant-numeric: tabular-nums; }
+.check-progress-reading { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.check-progress-again { color: var(--ink); }

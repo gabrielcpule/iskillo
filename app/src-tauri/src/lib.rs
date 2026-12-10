@@ -51,9 +51,15 @@ pub fn run() {
                 for project in iskillo.projects().projects {
                     paths.extend(iskillo.watched_paths_in(&project.folder.path));
                 }
+                // A write to `~/.claude.json` counts only when it changed
+                // what iskillo reads there (#98).
+                let reader = iskillo.clone();
+                let digest = move |path: &std::path::Path| reader.watched_digest(path);
                 // Without a watcher the app still works; it just doesn't
                 // refresh on its own.
-                if let Ok(watching) = watch::Watching::start(paths, watch::QUIET, notify) {
+                if let Ok(watching) =
+                    watch::Watching::start_comparing(paths, watch::QUIET, digest, notify)
+                {
                     *lock(&app.state::<Watcher>().0) = Some(watching);
                 }
             }

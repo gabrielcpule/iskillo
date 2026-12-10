@@ -44,8 +44,8 @@ export type FakeCoreOptions = {
   itemFacts?: Record<string, unknown>;
   /** What check_setup answers; a string rejects with it. Without it, check_setup isn't known. */
   setupCheck?: unknown;
-  /** check_setup waits for {@link releaseCheck}. */
-  holdCheck?: boolean;
+  /** check_setup waits for {@link releaseCheck}: once (true), or every call for a release of its own ("each"). */
+  holdCheck?: boolean | "each";
   /** Whether it's the first launch, until close_walkthrough (remembered across reloads). */
   firstLaunch?: boolean;
   /** fix_setup_finding rejects with this TurnFailure. */
@@ -142,7 +142,16 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
       const fixed = new Map<number, { finding: Fixable; at: number }>();
       let letCheckGo: () => void = () => undefined;
       const checkMayGo = options.holdCheck ? new Promise<void>((resolve) => (letCheckGo = resolve)) : Promise.resolve();
-      w.__releaseCheck = () => letCheckGo();
+      // With "each", every check_setup waits for a release of its own, oldest first.
+      const heldChecks: (() => void)[] = [];
+      const checkWaits = () => (options.holdCheck === "each" ? new Promise<void>((resolve) => heldChecks.push(resolve)) : checkMayGo);
+      w.__releaseCheck = () => (options.holdCheck === "each" ? heldChecks.shift()?.() : letCheckGo());
+      // check_setup's progress channel (the latest call's), and how many messages it has had.
+      let progressChannel: { id: number; sent: number } | null = null;
+      w.__sendProgress = (progress: unknown) => {
+        if (!progressChannel) return;
+        callbacks.get(progressChannel.id)?.({ index: progressChannel.sent++, message: progress });
+      };
       const calls: { cmd: string; args: Record<string, unknown> }[] = [];
       w.__calls = calls;
       const inventoryAt = (where: string | null) => (where ? state.projectInventories[where] : state.inventory);
@@ -462,7 +471,11 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             localStorage.setItem("fake-walkthrough-closed", "yes");
             return Promise.resolve(null);
           }
-          if (cmd === "check_setup" && setup) return checkMayGo.then(() => (typeof setup === "string" ? Promise.reject(setup) : structuredClone(setup)));
+          if (cmd === "check_setup" && setup) {
+            const channel = args.onProgress as { id: number } | undefined;
+            progressChannel = channel ? { id: channel.id, sent: 0 } : null;
+            return checkWaits().then(() => (typeof setup === "string" ? Promise.reject(setup) : structuredClone(setup)));
+          }
           if (cmd === "fix_setup_finding") {
             if (options.refuseFix) return Promise.reject(options.refuseFix);
             const findings = typeof setup === "object" ? setup.findings : [];
@@ -648,7 +661,12 @@ export async function emitSetupChanged(page: Page) {
   await page.evaluate(() => (window as unknown as { __emit: (event: string) => void }).__emit("setup-changed"));
 }
 
-/** Lets a check_setup held with `holdCheck` answer. */
+/** The core says how far the check_setup under way has got (see SetupProgress in bridge/core.ts). */
+export async function sendProgress(page: Page, progress: { checked: number; total: number; reading: string | null }) {
+  await page.evaluate((progress) => (window as unknown as { __sendProgress: (p: unknown) => void }).__sendProgress(progress), progress);
+}
+
+/** Lets a check_setup held with `holdCheck` answer (with "each", the oldest one waiting). */
 export async function releaseCheck(page: Page) {
   await page.evaluate(() => (window as unknown as { __releaseCheck: () => void }).__releaseCheck());
 }

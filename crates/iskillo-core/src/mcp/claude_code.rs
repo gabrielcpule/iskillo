@@ -21,16 +21,16 @@ const HARNESS: Harness = Harness::ClaudeCode;
 
 /// Claude Code's state file, with user and local MCP Servers and the
 /// per-Project off switches.
-pub(crate) const STATE_FILE: &str = ".claude.json";
+pub(crate) const STATE_FILE: &str = crate::claude_state::FILE;
 /// Its user settings.
 pub(crate) const USER_SETTINGS: &str = ".claude/settings.json";
 /// A Project's shared MCP Servers.
 pub(crate) const PROJECT_MCP_FILE: &str = ".mcp.json";
 /// The per-Project off switch for everything but `.mcp.json` servers.
-pub(crate) const DISABLED: &str = "disabledMcpServers";
+pub(crate) const DISABLED: &str = crate::claude_state::DISABLED;
 /// The off switch for `.mcp.json` servers, in any settings file.
 pub(crate) const DISABLED_MCPJSON: &str = "disabledMcpjsonServers";
-const SERVERS: &str = "mcpServers";
+const SERVERS: &str = crate::claude_state::SERVERS;
 
 pub(super) fn servers(
     paths: &Paths<'_>,
@@ -39,9 +39,14 @@ pub(super) fn servers(
 ) -> Vec<Found> {
     let home = paths.home;
     let state_path = join(home, STATE_FILE);
-    let state = read_json(home, &state_path, problems);
-    let Some(state) = state else {
-        return Vec::new();
+    // Only the part iskillo reads (see `crate::claude_state`).
+    let state = match crate::claude_state::read(home) {
+        Ok(Some(state)) => state,
+        Ok(None) => return Vec::new(),
+        Err(reason) => {
+            problems.push(unreadable(home, &state_path, reason));
+            return Vec::new();
+        }
     };
     let user_settings =
         read_json(home, &join(home, USER_SETTINGS), &mut Vec::new()).unwrap_or(Value::Null);
@@ -201,7 +206,7 @@ pub(super) fn servers(
 
     found.extend(plugin_servers(paths, project, &disabled, problems));
 
-    for name in strings(state.get("claudeAiMcpEverConnected")) {
+    for name in strings(state.get(crate::claude_state::CONNECTORS)) {
         let off = connectors_off || is_disabled(&name);
         found.push(Found {
             group_id: "claude-ai".to_owned(),
@@ -255,7 +260,7 @@ fn switchable(
 
 /// `projects.<folder>` in `~/.claude.json` for `project`.
 pub(crate) fn project_entry<'a>(state: &'a Value, project: &Path) -> Option<&'a Value> {
-    project_key(state, project).and_then(|key| state.get("projects")?.get(key))
+    project_key(state, project).and_then(|key| state.get(crate::claude_state::PROJECTS)?.get(key))
 }
 
 /// The key Claude Code files `project` under in `~/.claude.json`'s

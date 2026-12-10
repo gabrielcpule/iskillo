@@ -1,7 +1,7 @@
 // The UI's only way to reach iskillo-core: one typed function per Tauri
 // command in app/src-tauri/src/commands.rs. Components call these, never
 // `invoke` directly, so command names and argument shapes live in one place.
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { HarnessId } from "../harness";
 import type { CheckFailure, CheckResult, FileContents, ReadFailure, Severity } from "./safety";
@@ -1031,10 +1031,26 @@ export interface SetupCheck {
   notChecked: NotCovered[];
 }
 
-/** Check my setup: reads only. Null outside the desktop app; rejects with the core's message. */
-export async function checkSetup(): Promise<SetupCheck | null> {
+/**
+ * How far a Check my setup has got (the core's SetupProgress): `checked` of
+ * `total` things read, and the one being read now by the name the lists show
+ * it under (null once all are done). Never a path or anything from its files.
+ */
+export interface SetupProgress {
+  checked: number;
+  total: number;
+  reading: string | null;
+}
+
+/**
+ * Check my setup: reads only. Null outside the desktop app; rejects with the
+ * core's message. `onProgress` hears how far it has got as it runs.
+ */
+export async function checkSetup(onProgress?: (progress: SetupProgress) => void): Promise<SetupCheck | null> {
   if (!inDesktopApp()) return null;
-  return invoke<SetupCheck>("check_setup");
+  const channel = new Channel<SetupProgress>();
+  if (onProgress) channel.onmessage = onProgress;
+  return invoke<SetupCheck>("check_setup", { onProgress: channel });
 }
 
 /**

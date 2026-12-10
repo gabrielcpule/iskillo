@@ -11,3 +11,31 @@ repository = "https://github.com/gabrielcpule/iskillo"
 [workspace.dependencies]
 iskillo-core = { path = "crates/iskillo-core" }
 iskillo-testkit = { path = "crates/iskillo-testkit" }
+
+# Check my setup and the Safety Check spend most of their time in these
+# (matching the rules, hashing trees, inflating packed files). Unoptimised, a
+# debug build's check of 200 Skills took about 15 s; with these at opt-level 3
+# about 3.5 s, the same as optimising every dependency, at no measurable cost
+# to a cold build (#98). Only these: optimising every dependency tripled it.
+[profile.dev.package.regex]
+opt-level = 3
+[profile.dev.package.regex-automata]
+opt-level = 3
+[profile.dev.package.regex-syntax]
+opt-level = 3
+[profile.dev.package.aho-corasick]
+opt-level = 3
+[profile.dev.package.memchr]
+opt-level = 3
+[profile.dev.package.sha1_smol]
+opt-level = 3
+[profile.dev.package.sha1dc]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.flate2]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+[profile.dev.package.unicode-normalization]
+opt-level = 3
