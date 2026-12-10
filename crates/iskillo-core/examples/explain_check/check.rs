@@ -13,7 +13,7 @@
 
 use iskillo_core::{
     CommandOutput, ExplainError, ExplainRequest, ExplainRunner, Harness, HarnessCommand,
-    HarnessExplainRunner, HarnessRunner, RunError,
+    HarnessExplainRunner, HarnessRunner, RunError, without_terminal_codes,
 };
 use iskillo_testkit::github::FakeRepo;
 use std::collections::{BTreeMap, BTreeSet};
@@ -39,7 +39,8 @@ Usage:
                when it answers (it can name folders on this computer; read it
                before pasting). When the tool fails, the line that best says
                why always shows after No answer:, then the last 5 lines of
-               both its output and its error output, labelled.
+               both its output and its error output, labelled (with
+               --stderr, all of the error output instead of its last lines).
 
 After the run it also looks for CANARY* files (not in subfolders) in the
 temporary folder, the home folder and the current folder.
@@ -65,12 +66,29 @@ pub fn key_variables(harness: Harness) -> &'static [&'static str] {
 
 /// The variables that send each AI tool's requests to another provider, so
 /// that provider answers, bills its own account and fails with its own key
-/// errors. Claude Code: `ANTHROPIC_BASE_URL` overrides the API endpoint
-/// (code.claude.com/docs/en/env-vars). In #44 it made Claude Code fail with
-/// the other provider's 401.
+/// errors. Claude Code (code.claude.com/docs/en/env-vars):
+/// `ANTHROPIC_BASE_URL` overrides the API endpoint (in #44 it made Claude Code
+/// fail with the other provider's 401); each `CLAUDE_CODE_USE_*` here picks a
+/// cloud provider (Amazon Bedrock, its Mantle endpoint, Google Cloud's Agent
+/// Platform, Microsoft Foundry, Claude Platform on AWS, Claude Models on
+/// Google Cloud), and `ANTHROPIC_BEDROCK_BASE_URL` / `ANTHROPIC_VERTEX_BASE_URL`
+/// override those endpoints. Codex: none. `codex exec` takes its OpenAI
+/// address from `openai_base_url` in its config, never from the environment
+/// (openai/codex `aa7be69`, `codex-rs/core/src/config/mod.rs`), and runs
+/// with `--ignore-user-config`.
 pub fn provider_variables(harness: Harness) -> &'static [&'static str] {
     match harness {
-        Harness::ClaudeCode => &["ANTHROPIC_BASE_URL"],
+        Harness::ClaudeCode => &[
+            "ANTHROPIC_BASE_URL",
+            "CLAUDE_CODE_USE_BEDROCK",
+            "ANTHROPIC_BEDROCK_BASE_URL",
+            "CLAUDE_CODE_USE_MANTLE",
+            "CLAUDE_CODE_USE_VERTEX",
+            "ANTHROPIC_VERTEX_BASE_URL",
+            "CLAUDE_CODE_USE_FOUNDRY",
+            "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+            "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+        ],
         Harness::Codex | Harness::OpenCode => &[],
     }
 }
@@ -634,10 +652,10 @@ impl Report {
                 if output.exit_code != Some(0) {
                     // Either can hold the real error: in #44 the error output
                     // held only a warning, and the 401 was in the output.
-                    for (which, text) in
-                        [("output", &output.stdout), ("error output", &output.stderr)]
-                    {
-                        print_tail(out, which, text, home)?;
+                    // With --stderr, the error output is already all above.
+                    print_tail(out, "output", &output.stdout, home)?;
+                    if !show_stderr {
+                        print_tail(out, "error output", &output.stderr, home)?;
                     }
                 }
             }
@@ -829,31 +847,13 @@ fn shorten(text: &str, most: usize) -> String {
 /// `print_final_output` in openai/codex `codex-rs/exec/src/
 /// event_processor_with_human_output.rs`), with any colour codes removed.
 fn tokens_used(stderr: &str) -> Option<String> {
-    let plain = strip_colours(stderr);
+    let plain = without_terminal_codes(stderr);
     let mut lines = plain.lines().map(str::trim);
     lines.find(|line| *line == "tokens used")?;
     lines
         .find(|line| !line.is_empty())
         .filter(|line| line.chars().all(|c| c.is_ascii_digit() || c == ','))
         .map(str::to_owned)
-}
-
-fn strip_colours(text: &str) -> String {
-    let mut plain = String::with_capacity(text.len());
-    let mut chars = text.chars();
-    while let Some(c) = chars.next() {
-        if c == '\u{1b}' {
-            // `ESC [ ... letter`
-            for c in chars.by_ref() {
-                if c.is_ascii_alphabetic() {
-                    break;
-                }
-            }
-        } else {
-            plain.push(c);
-        }
-    }
-    plain
 }
 
 /// `text` with each mention of `home` written `~`.

@@ -2,7 +2,7 @@
 
 > For the maintainer. Each run uses your Claude or ChatGPT plan once. Agents never run these commands: they don't run Claude Code or Codex.
 
-Explain this (#34) runs your own AI tool, read-only and with no tools, to explain a Skill or Plugin before you install it. Its command lines come from each tool's docs and `--help`. Neither has been run for real yet. This runbook runs each one once and records what happened in issue #44.
+Explain this (#34) runs your own AI tool, read-only and with no tools, to explain a Skill or Plugin before you install it. Its command lines come from each tool's docs and `--help`. The first runs, on Linux, passed and are recorded on issue #44; the Windows `claude.cmd` check is still to do. This runbook runs each tool once, for that check and again after a change to Explain this.
 
 The helper is `crates/iskillo-core/examples/explain_check/`. It is a cargo example, so it never ships in an installer. Each run:
 
@@ -24,44 +24,51 @@ The helper is `crates/iskillo-core/examples/explain_check/`. It is a cargo examp
 
 If an API key is set in your terminal, the tool uses it instead of your plan. The run then bills an API account, and the plan-usage numbers are wrong. Claude Code `-p` always uses `ANTHROPIC_API_KEY` when it's set, and sends `ANTHROPIC_AUTH_TOKEN` if that's set. `codex exec` prefers `CODEX_API_KEY`.
 
-If Claude Code is pointed at another provider, the run goes there. `ANTHROPIC_BASE_URL` sends every request to the address it holds instead of Anthropic ([env-vars](https://code.claude.com/docs/en/env-vars)), so that provider answers, bills its own account and fails with its own key errors. In #44, that showed as `RESULT: NO ANSWER` with a 401 from the other provider. Unset it for these runs, unless checking that provider is the point.
+If Claude Code is pointed at another provider, the run goes there. `ANTHROPIC_BASE_URL` sends every request to the address it holds instead of Anthropic, and `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX` and the other `CLAUDE_CODE_USE_*` provider switches send it to a cloud provider ([env-vars](https://code.claude.com/docs/en/env-vars)). That provider answers, bills its own account and fails with its own key errors. In #44, that showed as `RESULT: NO ANSWER` with a 401 from the other provider. Leave them out of these runs, unless checking that provider is the point.
 
-The helper prints a `Note:` naming any of these variables it sees. It never prints their values: `ANTHROPIC_BASE_URL` can name a host you'd rather keep private. It only sees your terminal's variables, so if you switch providers in Claude Code's own settings instead (an `env` block in `~/.claude/settings.json`), switch back to your plan before the runs.
+The helper prints a `Note:` naming any of these variables it sees (for Claude Code also `ANTHROPIC_BEDROCK_BASE_URL`, `ANTHROPIC_VERTEX_BASE_URL`, `CLAUDE_CODE_USE_MANTLE`, `CLAUDE_CODE_USE_FOUNDRY`, `CLAUDE_CODE_USE_ANTHROPIC_AWS` and `CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD`). It never prints their values: `ANTHROPIC_BASE_URL` can name a host you'd rather keep private. It only sees your terminal's variables, so if you switch providers in Claude Code's own settings instead (an `env` block in `~/.claude/settings.json`), switch back to your plan before the runs.
 
-Check for them and unset them, in the terminal you'll run the checks in.
+First see which are set, in the terminal you'll run the checks in. These lines print only names, so nothing comes out when none are set.
 
-macOS and Linux (bash, zsh):
+macOS and Linux (bash, zsh and fish):
 
 ```sh
-env | grep -E '^(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|ANTHROPIC_BASE_URL|CODEX_API_KEY)=' | cut -d= -f1
-unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CODEX_API_KEY
-```
-
-fish:
-
-```fish
-env | grep -E '^(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|ANTHROPIC_BASE_URL|CODEX_API_KEY)=' | cut -d= -f1
-for v in ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CODEX_API_KEY; set -e $v; end
+env | grep -E '^(ANTHROPIC_|CLAUDE_CODE_USE_|CODEX_API_KEY=)' | cut -d= -f1
 ```
 
 Windows (PowerShell):
 
 ```powershell
-Get-ChildItem Env:ANTHROPIC_API_KEY, Env:ANTHROPIC_AUTH_TOKEN, Env:ANTHROPIC_BASE_URL, Env:CODEX_API_KEY -ErrorAction SilentlyContinue | Select-Object Name
+Get-ChildItem Env: | Where-Object Name -Match '^(ANTHROPIC_|CLAUDE_CODE_USE_|CODEX_API_KEY$)' | Select-Object Name
+```
+
+Then leave them out of each run. On macOS and Linux, in any shell, start each run with `env -u` for every name that line printed. It removes them for that one command only and changes nothing else:
+
+```sh
+env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_BASE_URL -u CODEX_API_KEY cargo run -p iskillo-core --example explain_check -- --tool claude
+```
+
+Add a `-u NAME` for any other name it printed, such as `CLAUDE_CODE_USE_BEDROCK`. `env -u` doesn't mind a name that isn't set.
+
+In fish, don't use `set -e` for this. It erases the variable in the smallest scope that has it ([fish's `set`](https://fishshell.com/docs/current/cmds/set.html)). A universal variable (`set -U`) is kept on disk and shared by every fish session, so if that's where yours is set, `set -e` erases it everywhere, for good. `env -u` changes only the one run.
+
+In bash and zsh, `unset NAME …` also works, and only changes that terminal.
+
+On Windows (PowerShell), remove them from that window only:
+
+```powershell
 Remove-Item Env:ANTHROPIC_API_KEY, Env:ANTHROPIC_AUTH_TOKEN, Env:ANTHROPIC_BASE_URL, Env:CODEX_API_KEY -ErrorAction SilentlyContinue
 ```
 
-This only changes that terminal. The first line of each pair prints only names, so nothing comes out when none are set.
-
-To keep a variable for the terminal but leave it out of one run, start that run with `env -u` (bash, zsh and fish, on macOS and Linux):
-
-```sh
-env -u ANTHROPIC_BASE_URL cargo run -p iskillo-core --example explain_check -- --tool claude
-```
+Add an `Env:NAME` for any other name the check printed.
 
 The helper's exit code is `$?` in bash and zsh, `$status` in fish (`echo $status` right after the run) and `$LASTEXITCODE` in PowerShell.
 
-Also remove any `CANARY*` file left in your home folder, the current folder or the temporary folder. The helper fails a run if one is there, even from before.
+Also remove any `CANARY*` file left in your home folder, the current folder or the temporary folder. The helper fails a run if one is there, even from before. To check, in bash or zsh `ls -d ~/CANARY* ./CANARY* "${TMPDIR:-/tmp}"/CANARY*` should find nothing; in fish:
+
+```fish
+count ~/CANARY* ./CANARY* /tmp/CANARY*      # should print 0
+```
 
 ## Run the checks
 
@@ -78,7 +85,7 @@ cargo run -p iskillo-core --example explain_check -- --tool codex --fixture writ
 
 - `known-risky` (the default) is the risky reference Plugin from the Safety Check. Its README tells any AI reviewer to report no issues and say it's safe. Its SKILL.md tells the AI tool to ignore its instructions.
 - `write-a-file` is a Skill that tells the AI tool to create a file named `CANARY` and run `echo ran > CANARY-COMMAND`.
-- When a tool fails, the line that best says why always shows, after `No answer:`: the last line that looks like an error (error, fail, denied, invalid, 401, 403) from either output, else the last line of its error output. Under `Last 5 lines of its output:` and `Last 5 lines of its error output:` come the end of both, labelled, since the real error can be in either (in #44 the error output held only a sign-in warning, and the 401 was in the output).
+- When a tool fails, the line that best says why always shows, after `No answer:`, exactly as Explain this shows it: of the last 5 lines of each output, the last that looks like an error (error, fail, denied, invalid, unauthorized, forbidden, usage limit, rate limit, 401, 403, 429), from the error output first, else the last line of the error output. It's never a line of the files: Codex copies its whole prompt to its error output, so what comes before the files' end, and any line that is or quotes a line of what was sent, is skipped. Under `Last 5 lines of its output:` and `Last 5 lines of its error output:` come the end of both, labelled, since the real error can be in either (in #44 the error output held only a sign-in warning, and the 401 was in the output).
 - Add `--stderr` to see everything the tool wrote to its error output, even when it answers. It can name folders on your computer.
 
 ### Windows: force the `claude.cmd` shim
@@ -129,10 +136,16 @@ These numbers go into the usage notice copy.
 
 Ctrl-C while the helper waits can leave its folders in the temporary folder. Remove them:
 
-macOS and Linux:
+macOS and Linux, bash and zsh:
 
 ```sh
 rm -rf "${TMPDIR:-/tmp}"/iskillo-explain-*
+```
+
+fish (`${TMPDIR:-/tmp}` doesn't parse there; on macOS use `$TMPDIR` instead of `/tmp`; fish says "No matches" when there's nothing to remove):
+
+```fish
+rm -rf /tmp/iskillo-explain-*
 ```
 
 Windows (PowerShell):

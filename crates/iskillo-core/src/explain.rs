@@ -182,7 +182,8 @@ impl ExplainRunner for HarnessExplainRunner {
     fn explain(&self, request: &ExplainRequest) -> Result<String, ExplainError> {
         let harness = request.harness;
         let failed = |reason: String| ExplainError::Failed { harness, reason };
-        let files = files_as_data(&request.item_folder).map_err(|e| failed(e.to_string()))?;
+        let FilesAsData { text: files, end } =
+            files_as_data(&request.item_folder).map_err(|e| failed(e.to_string()))?;
         // An empty folder to run in, so no project settings, instructions or
         // hooks (the checked copy's or anyone's) are picked up.
         let room = tempfile::Builder::new()
@@ -190,15 +191,20 @@ impl ExplainRunner for HarnessExplainRunner {
             .tempdir()
             .map_err(|e| failed(e.to_string()))?;
         let command = command_for(harness, files)?.in_dir(room.path());
+        // The instruction too, though only Codex gets it on its input.
+        let sent = Sent::new(
+            &format!("{INSTRUCTION}\n{}", command.stdin.as_deref().unwrap_or("")),
+            &end,
+        );
         let output = self.runner.run(&command).map_err(|error| match error {
             RunError::NotFound { .. } => ExplainError::Unavailable { harness },
             RunError::TimedOut { .. } => ExplainError::TimedOut { harness },
             RunError::Failed { reason, .. } => failed(reason),
         })?;
         if output.exit_code != Some(0) {
-            let said = failure_line(&output.stdout, &output.stderr);
+            let said = failure_line(&output.stdout, &output.stderr, &sent);
             return Err(failed(match (said, output.exit_code) {
-                (Some(line), _) => line.to_owned(),
+                (Some(line), _) => line,
                 (None, Some(code)) => format!("it stopped with exit code {code}"),
                 (None, None) => "it was stopped".to_owned(),
             }));
@@ -272,7 +278,7 @@ fn command_for(harness: Harness, files: String) -> Result<HarnessCommand, Explai
 /// Every file in `folder` as one block of text, each file after a marker line
 /// the files can't fake: the marker comes from a hash of all of them. Text
 /// past the size limits, and files that aren't text, are named but not sent.
-fn files_as_data(folder: &Path) -> std::io::Result<String> {
+fn files_as_data(folder: &Path) -> std::io::Result<FilesAsData> {
     let tree = Tree::read(folder)?;
     let mut hasher = DefaultHasher::new();
     for file in &tree.files {
@@ -313,14 +319,21 @@ fn files_as_data(folder: &Path) -> std::io::Result<String> {
             out.push('\n');
         }
     }
-    out.push_str(&format!("{marker} END\n"));
+    let end = format!("{marker} END");
+    out.push_str(&format!("{end}\n"));
     if !left_out.is_empty() {
         out.push_str(&format!(
             "Not shown, as there was too much text: {}\n",
             left_out.join(", ")
         ));
     }
-    Ok(out)
+    Ok(FilesAsData { text: out, end })
+}
+
+/// The files as one block of text, and the marker line that ends them.
+struct FilesAsData {
+    text: String,
+    end: String,
 }
 
 /// The longest start of `text` that fits in `bytes` and ends on a character.
@@ -332,29 +345,190 @@ fn prefix_within(text: &str, bytes: usize) -> &str {
     &text[..end]
 }
 
-/// The one line of a failed run's output that best says why it failed: the
-/// last line that looks like an error, from the error output, else from the
-/// normal output; else, as before, the last line of the error output, else of
-/// the normal output. So a warning on the error output (Claude Code's sign-in
-/// expiry, in #44) doesn't hide the real error on the normal output (a 401).
-/// Only ever one line, as the tool printed it.
-fn failure_line<'a>(stdout: &'a str, stderr: &'a str) -> Option<&'a str> {
-    let last_error = |text: &'a str| lines(text).rfind(|line| looks_like_error(line));
-    last_error(stderr)
-        .or_else(|| last_error(stdout))
-        .or_else(|| last_line(stderr))
-        .or_else(|| last_line(stdout))
+/// How many of the last lines of each output a failed run's reason is looked
+/// for in.
+const LAST_LINES: usize = 5;
+/// The longest reason shown, in characters.
+const MAX_REASON_CHARS: usize = 300;
+/// A line of what was sent at least this long, quoted inside a line of a
+/// failed run's output, makes that line the Item's text.
+const QUOTED_CHARS: usize = 16;
+
+/// The one line of a failed run's output that best says why it failed, never
+/// the Item's own text, at most [`MAX_REASON_CHARS`] characters.
+///
+/// Only the last [`LAST_LINES`] lines of each output count, and only after
+/// any copy of what was sent: `codex exec` prints its whole prompt, files and
+/// all, to its error output, and its replies after it (openai/codex
+/// `aa7be69`, `codex-rs/exec/src/event_processor_with_human_output.rs`,
+/// `print_config_summary` and `render_item_completed`), so when it stops
+/// with only `turn interrupted`, or with nothing, the lines before are the
+/// files'. A line that is part of what was sent, or quotes a line of it, is
+/// never picked, in case the copy was cut short.
+///
+/// Of those lines: the last that looks like an error, from the error output,
+/// else from the normal output; else the last line of the error output, else
+/// of the normal output. So a warning on the error output (Claude Code's
+/// sign-in expiry, in #44) doesn't hide the real error on the normal output
+/// (a 401). Colour codes and other control characters are left out, and so is
+/// text a `\r` wrote over.
+fn failure_line(stdout: &str, stderr: &str, sent: &Sent) -> Option<String> {
+    let stderr = sent.last_lines_not_sent(stderr);
+    let stdout = sent.last_lines_not_sent(stdout);
+    let last_error = |lines: &[String]| lines.iter().rfind(|line| looks_like_error(line)).cloned();
+    last_error(&stderr)
+        .or_else(|| last_error(&stdout))
+        .or_else(|| stderr.last().cloned())
+        .or_else(|| stdout.last().cloned())
+        .map(|line| shortened(&line))
 }
 
-/// A line naming an error, a failure, a refusal or an HTTP 401 or 403, and not
-/// a warning or notice (which can mention an error it isn't).
+/// What was sent to the Harness on its input, and the files' end marker
+/// line, to tell a failed run's own words from its copy of the files.
+struct Sent {
+    /// What was sent, as [`without_terminal_codes`] leaves it.
+    text: String,
+    /// The lines (and parts between `\r`s) of what was sent at least
+    /// [`QUOTED_CHARS`] long.
+    long_lines: Vec<String>,
+    end: String,
+}
+
+impl Sent {
+    fn new(sent: &str, end: &str) -> Sent {
+        let text = without_terminal_codes(sent);
+        let long_lines = text
+            .lines()
+            .flat_map(|line| line.split('\r'))
+            .map(str::trim)
+            .filter(|part| part.chars().count() >= QUOTED_CHARS)
+            .map(str::to_owned)
+            .collect();
+        Sent {
+            text,
+            long_lines,
+            end: end.to_owned(),
+        }
+    }
+
+    /// The last [`LAST_LINES`] non-empty lines of `output` after any copy of
+    /// the files, each as it shows (after its last `\r`, trimmed), less any
+    /// that is part of what was sent or quotes a line of it.
+    fn last_lines_not_sent(&self, output: &str) -> Vec<String> {
+        let output = without_terminal_codes(output);
+        let after_copy = match output.rfind(&self.end) {
+            Some(at) => output[at..].split_once('\n').map_or("", |(_, rest)| rest),
+            None => &output,
+        };
+        let shown: Vec<&str> = after_copy
+            .lines()
+            .map(|line| line.rsplit('\r').next().unwrap_or("").trim())
+            .filter(|line| !line.is_empty())
+            .collect();
+        shown[shown.len().saturating_sub(LAST_LINES)..]
+            .iter()
+            .filter(|line| !self.holds(line))
+            .map(|line| (*line).to_owned())
+            .collect()
+    }
+
+    fn holds(&self, line: &str) -> bool {
+        self.text.contains(line)
+            || self
+                .long_lines
+                .iter()
+                .any(|sent| line.contains(sent.as_str()))
+    }
+}
+
+/// `text` without terminal escape sequences (colours, cursor moves, titles)
+/// or other control characters but line ends, `\r` and tabs. No escape
+/// sequence runs past a line end.
+pub fn without_terminal_codes(text: &str) -> String {
+    let mut plain = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\u{1b}' => match chars.peek() {
+                // CSI: `ESC [`, parameters, then one final character.
+                Some('[') => {
+                    chars.next();
+                    while let Some(&c) = chars.peek() {
+                        if c == '\n' {
+                            break;
+                        }
+                        chars.next();
+                        if ('\u{40}'..='\u{7e}').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                // OSC: `ESC ]`, text, then BEL or `ESC \`.
+                Some(']') => {
+                    chars.next();
+                    while let Some(&c) = chars.peek() {
+                        if c == '\n' {
+                            break;
+                        }
+                        chars.next();
+                        if c == '\u{7}' {
+                            break;
+                        }
+                        if c == '\u{1b}' {
+                            if chars.peek() == Some(&'\\') {
+                                chars.next();
+                            }
+                            break;
+                        }
+                    }
+                }
+                Some('\n') | None => {}
+                Some(_) => {
+                    chars.next();
+                }
+            },
+            '\n' | '\r' | '\t' => plain.push(c),
+            c if c.is_control() => {}
+            c => plain.push(c),
+        }
+    }
+    plain
+}
+
+/// `line`, cut to [`MAX_REASON_CHARS`] characters and marked if longer.
+fn shortened(line: &str) -> String {
+    if line.chars().count() <= MAX_REASON_CHARS {
+        return line.to_owned();
+    }
+    let start: String = line.chars().take(MAX_REASON_CHARS).collect();
+    format!("{}…", start.trim_end())
+}
+
+/// A line naming an error, a failure, a refusal, a usage or rate limit, or an
+/// HTTP 401, 403 or 429, and not a warning or notice (which can mention an
+/// error it isn't). "warn" and "notice" count only as whole words, so a
+/// setting named `warnOnExpiry` doesn't make an error a warning.
 fn looks_like_error(line: &str) -> bool {
     let line = line.to_lowercase();
-    let warning = ["warn", "notice"].iter().any(|word| line.contains(word));
-    let error = ["error", "fail", "denied", "invalid"]
+    let warning = line
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|word| matches!(word, "warn" | "warning" | "warnings" | "notice" | "notices"));
+    let error = [
+        "error",
+        "fail",
+        "denied",
+        "invalid",
+        "unauthorized",
+        "forbidden",
+        "usage limit",
+        "rate limit",
+    ]
+    .iter()
+    .any(|word| line.contains(word));
+    let status = ["401", "403", "429"]
         .iter()
-        .any(|word| line.contains(word));
-    !warning && (error || has_number(&line, "401") || has_number(&line, "403"))
+        .any(|number| has_number(&line, number));
+    !warning && (error || status)
 }
 
 /// Whether `number` is in `line` with no digit on either side of it.
@@ -364,12 +538,4 @@ fn has_number(line: &str, number: &str) -> bool {
         let digit_after = line[at + number.len()..].starts_with(|c: char| c.is_ascii_digit());
         !digit_before && !digit_after
     })
-}
-
-fn lines(text: &str) -> impl DoubleEndedIterator<Item = &str> {
-    text.lines().map(str::trim).filter(|line| !line.is_empty())
-}
-
-fn last_line(text: &str) -> Option<&str> {
-    lines(text).next_back()
 }
