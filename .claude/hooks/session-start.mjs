@@ -227,7 +227,9 @@ export function sessionStart(event, env = process.env) {
   // Only the folder the input names: never the folder the hook happens to run in.
   const cwd = event?.cwd;
   if (typeof cwd !== 'string' || !cwd || !path.isAbsolute(cwd) || !fs.existsSync(cwd)) return '';
-  const asked = Number(env.ISKILLO_SESSION_START_BUDGET_MS);
+  // Blank counts as unset (Number('') is 0, which would turn the hook off).
+  const raw = String(env.ISKILLO_SESSION_START_BUDGET_MS ?? '').trim();
+  const asked = raw ? Number(raw) : NaN;
   const budget = Number.isFinite(asked) && asked >= 0 && asked < BUDGET_MS ? asked : BUDGET_MS;
   const ctx = { env, deadline: Date.now() + budget };
   const notes = { context: [], message: [] };
@@ -245,8 +247,16 @@ export function sessionStart(event, env = process.env) {
       );
       notes.message.push(`${names} ${verb} set, so the SessionStart hook left git's config alone and didn't turn on the iskillo git hooks.`);
     } else {
-      turnOnHooks(ctx, root, notes);
-      warnAboutIdentity(ctx, root, notes);
+      // The identity first: running out of time at the write must not lose
+      // the warning. Its note still comes after the hooks path's.
+      const identity = { context: [], message: [] };
+      try {
+        warnAboutIdentity(ctx, root, identity);
+        turnOnHooks(ctx, root, notes);
+      } finally {
+        notes.context.push(...identity.context);
+        notes.message.push(...identity.message);
+      }
     }
   } catch (e) {
     // Out of time: report only what was already done (a setting written).

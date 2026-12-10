@@ -377,7 +377,7 @@ test('a git that hangs: each call stops after about 2 s, and the hook quietly gi
 });
 
 test('a slow git: the write never starts without time for it and a check after it', () => {
-  const env = environment(AGENT_GLOBAL);
+  const env = environment(PERSON_GLOBAL);
   const root = checkout(env);
   const began = Date.now();
   // Three calls at 1.5 s leave 3.5 s of the 8: less than the 4 a write and its check may need.
@@ -396,7 +396,7 @@ test('a slow git: the write never starts without time for it and a check after i
 });
 
 test('a write stopped mid-way leaves no config.lock, and says nothing when it did not land', () => {
-  const env = environment(AGENT_GLOBAL);
+  const env = environment(PERSON_GLOBAL);
   const root = checkout(env);
   const fake = fakeGit({ write: { lock: true } });
   const began = Date.now();
@@ -421,6 +421,35 @@ test('a write that landed but ran out of time is reported', () => {
   const { context, message } = output(r);
   assert.match(context, /core\.hooksPath=\.githooks/);
   assert.match(message, /git config --local core\.hooksPath \.githooks/);
+});
+
+test('a write that ran out of time keeps the agent-identity warning', () => {
+  const env = environment(AGENT_GLOBAL);
+  const root = checkout(env);
+  // The write lands, then hangs past its time.
+  const r = run(start(root), withGit(env, fakeGit({ write: { after: 30 } })));
+  const { context, message } = output(r);
+  assert.match(context, /core\.hooksPath=\.githooks/);
+  assert.match(context, /noreply@anthropic\.com/);
+  assert.ok(context.indexOf('core.hooksPath=.githooks') < context.indexOf('noreply@anthropic.com'), 'the hooks path first');
+  assert.match(message, /noreply@anthropic\.com/);
+  // A git too slow for the write still gets the warning out.
+  const slow = output(run(start(checkout(env)), withGit(env, fakeGit({ wait: 1.5 }))));
+  assert.match(slow.context, /noreply@anthropic\.com/);
+});
+
+test('a blank ISKILLO_SESSION_START_BUDGET_MS counts as unset', () => {
+  for (const value of ['', '  ', '\t']) {
+    const env = environment(PERSON_GLOBAL, { ISKILLO_SESSION_START_BUDGET_MS: value });
+    const root = checkout(env);
+    output(run(start(root), env));
+    assert.equal(localHooksPath(env, root), '.githooks', `budget ${JSON.stringify(value)}`);
+  }
+  // Zero is a budget of nothing: no write.
+  const env = environment(PERSON_GLOBAL, { ISKILLO_SESSION_START_BUDGET_MS: '0' });
+  const root = checkout(env);
+  assert.equal(run(start(root), env).stdout, '');
+  assert.equal(localHooksPath(env, root), null);
 });
 
 test('values in messages show no hidden or direction-changing characters', () => {
