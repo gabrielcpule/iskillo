@@ -38,6 +38,9 @@ const NOT_TEXT = [
 // Our components' own token props (Modal's `size`, ToolsTable's `labelledBy`,
 // SettingsPage's Choice `harness`, Severity's `level`): only token-shaped
 // values such as "wide" or "check-this" may be written there.
+// A new prop that takes a token through a ternary, such as
+// `variant={on ? "primary" : "ghost"}`, is refused until it's added here. That's
+// intended: each token prop is named here on purpose.
 const TOKEN_PROPS = ["size", "labelledBy", "harness", "level"];
 const TOKEN = "/^[a-z][a-zA-Z0-9-]*$/";
 
@@ -45,6 +48,8 @@ const WORD = "/\\p{L}/u";
 const names = (list) => `/^(${list.join("|")})$/`;
 const TEXT_ATTRIBUTE = `JSXAttribute:not([name.name=${names([...NOT_TEXT, ...TOKEN_PROPS])}])`;
 const TOKEN_PROP = `JSXAttribute[name.name=${names(TOKEN_PROPS)}]`;
+const INPUT_BUTTON_VALUE =
+  'JSXOpeningElement[name.name="input"]:has(JSXAttribute[name.name="type"][value.value=/^(submit|button|reset)$/]) > JSXAttribute[name.name="value"]';
 // A branch of `a ? "x" : "y"`, `a && "x"` or `a ?? "x"`, one level deep.
 const BRANCH = ":matches(ConditionalExpression, LogicalExpression)";
 // Where a string sits as an attribute's value: plain, in braces, or as a
@@ -69,11 +74,12 @@ const COPY_SELECTORS = [
     { selector: `${TEXT_ATTRIBUTE} > ${path}TemplateLiteral > TemplateElement[value.raw=${WORD}]`, message: ATTRIBUTE_MESSAGE },
     { selector: `${TOKEN_PROP} > ${path}Literal[value=${WORD}]:not([value=${TOKEN}])`, message: ATTRIBUTE_MESSAGE },
   ]),
-  // A button's text: `<input type="submit" value="Save">`.
-  {
-    selector: `JSXOpeningElement[name.name="input"]:has(JSXAttribute[name.name="type"][value.value=/^(submit|button|reset)$/]) > JSXAttribute[name.name="value"] > Literal[value=${WORD}]`,
-    message: ATTRIBUTE_MESSAGE,
-  },
+  // A button's text: `<input type="submit" value="Save">`, plain, in braces
+  // or as a branch.
+  ...VALUE_PATHS.flatMap((path) => [
+    { selector: `${INPUT_BUTTON_VALUE} > ${path}Literal[value=${WORD}]`, message: ATTRIBUTE_MESSAGE },
+    { selector: `${INPUT_BUTTON_VALUE} > ${path}TemplateLiteral > TemplateElement[value.raw=${WORD}]`, message: ATTRIBUTE_MESSAGE },
+  ]),
   { selector: `:matches(JSXElement, JSXFragment) > JSXExpressionContainer > ${BRANCH} > Literal[value=${WORD}]`, message: CHILD_MESSAGE },
   { selector: `:matches(JSXElement, JSXFragment) > JSXExpressionContainer > ${BRANCH} > TemplateLiteral > TemplateElement[value.raw=${WORD}]`, message: CHILD_MESSAGE },
 ];
@@ -134,6 +140,14 @@ export default [
     ignores: ["src/copy/**", "src/bridge/**"],
     rules: {
       "no-restricted-syntax": ["error", ...COPY_SELECTORS, DYNAMIC_TAURI],
+    },
+  },
+  // The bridge holds no UI, but keeps the copy rule's attribute and branch
+  // checks; it may import Tauri, dynamically too.
+  {
+    files: ["src/bridge/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-syntax": ["error", ...COPY_SELECTORS],
     },
   },
 ];
