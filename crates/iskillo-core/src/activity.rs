@@ -96,6 +96,7 @@ struct LogFile {
 }
 
 /// The Activity log of one data folder.
+#[derive(Clone)]
 pub(crate) struct ActivityLog {
     data_dir: PathBuf,
     entries: Vec<ActivityEntry>,

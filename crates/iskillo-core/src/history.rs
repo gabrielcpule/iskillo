@@ -255,10 +255,12 @@ pub(crate) fn clear(
         aside.push(to);
     }
 
+    // The log as it was, for moving back what moved if saving fails (not
+    // read again: a log that can't be read must not keep folders aside).
+    let mut unmarked = log.clone();
     log.mark_history_cleared(&clearing.shown.entries, now);
     if let Err(e) = log.save() {
-        let mut log = ActivityLog::load(data_dir)?;
-        return Err(stopped(&mut log, now, &moved, e));
+        return Err(stopped(&mut unmarked, now, &moved, e));
     }
 
     let mut not_removed = Vec::new();
@@ -615,6 +617,36 @@ mod tests {
         assert!(cleared(1), "its backups are out of reach");
         assert!(!cleared(2));
         assert_eq!(iskillo.undo(1), Err(WriteError::HistoryCleared(1)));
+    }
+
+    /// Found in review: the log unreadable after a failed save still has
+    /// every folder moved back.
+    #[test]
+    fn a_log_that_cant_be_saved_or_read_again_still_has_every_folder_moved_back() {
+        let home = FakeHome::machine();
+        let iskillo = two_changes(&home);
+        let preview = iskillo.plan_clear_history().expect("previews");
+        let data_dir = iskillo.data_dir().to_path_buf();
+        let backups = data_dir.join(BACKUPS);
+        let before = names_in(&backups).unwrap();
+        let mut calls = 0;
+        let dd = data_dir.clone();
+        // The log becomes a folder: saving it fails, and so would reading it.
+        watch_removing(move |_| {
+            calls += 1;
+            if calls == 2 {
+                let log = dd.join("activity.json");
+                fs::remove_file(&log).unwrap();
+                fs::create_dir(&log).unwrap();
+                fs::write(log.join("x"), "x").unwrap();
+            }
+        });
+        let refused = iskillo.clear_history(&preview);
+        stop_watching();
+
+        assert!(refused.is_err(), "{refused:?}");
+        let after = names_in(&backups).unwrap();
+        assert_eq!(after, before, "folders left aside: {after:?}");
     }
 
     #[test]
