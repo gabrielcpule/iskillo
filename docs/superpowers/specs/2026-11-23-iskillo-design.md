@@ -117,7 +117,7 @@ Per-harness capability table (hooks, `context: fork`, `allowed-tools`, remote MC
 Detection rules in the sidecar (built-in definitions for headroom, RTK, graphify, caveman + heuristics: same marketplace/repo, plugin with `bin/`+hooks, `@X.md` include in CLAUDE.md, matching binary on PATH). Card lists parts; Item parts toggle; hooks/binaries/instruction lines shown "managed outside iskillo".
 
 ### Safety of writes
-Every write: snapshot the file to sidecar backups (keep last N), write atomically (temp + rename), re-read to validate parse, log to Activity with one-click Undo. File watcher refreshes UI on external changes; writes check for concurrent modification (mtime/hash) and re-merge or abort.
+Every write: snapshot the file to sidecar backups (kept until the user clears the history in Settings; never pruned automatically, #45), write atomically (temp + rename), re-read to validate parse, log to Activity with one-click Undo. File watcher refreshes UI on external changes; writes check for concurrent modification (mtime/hash) and re-merge or abort.
 
 ### Architecture
 ```

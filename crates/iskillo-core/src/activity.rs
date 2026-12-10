@@ -8,11 +8,14 @@
 //! backups/<id>/<n>-<file>.before      file n as it was before entry <id>
 //! backups/<id>/<n>-<file>.after       file n as entry <id> left it
 //! backups/<id>/undo/<n>-<file>.before file n just before entry <id> was undone
+//! backups/<id>/folders/<n>-<name>     a folder Uninstall or Unpin kept
 //! write.lock                          held (OS lock) while a change is made
 //! ```
 //!
 //! Nothing here is needed for a Harness to run: deleting the folder only
-//! loses the history and the ability to undo.
+//! loses the history and the ability to undo. iskillo never removes backups
+//! on its own; Clear history ([`crate::history`]) removes those of finished
+//! entries when the user asks, and marks each `historyClearedAt`.
 
 use crate::config_doc::{Format, KeyEdit};
 use crate::plan::{FolderWrite, PlanNote, Step};
@@ -51,6 +54,11 @@ pub struct ActivityEntry {
     pub undoing: bool,
     /// When the change was undone, if it was.
     pub undone_at: Option<String>,
+    /// When Clear history removed its backups, if it did: from then on its
+    /// Undo is refused ([`WriteError::HistoryCleared`]). Never set on an
+    /// entry iskillo didn't finish, or didn't finish undoing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history_cleared_at: Option<String>,
     /// What the plan said it could also reach that iskillo can't check.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<PlanNote>,
@@ -88,6 +96,7 @@ struct LogFile {
 }
 
 /// The Activity log of one data folder.
+#[derive(Clone)]
 pub(crate) struct ActivityLog {
     data_dir: PathBuf,
     entries: Vec<ActivityEntry>,
@@ -181,6 +190,19 @@ impl ActivityLog {
         entry.undoing = false;
         entry.files.iter_mut().for_each(|file| file.undone = false);
         Some(entry.clone())
+    }
+
+    /// Every entry, oldest first.
+    pub(crate) fn entries(&self) -> &[ActivityEntry] {
+        &self.entries
+    }
+
+    /// Marks each entry in `ids` as having had its backups cleared at `at`.
+    pub(crate) fn mark_history_cleared(&mut self, ids: &[u64], at: &str) {
+        self.entries
+            .iter_mut()
+            .filter(|entry| ids.contains(&entry.id))
+            .for_each(|entry| entry.history_cleared_at = Some(at.to_owned()));
     }
 
     /// Writes the log back, atomically.

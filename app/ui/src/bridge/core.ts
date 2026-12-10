@@ -561,6 +561,8 @@ export interface ActivityEntry {
   undoing?: boolean;
   /** When it was undone, if it was (RFC 3339, UTC). */
   undoneAt: string | null;
+  /** When Clear history removed its backups (RFC 3339, UTC): it can't be undone any more. Absent otherwise. */
+  historyClearedAt?: string | null;
 }
 
 /**
@@ -1097,6 +1099,59 @@ export async function listActivity(): Promise<ActivityEntry[] | null> {
 export async function undoActivity(id: number): Promise<ActivityEntry> {
   if (!inDesktopApp()) throw new Error("desktop only");
   return invoke<ActivityEntry>("undo_activity", { id });
+}
+
+// --- Clear history (plan_clear_history, clear_history; app/src-tauri/src/history.rs)
+
+/** Why an Activity entry keeps its backups: iskillo didn't finish the change, or didn't finish undoing it. */
+export type LeftReason = "unfinished" | "undoing";
+
+/** What Clear history would remove. Sent back as it is to clear exactly that. */
+export interface ClearHistory {
+  /** The Activity entries whose backups go, oldest first; none can be undone afterwards. */
+  entries: number[];
+  /** Roughly how many bytes it frees. */
+  bytes: number;
+  /** Entries that keep their backups, and why. */
+  left: { id: number; reason: LeftReason }[];
+}
+
+/** What Clear history did. */
+export interface ClearedHistory extends ClearHistory {
+  /** What couldn't be deleted (another program had it open), relative to iskillo's data folder; the next Clear history tries again. */
+  notRemoved: string[];
+}
+
+/** Why Clear history wasn't worked out or done; nothing was removed. "changed-since-shown": Activity changed since the preview. */
+export type HistoryFailure =
+  | { kind: "changed-since-shown" }
+  /** Refused partway, and `notPutBack` (in iskillo's data folder) couldn't be moved back: the changes whose backups they hold can no longer be undone; the next Clear history removes them. */
+  | { kind: "stopped"; notPutBack: string[]; message: string }
+  | { kind: "other"; message: string }
+  | { kind: "desktop-only" };
+
+/** The preview of Clear history: how many changes, about how much, and which stay. Reads only. */
+export async function planClearHistory(): Promise<ClearHistory> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies HistoryFailure;
+  try {
+    return await invoke<ClearHistory>("plan_clear_history");
+  } catch (error) {
+    throw asFailure<HistoryFailure>(error);
+  }
+}
+
+/**
+ * Clears exactly the history the preview `shown` showed. Rejects with a
+ * {@link HistoryFailure} ("changed-since-shown" if Activity changed since),
+ * and nothing is removed. It can't be undone.
+ */
+export async function clearHistory(shown: ClearHistory): Promise<ClearedHistory> {
+  if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies HistoryFailure;
+  try {
+    return await invoke<ClearedHistory>("clear_history", { shown });
+  } catch (error) {
+    throw asFailure<HistoryFailure>(error);
+  }
 }
 
 // --- Settings and the update check (get_settings, save_settings, update_status)

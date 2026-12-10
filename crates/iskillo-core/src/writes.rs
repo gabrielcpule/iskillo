@@ -93,6 +93,10 @@ pub enum WriteError {
     EntryNotFound(u64),
     #[error("Activity entry {0} was already undone")]
     AlreadyUndone(u64),
+    #[error(
+        "Activity entry {0} can't be undone: its history was cleared, so its backups are gone. Nothing was changed."
+    )]
+    HistoryCleared(u64),
     #[error("couldn't read the Activity log {file}: {reason}")]
     ActivityUnreadable { file: String, reason: String },
     #[error(
@@ -138,6 +142,10 @@ fn apply_watched(
         let entry = log.entry(id).ok_or(WriteError::EntryNotFound(id))?;
         if entry.undone_at.is_some() {
             return Err(WriteError::AlreadyUndone(id));
+        }
+        // Planned before Clear history removed its backups.
+        if entry.history_cleared_at.is_some() {
+            return Err(WriteError::HistoryCleared(id));
         }
         was_undoing = entry.undoing;
         if entry.unfinished || entry.undoing {
@@ -252,6 +260,7 @@ fn apply_watched(
         unfinished: true,
         undoing: false,
         undone_at: None,
+        history_cleared_at: None,
         notes: plan.notes.clone(),
     };
     // In Activity before the first write, so a change that stops halfway
@@ -438,6 +447,9 @@ pub(crate) fn plan_undo(data_dir: &Path, home: &Path, id: u64) -> Result<Plan, W
     let fences = fences(home, &entry.steps);
     if entry.undone_at.is_some() {
         return Err(WriteError::AlreadyUndone(id));
+    }
+    if entry.history_cleared_at.is_some() {
+        return Err(WriteError::HistoryCleared(id));
     }
     // It, or an earlier Undo of it, stopped halfway: what's already as it
     // was before is left alone.

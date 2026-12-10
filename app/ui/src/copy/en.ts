@@ -616,6 +616,7 @@ export const en = {
     undo: "Undo",
     undoLabel: (what: string) => `Undo: ${what}`,
     undoneAt: (time: string) => `Undone at ${time}`,
+    historyCleared: "Can't be undone: history cleared",
     time: (at: Date, now: Date) =>
       at.toDateString() === now.toDateString()
         ? at.toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" })
@@ -636,7 +637,7 @@ export const en = {
       lede: "Newer versions of the things you've added. Review each one before you take it.",
     },
     activity: {
-      lede: "Every change iskillo has made. Each file is backed up first, and each change can be undone on its own.",
+      lede: "Every change iskillo has made. Each file is backed up first, and each change can be undone on its own until you clear the history in Settings.",
     },
     settings: {
       lede: "How iskillo looks after your AI tools.",
@@ -667,8 +668,33 @@ export const en = {
     checkForUpdatesDetail: "Asks GitHub for the newest version of iskillo and of the skills and plugins you added from GitHub. GitHub sees which ones are asked about. Nothing else about you or your setup is sent, and nothing is updated without you.",
     on: "On",
     off: "Off",
+    historyHeading: "History",
+    historyLede: "iskillo keeps a backup of every change it makes, so each one can be undone from Activity. It never deletes these backups on its own.",
+    clearHistory: "Clear history…",
+    historyCleared: (count: number, bytes: number) =>
+      count === 0 ? `History cleared, freeing about ${formatBytes(bytes)}.` : `History cleared: ${changesWord(count)}, about ${formatBytes(bytes)} freed. They can no longer be undone.`,
+    historyNotRemoved: (folders: string[]) =>
+      `Couldn't delete ${folders.join(", ")} in iskillo's data folder. ${folders.length === 1 ? "It" : "They"} may be in use or not writable. Clear history again later to try again, or delete ${folders.length === 1 ? "it" : "them"} yourself.`,
     privacyHeading: "Privacy",
     privacy: "iskillo sends no usage data. It goes online only when you search, add or check something, and for the update checks above if they're on.",
+  },
+
+  clearHistory: {
+    title: "Clear history?",
+    loading: "Working out what to clear…",
+    lede: (count: number, bytes: number) => `This removes the backups of ${changesWord(count)} in Activity, about ${formatBytes(bytes)}.`,
+    noUndo: "Activity keeps listing them, but cleared changes can no longer be undone. Clearing history can't be undone either.",
+    leftovers: (bytes: number) => `No change in Activity needs what's left in the backups folder. Clearing frees about ${formatBytes(bytes)}.`,
+    nothing: "There's no history to clear.",
+    kept: (count: number) =>
+      `${count === 1 ? "One change" : `${count} changes`} iskillo didn't finish ${count === 1 ? "keeps its" : "keep their"} backups, so ${count === 1 ? "it" : "they"} can still be undone or finished.`,
+    keep: "Keep history",
+    confirm: "Clear history",
+    changed: "Activity changed since this was worked out, so nothing was cleared. This is what would be cleared now.",
+    failed: (reason: string) => `Couldn't clear history. Nothing was removed. ${reason}`,
+    stopped: (folders: string[]) =>
+      `Couldn't clear all of the history, and ${folders.join(", ")} in iskillo's data folder couldn't be moved back. The changes whose backups ${folders.length === 1 ? "it holds" : "they hold"} can no longer be undone. Clear history again to finish removing ${folders.length === 1 ? "it" : "them"}.`,
+    desktopOnly: "History can be cleared when iskillo runs as the desktop app.",
   },
 
   itemUpdates: {
@@ -1226,6 +1252,11 @@ export const en = {
 };
 
 export type Copy = typeof en;
+
+/** "1 change" or "3 changes". */
+function changesWord(count: number): string {
+  return count === 1 ? "1 change" : `${count} changes`;
+}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} bytes`;

@@ -25,6 +25,7 @@ mod folders;
 mod git_ignore;
 mod harness;
 mod harness_runner;
+mod history;
 mod http;
 mod install;
 mod install_mcp;
@@ -75,6 +76,7 @@ pub use explain::{
 pub use first_launch::WALKTHROUGH_FILE;
 pub use harness::Harness;
 pub use harness_runner::{CommandOutput, HarnessCommand, HarnessRunner, RunError};
+pub use history::{ClearHistory, ClearHistoryError, ClearedHistory, LeftAlone, LeftReason};
 pub use http::HttpSources;
 pub use install::{
     HarnessChoice, InstallChoices, InstallConflict, InstallError, InstallOutcome, InstallPlan,
@@ -392,6 +394,26 @@ impl Iskillo {
         let writing = self.start_writing()?;
         let plan = self.plan_undo(id)?;
         self.apply_holding(&writing, &plan)
+    }
+
+    /// The preview of Clear history: the finished Activity entries whose
+    /// backups (files' copies, Undo snapshots, folders Uninstall and Unpin
+    /// kept) it removes, so they can't be undone any more, roughly how many
+    /// bytes that frees, and the entries it leaves alone because iskillo
+    /// didn't finish them or their Undo. Reads only. See [`history`].
+    pub fn plan_clear_history(&self) -> Result<ClearHistory, WriteError> {
+        history::plan(&self.environment.data_dir)
+    }
+
+    /// Clears the history `shown` (from [`Iskillo::plan_clear_history`]):
+    /// works it out again holding the data folder, and refuses as
+    /// [`ClearHistoryError::ChangedSinceShown`] unless it's the same. The
+    /// Activity entries stay, marked cleared; their Undo is refused from
+    /// then on. Can't itself be undone, and isn't an Activity entry.
+    pub fn clear_history(&self, shown: &ClearHistory) -> Result<ClearedHistory, ClearHistoryError> {
+        let _writing = self.start_writing()?;
+        let now = clock::timestamp(self.environment.clock.now());
+        history::clear(&self.environment.data_dir, &now, shown)
     }
 }
 

@@ -166,6 +166,16 @@ enum Command {
         /// The entry's number, such as 3 for #3.
         entry: u64,
     },
+    /// Clear history: remove the backups iskillo keeps for Undo (settings
+    /// files' copies and the folders Uninstall and Unpin kept). Activity
+    /// keeps listing the changes, but they can no longer be undone, and
+    /// clearing can't be undone either. Changes iskillo didn't finish keep
+    /// their backups. Use --dry-run first to see how many and how much.
+    ClearHistory {
+        /// Show what would be cleared, and clear nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 #[derive(clap::Args)]
@@ -319,6 +329,14 @@ where
         }
         Command::Undo { entry } => match iskillo.undo(entry) {
             Ok(entry) => finish(activity::undone(out, &entry), err),
+            Err(e) => fail(err, e),
+        },
+        Command::ClearHistory { dry_run } => match iskillo.plan_clear_history() {
+            Ok(preview) if dry_run => finish(activity::clear_preview(out, &preview), err),
+            Ok(preview) => match iskillo.clear_history(&preview) {
+                Ok(cleared) => finish(activity::cleared(out, &cleared), err),
+                Err(e) => fail(err, e),
+            },
             Err(e) => fail(err, e),
         },
         Command::Plugins { json, project } => {

@@ -788,7 +788,7 @@ fn make_link(at: &Path, target: &Path) -> io::Result<()> {
 }
 
 /// Removes the link at `at`, never what it points to.
-fn remove_link(at: &Path) -> io::Result<()> {
+pub(crate) fn remove_link(at: &Path) -> io::Result<()> {
     #[cfg(unix)]
     return fs::remove_file(at);
     #[cfg(windows)]
