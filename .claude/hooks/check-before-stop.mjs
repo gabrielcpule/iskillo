@@ -7,19 +7,25 @@
 // - changed .rs files: `rustfmt --edition 2024 --check` (the workspace's
 //   edition; there is no rustfmt.toml, so this matches `cargo fmt --check`);
 // - anything changed under app/ui/src or app/ui/tests: TypeScript's own
-//   `tsc --noEmit` from app/ui/node_modules (what `pnpm typecheck` runs, but
-//   without pnpm, which can install packages before running a script);
+//   `tsc --noEmit` from app/ui/node_modules (@typescript/native/bin/tsc for
+//   TypeScript 7, else typescript/bin/tsc), which is what `pnpm typecheck`
+//   runs, but without pnpm, which can install packages before a script;
 // - core or Tauri command sources changed and no UI fixture did: a reminder,
 //   once per set of changed files, to regenerate the fixtures if the
 //   commands' output may have changed.
 //
-// Which checkouts: the hook input's `cwd`, plus those the agent's transcript
-// shows it working in. Agents reach a worktree with `cd … &&` or `git -C`,
-// which leaves `cwd` at the folder the session started in. The transcript's
-// line format isn't documented, so this reads it best-effort: Anthropic API
-// `tool_use` blocks anywhere in each JSON line, Edit/Write file paths, and
-// for a subagent also `cd <dir>`, `git -C <dir>` and `--manifest-path` in
-// its Bash commands.
+// Error output is shown without quoted source (#51): rustfmt's `error:`
+// lines cut before any quoted token and its `-->` locations, tsc's
+// `file(line,col): error TSnnnn` lines cut before any quote.
+//
+// Which checkouts: those the agent's transcript (whose path the hook input
+// gives) shows it working in. Agents reach a worktree with `cd … &&` or
+// `git -C`, which leaves `cwd` at the folder the session started in. The
+// transcript's line format isn't documented, so this reads it best-effort:
+// Anthropic API `tool_use` blocks anywhere in each JSON line. The main
+// session (Stop) counts its `cwd` and the files it edited. A subagent counts
+// the files it edited and the folders where it built, tested, formatted or
+// committed, never its `cwd` (the coordinator's checkout) on its own.
 //
 // Findings keep the agent working once:
 // - Stop / SubagentStop: {"decision":"block","reason":…} with exit 0 (an
@@ -28,13 +34,14 @@
 //   through without checking.
 // - PreToolUse on SubagentHandback: a subagent with that tool delivers its
 //   report through it before it stops, so SubagentStop would be too late.
-//   The first hand-back with findings is denied with the findings as the
-//   reason; Claude Code then tells the subagent its report wasn't delivered.
-//   Every later hand-back by that subagent goes through (a subagent denied
-//   repeatedly ends without delivering its report), and its SubagentStop is
-//   then skipped.
-// - Run by hand (input without hook_event_name), it prints the findings and
-//   exits 1 when there are any:
+//   A hand-back with findings is denied, with the findings as the reason;
+//   Claude Code then tells the subagent its report wasn't delivered. The
+//   hand-back after a denied one always goes through (a subagent denied
+//   repeatedly ends without delivering its report), and the SubagentStop
+//   after a hand-back that went through is skipped. A resumed subagent's
+//   next hand-back is checked again.
+// - Run by hand (input without hook_event_name), it checks `cwd`, prints the
+//   findings and exits 1 when there are any:
 //     printf '{"cwd":"/home/user/wt/<ticket>"}' | sh /home/user/wt/<ticket>/.claude/hooks/check-before-stop.sh
 //
 // No build, clippy or test run: CI covers those.
@@ -44,10 +51,9 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { firstTime, iskilloRoot, readInput, seen } from './lib/hook.mjs';
+import { firstTime, iskilloRoot, readInput, readState, rustfmtErrors, tscErrors, writeState } from './lib/hook.mjs';
 import { parse } from './lib/shell.mjs';
 
-const MAX_OUTPUT = 4000;
 const MAX_TRANSCRIPT_BYTES = 16 * 1024 * 1024;
 const MAX_CHECKOUTS = 12;
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
@@ -61,9 +67,21 @@ export function checkBeforeStop(event) {
   const result = { mode, findings: [], warnings: [], roots: [] };
   if (mode === 'skip') return result;
   const session = event?.session_id;
+  const handbackKey = `handback-${event?.agent_id ?? 'unknown'}`;
   if ((mode === 'stop' || mode === 'subagent-stop') && event?.stop_hook_active === true) return result;
-  if (mode === 'subagent-stop' && event?.agent_id && seen(session, `handback-${event.agent_id}`)) return result;
-  if (mode === 'handback' && !firstTime(session, `handback-${event?.agent_id ?? 'unknown'}`)) return result;
+  if (mode === 'subagent-stop' && event?.agent_id) {
+    // A hand-back that went through was checked already; the next round
+    // (the subagent resumed) starts fresh.
+    if (readState(session, handbackKey) === 'allowed') {
+      writeState(session, handbackKey, 'stopped');
+      return result;
+    }
+  }
+  if (mode === 'handback' && readState(session, handbackKey) === 'denied') {
+    // Never deny twice in a row: a subagent denied every time loses its report.
+    writeState(session, handbackKey, 'allowed');
+    return result;
+  }
 
   const cwd = typeof event?.cwd === 'string' ? event.cwd : process.cwd();
   const roots = [];
@@ -71,13 +89,19 @@ export function checkBeforeStop(event) {
     const root = iskilloRoot(dir);
     if (root && !roots.includes(root) && roots.length < MAX_CHECKOUTS) roots.push(root);
   };
-  addRoot(cwd);
+  const subagent = mode === 'subagent-stop' || mode === 'handback';
+  // A subagent's cwd is the folder the session started in (the coordinator's
+  // checkout), so for subagents it counts only through the transcript.
+  if (!subagent) addRoot(cwd);
   const transcript = transcriptOf(event, mode);
   if (transcript) {
-    // The main session's own transcript also holds the folders it only looked
-    // at (the coordinator reviews worktrees other agents are still writing),
-    // so for Stop only the files it edited count.
-    for (const dir of dirsFromTranscript(transcript, { cwd, commands: mode !== 'stop' })) addRoot(dir);
+    const { edited, active } = dirsFromTranscript(transcript, { cwd });
+    for (const dir of edited) addRoot(dir);
+    // The main session's transcript also holds the folders it only looked at
+    // (the coordinator reviews worktrees other agents are still writing), so
+    // for Stop only the files it edited count. For a subagent, also where it
+    // built, tested or committed.
+    if (subagent) for (const dir of active) addRoot(dir);
   }
   result.roots = roots;
   const label = roots.length > 1 || (roots[0] && roots[0] !== iskilloRoot(cwd));
@@ -86,6 +110,7 @@ export function checkBeforeStop(event) {
     for (const f of r.findings) result.findings.push(label ? `In ${root}: ${f}` : f);
     result.warnings.push(...r.warnings);
   }
+  if (mode === 'handback') writeState(session, handbackKey, result.findings.length ? 'denied' : 'allowed');
   return result;
 }
 
@@ -127,14 +152,18 @@ function transcriptOf(event, mode) {
 
 /**
  * Folders an agent worked in, from the last MAX_TRANSCRIPT_BYTES of its
- * transcript: the folders of the files it edited and, with `commands`, the
- * targets of `cd`, `git -C` and `--manifest-path` in its Bash commands.
+ * transcript: `edited`, the folders of the files it edited with Edit, Write,
+ * MultiEdit or NotebookEdit; `active`, the folders where its Bash commands
+ * built, tested, formatted or committed (after `cd <dir>`, with `git -C`,
+ * `--manifest-path`, `pnpm --dir`). Folders it only visited don't count.
  */
-export function dirsFromTranscript(file, { cwd, commands }) {
+export function dirsFromTranscript(file, { cwd }) {
+  const edited = new Set();
+  const active = new Set();
   let text;
   try {
     const st = fs.statSync(file);
-    if (!st.isFile()) return [];
+    if (!st.isFile()) return { edited: [], active: [] };
     const fd = fs.openSync(file, 'r');
     try {
       const len = Math.min(st.size, MAX_TRANSCRIPT_BYTES);
@@ -146,9 +175,8 @@ export function dirsFromTranscript(file, { cwd, commands }) {
       fs.closeSync(fd);
     }
   } catch {
-    return [];
+    return { edited: [], active: [] };
   }
-  const dirs = new Set();
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
     let entry;
@@ -161,13 +189,13 @@ export function dirsFromTranscript(file, { cwd, commands }) {
     for (const use of toolUses(entry, 0)) {
       if (EDIT_TOOLS.has(use.name)) {
         const p = use.input.file_path ?? use.input.notebook_path;
-        if (typeof p === 'string' && path.isAbsolute(p)) dirs.add(path.dirname(p));
-      } else if (commands && use.name === 'Bash' && typeof use.input.command === 'string') {
-        for (const d of dirsFromCommand(use.input.command, base)) dirs.add(d);
+        if (typeof p === 'string' && path.isAbsolute(p)) edited.add(path.dirname(p));
+      } else if (use.name === 'Bash' && typeof use.input.command === 'string') {
+        for (const d of activeDirs(use.input.command, base)) active.add(d);
       }
     }
   }
-  return [...dirs];
+  return { edited: [...edited], active: [...active] };
 }
 
 function* toolUses(node, depth) {
@@ -183,8 +211,17 @@ function* toolUses(node, depth) {
   for (const v of Object.values(node)) if (v && typeof v === 'object') yield* toolUses(v, depth + 1);
 }
 
-/** Folders a Bash command line works in: cd, git -C and --manifest-path targets. */
-export function dirsFromCommand(command, cwd) {
+const CARGO_WORK = new Set(['build', 'b', 'test', 't', 'clippy', 'fmt', 'check', 'c', 'run', 'r', 'bench', 'nextest']);
+const GIT_WORK = new Set(['add', 'commit', 'mv', 'rm', 'apply', 'am', 'merge', 'cherry-pick', 'revert', 'restore', 'stash']);
+const TOOL_WORK = new Set(['pnpm', 'npm', 'npx', 'node', 'rustfmt', 'tsc', 'playwright']);
+
+/**
+ * Folders where a Bash command line builds, tests, formats or commits:
+ * cargo (in the folder of `--manifest-path`, if given), pnpm/npm/node/
+ * rustfmt (in `--dir`/`-C` for pnpm), and git's writing subcommands (in
+ * `git -C`), each relative to the folder `cd` last moved to.
+ */
+export function activeDirs(command, cwd) {
   let commands;
   try {
     commands = parse(command);
@@ -194,26 +231,44 @@ export function dirsFromCommand(command, cwd) {
   const out = [];
   let here = cwd;
   const resolve = (p) => path.resolve(here, p);
+  const valueOf = (words, names) => {
+    for (let j = 0; j < words.length; j++) {
+      const w = words[j];
+      if (w.dynamic) continue;
+      if (names.includes(w.value) && words[j + 1] && !words[j + 1].dynamic) return words[j + 1].value;
+      const eq = w.value.indexOf('=');
+      if (eq > 0 && names.includes(w.value.slice(0, eq))) return w.value.slice(eq + 1);
+    }
+    return null;
+  };
   for (const cmd of commands) {
     const words = cmd.words;
     let i = 0;
     while (words[i] && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i].value)) i++;
     const first = words[i];
     if (!first || first.dynamic) continue;
-    if (first.value === 'cd') {
-      const target = words.slice(i + 1).find((w) => !w.value.startsWith('-'));
-      if (target && !target.dynamic && !target.value.startsWith('~')) {
-        here = resolve(target.value);
-        out.push(here);
+    const name = first.value.split(/[\\/]/).pop();
+    const rest = words.slice(i + 1);
+    if (name === 'cd') {
+      const target = rest.find((w) => !w.value.startsWith('-'));
+      if (target && !target.dynamic && !target.value.startsWith('~')) here = resolve(target.value);
+    } else if (name === 'cargo') {
+      const sub = rest.find((w) => !w.value.startsWith('-') && !w.value.startsWith('+'));
+      if (sub && CARGO_WORK.has(sub.value)) {
+        const manifest = valueOf(rest, ['--manifest-path']);
+        out.push(manifest ? path.dirname(resolve(manifest)) : here);
       }
-    }
-    for (let j = i + 1; j < words.length; j++) {
-      const w = words[j];
-      const next = words[j + 1];
-      if (w.dynamic) continue;
-      if (first.value === 'git' && w.value === '-C' && next && !next.dynamic) out.push(resolve(next.value));
-      if (w.value === '--manifest-path' && next && !next.dynamic) out.push(path.dirname(resolve(next.value)));
-      if (w.value.startsWith('--manifest-path=')) out.push(path.dirname(resolve(w.value.slice('--manifest-path='.length))));
+    } else if (name === 'git') {
+      let dir = here;
+      let j = 0;
+      while (j < rest.length && rest[j].value.startsWith('-')) {
+        if (rest[j].value === '-C' && rest[j + 1] && !rest[j + 1].dynamic) dir = resolve(rest[j + 1].value);
+        j += ['-C', '-c', '--git-dir', '--work-tree'].includes(rest[j].value) ? 2 : 1;
+      }
+      if (rest[j] && GIT_WORK.has(rest[j].value)) out.push(dir);
+    } else if (TOOL_WORK.has(name)) {
+      const dir = name === 'pnpm' ? valueOf(rest, ['--dir', '-C']) : null;
+      out.push(dir ? resolve(dir) : here);
     }
   }
   return out;
@@ -278,20 +333,21 @@ function rustCheck(root, files, session, findings, warnings) {
     findings.push(`Rust files not formatted (rustfmt --edition 2024 --check): ${[...new Set(listed)].join(', ')}. Run \`cargo fmt --all\`.`);
   }
   if (errors.length) {
-    findings.push(`rustfmt reported errors on the changed .rs files:\n${clip(errors.join('\n'))}`);
+    findings.push(`rustfmt reported errors on the changed .rs files (source lines left out):\n${errors.map((e) => rustfmtErrors(e, root)).join('\n')}`);
   }
 }
 
 function typecheck(root, session, findings, warnings) {
   const ui = path.join(root, 'app', 'ui');
   const modules = path.join(ui, 'node_modules');
-  const tsc = path.join(modules, 'typescript', 'bin', 'tsc');
+  // TypeScript 7 is @typescript/native (bin/tsc); before it, typescript/bin/tsc.
+  const tsc = [path.join(modules, '@typescript', 'native', 'bin', 'tsc'), path.join(modules, 'typescript', 'bin', 'tsc')].find(isFile);
   const install = 'Run `pnpm install --frozen-lockfile` in app/ui to turn it on.';
   if (!fs.existsSync(modules)) {
     if (firstTime(session, 'no-node-modules')) warnings.push(`app/ui changed but app/ui/node_modules is missing, so the typecheck was skipped. ${install}`);
     return;
   }
-  if (!isFile(tsc)) {
+  if (!tsc) {
     if (firstTime(session, 'no-typescript')) warnings.push(`app/ui changed but app/ui/node_modules has no TypeScript, so the typecheck was skipped. ${install}`);
     return;
   }
@@ -306,7 +362,7 @@ function typecheck(root, session, findings, warnings) {
     return;
   }
   if (r.status !== 0) {
-    findings.push(`\`tsc --noEmit\` (what \`pnpm typecheck\` runs) failed in app/ui:\n${clip(`${r.stdout}\n${r.stderr}`.trim(), true)}`);
+    findings.push(`\`tsc --noEmit\` (what \`pnpm typecheck\` runs) failed in app/ui (messages cut before quoted code):\n${tscErrors(`${r.stdout}\n${r.stderr}`)}`);
   }
 }
 
@@ -352,11 +408,6 @@ function hash(text) {
 
 function relative(root, p) {
   return path.isAbsolute(p) ? path.relative(root, p).split(path.sep).join('/') : p;
-}
-
-function clip(text, keepEnd = false) {
-  if (text.length <= MAX_OUTPUT) return text;
-  return keepEnd ? `…\n${text.slice(-MAX_OUTPUT)}` : `${text.slice(0, MAX_OUTPUT)}\n…`;
 }
 
 async function main() {

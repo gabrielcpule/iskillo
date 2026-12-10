@@ -63,8 +63,11 @@ function checkCommand(cmd, state, git) {
     if (a) {
       assigned[a.name] = a.value;
       i++;
-    } else if (['!', '{', 'if', 'then', 'else', 'elif', 'do', 'while', 'until'].includes(w.value) && !w.dynamic) {
+    } else if (w.plain && ['!', '{', 'if', 'then', 'else', 'elif', 'do', 'while', 'until'].includes(w.value)) {
       i++;
+    } else if (w.plain && w.value === 'function') {
+      // `function NAME { …; }`: the body's commands follow the name.
+      i += 2;
     } else {
       break;
     }

@@ -138,7 +138,7 @@ test('a .rs file that does not parse is reported with rustfmt\'s message', () =>
   write(root, 'app/ui/tests/fixtures/touched.json', '{}\n');
   const r = run(stop(root));
   assert.equal(r.json.decision, 'block');
-  assert.match(r.json.reason, /rustfmt reported errors on the changed \.rs files:\nerror/);
+  assert.match(r.json.reason, /rustfmt reported errors on the changed \.rs files \(source lines left out\):\nerror: .*\n  --> crates\/iskillo-core\/src\/lib\.rs:1:/);
 });
 
 test('a renamed file with a space in its path is checked under its new name', () => {
@@ -163,7 +163,7 @@ test('a UI change runs tsc --noEmit (never pnpm) and reports its errors', () => 
   write(root, 'app/ui/src/main.ts', 'export const a: number = "BAD";\n');
   const r = run(stop(root));
   assert.equal(r.json.decision, 'block');
-  assert.match(r.json.reason, /`tsc --noEmit` \(what `pnpm typecheck` runs\) failed in app\/ui:\nsrc\/main\.ts\(1,14\): error TS2322/);
+  assert.match(r.json.reason, /`tsc --noEmit` \(what `pnpm typecheck` runs\) failed in app\/ui \(messages cut before quoted code\):\nsrc\/main\.ts\(1,14\): error TS2322: Type$/);
 });
 
 test('a UI change that typechecks needs nothing', () => {
@@ -210,10 +210,13 @@ test('the second stop in a row goes through (stop_hook_active)', () => {
   assert.equal(r.stdout, '');
 });
 
-test('SubagentStop runs the same checks in the subagent\'s cwd', () => {
+test('SubagentStop counts its cwd only where its transcript shows it building there', () => {
   const root = checkout();
   write(root, 'crates/iskillo-core/src/lib.rs', 'pub fn one()->u32{11}\n');
-  const r = run({ ...stop(path.join(root, 'crates')), hook_event_name: 'SubagentStop', agent_id: 'a1', agent_type: 'general-purpose' });
+  const quiet = run({ ...stop(root), hook_event_name: 'SubagentStop', agent_id: 'a1', agent_type: 'general-purpose' });
+  assert.equal(quiet.stdout, '', 'no transcript: the cwd alone is not the subagent\'s');
+  const file = transcript([['Bash', { command: 'cargo test -p iskillo-core' }]], { cwd: path.join(root, 'crates') });
+  const r = run({ ...stop(path.join(root, 'crates')), hook_event_name: 'SubagentStop', agent_id: 'a1', agent_type: 'general-purpose', agent_transcript_path: file });
   assert.equal(r.json.decision, 'block');
   assert.match(r.json.reason, /Rust files not formatted/);
   assert.match(r.json.reason, /Fixture reminder/);
@@ -239,7 +242,7 @@ test('a parse error is reported even when another file is only unformatted', () 
   write(root, 'crates/iskillo-cli/src/b.rs', 'fn b() { let = ; }\n');
   const r = run(stop(root));
   assert.match(r.json.reason, /Rust files not formatted \(rustfmt --edition 2024 --check\): crates\/iskillo-cli\/src\/a\.rs/);
-  assert.match(r.json.reason, /rustfmt reported errors on the changed \.rs files:\nerror: expected/);
+  assert.match(r.json.reason, /rustfmt reported errors on the changed \.rs files \(source lines left out\):\nerror: expected/);
 });
 
 test('the fixture reminder comes once per set of changed core files', () => {
@@ -284,7 +287,7 @@ test('SubagentStop checks the worktrees its transcript shows, not only cwd', () 
   const file = transcript(
     [
       ['Bash', { command: `cd ${cdTarget} && cargo test -p iskillo-cli` }],
-      ['Bash', { command: `git -C ${gitC} status` }],
+      ['Bash', { command: `git -C ${gitC} status && git -C ${gitC} log -1` }],
       ['Edit', { file_path: path.join(edited, 'crates/iskillo-cli/src/z.rs'), old_string: 'a', new_string: 'b' }],
       ['Read', { file_path: '/etc/hosts' }],
     ],
@@ -293,7 +296,7 @@ test('SubagentStop checks the worktrees its transcript shows, not only cwd', () 
   const r = run({ ...stop(main), hook_event_name: 'SubagentStop', agent_id: 'a1', agent_transcript_path: file });
   assert.equal(r.json.decision, 'block');
   assert.match(r.json.reason, new RegExp(`In ${cdTarget}: Rust files not formatted.*x\\.rs`));
-  assert.match(r.json.reason, new RegExp(`In ${gitC}: Rust files not formatted.*y\\.rs`));
+  assert.doesNotMatch(r.json.reason, new RegExp(gitC), 'git -C … status only looks');
   assert.match(r.json.reason, new RegExp(`In ${edited}: Rust files not formatted.*z\\.rs`));
 });
 
@@ -361,4 +364,95 @@ test('run by hand: prints the findings and exits 1, or says there is nothing to 
     assert.match(r.stdout, /^iskillo check-before-stop found 2 things to look at:/);
     assert.match(r.stdout, /Fixture reminder/); // every time, by hand
   }
+});
+
+// --- second review -------------------------------------------------------------
+
+/** A tsc stand-in at `rel` under app/ui/node_modules that always fails with `line`. */
+function failingTsc(root, rel, line) {
+  write(root, `app/ui/node_modules/${rel}`, `console.log(${JSON.stringify(line)}); process.exit(2);\n`);
+}
+
+test('TypeScript 7 layout: @typescript/native/bin/tsc is used, and preferred', () => {
+  const root = checkout();
+  // #113's layout: typescript is TypeScript 6 with only bin/tsc6.
+  fs.rmSync(path.join(root, 'app/ui/node_modules/typescript/bin/tsc'));
+  failingTsc(root, 'typescript/bin/tsc6', 'src/a.ts(1,1): error TS6666: from tsc6');
+  failingTsc(root, '@typescript/native/bin/tsc', 'src/a.ts(2,3): error TS7777: from native');
+  write(root, 'app/ui/src/main.ts', 'export const a = 2;\n');
+  const r = run(stop(root));
+  assert.match(r.json.reason, /src\/a\.ts\(2,3\): error TS7777: from native/);
+  // Both present: native first.
+  failingTsc(root, 'typescript/bin/tsc', 'src/a.ts(1,1): error TS5555: from typescript');
+  assert.match(run(stop(root)).json.reason, /TS7777/);
+});
+
+test('a planted secret in a .rs file that does not parse stays out of the findings', () => {
+  const root = checkout();
+  write(root, 'crates/iskillo-core/src/lib.rs', 'pub fn one() -> u32 {\n    let token = "sk-PLANTED-0042" let;\n    1\n}\n');
+  const r = run(stop(root));
+  assert.match(r.json.reason, /rustfmt reported errors.*\nerror: expected.*\n  --> crates\/iskillo-core\/src\/lib\.rs:2:/);
+  assert.doesNotMatch(r.stdout, /PLANTED/);
+});
+
+test('a planted secret quoted by tsc stays out of the findings', () => {
+  const root = checkout();
+  failingTsc(root, 'typescript/bin/tsc', "src/main.ts(4,7): error TS2322: Type '\"sk-PLANTED-0042\"' is not assignable to type 'number'.\n  4 | const k = 'sk-PLANTED-0042';");
+  write(root, 'app/ui/src/main.ts', 'export const a = 2;\n');
+  const r = run(stop(root));
+  assert.match(r.json.reason, /src\/main\.ts\(4,7\): error TS2322: Type$/);
+  assert.doesNotMatch(r.stdout, /PLANTED/);
+});
+
+test('a subagent is not blamed for the coordinator\'s checkout', () => {
+  const main = checkout();
+  const wt = checkout();
+  write(main, 'crates/iskillo-cli/src/m.rs', 'fn m(){let a=1;}\n'); // the coordinator's own unfinished work
+  write(wt, 'crates/iskillo-cli/src/w.rs', 'fn w(){let a=1;}\n');
+  const file = transcript(
+    [
+      ['Bash', { command: `git -C ${main} worktree add ${wt} -b ticket/9-x origin/integration/v0.1` }],
+      ['Bash', { command: `cd ${main} && git log -1 && cat AGENTS.md` }],
+      ['Bash', { command: `cd ${wt} && cargo test -p iskillo-cli` }],
+    ],
+    { cwd: main },
+  );
+  const r = run({ ...stop(main), hook_event_name: 'SubagentStop', agent_id: 'a1', agent_transcript_path: file });
+  assert.match(r.json.reason, new RegExp(`In ${wt}: Rust files not formatted.*w\\.rs`));
+  assert.doesNotMatch(r.json.reason, new RegExp(`In ${main}:`));
+  // Editing a file there makes it the subagent's too.
+  const edited = transcript([['Edit', { file_path: path.join(main, 'crates/iskillo-cli/src/m.rs') }]], { cwd: main });
+  const r2 = run({ ...stop(main), hook_event_name: 'SubagentStop', agent_id: 'a2', agent_transcript_path: edited });
+  assert.match(r2.json.reason, /m\.rs/);
+});
+
+test('a resumed subagent is checked again, and never denied twice in a row', () => {
+  const main = checkout();
+  const wt = checkout();
+  write(wt, 'crates/iskillo-cli/src/x.rs', 'fn x(){let a=1;}\n');
+  const sessionDir = tmp('iskillo-stop-session-');
+  const sessionFile = path.join(sessionDir, 's2.jsonl');
+  fs.writeFileSync(sessionFile, '');
+  fs.mkdirSync(path.join(sessionDir, 's2', 'subagents'), { recursive: true });
+  const agentFile = path.join(sessionDir, 's2', 'subagents', 'agent-b1.jsonl');
+  fs.copyFileSync(transcript([['Bash', { command: `cd ${wt} && cargo build` }]]), agentFile);
+  const state = tmp('iskillo-stop-state-');
+  const handback = { session_id: 's2', hook_event_name: 'PreToolUse', tool_name: 'SubagentHandback', tool_input: { message: 'done' }, cwd: main, transcript_path: sessionFile, agent_id: 'b1' };
+  const subagentStop = { session_id: 's2', hook_event_name: 'SubagentStop', stop_hook_active: false, cwd: main, agent_id: 'b1', agent_transcript_path: agentFile };
+  const denied = (r) => r.json?.hookSpecificOutput?.permissionDecision === 'deny';
+
+  // Round 1: denied, then delivered; its SubagentStop is skipped.
+  assert.ok(denied(run(handback, { state })));
+  assert.equal(run(handback, { state }).stdout, '');
+  assert.equal(run(subagentStop, { state }).stdout, '');
+  // Round 2 (resumed, findings still there): checked again.
+  assert.ok(denied(run(handback, { state })));
+  assert.equal(run(handback, { state }).stdout, '');
+  assert.equal(run(subagentStop, { state }).stdout, '');
+  // Round 3 ends without a hand-back: its SubagentStop checks.
+  assert.equal(run(subagentStop, { state }).json.decision, 'block');
+  // A hand-back right after that block is checked (no hand-back was denied),
+  // and the one after a denied hand-back always goes through.
+  assert.ok(denied(run(handback, { state })));
+  assert.equal(run(handback, { state }).stdout, '');
 });

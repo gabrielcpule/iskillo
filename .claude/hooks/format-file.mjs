@@ -11,17 +11,16 @@
 // - Reformatted: exit 0 with an additionalContext note naming the files, so
 //   Claude reads them again before an Edit whose old_string includes lines
 //   rustfmt changed (that Edit is refused as "modified since read").
-// - rustfmt can't parse it: exit 2 with rustfmt's message on stderr, which
-//   Claude Code shows to Claude after a PostToolUse hook.
+// - rustfmt can't parse it: exit 2 with rustfmt's error lines and locations
+//   on stderr (no quoted source, #51), which Claude Code shows to Claude
+//   after a PostToolUse hook.
 // - rustfmt missing: a warning once per session, exit 0.
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { firstTime, iskilloRoot, readInput } from './lib/hook.mjs';
-
-const MAX_OUTPUT = 4000;
+import { firstTime, iskilloRoot, readInput, rustfmtErrors } from './lib/hook.mjs';
 
 /**
  * @param {any} event the hook input
@@ -49,11 +48,11 @@ export function formatFile(event) {
   if (check.status === 0) return { exit: 0 };
   const listed = check.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (!listed.length) {
-    return { exit: 2, stderr: `iskillo format-file: rustfmt could not parse ${shown}:\n${clip(check.stderr.trim())}` };
+    return { exit: 2, stderr: `iskillo format-file: rustfmt could not parse ${shown} (source lines left out):\n${rustfmtErrors(check.stderr, root)}` };
   }
   const run = spawnSync('rustfmt', ['--edition', '2024', abs], { cwd: root, encoding: 'utf8' });
   if (run.error || run.status !== 0) {
-    return { exit: 2, stderr: `iskillo format-file: rustfmt failed on ${shown}:\n${clip((run.stderr ?? '').trim())}` };
+    return { exit: 2, stderr: `iskillo format-file: rustfmt failed on ${shown} (source lines left out):\n${rustfmtErrors(run.stderr ?? '', root)}` };
   }
   const files = listed.map((p) => path.relative(root, path.resolve(root, p)).split(path.sep).join('/'));
   return {
@@ -73,10 +72,6 @@ function isFile(p) {
   } catch {
     return false;
   }
-}
-
-function clip(text) {
-  return text.length <= MAX_OUTPUT ? text : `${text.slice(0, MAX_OUTPUT)}\n…`;
 }
 
 async function main() {

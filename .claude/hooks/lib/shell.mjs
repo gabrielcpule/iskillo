@@ -19,7 +19,8 @@
 export class ShellSyntaxError extends Error {}
 
 /**
- * @typedef {{ value: string, dynamic: boolean }} Word
+ * @typedef {{ value: string, dynamic: boolean, plain: boolean }} Word
+ *   `plain`: only unquoted, unescaped literal characters (reserved words).
  * @typedef {{ words: Word[], data: string[], pipeIn: Command | null }} Command
  *   `data` holds the text of the command's here-documents and here-strings;
  *   `pipeIn` is the command whose output is piped into this one.
@@ -61,18 +62,27 @@ class Parser {
    */
   list(out, end) {
     let cur = newCommand();
-    let piped = false;
+    // The commands of a ( … ) or { …; } group just read, for a pipe after it.
+    let group = null;
+    const braces = [];
     const flush = (pipe = false) => {
+      let from = null;
       if (cur.words.length || cur.data.length) {
         out.push(cur);
-        if (pipe) {
-          const next = newCommand();
-          next.pipeIn = cur;
-          cur = next;
-          return;
+        const first = cur.words[0];
+        if (first?.plain && first.value === '{') braces.push(out.length - 1);
+        if (first?.plain && first.value === '}' && braces.length) {
+          group = out.slice(braces.pop());
+        } else {
+          group = null;
         }
+        from = group ?? cur;
+      } else if (group) {
+        from = group;
       }
       cur = newCommand();
+      if (pipe && from) cur.pipeIn = Array.isArray(from) ? merged(from) : from;
+      group = pipe ? null : group;
     };
     while (this.i < this.s.length) {
       const c = this.peek();
@@ -83,6 +93,7 @@ class Parser {
       } else if (c === '\n') {
         this.i++;
         flush();
+        group = null;
         this.hereDocBodies();
       } else if (c === '#') {
         while (this.i < this.s.length && this.peek() !== '\n') this.i++;
@@ -99,13 +110,15 @@ class Parser {
       } else if (c === '(') {
         this.i++;
         flush();
+        const start = out.length;
         this.list(out, ')');
+        group = out.slice(start);
       } else if ((c === '<' || c === '>') && this.peek(1) === '(') {
         // Process substitution: a word whose commands run.
         this.i += 2;
         const start = this.i - 2;
         this.list(out, ')');
-        cur.words.push({ value: this.s.slice(start, this.i), dynamic: true });
+        cur.words.push({ value: this.s.slice(start, this.i), dynamic: true, plain: false });
       } else if (c === '&' && this.peek(1) === '>') {
         this.i += this.peek(2) === '>' ? 3 : 2;
         this.redirectTarget(out);
@@ -118,19 +131,23 @@ class Parser {
           this.i++;
           if (op === ';;' && this.peek() === '&') this.i++;
         }
-        flush(op === '|' || op === '|&');
+        const pipe = op === '|' || op === '|&';
+        flush(pipe);
+        if (!pipe) group = null;
         // After ;; ;& ;;& inside a case, the next words are a pattern.
         if ((op === ';;' || op === ';&') && this.cases > 0) this.casePattern = true;
       } else if (c === '<' || c === '>' || (isDigit(c) && this.fdRedirect())) {
         this.redirect(out, cur);
       } else {
         const w = this.word(out);
-        if (!cur.words.length && !w.dynamic && w.value === 'esac' && this.cases > 0) {
+        group = null;
+        // Reserved words count only unquoted and unescaped.
+        if (!cur.words.length && w.plain && w.value === 'esac' && this.cases > 0) {
           this.cases--;
         }
         cur.words.push(w);
         // `case WORD in`: the pattern list starts after `in`.
-        if (cur.words.length === 3 && cur.words[0].value === 'case' && !cur.words[0].dynamic && w.value === 'in' && !w.dynamic) {
+        if (cur.words.length === 3 && cur.words[0].plain && cur.words[0].value === 'case' && w.plain && w.value === 'in') {
           flush();
           this.cases++;
           this.casePattern = true;
@@ -241,6 +258,8 @@ class Parser {
   word(out) {
     let value = '';
     let dynamic = false;
+    // Only unquoted, unescaped literal characters: what a reserved word needs.
+    let plain = true;
     while (this.i < this.s.length) {
       const c = this.peek();
       if (c === '(' && !dynamic && /^[A-Za-z_][A-Za-z0-9_]*\+?=$/.test(value)) {
@@ -252,6 +271,7 @@ class Parser {
         continue;
       }
       if (c === ' ' || c === '\t' || c === '\r' || OPERATOR_CHARS.has(c)) break;
+      if (c === '\\' || c === "'" || c === '"' || c === '$' || c === '`') plain = false;
       if (c === '\\') {
         if (this.peek(1) === '\n') {
           this.i += 2;
@@ -284,7 +304,7 @@ class Parser {
         this.i++;
       }
     }
-    return { value, dynamic };
+    return { value, dynamic, plain: plain && value.length > 0 };
   }
 
   doubleQuoted(out) {
@@ -428,6 +448,11 @@ class Parser {
 
 function newCommand() {
   return { words: [], data: [], pipeIn: null };
+}
+
+/** One command holding the words and data of a group, for a pipe after it. */
+function merged(cmds) {
+  return { words: cmds.flatMap((c) => c.words), data: cmds.flatMap((c) => c.data), pipeIn: null };
 }
 
 function isDigit(c) {

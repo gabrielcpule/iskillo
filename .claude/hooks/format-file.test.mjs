@@ -76,7 +76,7 @@ test('an edit with a syntax error: exit 2 with rustfmt\'s message, file untouche
   const file = fileIn('crates/iskillo-core/src/lib.rs', text);
   const r = run(edit(file));
   assert.equal(r.status, 2);
-  assert.match(r.stderr, /^iskillo format-file: rustfmt could not parse crates\/iskillo-core\/src\/lib\.rs:\nerror: /);
+  assert.match(r.stderr, /^iskillo format-file: rustfmt could not parse crates\/iskillo-core\/src\/lib\.rs \(source lines left out\):\nerror: .*\n  --> crates\/iskillo-core\/src\/lib\.rs:1:/);
   assert.equal(fs.readFileSync(file, 'utf8'), text);
 });
 
@@ -112,4 +112,12 @@ test('without rustfmt it allows and warns once per session', (t) => {
   assert.equal(second.status, 0);
   assert.equal(second.stdout, '');
   assert.equal(fs.readFileSync(file, 'utf8'), 'pub fn one()->u32{1}\n');
+});
+
+test('a planted secret in a file that does not parse stays out of the message', () => {
+  const file = fileIn('crates/iskillo-core/src/lib.rs', 'pub fn one() -> u32 {\n    let token = "sk-PLANTED-0042" let;\n    1\n}\n');
+  const r = run(edit(file));
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /\n  --> crates\/iskillo-core\/src\/lib\.rs:2:/);
+  assert.doesNotMatch(r.stderr, /PLANTED/);
 });
