@@ -107,14 +107,27 @@ const ALLOWANCE: u32 = if cfg!(any(windows, target_os = "macos")) {
 /// as much (see [`ALLOWANCE`]). Each size is timed up to five times and the
 /// quickest kept, so a slow moment on a shared machine doesn't fail it.
 fn assert_in_proportion(label: &str, run: impl Fn(usize)) {
+    assert_in_proportion_after(label, |size| size, |size| run(*size));
+}
+
+/// [`assert_in_proportion`] for `run` over what `set_up` makes for a size,
+/// timing `run` only. Setting up writes files (and the temporary folder is
+/// removed after), which is the file system's time, not iskillo's: on a busy
+/// machine it grows far faster than the files do and failed these tests
+/// with nothing quadratic in iskillo's code (#76). What iskillo does with
+/// the files (reading, parsing, scanning) is timed exactly as before.
+fn assert_in_proportion_after<T>(label: &str, set_up: impl Fn(usize) -> T, run: impl Fn(&T)) {
     const SIZE: usize = 16 * 1024;
     // One at a time, so these tests don't slow each other down.
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let time = |size: usize| {
+        let made = set_up(size);
         let start = Instant::now();
-        run(size);
-        start.elapsed()
+        run(&made);
+        let taken = start.elapsed();
+        drop(made);
+        taken
     };
     let (mut once, mut eight) = (Duration::MAX, Duration::MAX);
     for _ in 0..5 {
@@ -160,55 +173,75 @@ fn every_parser_takes_time_in_proportion() {
 
 #[test]
 fn settings_take_time_in_proportion() {
-    let read = |path: &str, text: String| {
+    // A folder holding `text` at `path`; only reading it is timed.
+    let folder = |path: &str, text: String| {
         let dir = tempfile::tempdir().expect("a folder");
         let at = dir.path().join(path);
         std::fs::create_dir_all(at.parent().expect("a parent")).expect("folders");
         std::fs::write(at, text).expect("written");
+        dir
+    };
+    let read = |dir: &tempfile::TempDir| {
         Tree::read(dir.path()).expect("read").declared();
     };
     // As many servers as are looked at, each after a lot of lines.
     let servers: String = (0..490)
         .map(|n| format!("\"s{n}\": {{ \"command\": \"c\" }},"))
         .collect();
-    assert_in_proportion("servers", |size| {
-        read(
-            ".mcp.json",
-            format!(
-                "{{ {}{servers}\"z\": {{ \"command\": \"c\" }} }}",
-                "\n".repeat(size)
-            ),
-        );
-    });
-    assert_in_proportion("hooks", |size| {
-        let hooks = "{ \"command\": \"c\" },".repeat(size / 64);
-        read(
-            "hooks/hooks.json",
-            format!("{{ \"hooks\": {{ \"Stop\": [ {hooks} {{ \"command\": \"c\" }} ] }} }}"),
-        );
-    });
+    assert_in_proportion_after(
+        "servers",
+        |size| {
+            folder(
+                ".mcp.json",
+                format!(
+                    "{{ {}{servers}\"z\": {{ \"command\": \"c\" }} }}",
+                    "\n".repeat(size)
+                ),
+            )
+        },
+        read,
+    );
+    assert_in_proportion_after(
+        "hooks",
+        |size| {
+            let hooks = "{ \"command\": \"c\" },".repeat(size / 64);
+            folder(
+                "hooks/hooks.json",
+                format!("{{ \"hooks\": {{ \"Stop\": [ {hooks} {{ \"command\": \"c\" }} ] }} }}"),
+            )
+        },
+        read,
+    );
     for seed in HOSTILE {
-        assert_in_proportion(&format!("front matter of {seed:?}"), |size| {
-            read("a.md", format!("---\n{}", filled(seed, size)));
-        });
+        assert_in_proportion_after(
+            &format!("front matter of {seed:?}"),
+            |size| folder("a.md", format!("---\n{}", filled(seed, size))),
+            read,
+        );
     }
 }
 
 #[test]
 fn many_files_take_time_in_proportion() {
-    assert_in_proportion("skills that mention READMEs", |size| {
-        let dir = tempfile::tempdir().expect("a folder");
-        for n in 0..size / 512 {
-            for (folder, name) in [("skills", "SKILL.md"), ("docs", "README.md")] {
-                let folder = dir.path().join(folder).join(n.to_string());
-                std::fs::create_dir_all(&folder).expect("folders");
-                std::fs::write(folder.join(name), "Read README.md.\n").expect("written");
+    assert_in_proportion_after(
+        "skills that mention READMEs",
+        |size| {
+            let dir = tempfile::tempdir().expect("a folder");
+            for n in 0..size / 512 {
+                for (folder, name) in [("skills", "SKILL.md"), ("docs", "README.md")] {
+                    let folder = dir.path().join(folder).join(n.to_string());
+                    std::fs::create_dir_all(&folder).expect("folders");
+                    std::fs::write(folder.join(name), "Read README.md.\n").expect("written");
+                }
             }
-        }
-        let tree = Tree::read(dir.path()).expect("read");
-        let inventory = super::inventory::inventory(&tree);
-        places::Places::new(&tree, &inventory);
-    });
+            dir
+        },
+        |dir| {
+            let tree = Tree::read(dir.path()).expect("read");
+            let inventory = super::inventory::inventory(&tree);
+            places::Places::new(&tree, &inventory);
+        },
+    );
 }
 
 /// The whole scan of a folder: what's read, its places, every rule, merging
@@ -235,19 +268,25 @@ fn a_whole_scan_takes_time_in_proportion() {
         "hooks/hooks.json",
     ];
     for seed in seeds {
-        assert_in_proportion(&format!("a whole scan of {seed:?}"), |size| {
-            let dir = tempfile::tempdir().expect("a folder");
-            for name in names {
-                let at = dir.path().join(name);
-                std::fs::create_dir_all(at.parent().expect("a parent")).expect("folders");
-                std::fs::write(at, filled(seed, size / names.len())).expect("written");
-            }
-            let tree = Tree::read(dir.path()).expect("read");
-            let inventory = super::inventory::inventory(&tree);
-            let rules = rules::RuleSet::builtin();
-            let raws = rules::scan(rules, &tree, &inventory, true);
-            rules::findings(rules, rules::combine(rules, raws));
-            super::reading::coverage(&tree);
-        });
+        assert_in_proportion_after(
+            &format!("a whole scan of {seed:?}"),
+            |size| {
+                let dir = tempfile::tempdir().expect("a folder");
+                for name in names {
+                    let at = dir.path().join(name);
+                    std::fs::create_dir_all(at.parent().expect("a parent")).expect("folders");
+                    std::fs::write(at, filled(seed, size / names.len())).expect("written");
+                }
+                dir
+            },
+            |dir| {
+                let tree = Tree::read(dir.path()).expect("read");
+                let inventory = super::inventory::inventory(&tree);
+                let rules = rules::RuleSet::builtin();
+                let raws = rules::scan(rules, &tree, &inventory, true);
+                rules::findings(rules, rules::combine(rules, raws));
+                super::reading::coverage(&tree);
+            },
+        );
     }
 }
