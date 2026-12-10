@@ -10,15 +10,39 @@ Windows. It's built with Tauri 2: a Rust core and a React/TypeScript UI.
 
 ## Status
 
-Pre-release. There's no download yet: build it from source (below). The
-v0.1 scope is [#12](https://github.com/gabrielcpule/iskillo/issues/12), and
-release packaging and signing is
-[#39](https://github.com/gabrielcpule/iskillo/issues/39). CI builds and tests
-every change on Linux, macOS and Windows.
+Pre-release, heading for v0.1
+([#12](https://github.com/gabrielcpule/iskillo/issues/12)). CI builds and
+tests every change on Linux, macOS and Windows.
 
 The words iskillo uses (Skill, Harness, Project, Plan, Activity) are defined in
 [GLOSSARY.md](GLOSSARY.md). Design decisions are recorded in
 [docs/adr/](docs/adr/).
+
+## Install
+
+From v0.1 on, download the installer for your system from
+[GitHub Releases](https://github.com/gabrielcpule/iskillo/releases/latest):
+
+| System | File |
+|---|---|
+| macOS, Apple silicon | `.dmg` with `aarch64` in its name |
+| macOS, Intel | `.dmg` with `x64` in its name |
+| Windows 10 and 11 (x64) | `-setup.exe` (installs for your user, no admin rights needed) |
+| Linux (x64) | `.AppImage`, `.deb` (Debian, Ubuntu) or `.rpm` (Fedora, openSUSE) |
+
+The macOS app is signed and notarised by Apple. The Windows installer isn't
+code-signed yet ([#99](https://github.com/gabrielcpule/iskillo/issues/99)), so
+SmartScreen may show "Windows protected your PC": click **More info → Run
+anyway**. On Windows 11 with Smart App Control on, unsigned apps are blocked
+and can't be allowed one by one
+([Microsoft](https://support.microsoft.com/en-us/topic/smart-app-control-frequently-asked-questions-285ea03d-fa88-4d56-882e-6698afdb7003)).
+
+iskillo never downloads or installs an update itself: if the update check is
+on, it only tells you a new version exists. You download it from Releases, as
+above. To check a download was built by this repository's release workflow:
+`gh attestation verify <file> --repo gabrielcpule/iskillo`.
+
+Or build it from source (below).
 
 ## What it reads, writes and sends
 
@@ -130,7 +154,8 @@ Licensed under either of
   <https://opensource.org/licenses/MIT>)
 
 at your option. Third-party software the app ships is listed in
-[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), which every installer
+includes.
 
 ### Contribution
 
