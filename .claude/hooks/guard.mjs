@@ -68,6 +68,9 @@ function checkCommand(cmd, state, git) {
     } else if (w.plain && w.value === 'function') {
       // `function NAME { …; }`: the body's commands follow the name.
       i += 2;
+    } else if (w.plain && w.value === 'coproc') {
+      // `coproc CMD` or `coproc NAME { …; }`.
+      i += words[i + 2]?.plain && words[i + 2].value === '{' ? 2 : 1;
     } else {
       break;
     }
@@ -150,6 +153,11 @@ function unwrap(words, i, assigned) {
   let packageName = null;
   for (let guard = 0; guard < 16 && i < words.length; guard++) {
     const w = words[i];
+    if (w.plain && (w.value === '{' || w.value === '!')) {
+      // A group or negation after a wrapper: `time { claude; }`.
+      i++;
+      continue;
+    }
     const name = programName(w);
     const next = () => words.slice(i + 1);
     let rest;

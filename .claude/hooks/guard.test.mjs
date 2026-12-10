@@ -54,6 +54,10 @@ const CASES = [
   ['function f { claude; }; f', DENY, 'in a function body'],
   ['function f() { codex; }', DENY, 'in a function() body'],
   ['f() { opencode; }', DENY, 'in a name() body'],
+  ['coproc claude', DENY, 'coproc'],
+  ['coproc worker { codex exec x; }', DENY, 'a named coproc'],
+  ['time { claude; }', DENY, 'time over a group'],
+  ['! claude', DENY, 'negated'],
   ['tools=(claude codex opencode)', ALLOW, 'an array of names'],
   ['case "$t" in claude) echo c;; codex) echo x;; esac', ALLOW, 'case patterns'],
   ['case $t in\n  (opencode) echo o ;;\n  *) echo other ;;\nesac', ALLOW, 'case patterns over lines, with ('],
@@ -164,6 +168,8 @@ const CASES = [
   ["{ echo fix; echo 'Claude-Session: x'; } | git commit -F -", DENY, 'a { …; } group piped into -F -'],
   ["(echo fix; echo 'https://claude.ai/code/session_1') | git commit -F -", DENY, 'a ( … ) group piped into -F -'],
   ["{ echo fix; echo 'Co-Authored-By: Claude <noreply@anthropic.com>'; } | git commit -F -", ALLOW, 'a clean group piped into -F -'],
+  ["{ { echo fix; echo 'Claude-Session: x'; }; } | git commit -F -", DENY, 'nested groups piped into -F -'],
+  ["{ echo fix; { echo 'claude.ai/code/session_1'; }; } | git commit -F -", DENY, 'an inner group piped into -F -'],
   ['git -c user.name=x commit -m "see claude.ai/code/session_abc"', DENY, 'a bare link'],
   ["git commit -m \"$(cat <<'EOF'\nfix: x (1) and 2)\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\"", ALLOW, 'Co-Authored-By only, with parentheses'],
   ['git commit -m "docs: never add a session link"', ALLOW, 'a message about session links'],
@@ -226,7 +232,7 @@ test('without node the hook allows and warns once per session', () => {
   // A PATH with the few tools the launcher needs, and no node.
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'iskillo-hooks-bin-'));
   const state = fs.mkdtempSync(path.join(os.tmpdir(), 'iskillo-hooks-state-'));
-  for (const tool of ['sh', 'sed', 'head', 'mkdir', 'cat', 'dirname']) {
+  for (const tool of ['sh', 'sed', 'head', 'mkdir', 'cat', 'dirname', 'id', 'find']) {
     const found = spawnSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim();
     fs.symlinkSync(found, path.join(bin, tool));
   }
@@ -240,4 +246,25 @@ test('without node the hook allows and warns once per session', () => {
   assert.equal(second.stdout, '');
   fs.rmSync(bin, { recursive: true, force: true });
   fs.rmSync(state, { recursive: true, force: true });
+});
+
+test('without node, a state folder that is a link is not used: it warns every time and writes nothing through it', () => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'iskillo-hooks-bin-'));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'iskillo-hooks-tmp-'));
+  const real = fs.mkdtempSync(path.join(os.tmpdir(), 'iskillo-hooks-real-'));
+  for (const tool of ['sh', 'sed', 'head', 'mkdir', 'cat', 'dirname', 'id', 'find']) {
+    const found = spawnSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim();
+    fs.symlinkSync(found, path.join(bin, tool));
+  }
+  const uid = spawnSync('id', ['-u'], { encoding: 'utf8' }).stdout.trim();
+  fs.symlinkSync(real, path.join(temp, `iskillo-claude-hooks-${uid}`));
+  const env = { PATH: bin, TMPDIR: temp };
+  const input = JSON.stringify({ session_id: 'linked', tool_input: { command: 'ls' } });
+  for (let i = 0; i < 2; i++) {
+    const r = spawnSync(path.join(bin, 'sh'), [path.join(here, 'guard.sh')], { input, encoding: 'utf8', env });
+    assert.equal(r.status, 0);
+    assert.match(JSON.parse(r.stdout).systemMessage, /node was not found/);
+  }
+  assert.deepEqual(fs.readdirSync(real), []);
+  for (const d of [bin, temp, real]) fs.rmSync(d, { recursive: true, force: true });
 });

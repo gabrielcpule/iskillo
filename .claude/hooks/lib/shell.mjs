@@ -21,9 +21,11 @@ export class ShellSyntaxError extends Error {}
 /**
  * @typedef {{ value: string, dynamic: boolean, plain: boolean }} Word
  *   `plain`: only unquoted, unescaped literal characters (reserved words).
- * @typedef {{ words: Word[], data: string[], pipeIn: Command | null }} Command
+ * @typedef {{ words: Word[], data: string[], pipeIn: Command | null, scope: number, parentScope: number | null }} Command
  *   `data` holds the text of the command's here-documents and here-strings;
- *   `pipeIn` is the command whose output is piped into this one.
+ *   `pipeIn` is the command whose output is piped into this one; `scope` is
+ *   the subshell it runs in (0 at the top level), `parentScope` that
+ *   subshell's parent, so a `cd` in ( … ) can be kept inside it.
  */
 
 /**
@@ -50,6 +52,9 @@ class Parser {
     this.pending = [];
     this.cases = 0;
     this.casePattern = false;
+    // Subshell scopes: ( … ), $( … ), backticks, <( … ). 0 is the top level.
+    this.scopeCount = 0;
+    this.currentScope = 0;
   }
 
   peek(n = 0) {
@@ -60,8 +65,11 @@ class Parser {
    * Reads commands into `out` until the end of input or, when `end` is ')',
    * until the matching close parenthesis (consumed).
    */
-  list(out, end) {
-    let cur = newCommand();
+  list(out, end, scope = 0, parentScope = null) {
+    const outerScope = this.currentScope;
+    this.currentScope = scope;
+    const fresh = () => newCommand(scope, parentScope);
+    let cur = fresh();
     // The commands of a ( … ) or { …; } group just read, for a pipe after it.
     let group = null;
     const braces = [];
@@ -70,7 +78,11 @@ class Parser {
       if (cur.words.length || cur.data.length) {
         out.push(cur);
         const first = cur.words[0];
-        if (first?.plain && first.value === '{') braces.push(out.length - 1);
+        // One entry per leading `{`, so nested groups close one by one.
+        for (const w of cur.words) {
+          if (!(w.plain && w.value === '{')) break;
+          braces.push(out.length - 1);
+        }
         if (first?.plain && first.value === '}' && braces.length) {
           group = out.slice(braces.pop());
         } else {
@@ -80,7 +92,7 @@ class Parser {
       } else if (group) {
         from = group;
       }
-      cur = newCommand();
+      cur = fresh();
       if (pipe && from) cur.pipeIn = Array.isArray(from) ? merged(from) : from;
       group = pipe ? null : group;
     };
@@ -103,6 +115,7 @@ class Parser {
         this.i++;
         if (end === ')') {
           flush();
+          this.currentScope = outerScope;
           return;
         }
         // A stray ')': a separator.
@@ -111,13 +124,13 @@ class Parser {
         this.i++;
         flush();
         const start = out.length;
-        this.list(out, ')');
+        this.list(out, ')', ++this.scopeCount, scope);
         group = out.slice(start);
       } else if ((c === '<' || c === '>') && this.peek(1) === '(') {
         // Process substitution: a word whose commands run.
         this.i += 2;
         const start = this.i - 2;
-        this.list(out, ')');
+        this.list(out, ')', ++this.scopeCount, scope);
         cur.words.push({ value: this.s.slice(start, this.i), dynamic: true, plain: false });
       } else if (c === '&' && this.peek(1) === '>') {
         this.i += this.peek(2) === '>' ? 3 : 2;
@@ -157,6 +170,7 @@ class Parser {
     if (end === ')') throw new ShellSyntaxError('unterminated (');
     flush();
     this.hereDocBodies();
+    this.currentScope = outerScope;
   }
 
   /**
@@ -388,7 +402,9 @@ class Parser {
         }
       }
       const inner = new Parser(body);
-      inner.list(out, null);
+      inner.scopeCount = this.scopeCount + 1;
+      inner.list(out, null, inner.scopeCount, this.currentScope);
+      this.scopeCount = inner.scopeCount;
       return this.s.slice(start, this.i);
     }
     // c === '$'
@@ -400,7 +416,7 @@ class Parser {
     }
     if (n === '(') {
       this.i += 2;
-      this.list(out, ')');
+      this.list(out, ')', ++this.scopeCount, this.currentScope);
       return this.s.slice(start, this.i);
     }
     if (n === '{') {
@@ -446,13 +462,13 @@ class Parser {
   }
 }
 
-function newCommand() {
-  return { words: [], data: [], pipeIn: null };
+function newCommand(scope = 0, parentScope = null) {
+  return { words: [], data: [], pipeIn: null, scope, parentScope };
 }
 
 /** One command holding the words and data of a group, for a pipe after it. */
 function merged(cmds) {
-  return { words: cmds.flatMap((c) => c.words), data: cmds.flatMap((c) => c.data), pipeIn: null };
+  return { words: cmds.flatMap((c) => c.words), data: cmds.flatMap((c) => c.data), pipeIn: null, scope: cmds[0]?.scope ?? 0, parentScope: cmds[0]?.parentScope ?? null };
 }
 
 function isDigit(c) {
