@@ -56,13 +56,26 @@ export function check(command, context = {}) {
     if (e instanceof ShellSyntaxError) return null;
     throw e;
   }
-  const state = {
-    cwd: context.cwd ?? process.cwd(),
-    home: env.HOME,
-    optIn: env[OPT_IN] === '1',
-    identity: Object.fromEntries(IDENTITY_VARIABLES.map((name) => [name, env[name]])),
-  };
+  // The shell state the guard follows (cd, HOME, the opt-in, the identity
+  // variables), per subshell: a change inside ( … ) or $( … ), or in one part
+  // of a pipeline, doesn't reach the commands after it. { …; } runs in the
+  // current shell. A scope is copied shallowly, so `identity` is replaced,
+  // never changed in place.
+  const scopes = new Map([
+    [
+      0,
+      {
+        cwd: context.cwd ?? process.cwd(),
+        home: env.HOME,
+        optIn: env[OPT_IN] === '1',
+        identity: Object.fromEntries(IDENTITY_VARIABLES.map((name) => [name, env[name]])),
+      },
+    ],
+  ]);
   for (const cmd of commands) {
+    if (!scopes.has(cmd.scope)) scopes.set(cmd.scope, { ...(scopes.get(cmd.parentScope) ?? scopes.get(0)) });
+    const shared = scopes.get(cmd.scope);
+    const state = cmd.piped || cmd.pipeIn ? { ...shared } : shared;
     const reason = checkCommand(cmd, state, git);
     if (reason) return reason;
   }
@@ -86,6 +99,9 @@ function checkCommand(cmd, state, git) {
     } else if (w.plain && w.value === 'function') {
       // `function NAME { …; }`: the body's commands follow the name.
       i += 2;
+    } else if (w.plain && w.value === 'coproc') {
+      // `coproc CMD` or `coproc NAME { …; }`.
+      i += words[i + 2]?.plain && words[i + 2].value === '{' ? 2 : 1;
     } else {
       break;
     }
@@ -94,7 +110,7 @@ function checkCommand(cmd, state, git) {
     // A bare assignment changes the shell's own variables. HOME is already
     // exported, so a new value reaches later commands; the opt-in needs export.
     if ('HOME' in assigned) state.home = assigned.HOME;
-    for (const name of IDENTITY_VARIABLES) if (name in assigned) state.identity[name] = assigned[name];
+    for (const name of IDENTITY_VARIABLES) if (name in assigned) state.identity = { ...state.identity, [name]: assigned[name] };
     return null;
   }
 
@@ -121,13 +137,13 @@ function checkCommand(cmd, state, git) {
         if (!a) continue;
         if (a.name === 'HOME') state.home = a.value;
         if (a.name === OPT_IN) state.optIn = a.value === '1';
-        if (IDENTITY_VARIABLES.includes(a.name)) state.identity[a.name] = a.value;
+        if (IDENTITY_VARIABLES.includes(a.name)) state.identity = { ...state.identity, [a.name]: a.value };
       }
       return null;
     case 'unset':
       for (const w of args) {
         if (w.value === OPT_IN) state.optIn = false;
-        if (IDENTITY_VARIABLES.includes(w.value)) state.identity[w.value] = undefined;
+        if (IDENTITY_VARIABLES.includes(w.value)) state.identity = { ...state.identity, [w.value]: undefined };
       }
       return null;
     case 'git':
@@ -177,6 +193,11 @@ function unwrap(words, i, assigned) {
   let packageName = null;
   for (let guard = 0; guard < 16 && i < words.length; guard++) {
     const w = words[i];
+    if (w.plain && (w.value === '{' || w.value === '!')) {
+      // A group or negation after a wrapper: `time { claude; }`.
+      i++;
+      continue;
+    }
     const name = programName(w);
     const next = () => words.slice(i + 1);
     let rest;

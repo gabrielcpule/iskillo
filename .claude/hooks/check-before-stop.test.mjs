@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { changedPaths } from './check-before-stop.mjs';
+import { activeDirs, changedPaths } from './check-before-stop.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const cleanup = [];
@@ -300,17 +300,20 @@ test('SubagentStop checks the worktrees its transcript shows, not only cwd', () 
   assert.match(r.json.reason, new RegExp(`In ${edited}: Rust files not formatted.*z\\.rs`));
 });
 
-test('a subagent that only ran the git hooks\' tests there is not flagged (batch 7)', () => {
+test('the git hooks\' tests leave nothing to flag in the checkout they ran from (batch 7)', () => {
   // scripts/test-githooks.sh makes commits with agent addresses and session
-  // links, but in a scratch repository under the temp folder: the checkout
-  // it runs from is only read, like a folder the subagent looked at.
+  // links, but in a scratch repository under the temp folder. Its checkout
+  // counts (a script under scripts/), and stays clean, so a clean one stops
+  // at once; with an unformatted file it is reported like any checkout.
   const main = checkout();
   const wt = checkout();
-  write(wt, 'crates/iskillo-cli/src/x.rs', 'fn x(){let a=1;}\n');
   const file = transcript([['Bash', { command: `cd ${wt} && sh scripts/test-githooks.sh` }]], { cwd: main });
   const r = run({ ...stop(main), hook_event_name: 'SubagentStop', agent_id: 'a1', agent_transcript_path: file });
   assert.equal(r.status, 0);
   assert.equal(r.json, null, r.stdout);
+  write(wt, 'crates/iskillo-cli/src/x.rs', 'fn x(){let a=1;}\n');
+  const again = run({ ...stop(main), hook_event_name: 'SubagentStop', agent_id: 'a2', agent_transcript_path: file });
+  assert.match(again.json.reason, new RegExp(`In ${wt}: Rust files not formatted.*x\\.rs`));
 });
 
 test('Stop reads only the files the main session edited from its transcript', () => {
@@ -468,4 +471,104 @@ test('a resumed subagent is checked again, and never denied twice in a row', () 
   // and the one after a denied hand-back always goes through.
   assert.ok(denied(run(handback, { state })));
   assert.equal(run(handback, { state }).stdout, '');
+});
+
+// --- third review ----------------------------------------------------------------
+
+
+/** A subagent hand-back over a worktree with an unformatted file. */
+function handbackSetup() {
+  const main = checkout();
+  const wt = checkout();
+  write(wt, 'crates/iskillo-cli/src/x.rs', 'fn x(){let a=1;}\n');
+  const sessionDir = tmp('iskillo-stop-session-');
+  const sessionFile = path.join(sessionDir, 's3.jsonl');
+  fs.writeFileSync(sessionFile, '');
+  fs.mkdirSync(path.join(sessionDir, 's3', 'subagents'), { recursive: true });
+  fs.copyFileSync(transcript([['Bash', { command: `cd ${wt} && cargo build` }]]), path.join(sessionDir, 's3', 'subagents', 'agent-c1.jsonl'));
+  return { session_id: 's3', hook_event_name: 'PreToolUse', tool_name: 'SubagentHandback', tool_input: { message: 'done' }, cwd: main, transcript_path: sessionFile, agent_id: 'c1' };
+}
+
+function assertFailsOpen(r) {
+  assert.equal(r.status, 0);
+  assert.equal(r.json.hookSpecificOutput, undefined, 'never denied');
+  assert.match(r.json.systemMessage, /couldn't save its state, so it let the hand-back through\. iskillo check-before-stop found one thing to look at:\n\n- In .*Rust files not formatted/);
+}
+
+test('an unwritable state folder lets every hand-back through, with the findings in a systemMessage', () => {
+  const handback = handbackSetup();
+  const file = path.join(tmp('iskillo-stop-state-'), 'a-file');
+  fs.writeFileSync(file, '');
+  for (let i = 0; i < 4; i++) assertFailsOpen(run(handback, { state: path.join(file, 'state') }));
+});
+
+test('a state folder that is a link is not used', () => {
+  const handback = handbackSetup();
+  const real = tmp('iskillo-stop-real-');
+  const link = path.join(tmp('iskillo-stop-state-'), 'link');
+  fs.symlinkSync(real, link);
+  assertFailsOpen(run(handback, { state: link }));
+  assertFailsOpen(run(handback, { state: link }));
+  assert.deepEqual(fs.readdirSync(real), [], 'nothing written through the link');
+});
+
+test('a state folder owned by another user is not used', (t) => {
+  const handback = handbackSetup();
+  const other = tmp('iskillo-stop-other-state-');
+  try {
+    fs.chownSync(other, 65534, 65534);
+  } catch {
+    return t.skip('changing a folder\'s owner needs root here');
+  }
+  fs.chmodSync(other, 0o777);
+  assertFailsOpen(run(handback, { state: other }));
+  assert.deepEqual(fs.readdirSync(other), []);
+});
+
+test('the default state folder is per user and owner-only', () => {
+  const root = checkout();
+  write(root, 'crates/iskillo-core/src/lib.rs', 'pub fn one() -> u32 {\n    11\n}\n');
+  const temp = tmp('iskillo-stop-tmp-');
+  const env = { ...process.env, TMPDIR: temp };
+  delete env.ISKILLO_HOOKS_STATE_DIR;
+  delete env.XDG_RUNTIME_DIR;
+  const input = JSON.stringify(stop(root));
+  const first = spawnSync('sh', [path.join(here, 'check-before-stop.sh')], { input, encoding: 'utf8', env });
+  assert.match(first.stdout, /Fixture reminder/);
+  const dir = path.join(temp, `iskillo-claude-hooks-${process.getuid()}`);
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  // The marker it keeps there holds the reminder back next time.
+  assert.equal(spawnSync('sh', [path.join(here, 'check-before-stop.sh')], { input, encoding: 'utf8', env }).stdout, '');
+});
+
+test('checkouts are found through wrappers, cargo\'s global options and scripts', () => {
+  const at = (cmd) => activeDirs(cmd, '/main');
+  assert.deepEqual(at('cd /wt && env FOO=1 cargo test'), ['/wt']);
+  assert.deepEqual(at('timeout 600 cargo test -p x'), ['/main']);
+  assert.deepEqual(at('time nice -n 5 cargo clippy'), ['/main']);
+  assert.deepEqual(at('cargo --manifest-path /wt/Cargo.toml test'), ['/wt']);
+  assert.deepEqual(at('cargo -C /wt test'), ['/wt']);
+  assert.deepEqual(at('cargo +stable --locked test'), ['/main']);
+  assert.deepEqual(at('cd /wt && sh scripts/check.sh'), ['/wt/scripts']);
+  assert.deepEqual(at('bash /wt/scripts/third-party-notices.sh'), ['/wt/scripts']);
+  assert.deepEqual(at('cd /wt && ./scripts/check-updater.sh'), ['/wt/scripts']);
+  assert.deepEqual(at('cargo metadata'), []);
+});
+
+test('a cd inside ( … ) stays inside it, and node, npm and npx do not count', () => {
+  const at = (cmd) => activeDirs(cmd, '/main');
+  assert.deepEqual(at('(cd /wt && cargo test); cargo build'), ['/wt', '/main']);
+  assert.deepEqual(at('(cd /wt); cargo build'), ['/main']);
+  assert.deepEqual(at('(cd /a && cargo test) && (cargo build)'), ['/a', '/main']);
+  assert.deepEqual(at('echo "$(cd /wt && cargo test)"; cargo fmt'), ['/wt', '/main']);
+  assert.deepEqual(at('node x.mjs; npm view typescript version; npx some-tool'), []);
+});
+
+test('env -C, { …; } and pipelines move the folder as a shell would', () => {
+  const at = (cmd) => activeDirs(cmd, '/main');
+  assert.deepEqual(at('env -C /wt cargo test'), ['/wt']);
+  assert.deepEqual(at('env --chdir=/wt FOO=1 cargo test'), ['/wt']);
+  assert.deepEqual(at('{ cd /wt; }; cargo test'), ['/wt']);
+  assert.deepEqual(at('cd /wt | cargo test'), ['/main']);
+  assert.deepEqual(at('cd /wt; cargo test | tee log'), ['/wt']);
 });

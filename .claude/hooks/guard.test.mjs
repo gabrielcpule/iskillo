@@ -14,9 +14,9 @@ import { check } from './guard.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 /** A stand-in for git: the current branch and config, per test. */
-function fakeGit({ branch = 'ticket/106-claude-hooks', config = {} } = {}) {
-  return (_dir, args) => {
-    if (args[0] === 'symbolic-ref') return branch;
+function fakeGit({ branch = 'ticket/106-claude-hooks', config = {}, byDir = {} } = {}) {
+  return (dir, args) => {
+    if (args[0] === 'symbolic-ref') return byDir[dir] ?? branch;
     if (args[0] === 'config') return config[args[2]] ?? null;
     return null;
   };
@@ -54,6 +54,10 @@ const CASES = [
   ['function f { claude; }; f', DENY, 'in a function body'],
   ['function f() { codex; }', DENY, 'in a function() body'],
   ['f() { opencode; }', DENY, 'in a name() body'],
+  ['coproc claude', DENY, 'coproc'],
+  ['coproc worker { codex exec x; }', DENY, 'a named coproc'],
+  ['time { claude; }', DENY, 'time over a group'],
+  ['! claude', DENY, 'negated'],
   ['tools=(claude codex opencode)', ALLOW, 'an array of names'],
   ['case "$t" in claude) echo c;; codex) echo x;; esac', ALLOW, 'case patterns'],
   ['case $t in\n  (opencode) echo o ;;\n  *) echo other ;;\nesac', ALLOW, 'case patterns over lines, with ('],
@@ -88,6 +92,9 @@ const CASES = [
   ['HOME=/tmp/../root iskillo off pdf', DENY, 'HOME leaving /tmp with ..'],
   ['HOME=$TMPDIR/x iskillo off pdf', DENY, 'HOME from a variable'],
   ['HOME=/tmpx iskillo off pdf', DENY, 'HOME=/tmpx is not under /tmp'],
+  ['(export HOME=/tmp/x); iskillo off foo', DENY, 'HOME exported in ( ) does not leave it'],
+  ['(HOME=/tmp/x); iskillo off foo', DENY, 'HOME set in ( ) does not leave it'],
+  ['(export HOME=/tmp/x && iskillo off foo)', ALLOW, 'HOME exported in the same ( )'],
   ['iskillo list', ALLOW, 'list reads only'],
   ['iskillo list --json', ALLOW, 'list --json'],
   ['cargo run -p iskillo-cli -- list --mcp', ALLOW, 'list through cargo run'],
@@ -137,6 +144,15 @@ const CASES = [
   ['export ISKILLO_COORDINATOR=1 && unset ISKILLO_COORDINATOR && git push origin verify/x', DENY, 'unset ISKILLO_COORDINATOR'],
   ['git push origin', DENY, 'bare push on verify/*', { git: fakeGit({ branch: 'verify/batch-7' }) }],
   ['git push', DENY, 'push.default=upstream to integration', { git: fakeGit({ config: { 'push.default': 'upstream', 'branch.ticket/106-claude-hooks.merge': 'refs/heads/integration/v0.1' } }) }],
+  // Shell state stays in its subshell: cwd /home/user/wt/x is on main here.
+  ['(cd /home/user/wt/106-claude-hooks); git push origin HEAD', DENY, 'a cd in ( ) does not leave it', { git: fakeGit({ branch: 'main', byDir: { '/home/user/wt/106-claude-hooks': 'ticket/106-claude-hooks' } }) }],
+  ['(cd /home/user/wt/106-claude-hooks && cargo test); git push origin HEAD', DENY, 'the honest ( cd && test ) form', { git: fakeGit({ branch: 'main', byDir: { '/home/user/wt/106-claude-hooks': 'ticket/106-claude-hooks' } }) }],
+  ['cd /home/user/wt/106-claude-hooks | git push origin HEAD', DENY, 'a cd in a pipeline part does not leave it', { git: fakeGit({ branch: 'main', byDir: { '/home/user/wt/106-claude-hooks': 'ticket/106-claude-hooks' } }) }],
+  ['cd /home/user/wt/106-claude-hooks && git push origin HEAD', ALLOW, 'a cd in the current shell counts', { git: fakeGit({ branch: 'main', byDir: { '/home/user/wt/106-claude-hooks': 'ticket/106-claude-hooks' } }) }],
+  ['{ cd /home/user/wt/106-claude-hooks; }; git push origin HEAD', ALLOW, 'a cd in { } counts (current shell)', { git: fakeGit({ branch: 'main', byDir: { '/home/user/wt/106-claude-hooks': 'ticket/106-claude-hooks' } }) }],
+  ['(export ISKILLO_COORDINATOR=1); git push origin batch/6', DENY, 'an opt-in exported in ( ) does not leave it'],
+  ['echo $(export ISKILLO_COORDINATOR=1); git push origin batch/6', DENY, 'an opt-in exported in $( ) does not leave it'],
+  ['(export ISKILLO_COORDINATOR=1; git push origin batch/6)', ALLOW, 'the opt-in inside the same ( )'],
   ['ISKILLO_COORDINATOR=1 git push origin main', DENY, 'main even with the opt-in'],
   ['ISKILLO_COORDINATOR=1 git push --force origin verify/batch-7', DENY, 'force even with the opt-in'],
   ['git push -u origin ticket/106-claude-hooks', ALLOW, 'a ticket branch'],
@@ -187,6 +203,8 @@ const CASES = [
   ["{ echo fix; echo 'Claude-Session: x'; } | git commit -F -", DENY, 'a { …; } group piped into -F -'],
   ["(echo fix; echo 'https://claude.ai/code/session_1') | git commit -F -", DENY, 'a ( … ) group piped into -F -'],
   ["{ echo fix; echo 'Co-Authored-By: Claude <noreply@anthropic.com>'; } | git commit -F -", ALLOW, 'a clean group piped into -F -'],
+  ["{ { echo fix; echo 'Claude-Session: x'; }; } | git commit -F -", DENY, 'nested groups piped into -F -'],
+  ["{ echo fix; { echo 'claude.ai/code/session_1'; }; } | git commit -F -", DENY, 'an inner group piped into -F -'],
   ['git -c user.name=x commit -m "see claude.ai/code/session_abc"', DENY, 'a bare link'],
   ["git commit -m \"$(cat <<'EOF'\nfix: x (1) and 2)\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\"", ALLOW, 'Co-Authored-By only, with parentheses'],
   ['git commit -m "docs: never add a session link"', ALLOW, 'a message about session links'],
@@ -251,7 +269,7 @@ test('without node the hook allows and warns once per session', () => {
   // A PATH with the few tools the launcher needs, and no node.
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'iskillo-hooks-bin-'));
   const state = fs.mkdtempSync(path.join(os.tmpdir(), 'iskillo-hooks-state-'));
-  for (const tool of ['sh', 'sed', 'head', 'mkdir', 'cat', 'dirname']) {
+  for (const tool of ['sh', 'sed', 'head', 'mkdir', 'cat', 'dirname', 'id', 'find', 'chmod']) {
     const found = spawnSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim();
     fs.symlinkSync(found, path.join(bin, tool));
   }
@@ -265,4 +283,44 @@ test('without node the hook allows and warns once per session', () => {
   assert.equal(second.stdout, '');
   fs.rmSync(bin, { recursive: true, force: true });
   fs.rmSync(state, { recursive: true, force: true });
+});
+
+test('without node, a state folder that is a link is not used: it warns every time and writes nothing through it', () => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'iskillo-hooks-bin-'));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'iskillo-hooks-tmp-'));
+  const real = fs.mkdtempSync(path.join(os.tmpdir(), 'iskillo-hooks-real-'));
+  for (const tool of ['sh', 'sed', 'head', 'mkdir', 'cat', 'dirname', 'id', 'find', 'chmod']) {
+    const found = spawnSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim();
+    fs.symlinkSync(found, path.join(bin, tool));
+  }
+  const uid = spawnSync('id', ['-u'], { encoding: 'utf8' }).stdout.trim();
+  fs.symlinkSync(real, path.join(temp, `iskillo-claude-hooks-${uid}`));
+  const env = { PATH: bin, TMPDIR: temp };
+  const input = JSON.stringify({ session_id: 'linked', tool_input: { command: 'ls' } });
+  for (let i = 0; i < 2; i++) {
+    const r = spawnSync(path.join(bin, 'sh'), [path.join(here, 'guard.sh')], { input, encoding: 'utf8', env });
+    assert.equal(r.status, 0);
+    assert.match(JSON.parse(r.stdout).systemMessage, /node was not found/);
+  }
+  assert.deepEqual(fs.readdirSync(real), []);
+  for (const d of [bin, temp, real]) fs.rmSync(d, { recursive: true, force: true });
+});
+
+test('without node, an existing state folder it owns is tightened to 0700', () => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'iskillo-hooks-bin-'));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'iskillo-hooks-tmp-'));
+  for (const tool of ['sh', 'sed', 'head', 'mkdir', 'cat', 'dirname', 'id', 'find', 'chmod']) {
+    const found = spawnSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim();
+    fs.symlinkSync(found, path.join(bin, tool));
+  }
+  const uid = spawnSync('id', ['-u'], { encoding: 'utf8' }).stdout.trim();
+  const dir = path.join(temp, `iskillo-claude-hooks-${uid}`);
+  fs.mkdirSync(dir);
+  fs.chmodSync(dir, 0o777);
+  const input = JSON.stringify({ session_id: 'loose', tool_input: { command: 'ls' } });
+  const r = spawnSync(path.join(bin, 'sh'), [path.join(here, 'guard.sh')], { input, encoding: 'utf8', env: { PATH: bin, TMPDIR: temp } });
+  assert.equal(r.status, 0);
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  assert.ok(fs.existsSync(path.join(dir, 'loose.no-node')));
+  for (const d of [bin, temp]) fs.rmSync(d, { recursive: true, force: true });
 });

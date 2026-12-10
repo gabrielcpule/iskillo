@@ -37,7 +37,8 @@
 //   A hand-back with findings is denied, with the findings as the reason;
 //   Claude Code then tells the subagent its report wasn't delivered. The
 //   hand-back after a denied one always goes through (a subagent denied
-//   repeatedly ends without delivering its report), and the SubagentStop
+//   repeatedly ends without delivering its report); when the denial can't be
+//   saved, it isn't made: the findings go in a systemMessage. The SubagentStop
 //   after a hand-back that went through is skipped. A resumed subagent's
 //   next hand-back is checked again.
 // - Run by hand (input without hook_event_name), it checks `cwd`, prints the
@@ -64,7 +65,7 @@ const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
  */
 export function checkBeforeStop(event) {
   const mode = modeOf(event);
-  const result = { mode, findings: [], warnings: [], roots: [] };
+  const result = { mode, findings: [], warnings: [], roots: [], unsaved: false };
   if (mode === 'skip') return result;
   const session = event?.session_id;
   const handbackKey = `handback-${event?.agent_id ?? 'unknown'}`;
@@ -110,7 +111,15 @@ export function checkBeforeStop(event) {
     for (const f of r.findings) result.findings.push(label ? `In ${root}: ${f}` : f);
     result.warnings.push(...r.warnings);
   }
-  if (mode === 'handback') writeState(session, handbackKey, result.findings.length ? 'denied' : 'allowed');
+  if (mode === 'handback') {
+    if (result.findings.length) {
+      // Deny only once the denial is on disk: otherwise the next hand-back
+      // couldn't tell, would be denied too, and the report could be lost.
+      result.unsaved = !(writeState(session, handbackKey, 'denied') && readState(session, handbackKey) === 'denied');
+    } else {
+      writeState(session, handbackKey, 'allowed');
+    }
+  }
   return result;
 }
 
@@ -212,14 +221,22 @@ function* toolUses(node, depth) {
 }
 
 const CARGO_WORK = new Set(['build', 'b', 'test', 't', 'clippy', 'fmt', 'check', 'c', 'run', 'r', 'bench', 'nextest']);
+const CARGO_VALUE = ['--manifest-path', '-C', '--config', '--color', '-Z', '--target-dir', '-j', '--jobs', '-p', '--package', '-F', '--features', '--profile', '--target', '--bin', '--test', '--example'];
 const GIT_WORK = new Set(['add', 'commit', 'mv', 'rm', 'apply', 'am', 'merge', 'cherry-pick', 'revert', 'restore', 'stash']);
-const TOOL_WORK = new Set(['pnpm', 'npm', 'npx', 'node', 'rustfmt', 'tsc', 'playwright']);
+// node, npm and npx aren't counted: agents run them anywhere (npm view, a
+// one-off script), so they say nothing about the checkout.
+const TOOL_WORK = new Set(['pnpm', 'rustfmt', 'tsc', 'playwright']);
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash']);
 
 /**
  * Folders where a Bash command line builds, tests, formats or commits:
- * cargo (in the folder of `--manifest-path`, if given), pnpm/npm/node/
- * rustfmt (in `--dir`/`-C` for pnpm), and git's writing subcommands (in
- * `git -C`), each relative to the folder `cd` last moved to.
+ * cargo (in `-C` or the folder of `--manifest-path`, if given), pnpm,
+ * rustfmt, tsc and playwright (in `pnpm --dir`/`-C`), git's writing
+ * subcommands (in `git -C`), and a script under a `scripts/` folder run with
+ * sh/bash or by path (in that script's checkout). Each is relative to the
+ * folder the last `cd` moved to in the same subshell; a `cd` inside ( … )
+ * stays inside it. Leading assignments and env, timeout, time and nice are
+ * looked through.
  */
 export function activeDirs(command, cwd) {
   let commands;
@@ -229,34 +246,29 @@ export function activeDirs(command, cwd) {
     return [];
   }
   const out = [];
-  let here = cwd;
-  const resolve = (p) => path.resolve(here, p);
-  const valueOf = (words, names) => {
-    for (let j = 0; j < words.length; j++) {
-      const w = words[j];
-      if (w.dynamic) continue;
-      if (names.includes(w.value) && words[j + 1] && !words[j + 1].dynamic) return words[j + 1].value;
-      const eq = w.value.indexOf('=');
-      if (eq > 0 && names.includes(w.value.slice(0, eq))) return w.value.slice(eq + 1);
-    }
-    return null;
-  };
+  const where = new Map([[0, cwd]]);
   for (const cmd of commands) {
-    const words = cmd.words;
-    let i = 0;
-    while (words[i] && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i].value)) i++;
-    const first = words[i];
+    if (!where.has(cmd.scope)) where.set(cmd.scope, where.get(cmd.parentScope) ?? cwd);
+    const { words, dir: envDir } = unwrapWork(cmd.words);
+    const here = envDir ? path.resolve(where.get(cmd.scope), envDir) : where.get(cmd.scope);
+    const resolve = (p) => path.resolve(here, p);
+    // Each part of a pipeline runs in a subshell of its own.
+    const inPipeline = cmd.piped || cmd.pipeIn;
+    const first = words[0];
     if (!first || first.dynamic) continue;
     const name = first.value.split(/[\\/]/).pop();
-    const rest = words.slice(i + 1);
+    const rest = words.slice(1);
     if (name === 'cd') {
       const target = rest.find((w) => !w.value.startsWith('-'));
-      if (target && !target.dynamic && !target.value.startsWith('~')) here = resolve(target.value);
+      if (target && !target.dynamic && !target.value.startsWith('~') && !inPipeline) where.set(cmd.scope, resolve(target.value));
     } else if (name === 'cargo') {
-      const sub = rest.find((w) => !w.value.startsWith('-') && !w.value.startsWith('+'));
-      if (sub && CARGO_WORK.has(sub.value)) {
+      let j = rest[0]?.value.startsWith('+') ? 1 : 0;
+      while (j < rest.length && rest[j].value.startsWith('-')) j += CARGO_VALUE.includes(rest[j].value) ? 2 : 1;
+      if (rest[j] && CARGO_WORK.has(rest[j].value)) {
+        const dir = valueOf(rest, ['-C']);
+        const base = dir ? resolve(dir) : here;
         const manifest = valueOf(rest, ['--manifest-path']);
-        out.push(manifest ? path.dirname(resolve(manifest)) : here);
+        out.push(manifest ? path.dirname(path.resolve(base, manifest)) : base);
       }
     } else if (name === 'git') {
       let dir = here;
@@ -269,9 +281,71 @@ export function activeDirs(command, cwd) {
     } else if (TOOL_WORK.has(name)) {
       const dir = name === 'pnpm' ? valueOf(rest, ['--dir', '-C']) : null;
       out.push(dir ? resolve(dir) : here);
+    } else if (SHELLS.has(name)) {
+      const script = rest.find((w) => !w.value.startsWith('-'));
+      if (script && !script.dynamic && isScript(script.value)) out.push(path.dirname(resolve(script.value)));
+    } else if (first.value.includes('/') && isScript(first.value)) {
+      out.push(path.dirname(resolve(first.value)));
     }
   }
   return out;
+}
+
+/** A path into a `scripts/` folder (scripts/x.sh, ./scripts/x, /wt/scripts/x). */
+function isScript(p) {
+  return /(^|[\\/])scripts[\\/][^\\/]+$/.test(p);
+}
+
+function valueOf(words, names) {
+  for (let j = 0; j < words.length; j++) {
+    const w = words[j];
+    if (w.dynamic) continue;
+    if (names.includes(w.value) && words[j + 1] && !words[j + 1].dynamic) return words[j + 1].value;
+    const eq = w.value.indexOf('=');
+    if (eq > 0 && names.includes(w.value.slice(0, eq))) return w.value.slice(eq + 1);
+  }
+  return null;
+}
+
+const RESERVED = new Set(['{', '!', 'if', 'then', 'else', 'elif', 'do', 'while', 'until']);
+
+/**
+ * The words from the program actually run, past assignments, reserved words
+ * ({ runs in the current shell), env (and the folder `env -C` moves to),
+ * timeout, time and nice.
+ */
+function unwrapWork(words) {
+  let i = 0;
+  let dir = null;
+  for (let guard = 0; guard < 16; guard++) {
+    while (words[i] && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i].value)) i++;
+    const w = words[i];
+    const v = w?.dynamic ? '' : w?.value;
+    if (w?.plain && RESERVED.has(v)) {
+      i++;
+    } else if (v === 'env') {
+      i++;
+      while (words[i] && (words[i].value.startsWith('-') || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i].value))) {
+        const o = words[i].value;
+        if ((o === '-C' || o === '--chdir') && words[i + 1] && !words[i + 1].dynamic) dir = words[i + 1].value;
+        if (o.startsWith('--chdir=')) dir = o.slice('--chdir='.length);
+        i += ['-u', '-C', '-S', '--chdir', '--unset'].includes(o) ? 2 : 1;
+      }
+    } else if (v === 'timeout') {
+      i++;
+      while (words[i]?.value.startsWith('-')) i += ['-k', '-s'].includes(words[i].value) ? 2 : 1;
+      i++; // the duration
+    } else if (v === 'time') {
+      i++;
+      while (words[i]?.value.startsWith('-')) i++;
+    } else if (v === 'nice') {
+      i++;
+      while (words[i]?.value.startsWith('-')) i += words[i].value === '-n' ? 2 : 1;
+    } else {
+      break;
+    }
+  }
+  return { words: words.slice(i), dir };
 }
 
 /** The checks for one checkout's working tree. */
@@ -413,7 +487,7 @@ function relative(root, p) {
 async function main() {
   const event = await readInput();
   if (!event) process.exit(0);
-  const { mode, findings, warnings, roots } = checkBeforeStop(event);
+  const { mode, findings, warnings, roots, unsaved } = checkBeforeStop(event);
   const summary = () =>
     `iskillo check-before-stop found ${findings.length === 1 ? 'one thing' : `${findings.length} things`} to look at:\n\n${findings.map((f) => `- ${f}`).join('\n\n')}`;
   if (mode === 'manual') {
@@ -426,7 +500,9 @@ async function main() {
     process.exit(0);
   }
   const out = {};
-  if (findings.length) {
+  if (unsaved) {
+    warnings.unshift(`found problems but couldn't save its state, so it let the hand-back through. ${summary()}`);
+  } else if (findings.length) {
     if (mode === 'handback') {
       out.hookSpecificOutput = {
         hookEventName: 'PreToolUse',

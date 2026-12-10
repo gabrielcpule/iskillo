@@ -5,27 +5,54 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-function markerPath(sessionId, key) {
-  const clean = (v) => String(v).replace(/[^A-Za-z0-9_.-]/g, '_');
-  const dir = process.env.ISKILLO_HOOKS_STATE_DIR || path.join(os.tmpdir(), 'iskillo-claude-hooks');
-  return { dir, file: path.join(dir, `${clean(sessionId ?? 'unknown-session')}.${clean(key)}`) };
+const NOFOLLOW = fs.constants.O_NOFOLLOW ?? 0;
+
+/**
+ * The folder for the hooks' markers and state, or null when it can't be used.
+ * By default `iskillo-claude-hooks-<uid>` in $XDG_RUNTIME_DIR or the system
+ * temp folder, created owner-only (0700). It is refused when it is a link or
+ * a non-folder, or (where the OS has user ids) owned by another user; the
+ * hooks then keep no state and fail open.
+ */
+export function stateDir() {
+  const id = typeof process.getuid === 'function' ? process.getuid() : os.userInfo().username;
+  const dir = process.env.ISKILLO_HOOKS_STATE_DIR || path.join(process.env.XDG_RUNTIME_DIR || os.tmpdir(), `iskillo-claude-hooks-${id}`);
+  try {
+    fs.mkdirSync(dir, { mode: 0o700 });
+  } catch (e) {
+    if (e?.code !== 'EEXIST') return null;
+  }
+  try {
+    const st = fs.lstatSync(dir);
+    if (!st.isDirectory()) return null;
+    if (typeof process.getuid === 'function' && st.uid !== process.getuid()) return null;
+    if (process.platform !== 'win32' && (st.mode & 0o077) !== 0) fs.chmodSync(dir, 0o700);
+    return dir;
+  } catch {
+    return null;
+  }
 }
 
-/** True the first time it's called for this session and key. */
+function markerFile(sessionId, key) {
+  const clean = (v) => String(v).replace(/[^A-Za-z0-9_.-]/g, '_');
+  const dir = stateDir();
+  return dir ? path.join(dir, `${clean(sessionId ?? 'unknown-session')}.${clean(key)}`) : null;
+}
+
+/**
+ * True the first time it's called for this session and key, and whenever
+ * the marker can't be written (so a warning repeats rather than vanishes).
+ */
 export function firstTime(sessionId, key) {
-  const { dir, file } = markerPath(sessionId, key);
+  const file = markerFile(sessionId, key);
+  if (!file) return true;
   try {
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(file, '', { flag: 'wx' });
+    // O_EXCL never follows a link at the marker's place.
+    fs.closeSync(fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o600));
     return true;
   } catch (e) {
     return e?.code !== 'EEXIST';
   }
-}
-
-/** True when firstTime(sessionId, key) has already been called. */
-export function seen(sessionId, key) {
-  return fs.existsSync(markerPath(sessionId, key).file);
 }
 
 /** Reads the hook's JSON input from stdin; null when it isn't JSON. */
@@ -50,22 +77,36 @@ export function iskilloRoot(start) {
   }
 }
 
-/** A small per-session state value, or null. */
+/** A small per-session state value, or null (none, or it can't be read). */
 export function readState(sessionId, key) {
+  const file = markerFile(sessionId, key);
+  if (!file) return null;
   try {
-    return fs.readFileSync(markerPath(sessionId, key).file, 'utf8');
+    const fd = fs.openSync(file, fs.constants.O_RDONLY | NOFOLLOW);
+    try {
+      return fs.readFileSync(fd, 'utf8');
+    } finally {
+      fs.closeSync(fd);
+    }
   } catch {
     return null;
   }
 }
 
+/** Saves a state value without following a link; false when it couldn't. */
 export function writeState(sessionId, key, value) {
-  const { dir, file } = markerPath(sessionId, key);
+  const file = markerFile(sessionId, key);
+  if (!file) return false;
   try {
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(file, value);
+    const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | NOFOLLOW, 0o600);
+    try {
+      fs.writeSync(fd, value);
+    } finally {
+      fs.closeSync(fd);
+    }
+    return true;
   } catch {
-    // Without state the hooks only check more often.
+    return false;
   }
 }
 
