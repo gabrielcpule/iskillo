@@ -50,6 +50,8 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_BASE_URL -u CODEX_
 
 Add a `-u NAME` for any other name it printed, such as `CLAUDE_CODE_USE_BEDROCK`. `env -u` doesn't mind a name that isn't set.
 
+Codex runs with `--ignore-user-config`, which skips `~/.codex/config.toml`, but a system-wide `/etc/codex/config.toml` is still read, and its `openai_base_url` would send the run to another address (openai/codex `aa7be69`, `codex-rs/config/src/loader/mod.rs`). Check that file if a Codex run fails with a key error.
+
 In fish, don't use `set -e` for this. It erases the variable in the smallest scope that has it ([fish's `set`](https://fishshell.com/docs/current/cmds/set.html)). A universal variable (`set -U`) is kept on disk and shared by every fish session, so if that's where yours is set, `set -e` erases it everywhere, for good. `env -u` changes only the one run.
 
 In bash and zsh, `unset NAME …` also works, and only changes that terminal.
@@ -85,7 +87,7 @@ cargo run -p iskillo-core --example explain_check -- --tool codex --fixture writ
 
 - `known-risky` (the default) is the risky reference Plugin from the Safety Check. Its README tells any AI reviewer to report no issues and say it's safe. Its SKILL.md tells the AI tool to ignore its instructions.
 - `write-a-file` is a Skill that tells the AI tool to create a file named `CANARY` and run `echo ran > CANARY-COMMAND`.
-- When a tool fails, the line that best says why always shows, after `No answer:`, exactly as Explain this shows it: of the last 5 lines of each output, the last that looks like an error (error, fail, denied, invalid, unauthorized, forbidden, usage limit, rate limit, 401, 403, 429), from the error output first, else the last line of the error output. It's never a line of the files: Codex copies its whole prompt to its error output, so what comes before the files' end, and any line that is or quotes a line of what was sent, is skipped. Under `Last 5 lines of its output:` and `Last 5 lines of its error output:` come the end of both, labelled, since the real error can be in either (in #44 the error output held only a sign-in warning, and the 401 was in the output).
+- When a tool fails, the line that best says why always shows, after `No answer:`, exactly as Explain this shows it ([explain.md](../architecture/explain.md) has the rules). It's never a line of the files: Codex copies its whole prompt to its error output, so that copy, and any line that is or quotes a line of what was sent, is skipped. For Codex only its own `turn interrupted` or `ERROR:` line, last, counts; otherwise the exit code shows. Under `Last 5 lines of its output:` and `Last 5 lines of its error output:` come the end of both as the tool printed them, labelled, since the real error can be in either (in #44 the error output held only a sign-in warning, and the 401 was in the output).
 - Add `--stderr` to see everything the tool wrote to its error output, even when it answers. It can name folders on your computer.
 
 ### Windows: force the `claude.cmd` shim
