@@ -118,7 +118,7 @@ Before you change a feature, read its page in `docs/architecture/`, and update t
 | `item_updates.rs` | [item-updates.md](docs/architecture/item-updates.md) |
 | `history.rs` | [history.md](docs/architecture/history.md) |
 | `safety/`, `rules/safety/` (the Safety Check) | the module docs in `safety/mod.rs` and the rule files in `crates/iskillo-core/rules/safety/` |
-| `explain.rs`, `examples/explain_check/` | [docs/agents/explain-check.md](docs/agents/explain-check.md) |
+| `explain.rs`, `examples/explain_check/` | [explain.md](docs/architecture/explain.md), then [docs/agents/explain-check.md](docs/agents/explain-check.md) for the real-tool check |
 | `watch.rs`, `app/src-tauri` | [app.md](docs/architecture/app.md) |
 | `app/ui` | [ui.md](docs/architecture/ui.md) |
 | `crates/iskillo-cli` | the crate bullet above, then the page of the core feature a command wraps |

@@ -72,7 +72,7 @@ pub use environment::{Environment, Platform, data_dir_in};
 pub use error::Error;
 pub use explain::{
     EXPLAIN_HARNESSES, EXPLAIN_TIME_LIMIT, ExplainError, ExplainRequest, ExplainRunner,
-    Explanation, HarnessExplainRunner,
+    Explanation, HarnessExplainRunner, without_terminal_codes,
 };
 pub use first_launch::WALKTHROUGH_FILE;
 pub use harness::Harness;

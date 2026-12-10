@@ -1043,7 +1043,7 @@ export const en = {
   // concerns but never removes a finding, so the copy never calls it a verdict.
   explain: {
     heading: "Second opinion",
-    intro: (tool: string) => `Ask ${tool} on this computer to read the files and explain them in plain words. It can't run or change anything.`,
+    intro: (tool: string) => `Ask ${tool} on this computer to read the files and explain, in everyday words, what it's for, what it could do and any concerns, with its advice at the end. It can't run or change anything.`,
     introLooking: "Looking for an AI tool on this computer to ask…",
     notice: (tool: string) => `Uses your ${tool} plan. Takes up to a minute.`,
     run: "Explain this",

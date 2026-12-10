@@ -25,7 +25,9 @@ test("the card sits under Who made it and names the AI tool it will ask, with a 
 
   await expect(page.locator(".report-side > section").nth(1)).toHaveAttribute("aria-labelledby", /.+/);
   await expect(page.locator(".report-side > section h2")).toHaveText(["Who made it", "Second opinion"]);
-  await expect(card).toContainText("Ask Claude Code on this computer to read the files and explain them in plain words.");
+  await expect(card).toContainText(
+    "Ask Claude Code on this computer to read the files and explain, in everyday words, what it's for, what it could do and any concerns, with its advice at the end.",
+  );
   const button = card.getByRole("button", { name: "Explain this" });
   await expect(button).toHaveAccessibleDescription("Uses your Claude Code plan. Takes up to a minute.");
   await expect(card.getByText("Uses your Claude Code plan. Takes up to a minute.")).toBeVisible();
