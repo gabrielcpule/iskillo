@@ -3,7 +3,9 @@
 //! [`checks`] keeps the Safety Checks the app has run; [`explain`] runs
 //! Explain this on them; [`install`] installs from them; [`updates`] runs the launch-time update checks (iskillo's own, and Item Updates);
 //! [`watch`] notices outside edits and tells the UI; [`bulk`] turns many Skills
-//! on or off as one change; [`history`] is Settings' Clear history.
+//! on or off as one change; [`history`] is Settings' Clear history;
+//! [`shown`] keeps the plans the UI was shown, which the webview gets
+//! without any file's text (#79).
 
 use std::sync::Mutex;
 use tauri::{Emitter, Manager};
@@ -22,6 +24,7 @@ pub mod mcp;
 pub mod pin;
 pub mod plugins;
 pub mod setup;
+pub mod shown;
 pub mod uninstall;
 pub mod updates;
 pub mod watch;

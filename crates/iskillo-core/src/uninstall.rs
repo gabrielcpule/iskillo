@@ -69,7 +69,9 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 /// An uninstall worked out but not yet made: what the preview shows.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Serialized without any file's contents, and never deserialized (see
+/// [`crate::plan`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UninstallPlan {
     /// The Skill's id in the inventory.

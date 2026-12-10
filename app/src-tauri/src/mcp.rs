@@ -4,6 +4,7 @@
 //! the UI side lives in `app/ui/src/bridge/core.ts`.
 
 use crate::commands::{AppState, TurnFailure};
+use iskillo_core::ShownEntry;
 use iskillo_core::mcp::McpTurnError;
 use iskillo_core::{ActivityEntry, Harness, Iskillo, Scope, Sharing};
 use std::path::PathBuf;
@@ -23,7 +24,7 @@ pub async fn set_mcp_state(
     project: Option<String>,
     sharing: Option<Sharing>,
     state: State<'_, AppState>,
-) -> Result<ActivityEntry, TurnFailure> {
+) -> Result<ShownEntry, TurnFailure> {
     let iskillo = state.iskillo().ok_or_else(|| TurnFailure::Other {
         message: "iskillo couldn't open your home folder".to_owned(),
     })?;
@@ -34,6 +35,7 @@ pub async fn set_mcp_state(
     .map_err(|e| TurnFailure::Other {
         message: e.to_string(),
     })?
+    .map(ShownEntry::from)
 }
 
 fn turn_in(

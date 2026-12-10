@@ -126,6 +126,9 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
         pins: {} as Record<string, unknown[]>,
         pinRestore: new Map<number, { itemId: string; pins: unknown[] }>(),
       };
+      // Shown plans stay here, as in the app; the UI sends back only their numbers.
+      const bulkShown: string[] = [];
+      const uninstallShown = new Map<number, unknown>();
       const pluginsAt = (where: string | null) => (where ? state.projectPlugins[where] : state.plugins);
       const findPlugin = (list: PluginList | null | undefined, id: unknown) => {
         for (const group of list?.groups ?? []) for (const plugin of group.plugins) if (plugin.id === id) return { group, plugin };
@@ -327,7 +330,7 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             const on = Boolean(args.on);
             const turns = (args.turns ?? []) as { itemId: string; harness: string; sharing?: string }[];
             const inv = inventoryAt(where);
-            const preview = { plan: { fake: { turns, on, where } }, changes: [] as unknown[], unchanged: [] as unknown[], skipped: [] as unknown[], shared: [] as unknown[], also: structuredClone(options.bulkAlso ?? []) };
+            const preview = { shown: 0, plan: { fake: { turns, on, where } }, changes: [] as unknown[], unchanged: [] as unknown[], skipped: [] as unknown[], shared: [] as unknown[], also: structuredClone(options.bulkAlso ?? []) };
             const todo: { group: Group; item: Item; h: HEntry; harness: string; sharing: string | null }[] = [];
             for (const turn of turns) {
               const found = findItem(inv, (i) => i.id === turn.itemId);
@@ -356,10 +359,14 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
                 }
               }
             }
-            if (cmd === "plan_skills_state") return later(() => structuredClone(preview), options.delayMs ?? 0);
+            if (cmd === "plan_skills_state") {
+              // As the app: the plan stays here, and the preview carries only its number.
+              bulkShown.push(JSON.stringify(preview.plan));
+              preview.shown = bulkShown.length;
+              return later(() => structuredClone(preview), options.delayMs ?? 0);
+            }
             if (options.refuseTurn) return Promise.reject(options.refuseTurn);
-            const shown = JSON.stringify(args.shown);
-            if (shown !== JSON.stringify(preview.plan)) return Promise.reject({ kind: "changed-since-shown" });
+            if (bulkShown[Number(args.shown) - 1] !== JSON.stringify(preview.plan)) return Promise.reject({ kind: "changed-since-shown" });
             if (todo.length === 0) return Promise.reject({ kind: "nothing-to-change" });
             return later(() => {
               const restores: Restore[] = [];
@@ -486,6 +493,7 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             if (options.refusePlanUninstall) return Promise.reject(options.refusePlanUninstall);
             const plan = (options.uninstallPlans ?? {})[String(args.itemId)];
             const there = findItem(state.inventory, (i) => i.id === args.itemId);
+            if (plan && there) uninstallShown.set((plan as { shown: number }).shown, plan);
             return plan && there ? later(() => structuredClone(plan), options.delayMs ?? 0) : Promise.reject({ kind: "not-found" });
           }
           if (cmd === "uninstall") {
@@ -495,7 +503,8 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
               return Promise.reject(refusal);
             }
             type Shown = { itemId: string; plan: { summary: string; steps: Step[]; files: { file: unknown; format: string }[] } };
-            const shown = args.plan as Shown;
+            const shown = uninstallShown.get(Number(args.shown)) as Shown | undefined;
+            if (!shown) return Promise.reject({ kind: "changed-since-shown" });
             const found = findItem(state.inventory, (i) => i.id === shown.itemId);
             if (!found) return Promise.reject({ kind: "not-found" });
             const at = found.group.items.indexOf(found.item);

@@ -33,11 +33,11 @@ type Changes = {
    */
   turn: (itemId: string, harness: HarnessId, on: boolean, from?: HTMLElement | null, project?: string | null, sharing?: Sharing | null) => Promise<void>;
   /**
-   * Makes a bulk change the user was shown (`shown`, from planSkillsState):
+   * Makes a bulk change the user was shown (`shown`, the preview's number from planSkillsState):
    * many skills at once, one Activity entry, one Undo. Resolves true when
    * it was made (the toast says either way).
    */
-  turnMany: (turns: SkillTurn[], on: boolean, project: string | null, shown: unknown, from?: HTMLElement | null) => Promise<boolean>;
+  turnMany: (turns: SkillTurn[], on: boolean, project: string | null, shown: number, from?: HTMLElement | null) => Promise<boolean>;
   /** Like `turn`, for the MCP server `itemId`. */
   turnMcp: (itemId: string, harness: HarnessId, on: boolean, from?: HTMLElement | null, project?: string | null, sharing?: Sharing | null) => Promise<void>;
   /** Like `turn`, for the plugin `pluginId`, with its AI tool's own switch. */

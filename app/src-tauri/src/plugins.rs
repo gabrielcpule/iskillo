@@ -3,6 +3,7 @@
 //! `app/ui/src/bridge/core.ts` (`listPlugins`, `setPluginState`).
 
 use crate::commands::{AppState, TurnFailure};
+use iskillo_core::ShownEntry;
 use iskillo_core::plugins::{PluginTurnError, Plugins};
 use iskillo_core::{ActivityEntry, Harness, Iskillo, Scope, Sharing};
 use std::path::PathBuf;
@@ -47,7 +48,7 @@ pub async fn set_plugin_state(
     project: Option<String>,
     sharing: Option<Sharing>,
     state: State<'_, AppState>,
-) -> Result<ActivityEntry, TurnFailure> {
+) -> Result<ShownEntry, TurnFailure> {
     let iskillo = state.iskillo().ok_or_else(|| TurnFailure::Other {
         message: "iskillo couldn't open your home folder".to_owned(),
     })?;
@@ -65,6 +66,7 @@ pub async fn set_plugin_state(
     .map_err(|e| TurnFailure::Other {
         message: e.to_string(),
     })?
+    .map(ShownEntry::from)
 }
 
 fn turn_in(
@@ -193,7 +195,7 @@ mod tests {
             None,
         )
         .expect("turns off");
-        let sent = serde_json::to_value(&entry).expect("serializes");
+        let sent = serde_json::to_value(ShownEntry::from(entry.clone())).expect("serializes");
 
         assert_eq!(sent["steps"][0]["kind"], "plugin");
         assert_eq!(
@@ -201,8 +203,13 @@ mod tests {
             json!({ "kind": "turnOff", "item": "commit-helper" })
         );
         assert_eq!(
-            sent["files"][0]["edits"][0]["path"],
-            json!(["enabledPlugins", "commit-helper@acme-tools"])
+            sent["files"][0].get("edits"),
+            None,
+            "values stay in the core"
+        );
+        assert_eq!(
+            entry.files[0].edits[0].path,
+            ["enabledPlugins", "commit-helper@acme-tools"]
         );
         iskillo.undo(entry.id).expect("undoes");
         assert_eq!(

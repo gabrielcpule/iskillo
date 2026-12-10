@@ -666,8 +666,8 @@ export interface BulkEntry {
 
 /** What a bulk change will do, shown before it's made. */
 export interface BulkPreview {
-  /** The core's plan: sent back unchanged by {@link setSkillsState}. */
-  plan: unknown;
+  /** Which preview this is, for {@link setSkillsState}: the app keeps the plan itself (with the files' texts), so only this goes back. */
+  shown: number;
   /** The skills it changes. */
   changes: BulkEntry[];
   /** The skills already that way; not counted. */
@@ -695,12 +695,13 @@ export async function planSkillsState(turns: SkillTurn[], on: boolean, project: 
 }
 
 /**
- * Makes the change {@link planSkillsState} showed (`shown` is its plan): one
- * Activity entry with one Undo. The core plans it again and writes only if
- * that's the same change. Rejects with a {@link TurnFailure}, and nothing is
+ * Makes the change {@link planSkillsState} showed (`shown` is its preview's
+ * {@link BulkPreview.shown}): one Activity entry with one Undo. The core plans
+ * it again and writes only if that's the same change as the plan the app
+ * kept for that preview. Rejects with a {@link TurnFailure}, and nothing is
  * changed.
  */
-export async function setSkillsState(turns: SkillTurn[], on: boolean, project: string | null, shown: unknown): Promise<ActivityEntry> {
+export async function setSkillsState(turns: SkillTurn[], on: boolean, project: string | null, shown: number): Promise<ActivityEntry> {
   if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies TurnFailure;
   try {
     return await invoke<ActivityEntry>("set_skills_state", { turns, on, ...(project ? { project } : {}), shown });
@@ -756,13 +757,15 @@ export async function planInstall(checkId: string, choices: InstallChoices): Pro
 
 /**
  * Installs exactly `plan`, as the dialog showed it, from the same check's
- * copy. Resolves with the Activity entry (for Undo); rejects with an
+ * copy. Only the plan's `shown` number goes back: the app kept the plan
+ * itself, plans again and installs only if that's the same change.
+ * Resolves with the Activity entry (for Undo); rejects with an
  * {@link InstallFailure}, and nothing is changed.
  */
 export async function install(checkId: string, plan: InstallPlan): Promise<ActivityEntry> {
   if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies InstallFailure;
   try {
-    return await invoke<ActivityEntry>("install", { checkId, plan });
+    return await invoke<ActivityEntry>("install", { checkId, shown: plan.shown });
   } catch (error) {
     throw asFailure<InstallFailure>(error);
   }
@@ -785,15 +788,16 @@ export async function planUninstall(itemId: string): Promise<UninstallPlan> {
 }
 
 /**
- * Uninstalls exactly what the preview `plan` showed. Resolves with the one
- * Activity entry (for Undo); rejects with an {@link UninstallFailure}
+ * Uninstalls exactly what the preview `plan` showed. Only the preview's
+ * `shown` number goes back: the app kept the plan itself. Resolves with the
+ * one Activity entry (for Undo); rejects with an {@link UninstallFailure}
  * ("changed-outside" when anything changed since the preview), and nothing
  * is changed.
  */
 export async function uninstall(plan: UninstallPlan): Promise<ActivityEntry> {
   if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies UninstallFailure;
   try {
-    return await invoke<ActivityEntry>("uninstall", { plan });
+    return await invoke<ActivityEntry>("uninstall", { shown: plan.shown });
   } catch (error) {
     throw asFailure<UninstallFailure>(error);
   }

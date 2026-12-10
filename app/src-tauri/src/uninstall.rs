@@ -1,7 +1,10 @@
 //! Uninstall with impact preview: the app's side of `Iskillo::plan_uninstall`
 //! and `Iskillo::uninstall`. The preview the dialog shows is the plan that's
 //! applied: `uninstall` plans again and refuses if anything changed since.
+//! The plan stays in the app ([`ShownPlans`]); the webview gets it without
+//! any file's text and sends back only its number (#79).
 
+use crate::shown::{Kept, Shown, ShownPlans};
 use iskillo_core::{
     ActivityEntry, Installer, Iskillo, ShownPath, UninstallError, UninstallPlan, WriteError,
 };
@@ -27,6 +30,8 @@ pub enum UninstallFailure {
     /// A file or the folder changed outside iskillo after the preview: look
     /// again and retry.
     ChangedOutside { file: String },
+    /// The app no longer has the preview that was shown: look again.
+    ChangedSinceShown,
     /// Anything else, in the core's words.
     Other { message: String },
 }
@@ -66,18 +71,35 @@ impl UninstallFailure {
     }
 }
 
-/// The preview of uninstalling the Skill `item_id`. Reads only.
-pub fn plan_uninstall(iskillo: &Iskillo, item_id: &str) -> Result<UninstallPlan, UninstallFailure> {
-    Ok(iskillo.plan_uninstall(item_id)?)
+/// The preview of uninstalling the Skill `item_id`, kept in `shown` under
+/// the number it's sent with. Reads only.
+pub fn plan_uninstall(
+    iskillo: &Iskillo,
+    shown: &ShownPlans,
+    item_id: &str,
+) -> Result<Shown<UninstallPlan>, UninstallFailure> {
+    let plan = iskillo.plan_uninstall(item_id)?;
+    let number = shown.keep(Kept::Uninstall(Box::new(plan.clone())));
+    Ok(Shown {
+        shown: number,
+        plan,
+    })
 }
 
-/// Uninstalls exactly what `plan` (as the preview showed it) says. Returns
-/// the Activity entry, for the toast's Undo.
+/// Uninstalls exactly what the preview shown as `number` says: the core
+/// plans again and uninstalls only if that's the same change. Returns the
+/// Activity entry, for the toast's Undo.
 pub fn uninstall(
     iskillo: &Iskillo,
-    plan: &UninstallPlan,
+    shown: &ShownPlans,
+    number: u64,
 ) -> Result<ActivityEntry, UninstallFailure> {
-    Ok(iskillo.uninstall(plan)?)
+    let Some(Kept::Uninstall(plan)) = shown.get(number) else {
+        return Err(UninstallFailure::ChangedSinceShown);
+    };
+    let entry = iskillo.uninstall(&plan)?;
+    shown.forget(number);
+    Ok(entry)
 }
 
 #[cfg(test)]
