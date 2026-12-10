@@ -556,3 +556,15 @@ docs/agents/triage-labels.md
 GLOSSARY.md
 docs/adr/
 docs/agents/domain.md
+scripts/preflight.sh
+ISKILLO_COORDINATOR=1
+.githooks/
+.githooks/rules.sh
+git config core.hooksPath .githooks
+sh scripts/test-githooks.sh
+.claude/settings.json
+.claude/hooks/README.md
+node --test .claude/hooks/*.test.mjs
+pnpm lint
+eslint.config.js
+@typescript/native

@@ -62,3 +62,13 @@ light theme only, text ≥12px, no purple "AI" styling, no side-stripe accents
 
 # The map (a phrase can't start with #, which marks a comment)
 Where to read more
+
+# Git hooks, Claude Code hooks and the checks (batch 7: #107, #106, #108, #113)
+Git hooks in `.githooks/` check these rules and the push rules
+Turn them on once per clone with `git config core.hooksPath .githooks`
+Don't skip them with `--no-verify`
+`.claude/settings.json` runs project hooks in every Claude Code session here
+Only the maintainer's coordinator opts in to the protected pushes, with `ISKILLO_COORDINATOR=1 git push …`
+If the guard refuses a command, split it into plain commands; never reword it or wrap it to get past
+scripts/preflight.sh
+pnpm typecheck && pnpm lint && pnpm build

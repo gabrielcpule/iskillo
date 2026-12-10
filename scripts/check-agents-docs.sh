@@ -22,6 +22,8 @@
 # The terms list was made with:
 #   git show 0fdb0b3:AGENTS.md > /tmp/old.md
 #   scripts/check-agents-docs.sh --terms /tmp/old.md > scripts/agents-docs-terms.txt
+# Terms later tickets bring (paths, commands, variables an agent must be able
+# to find) are added at its end, one per line.
 set -euo pipefail
 export LC_ALL=C
 

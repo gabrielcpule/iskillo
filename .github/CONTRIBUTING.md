@@ -16,7 +16,10 @@ saves us both time.
 [AGENTS.md](../AGENTS.md) is the reference for the code: every build, test and
 lint command, how the crates fit together, and the rules every change follows;
 each part's own reference is in [docs/architecture/](../docs/architecture/).
-Before you open a pull request, run:
+`scripts/preflight.sh` (Linux, macOS) says whether your machine has what the
+build and tests need, then runs the quick checks CI runs that need no build
+(the agent docs check, the git hooks' and Claude Code hooks' tests and
+`pnpm lint`). It installs nothing. Before you open a pull request, run:
 
 ```sh
 cargo fmt --all --check
@@ -64,6 +67,10 @@ running; call them from a copy of `.githooks` if you need both. The hooks:
 
 Each refusal says what to do instead. If you know why a rule doesn't fit your
 case, `--no-verify` skips the hook. `sh scripts/test-githooks.sh` tests them.
+If you use Claude Code, `.claude/settings.json` also runs a guard that refuses
+the same commit messages, agent addresses and pushes before the command runs,
+with the same `ISKILLO_COORDINATOR=1` opt-in for the maintainer's coordinator
+([.claude/hooks/README.md](../.claude/hooks/README.md)).
 
 Rules that apply to everyone, not only to agents:
 

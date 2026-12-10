@@ -22,14 +22,14 @@ Every agent working in this repository follows this file. The coordinator loop i
 
 ## Claude Code hooks
 
-`.claude/settings.json` runs project hooks in every Claude Code session here (`.claude/hooks/README.md` lists exactly what each enforces): a guard that refuses running Claude Code, Codex or OpenCode, writing iskillo commands against the real home, pushes to `main`, force pushes, pushes to `integration/*`, `batch/*` or `verify/*`, and commit messages with a session link; rustfmt after each `.rs` edit; and a format, typecheck and fixture check before an agent stops or a subagent hands back its report. Only the maintainer's coordinator opts in to the protected pushes, with `ISKILLO_COORDINATOR=1 git push …` (or that variable in the session's environment). If the guard refuses a command, split it into plain commands; never reword it or wrap it to get past.
+`.claude/settings.json` runs project hooks in every Claude Code session here (`.claude/hooks/README.md` lists exactly what each enforces): a guard that refuses running Claude Code, Codex or OpenCode, writing iskillo commands against the real home, pushes to `main`, force pushes, pushes to `integration/*`, `batch/*` or `verify/*`, commit messages with a session link, and an AI agent's address as a commit's author or committer (the git hooks' rules, `.githooks/rules.sh`); rustfmt after each `.rs` edit; and a format, typecheck and fixture check before an agent stops or a subagent hands back its report. Only the maintainer's coordinator opts in to the protected pushes, with `ISKILLO_COORDINATOR=1 git push …` (or that variable in the session's environment). If the guard refuses a command, split it into plain commands; never reword it or wrap it to get past. `node --test .claude/hooks/*.test.mjs` tests the hooks.
 
 ## How to build and test
 
 Needs a stable Rust toolchain (`rustup`). From the repo root:
 
 ```sh
-scripts/preflight.sh                          # check this machine has what the build and tests need (Linux, macOS); changes nothing
+scripts/preflight.sh                          # check this machine has what the build and tests need, then run the checks CI runs that need no build (agent docs, hook tests, pnpm lint); installs nothing (Linux, macOS; --only rust|ui|repo)
 cargo build                                   # everything
 cargo test                                    # every test, all crates
 cargo clippy --all-targets -- -D warnings     # lint; CI fails on warnings
@@ -97,7 +97,7 @@ Never run a writing command (`iskillo off|on|undo`, the app's switches) against 
 
 Core tests drive the facade against a `FakeHome` with `Environment::stand_in(home.path())` and check files on disk and returned values, never internal calls. No test may reach the network or run a Harness. UI tests run in a browser and stand in for Tauri's IPC where they need a command; after changing the core or the app's commands, regenerate the UI fixtures with the `UPDATE_UI_FIXTURES=1` commands in [docs/architecture/ui.md](docs/architecture/ui.md#fixtures).
 
-CI (`.github/workflows/ci.yml`) runs fmt, the agent docs check, build, test and clippy, a UI job (typecheck, lint, build, Playwright + axe-core), `cargo deny`, and `CI passed`, which fails unless the others passed. Pull requests and `ticket/**` pushes run on Linux only (#115); `main` and `verify/**` pushes run on Linux, macOS and Windows; draft pull requests and other branches run nothing. Every action is pinned to a full commit SHA with its version in a comment (Dependabot, `.github/dependabot.yml`, bumps them), checkout keeps no credentials, and caches are saved only from `main`. Push a batch to `verify/<name>` and wait for every OS before moving the integration branch: it is the all-OS gate, since the batch's pull request runs Linux only. Releases: [docs/architecture/releases.md](docs/architecture/releases.md).
+CI (`.github/workflows/ci.yml`) runs fmt, the agent docs check, the git hooks' and Claude Code hooks' tests, preflight, build, test and clippy, a UI job (typecheck, lint, build, Playwright + axe-core), `cargo deny`, and `CI passed`, which fails unless the others passed. Pull requests and `ticket/**` pushes run on Linux only (#115); `main` and `verify/**` pushes run on Linux, macOS and Windows; draft pull requests and other branches run nothing. Every action is pinned to a full commit SHA with its version in a comment (Dependabot, `.github/dependabot.yml`, bumps them), checkout keeps no credentials, and caches are saved only from `main`. Push a batch to `verify/<name>` and wait for every OS before moving the integration branch: it is the all-OS gate, since the batch's pull request runs Linux only. Releases: [docs/architecture/releases.md](docs/architecture/releases.md).
 
 ## Where to read more
 
