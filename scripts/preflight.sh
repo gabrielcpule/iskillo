@@ -15,7 +15,8 @@
 #   scripts/preflight.sh --only rust   required checks for the Rust build only
 #   scripts/preflight.sh --only ui     required checks for the UI (app/ui) only,
 #                                      and pnpm lint
-#   scripts/preflight.sh --only repo   the repository's own checks only
+#   scripts/preflight.sh --only repo   the repository's own checks only (a
+#                                      check that can't run fails it)
 #
 # Required (✗, exit 1 if any fails):
 #   rust: a stable Rust toolchain with clippy and rustfmt; a C compiler and
@@ -25,7 +26,8 @@
 #         app/ui/node_modules installed from pnpm-lock.yaml; Playwright's
 #         Chromium (asked of `pnpm exec playwright`, so PLAYWRIGHT_BROWSERS_PATH
 #         counts).
-# Checks (✗, exit 1 if any fails; ⚠ and skipped when its tool is missing),
+# Checks (✗, exit 1 if any fails; ⚠ and skipped when its tool is missing,
+# or ✗ "couldn't run" with --only repo),
 # the same commands as ci.yml's steps of the same names:
 #   ui:   Lint: pnpm lint (eslint.config.js), without pnpm installing first.
 #   repo: Agent docs: scripts/check-agents-docs.sh; Git hooks:
@@ -90,6 +92,7 @@ fi
 
 failures=0
 warnings=0
+skipped=0
 
 # Each takes a line, then any fix lines.
 ok() { printf '%s✓%s %s\n' "$green" "$reset" "$1"; }
@@ -333,7 +336,16 @@ run_check() {
   printf '%s\n' "$out" | tail -n 15 | sed "s/^/    $dim|$reset /"
 }
 
-skip() { warn "$1: skipped, $2"; }
+# A CI check whose tool is missing. With --only repo, which runs no required
+# check that would already have failed for that tool, it fails the run.
+skip() {
+  skipped=$((skipped + 1))
+  if [ "$only" = repo ]; then
+    fail "$1: couldn't run, $2"
+  else
+    warn "$1: skipped, $2"
+  fi
+}
 
 check_agents_docs() {
   run_check "Agent docs (scripts/check-agents-docs.sh)" "scripts/check-agents-docs.sh   # says what's missing" \
@@ -566,7 +578,11 @@ check_hooks_path
 
 echo
 if [ "$failures" -gt 0 ]; then
-  echo "$failures check(s) failed, $warnings warning(s). Install commands: docs/agents/handoff.md."
+  echo "$failures check(s) failed or couldn't run, $warnings warning(s). Install commands: docs/agents/handoff.md."
   exit 1
+fi
+if [ "$skipped" -gt 0 ]; then
+  echo "Every required check passed, but $skipped CI check(s) couldn't run, $warnings warning(s)."
+  exit 0
 fi
 echo "Every required check and CI check passed, $warnings warning(s)."
