@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Preflight: checks that this machine has what iskillo's build and tests need,
 # and says what's missing, with a command to fix each miss. It changes nothing:
-# it installs nothing, writes no file and starts no server, and for a
+# it installs nothing (not even the toolchain rustup would fetch when rustc
+# runs), writes no file and starts no server, and for a
 # credential it says only whether it's there, never its value.
 #
 # Linux and macOS, in bash (3.2 or newer, as macOS ships). Windows isn't
@@ -27,6 +28,9 @@
 # machine"). No colour when the output isn't a terminal or NO_COLOR is set.
 
 set -u
+# rustup 1.28.1 and newer install a missing toolchain when rustc or cargo runs;
+# this stops that. Older rustup ignores it: see rust_installed.
+export RUSTUP_AUTO_INSTALL=0
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 ui="$root/app/ui"
@@ -83,17 +87,32 @@ fail() {
   failures=$((failures + 1))
   printf '%s✗%s %s\n' "$red" "$reset" "$1"
   shift
-  fixes "$@"
+  fixes ${1+"$@"}
 }
 warn() {
   warnings=$((warnings + 1))
   printf '%s⚠%s %s\n' "$yellow" "$reset" "$1"
   shift
-  fixes "$@"
+  fixes ${1+"$@"}
 }
 
 has() { command -v "$1" >/dev/null 2>&1; }
 os=$(uname -s)
+
+# Whether the toolchain rustup would run here is installed, asked without
+# running it: rustup before 1.28 installs a missing one when rustc or cargo
+# runs, whatever RUSTUP_AUTO_INSTALL says. No rustup: nothing to ask.
+rust_installed() {
+  has rustup || return 0
+  local list
+  list=$(cd "$root" && rustup toolchain list 2>/dev/null) || return 1
+  case "${RUSTUP_TOOLCHAIN:-}" in
+    */*) return 0 ;; # a toolchain folder: never installed by rustup
+    ?*) printf '%s\n' "$list" | awk -v t="$RUSTUP_TOOLCHAIN" 'index($0, t) == 1 { found = 1 } END { exit !found }' ;;
+    *) printf '%s\n' "$list" | grep -Eq '\((.*, )?(active|default|override)' ;;
+  esac
+}
+if rust_installed; then rust_ready=1; else rust_ready=0; fi
 
 # --- Required: Rust -------------------------------------------------------
 
@@ -102,6 +121,10 @@ check_rust() {
   if ! has rustc || ! has cargo; then
     fail "Rust: no rustc or cargo on PATH" \
       "install rustup (https://rustup.rs), then: $install"
+    return
+  fi
+  if [ "$rust_ready" = 0 ]; then
+    fail "Rust: the toolchain rustup would use here isn't installed" "$install"
     return
   fi
   local line version
@@ -221,7 +244,8 @@ check_pnpm() {
   if [ "$version" = "$want" ]; then
     ok "pnpm $version"
   else
-    fail "pnpm ${version:-?}: need $want (app/ui/package.json packageManager)" "$install"
+    fail "pnpm ${version:-?}: need $want (app/ui/package.json packageManager)" "$install" \
+      "(a global pnpm 10 or 11 may switch to $want by itself in app/ui; this check is strict on purpose and asks the pnpm on PATH as it is)"
   fi
 }
 
@@ -299,7 +323,9 @@ check_gh() {
 
 check_cargo_tool() {
   local tool=$1 why=$2
-  if has cargo && cargo "$tool" --version >/dev/null 2>&1; then
+  if [ "$rust_ready" = 0 ]; then
+    warn "cargo-$tool: can't check it without an installed Rust toolchain" "cargo install --locked cargo-$tool"
+  elif has cargo && cargo "$tool" --version >/dev/null 2>&1; then
     ok "cargo-$tool"
   else
     warn "cargo-$tool isn't installed ($why)" "cargo install --locked cargo-$tool"
@@ -372,21 +398,29 @@ check_disk() {
       ;;
   esac
   local gb=$((kb / 1048576))
-  # Worktrees of this repository that still hold a target/ folder.
-  local built=0 count=0 path
+  # Target dirs here: each worktree's target/, and CARGO_TARGET_DIR, each
+  # counted once by its real path.
+  local candidates path real seen="|" built=0
+  candidates=$(git -C "$root" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
+  [ -n "$candidates" ] || candidates=$root
+  candidates=$(printf '%s\n' "$candidates" | sed 's|$|/target|')
+  [ -n "${CARGO_TARGET_DIR:-}" ] && candidates="$candidates
+$CARGO_TARGET_DIR"
   while IFS= read -r path; do
-    count=$((count + 1))
-    [ -d "$path/target" ] && built=$((built + 1))
+    [ -n "$path" ] && [ -d "$path" ] || continue
+    real=$(cd "$path" && pwd -P) || continue
+    case "$seen" in *"|$real|"*) continue ;; esac
+    seen="$seen$real|"
+    built=$((built + 1))
   done <<EOF
-$(git -C "$root" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
+$candidates
 EOF
-  local summary="Disk: $gb GB free where target/ goes; $built of $count worktrees have a target/ folder"
-  if [ "$gb" -lt "$disk_gb_min" ]; then
-    warn "$summary. Each worktree's target/ takes about 3-4 GB" \
+  local summary="Disk: $gb GB free where target/ goes, $built target dir(s) here at about 3-4 GB each (on some remote machines df overstates what's free: each session's allowance is fixed)"
+  if [ "$gb" -lt "$disk_gb_min" ] || [ "$built" -ge 2 ]; then
+    warn "$summary" \
       "export CARGO_TARGET_DIR=<this worktree>/target   # one target dir per worktree, on a disk with room" \
       "export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0   # smaller target dirs when space is tight" \
-      "rm -rf <finished worktree>/target   # delete the target dirs of finished worktrees" \
-      "On some remote machines df overstates what's free: each session's allowance is fixed. Leave a margin."
+      "rm -rf <finished worktree>/target   # delete the target dirs of finished worktrees"
   else
     ok "$summary"
   fi
@@ -397,7 +431,7 @@ EOF
 check_port() {
   if (exec 3<>/dev/tcp/127.0.0.1/5173) 2>/dev/null || (exec 3<>/dev/tcp/::1/5173) 2>/dev/null; then
     warn "Port 5173 is in use: pnpm dev and pnpm tauri dev need it" \
-      "lsof -nP -iTCP:5173 -sTCP:LISTEN   # see what holds it; stop it only if you started it"
+      "ss -ltnp 'sport = :5173'   # or: lsof -nP -iTCP:5173 -sTCP:LISTEN; see what holds it, stop it only if you started it"
   else
     ok "Port 5173 is free"
   fi
