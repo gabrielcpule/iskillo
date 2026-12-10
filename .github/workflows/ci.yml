@@ -159,6 +159,10 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      # The bridge and copy rules from AGENTS.md (eslint.config.js).
+      - name: Lint
+        run: pnpm lint
+
       - name: Build
         run: pnpm build
 

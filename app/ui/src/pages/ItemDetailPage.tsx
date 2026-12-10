@@ -338,7 +338,7 @@ function GridCell({ detail, cell, place, focus, busy, onTurn, onFollowEverywhere
           {m.action}
         </button>
         <span id={whyId} className="sr-only">
-          {`${unseenWords(cell.unseen, cell.harness)}. ${m.hint}`}
+          {m.whyAndHint(unseenWords(cell.unseen, cell.harness), m.hint)}
         </span>
       </td>
     );

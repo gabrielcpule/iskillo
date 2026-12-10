@@ -63,12 +63,12 @@ pnpm install                                  # once
 pnpm dev                                      # the UI alone in a browser, http://localhost:5173
 pnpm tauri dev                                # the desktop app, reloading on change
 pnpm tauri build                              # installers for this OS
-pnpm typecheck && pnpm build                  # what CI checks before the UI tests
+pnpm typecheck && pnpm lint && pnpm build     # what CI checks before the UI tests; lint (eslint.config.js) keeps the bridge and copy rules below
 pnpm test                                     # Playwright smoke + axe-core, against the Vite dev server
 ```
 
 - `app/src-tauri` (crate `iskillo-app`, in the Cargo workspace): the Tauri shell. Commands in `src/commands.rs` are thin wrappers over the core.
-- `app/ui`: React + TypeScript + Vite. Pages in `src/pages/`, one per rail entry; dialogs in `src/dialogs/`, all built on `components/Modal`; every UI string in `src/copy/en.ts`; Tauri calls only through `src/bridge/core.ts`. Tokens from the prototype in `src/styles/tokens.css`: light theme only, text ≥12px, no purple "AI" styling, no side-stripe accents.
+- `app/ui`: React + TypeScript + Vite. Pages in `src/pages/`, one per rail entry; dialogs in `src/dialogs/`, all built on `components/Modal`; every UI string in `src/copy/en.ts`; Tauri calls only through `src/bridge/core.ts` (both checked by `pnpm lint`). Tokens from the prototype in `src/styles/tokens.css`: light theme only, text ≥12px, no purple "AI" styling, no side-stripe accents.
 
 ## Rules every change follows
 
@@ -93,7 +93,7 @@ Never run a writing command (`iskillo off|on|undo`, the app's switches) against 
 
 Core tests drive the facade against a `FakeHome` with `Environment::stand_in(home.path())` and check files on disk and returned values, never internal calls. No test may reach the network or run a Harness. UI tests run in a browser and stand in for Tauri's IPC where they need a command; after changing the core or the app's commands, regenerate the UI fixtures with the `UPDATE_UI_FIXTURES=1` commands in [docs/architecture/ui.md](docs/architecture/ui.md#fixtures).
 
-CI (`.github/workflows/ci.yml`) runs fmt, the agent docs check, build, test and clippy, a UI job (typecheck, build, Playwright + axe-core), `cargo deny`, and `CI passed`, which fails unless the others passed. Pull requests and `ticket/**` pushes run on Linux only (#115); `main` and `verify/**` pushes run on Linux, macOS and Windows; draft pull requests and other branches run nothing. Every action is pinned to a full commit SHA with its version in a comment (Dependabot, `.github/dependabot.yml`, bumps them), checkout keeps no credentials, and caches are saved only from `main`. Push a batch to `verify/<name>` and wait for every OS before moving the integration branch: it is the all-OS gate, since the batch's pull request runs Linux only. Releases: [docs/architecture/releases.md](docs/architecture/releases.md).
+CI (`.github/workflows/ci.yml`) runs fmt, the agent docs check, build, test and clippy, a UI job (typecheck, lint, build, Playwright + axe-core), `cargo deny`, and `CI passed`, which fails unless the others passed. Pull requests and `ticket/**` pushes run on Linux only (#115); `main` and `verify/**` pushes run on Linux, macOS and Windows; draft pull requests and other branches run nothing. Every action is pinned to a full commit SHA with its version in a comment (Dependabot, `.github/dependabot.yml`, bumps them), checkout keeps no credentials, and caches are saved only from `main`. Push a batch to `verify/<name>` and wait for every OS before moving the integration branch: it is the all-OS gate, since the batch's pull request runs Linux only. Releases: [docs/architecture/releases.md](docs/architecture/releases.md).
 
 ## Where to read more
 

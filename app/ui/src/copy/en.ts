@@ -112,6 +112,8 @@ export const en = {
       nameOnly: (tool: string) => `${tool} shows Claude its name but not its description`,
       userInvocableOnly: (tool: string) => `Hidden from Claude; you can still run it from ${tool}'s / menu`,
     },
+    // What a screen reader hears for a listing: its name, then its detail.
+    listingSpoken: (listing: string, detail: string) => `${listing}: ${detail}`,
     tabsLabel: "Kinds of things",
     tabs: {
       skills: "Skills",
@@ -1241,6 +1243,8 @@ export const en = {
     // On a group row in My setup.
     groupLabel: (group: string, n: number) => `Make available in Codex: ${n === 1 ? "the skill" : `all ${n} skills`} in ${group}`,
     hint: "Links it from Orchestra's folder into Codex's skills folder, turned off. Orchestra still owns and updates it. Undo in Activity.",
+    // Why Codex doesn't see it, then the hint, for a screen reader.
+    whyAndHint: (why: string, hint: string) => `${why}. ${hint}`,
     made: (what: string) => `Made ${what} available in Codex, turned off there. Orchestra still owns and updates it.`,
     madeMany: (n: number) => `Made ${n} skills available in Codex, turned off there. Orchestra still owns and updates them.`,
     // A group change that left some skills alone: each with why.

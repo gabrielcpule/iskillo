@@ -23,13 +23,16 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked --no-fail-fast
 cargo deny check                      # if you changed Cargo.toml or Cargo.lock
-cd app/ui && pnpm install --frozen-lockfile && pnpm typecheck && pnpm build && pnpm test
+cd app/ui && pnpm install --frozen-lockfile && pnpm typecheck && pnpm lint && pnpm build && pnpm test
 ```
 
 If you changed the core or the app's commands, regenerate the UI fixtures with
 the `UPDATE_UI_FIXTURES=1` commands in
 [docs/architecture/ui.md](../docs/architecture/ui.md#fixtures). If you changed
-a dependency, run `scripts/third-party-notices.sh`.
+a dependency, run `scripts/third-party-notices.sh`. In `app/ui`, the `typescript`
+package is TypeScript 6, for ESLint's parser; TypeScript 7 is
+`@typescript/native` (what `pnpm typecheck` runs), so point your editor at its
+own TypeScript or at that.
 
 ### Git hooks
 

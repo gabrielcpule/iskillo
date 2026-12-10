@@ -4,7 +4,7 @@ Moved from `AGENTS.md` (#114). The UI's rules (strings in `src/copy/en.ts`, Taur
 
 ## Layout
 
-`app/ui`: React + TypeScript + Vite. Pages in `src/pages/`, one per rail entry; dialogs in `src/dialogs/`, all built on `components/Modal`; every UI string in `src/copy/en.ts`; Tauri calls only through `src/bridge/core.ts`. Tokens from the prototype in `src/styles/tokens.css`: light theme only, text ≥12px, no purple "AI" styling, no side-stripe accents.
+`app/ui`: React + TypeScript + Vite. Pages in `src/pages/`, one per rail entry; dialogs in `src/dialogs/`, all built on `components/Modal`; every UI string in `src/copy/en.ts`; Tauri calls only through `src/bridge/core.ts`. Tokens from the prototype in `src/styles/tokens.css`: light theme only, text ≥12px, no purple "AI" styling, no side-stripe accents. `pnpm lint` (`eslint.config.js`, #113) checks the copy and bridge rules. The `typescript` package is TypeScript 6, for ESLint's parser; TypeScript 7 is `@typescript/native`, which `pnpm typecheck` runs.
 
 ## Screens
 
