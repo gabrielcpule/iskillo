@@ -14,10 +14,24 @@
 #    itself. Lines starting with # are comments there.
 #    If you rename, reword or remove a term or rule on purpose, change its
 #    line in its list in the same commit.
-# 3. Every relative link in AGENTS.md, docs/agents/*.md and
-#    docs/architecture/*.md must lead to a file or folder in the repository,
-#    and a link to a heading (`file.md#heading`, `#heading`) to a heading
-#    that file has, by GitHub's anchor rules.
+# 3. Every relative link in AGENTS.md, docs/agents/*.md,
+#    docs/architecture/*.md and the project skills (.claude/skills/*/SKILL.md)
+#    must lead to a file or folder in the repository, and a link to a heading
+#    (`file.md#heading`, `#heading`) to a heading that file has, by GitHub's
+#    anchor rules.
+# 4. Project skills (#109). Every `.claude/skills/<name>/SKILL.md` AGENTS.md
+#    names must exist, and every skill folder must be named in AGENTS.md (the
+#    root rules list keeps the names there). Each SKILL.md starts with YAML
+#    frontmatter holding `name:` equal to its folder's name (lower case
+#    letters, digits and single hyphens, at most 64 characters) and a
+#    one-line `description:` of at most 1,536 characters (the cut-off of
+#    Claude Code's skill listing). Every repository path it names must exist:
+#    a word whose part before the first `/` is a top-level file or folder git
+#    tracks or would track (`scripts/preflight.sh`, `AGENTS.md`), with any
+#    `#heading` dropped and a leading placeholder folder (`<wt>/`) read as
+#    the checkout; other words holding `<`, `>`, `*`, `$`, `{` or `}` are
+#    patterns, and paths git ignores (`app/ui/node_modules`) are made by a
+#    build, so both are skipped.
 #
 # The terms list was made with:
 #   git show 0fdb0b3:AGENTS.md > /tmp/old.md
@@ -102,7 +116,8 @@ if ! missing_from scripts/agents-root-rules.txt "$root" "AGENTS.md" comments; th
 fi
 
 # 3. Relative links: [text](target), skipping web and mail links.
-for file in AGENTS.md docs/agents/*.md docs/architecture/*.md; do
+for file in AGENTS.md docs/agents/*.md docs/architecture/*.md .claude/skills/*/SKILL.md; do
+  [ -f "$file" ] || continue
   dir=$(dirname "$file")
   while IFS= read -r target; do
     case "$target" in
@@ -131,7 +146,108 @@ for file in AGENTS.md docs/agents/*.md docs/architecture/*.md; do
   done < <(grep -o '\]([^)[:space:]]*)' "$file" | sed 's/^](//; s/)$//' | sort -u)
 done
 
+# 4. Project skills.
+# frontmatter FILE: prints "name<TAB>value" and "description<TAB>value" for
+# the frontmatter's top-level keys, or "bad<TAB>why" when the file doesn't
+# start with a closed `---` block.
+frontmatter() {
+  awk '
+    function value(line) {
+      sub(/^[a-z-]+:[ \t]*/, "", line)
+      sub(/[ \t]+$/, "", line)
+      first = substr(line, 1, 1)
+      if (length(line) > 1 && (first == "\"" || first == "\047") && substr(line, length(line)) == first)
+        line = substr(line, 2, length(line) - 2)
+      return line
+    }
+    NR == 1 { if ($0 != "---") { print "bad\tit does not start with a --- line"; exit } next }
+    $0 == "---" { closed = 1; exit }
+    /^name:/ { print "name\t" value($0) }
+    /^description:/ { print "description\t" value($0) }
+    END { if (NR > 0 && !closed) print "bad\tits frontmatter has no closing --- line" }' "$1"
+}
+
+skills_failed=0
+skill_fail() {
+  echo "skill: $1"
+  skills_failed=1
+}
+
+named=$(grep -o '\.claude/skills/[A-Za-z0-9._-]*/SKILL\.md' AGENTS.md | sort -u || true)
+for path in $named; do
+  [ -f "$path" ] || skill_fail "AGENTS.md names $path, which isn't there"
+done
+
+# Top-level files and folders git tracks or would track (not target/ or
+# node_modules/): a word starting with one of them is a repository path.
+top=$(git ls-files --cached --others --exclude-standard | sed 's,/.*,,' | sort -u)
+
+for folder in .claude/skills/*/; do
+  [ -d "$folder" ] || continue
+  folder=${folder%/}
+  name=${folder##*/}
+  file=$folder/SKILL.md
+  if [ ! -f "$file" ]; then
+    skill_fail "$folder has no SKILL.md"
+    continue
+  fi
+  case "$root" in
+    *"$file"*) ;;
+    *) skill_fail "AGENTS.md doesn't name $file; list it there (and its phrase in scripts/agents-root-rules.txt)" ;;
+  esac
+
+  meta=$(frontmatter "$file")
+  bad=$(printf '%s\n' "$meta" | awk -F '\t' '$1 == "bad" { print $2; exit }')
+  if [ -n "$bad" ]; then
+    skill_fail "$file: $bad"
+    continue
+  fi
+  fm_name=$(printf '%s\n' "$meta" | awk -F '\t' '$1 == "name" { print $2; exit }')
+  fm_description=$(printf '%s\n' "$meta" | awk -F '\t' '$1 == "description" { print $2; exit }')
+  if [ "$fm_name" != "$name" ]; then
+    skill_fail "$file: its frontmatter name is \"$fm_name\", not its folder's name \"$name\""
+  fi
+  if ! printf '%s\n' "$name" | grep -Eq '^[a-z0-9]+(-[a-z0-9]+)*$' || [ "${#name}" -gt 64 ]; then
+    skill_fail "$file: the name \"$name\" isn't lower case letters, digits and single hyphens, at most 64 characters"
+  fi
+  case "$fm_description" in
+    '' | '>' | '|' | '>-' | '|-')
+      skill_fail "$file: its frontmatter needs a one-line description: what it does and when to use it"
+      ;;
+    *)
+      if [ "${#fm_description}" -gt 1536 ]; then
+        skill_fail "$file: its description has ${#fm_description} characters; Claude Code cuts it at 1,536"
+      fi
+      ;;
+  esac
+
+  # Words that can be paths: runs of path characters, trailing . and : cut.
+  while IFS= read -r word; do
+    word=${word%%#*}
+    while :; do
+      case "$word" in
+        *. | *:) word=${word%?} ;;
+        *) break ;;
+      esac
+    done
+    case "$word" in
+      '<'*'>/'*) word=${word#*>/} ;; # <wt>/Cargo.toml: a path in the checkout
+    esac
+    case "$word" in
+      '' | *'<'* | *'>'* | *'*'* | *'$'* | *'{'* | *'}'*) continue ;;
+    esac
+    first=${word%%/*}
+    printf '%s\n' "$top" | grep -qxF -- "$first" || continue
+    git check-ignore -q --no-index -- "${word%/}/" && continue
+    [ -e "$word" ] || skill_fail "$file names $word, which isn't in the repository"
+  done < <(tr -c 'A-Za-z0-9._/#<>*${}~+=@-' '\n' < "$file" | awk 'length($0) > 0 && !seen[$0]++')
+done
+if [ "$skills_failed" -ne 0 ]; then
+  echo "Each project skill is .claude/skills/<name>/SKILL.md, named in AGENTS.md, with name and description in its frontmatter and only paths that exist."
+  failed=1
+fi
+
 if [ "$failed" -eq 0 ]; then
-  echo "Agent docs: every term and root rule is still there, and every relative link and heading link resolves."
+  echo "Agent docs: every term and root rule is still there, every relative link and heading link resolves, and every project skill is listed, well formed and names only paths that exist."
 fi
 exit "$failed"

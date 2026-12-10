@@ -72,3 +72,8 @@ Only the maintainer's coordinator opts in to the protected pushes, with `ISKILLO
 If the guard refuses a command, split it into plain commands; never reword it or wrap it to get past
 scripts/preflight.sh
 pnpm typecheck && pnpm lint && pnpm build
+
+# Project skills (#109): every agent that ships a ticket or a batch needs
+# them, Codex included, which doesn't read .claude/skills
+`.claude/skills/ship-ticket/SKILL.md`
+`.claude/skills/ship-batch/SKILL.md`
