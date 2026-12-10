@@ -578,15 +578,18 @@ mod tests {
         let iskillo = two_changes(&home);
         let preview = iskillo.plan_clear_history().expect("previews");
         let backups = iskillo.data_dir().join(BACKUPS);
-        // The second folder is gone when it's set aside, and something now
-        // sits where the first one was, so it can't be moved back.
+        // The second folder is gone when it's set aside, and a folder with
+        // something in it now sits where the first one was, so it can't be
+        // moved back. (Not a file: Windows' rename replaces a file with a
+        // folder; no OS's rename replaces a folder that isn't empty.)
         let mut calls = 0;
         let first = backups.join("1");
         watch_removing(move |path| {
             calls += 1;
             if calls == 2 {
                 fs::remove_dir_all(path).unwrap();
-                fs::write(&first, "in the way").unwrap();
+                fs::create_dir(&first).unwrap();
+                fs::write(first.join("in-the-way"), "x").unwrap();
             }
         });
         let refused = iskillo.clear_history(&preview);
