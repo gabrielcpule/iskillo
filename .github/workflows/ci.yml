@@ -72,6 +72,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
 
+      # The machine check contributors run (scripts/preflight.sh, #108): its
+      # Rust half here, its UI half in the ui job. Warnings don't fail it.
+      - name: Preflight (Rust)
+        if: runner.os != 'Windows'
+        run: scripts/preflight.sh --only rust
+
       - name: Format
         if: runner.os == 'Linux'
         run: cargo fmt --all --check
@@ -145,6 +151,9 @@ jobs:
 
       - name: Install Playwright browser
         run: pnpm exec playwright install --with-deps chromium
+
+      - name: Preflight (UI)
+        run: ../../scripts/preflight.sh --only ui
 
       - name: Playwright smoke + axe-core
         run: pnpm test
