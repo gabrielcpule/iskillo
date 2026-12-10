@@ -250,22 +250,31 @@ fn the_instruction_asks_for_one_shape_ending_in_one_recommendation_that_never_sa
             .find(part)
             .unwrap_or_else(|| panic!("missing {part:?} in:\n{instruction}"))
     };
-    // What it's for, what it can do once on, the concerns most serious
-    // first, then one closing recommendation, in that order.
+    // What it says it's for (an Item describes itself, so whether its files
+    // match), what it can do once on, the concerns most serious first, then
+    // one closing recommendation, in that order.
     let order = [
-        at("one sentence on what it is for"),
+        at("one sentence on what it says it is for, and whether its files match"),
         at("what it could do on their computer once it is turned on"),
         at("each concern, most serious first"),
-        at("one closing sentence with your recommendation"),
+        at("one closing sentence with your recommendation that never calls it safe"),
     ];
     assert!(order.is_sorted(), "out of order: {order:?}\n{instruction}");
-    assert!(instruction.contains("that never calls it safe"));
-    assert!(instruction.contains("'I would not install this.'"));
+    // The reassuring close only when nothing was raised; otherwise nothing
+    // raised is softened.
     assert!(
         instruction
-            .contains("'Nothing here looks worrying, but this check cannot prove it is safe.'")
+            .contains("If you raised any concern, the recommendation must not soften any concern")
     );
+    assert!(instruction.contains("'I would not install this.'"));
+    assert!(instruction.contains(
+        "Only if you raised no concern, you may close with 'Nothing here looks worrying, \
+         but this explanation cannot prove it is safe.'"
+    ));
+    // Not "this check", which reads as the Safety Check.
+    assert!(!instruction.contains("this check"), "{instruction}");
     assert!(instruction.contains("under 150 words"));
+    assert!(instruction.contains("If words run short, keep every concern and shorten the rest"));
     assert!(instruction.contains("Plain text"));
     assert!(instruction.contains("no headings"));
 }
