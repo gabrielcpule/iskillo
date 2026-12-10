@@ -86,7 +86,7 @@ test("the user can go on without waiting, and the findings show up when the chec
   await open(page, { holdCheck: true });
   await sendProgress(page, { checked: 3, total: 12, reading: "quick-setup" });
 
-  await dialog(page).getByRole("button", { name: "Show what's found so far" }).click();
+  await dialog(page).getByRole("button", { name: "Go on while it checks" }).click();
 
   await expect(dialog(page)).toHaveAccessibleName("Here's your setup");
   await expect(dialog(page).getByRole("table")).toBeVisible();

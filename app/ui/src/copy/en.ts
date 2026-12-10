@@ -592,7 +592,7 @@ export const en = {
     readSkills: (skills: number, servers: number) => `Read ${skills} ${skills === 1 ? "skill" : "skills"} and ${servers} MCP ${servers === 1 ? "server" : "servers"}`,
     checking: "Checking skills and their plugins for warning signs",
     checked: "Checked skills and their plugins for warning signs",
-    showSoFar: "Show what's found so far",
+    goOnWhileChecking: "Go on while it checks",
     done: "done",
     inProgress: "in progress",
     summaryTitle: "Here's your setup",

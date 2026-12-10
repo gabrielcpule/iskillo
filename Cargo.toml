@@ -15,8 +15,10 @@ iskillo-testkit = { path = "crates/iskillo-testkit" }
 # Check my setup and the Safety Check spend most of their time in these
 # (matching the rules, hashing trees, inflating packed files). Unoptimised, a
 # debug build's check of 200 Skills took about 15 s; with these at opt-level 3
-# about 3.5 s, the same as optimising every dependency, at no measurable cost
-# to a cold build (#98). Only these: optimising every dependency tripled it.
+# about 3.5 s, the same as optimising every dependency (#98). It costs a cold
+# build some time: a one-job cold build of iskillo-core took 103-117 s with
+# these against 81-82 s without, about 20-35 s or 5-8% of a cold workspace
+# test build. Only these: optimising every dependency tripled it.
 [profile.dev.package.regex]
 opt-level = 3
 [profile.dev.package.regex-automata]

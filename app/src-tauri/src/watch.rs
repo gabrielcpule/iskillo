@@ -338,7 +338,15 @@ impl State {
     /// folders (the listed paths, the only ones with digests, come first and
     /// keep their place).
     fn counts(&mut self, burst: &Burst, digest: &impl Fn(&Path) -> Option<u64>) -> bool {
-        let mut counts = burst.anything;
+        if burst.anything {
+            // Everything counts and is read again: keep each digest as it is
+            // now, so a later change back to what it was still counts.
+            for target in self.targets.iter_mut().filter(|t| t.digest.is_some()) {
+                target.digest = digest(&target.path);
+            }
+            return true;
+        }
+        let mut counts = false;
         for &at in &burst.targets {
             let target = &mut self.targets[at];
             match target.digest {
@@ -427,4 +435,53 @@ fn real(path: &Path) -> PathBuf {
         }
     }
     path.to_path_buf()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    /// A state watching one file with a digest, and nothing on disk.
+    fn one_digested_file(path: &Path, digest: u64) -> State {
+        State {
+            targets: vec![Target {
+                path: path.to_path_buf(),
+                real: path.to_path_buf(),
+                folder: false,
+                linked: false,
+                digest: Some(digest),
+            }],
+            listed: 1,
+            watcher: notify::recommended_watcher(|_| {}).expect("a watcher"),
+            watched: BTreeMap::new(),
+            parents: BTreeSet::new(),
+        }
+    }
+
+    #[test]
+    fn after_a_burst_the_os_lost_track_of_a_change_back_still_counts() {
+        let path = Path::new("state.json");
+        let mut state = one_digested_file(path, 1);
+        let now = Cell::new(2);
+        let digest = |_: &Path| Some(now.get());
+
+        // The OS lost track while the file changed from 1 to 2: that counts,
+        // and 2 is what it holds now.
+        let lost = Burst {
+            anything: true,
+            targets: BTreeSet::new(),
+        };
+        assert!(state.counts(&lost, &digest));
+
+        // Then it goes back to 1: a change, so it counts.
+        now.set(1);
+        let back = Burst {
+            anything: false,
+            targets: BTreeSet::from([0]),
+        };
+        assert!(state.counts(&back, &digest), "the change back counts");
+        // And a rewrite that leaves it at 1 doesn't.
+        assert!(!state.counts(&back, &digest));
+    }
 }

@@ -120,7 +120,7 @@ export function WalkthroughDialog({ mode, tools, counts, check, onClose }: { mod
         </button>
         {toolsRead && !answered && (
           <button type="button" className="btn" onClick={() => setStep("summary")}>
-            {c.showSoFar}
+            {c.goOnWhileChecking}
           </button>
         )}
       </>
