@@ -95,6 +95,12 @@ jobs:
         if: runner.os == 'Linux'
         run: scripts/check-agents-docs.sh
 
+      # The Claude Code hooks in .claude/hooks (#106, #110, #111): their case
+      # tables, with the runner's Node and the rustfmt installed above.
+      - name: Agent hook tests
+        if: runner.os == 'Linux'
+        run: node --test .claude/hooks/*.test.mjs
+
       - name: Build
         run: cargo build --workspace --all-targets --locked
 

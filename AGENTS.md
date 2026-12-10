@@ -20,6 +20,10 @@ Every agent working in this repository follows this file. The coordinator loop i
 - Commit as the human you work for, with their GitHub noreply address. Never put a personal email address in a commit or a file.
 - Git hooks in `.githooks/` check these rules and the push rules (no `main`, no force push, `integration/*`, `batch/*` and `verify/*` only with `ISKILLO_COORDINATOR=1`). Turn them on once per clone with `git config core.hooksPath .githooks` (it replaces `.git/hooks`); `sh scripts/test-githooks.sh` tests them. Don't skip them with `--no-verify`.
 
+## Claude Code hooks
+
+`.claude/settings.json` runs project hooks in every Claude Code session here (`.claude/hooks/README.md` lists exactly what each enforces): a guard that refuses running Claude Code, Codex or OpenCode, writing iskillo commands against the real home, pushes to `main`, force pushes, pushes to `integration/*`, `batch/*` or `verify/*`, and commit messages with a session link; rustfmt after each `.rs` edit; and a format, typecheck and fixture check before an agent stops or a subagent hands back its report. Only the maintainer's coordinator opts in to the protected pushes, with `ISKILLO_COORDINATOR=1 git push …` (or that variable in the session's environment). If the guard refuses a command, split it into plain commands; never reword it or wrap it to get past.
+
 ## How to build and test
 
 Needs a stable Rust toolchain (`rustup`). From the repo root:
