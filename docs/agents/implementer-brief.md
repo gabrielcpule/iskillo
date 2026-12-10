@@ -13,7 +13,7 @@ Read `AGENTS.md`, the `docs/architecture/` page for each folder or feature the t
 - Work on branch `ticket/<n>-<slug>` from `origin/integration/v0.1`.
 - Never push to `main`, never force-push, never merge into `integration/v0.1`. Open no PRs and close no issues; the coordinator does those.
 - Commits end with the `Co-Authored-By:` line the session gives you, and carry no `Claude-Session:` line or other session link.
-- **Push with the [ship-ticket](../../.claude/skills/ship-ticket/SKILL.md) skill**, every push: it runs the checks in order, pushes, watches CI and writes the report below. If your session doesn't list it, open that file in your worktree and follow it. CI is one Linux+UI run per round.
+- **Push with the [ship-ticket](../../.claude/skills/ship-ticket/SKILL.md) skill**, every push: it runs the checks in order, pushes, watches CI and writes the report below. If your session doesn't list it, or lists a copy (the main checkout's) that differs from your worktree's file, open the file in your worktree and follow that. CI is one Linux+UI run per round.
 - So the pre-approved commands match without a `cd`, give cargo the worktree as arguments: `cargo test --manifest-path /home/user/wt/<ticket>/Cargo.toml --target-dir /home/user/wt/<ticket>/target -j 1 …` (same for `build` and `clippy`).
 - On a fresh machine, `scripts/preflight.sh` first: it says what's missing and installs nothing. Don't change the shared repository's git config: to run the git hooks from your worktree, give git the setting per command (`git -c core.hooksPath=.githooks commit …`, the same for `push`).
 - Keep build target dirs on a disk with room, one per worktree. Keep `-j` low (as above) if other builds share the machine.

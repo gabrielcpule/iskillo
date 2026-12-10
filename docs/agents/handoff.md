@@ -28,6 +28,7 @@ You are the coordinator: you don't write ticket code yourself, you run subagents
 
 1. **One implementer subagent per ticket**, in parallel, each in its own worktree on `ticket/<n>-<slug>` from `origin/integration/v0.1`. Give each one [implementer-brief.md](implementer-brief.md), the ticket notes above, the issue (`gh issue view <n> --comments`), and the [docs/architecture/](../architecture/) pages for what the ticket touches (AGENTS.md's "Where to read more" maps folders to pages).
 2. **Independent adversarial review** of anything that writes files or decides what's "checked", and a privacy review for anything that touches the network. A fresh reviewer gets the code, not your conclusions. Must-fixes go back to the implementer, then **the same reviewer re-checks**. Edge cases that aren't must-fix go to a follow-up issue (cap the rounds).
+
 Steps 3 to 6 are the [ship-batch](../../.claude/skills/ship-batch/SKILL.md) skill: run it (or, where it isn't listed, open that file and follow it). It shows the batch plan (branches, merge order, PR title and body) once for approval before the first push, and never merges the PR without the owner's say-so for that PR.
 
 3. **Combine** on `batch/<n>` with `--no-ff` merges and tests where the tickets meet; the merge resolutions get their own review.

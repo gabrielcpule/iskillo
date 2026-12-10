@@ -24,14 +24,16 @@
 #    root rules list keeps the names there). Each SKILL.md starts with YAML
 #    frontmatter holding `name:` equal to its folder's name (lower case
 #    letters, digits and single hyphens, at most 64 characters) and a
-#    one-line `description:` of at most 1,536 characters (the cut-off of
-#    Claude Code's skill listing). Every repository path it names must exist:
-#    a word whose part before the first `/` is a top-level file or folder git
+#    one-line `description:`; it and any `when_to_use:` together are at most
+#    1,536 characters (counted as UTF-8 characters: the cut-off of Claude
+#    Code's skill listing). Every repository path it names must exist: a
+#    word whose part before the first `/` is a top-level file or folder git
 #    tracks or would track (`scripts/preflight.sh`, `AGENTS.md`), with any
 #    `#heading` dropped and a leading placeholder folder (`<wt>/`) read as
-#    the checkout; other words holding `<`, `>`, `*`, `$`, `{` or `}` are
-#    patterns, and paths git ignores (`app/ui/node_modules`) are made by a
-#    build, so both are skipped.
+#    the checkout. Words starting with `/` (outside the repository) or
+#    holding `<`, `>`, `*`, `$`, `{` or `}` (patterns), and paths git ignores
+#    (`app/ui/node_modules`, made by a build) are skipped. Without git the
+#    check fails, saying so.
 #
 # The terms list was made with:
 #   git show 0fdb0b3:AGENTS.md > /tmp/old.md
@@ -147,13 +149,13 @@ for file in AGENTS.md docs/agents/*.md docs/architecture/*.md .claude/skills/*/S
 done
 
 # 4. Project skills.
-# frontmatter FILE: prints "name<TAB>value" and "description<TAB>value" for
-# the frontmatter's top-level keys, or "bad<TAB>why" when the file doesn't
-# start with a closed `---` block.
+# frontmatter FILE: prints "name<TAB>value", "description<TAB>value" and
+# "when_to_use<TAB>value" for the frontmatter's top-level keys, or
+# "bad<TAB>why" when the file doesn't start with a closed `---` block.
 frontmatter() {
   awk '
     function value(line) {
-      sub(/^[a-z-]+:[ \t]*/, "", line)
+      sub(/^[a-z_-]+:[ \t]*/, "", line)
       sub(/[ \t]+$/, "", line)
       first = substr(line, 1, 1)
       if (length(line) > 1 && (first == "\"" || first == "\047") && substr(line, length(line)) == first)
@@ -164,6 +166,7 @@ frontmatter() {
     $0 == "---" { closed = 1; exit }
     /^name:/ { print "name\t" value($0) }
     /^description:/ { print "description\t" value($0) }
+    /^when_to_use:/ { print "when_to_use\t" value($0) }
     END { if (NR > 0 && !closed) print "bad\tits frontmatter has no closing --- line" }' "$1"
 }
 
@@ -173,6 +176,12 @@ skill_fail() {
   skills_failed=1
 }
 
+# chars TEXT: TEXT's length in characters, for UTF-8 text (LC_ALL=C makes
+# ${#TEXT} count bytes): every byte but UTF-8 continuation bytes.
+chars() {
+  printf '%s' "$1" | tr -d '\200-\277' | wc -c | tr -d ' '
+}
+
 named=$(grep -o '\.claude/skills/[A-Za-z0-9._-]*/SKILL\.md' AGENTS.md | sort -u || true)
 for path in $named; do
   [ -f "$path" ] || skill_fail "AGENTS.md names $path, which isn't there"
@@ -180,7 +189,17 @@ done
 
 # Top-level files and folders git tracks or would track (not target/ or
 # node_modules/): a word starting with one of them is a repository path.
-top=$(git ls-files --cached --others --exclude-standard | sed 's,/.*,,' | sort -u)
+# Without git (or outside a checkout) the paths can't be told apart: that
+# fails the check, saying why, and skips the path checks.
+top=
+if ! command -v git >/dev/null 2>&1; then
+  skill_fail "git isn't on PATH, so the paths the skills name can't be checked; install git and run this again"
+elif ! top=$(git ls-files --cached --others --exclude-standard 2>/dev/null); then
+  top=
+  skill_fail "git can't list this repository's files (is this a git checkout?), so the paths the skills name can't be checked"
+else
+  top=$(printf '%s\n' "$top" | sed 's,/.*,,' | sort -u)
+fi
 
 for folder in .claude/skills/*/; do
   [ -d "$folder" ] || continue
@@ -204,6 +223,7 @@ for folder in .claude/skills/*/; do
   fi
   fm_name=$(printf '%s\n' "$meta" | awk -F '\t' '$1 == "name" { print $2; exit }')
   fm_description=$(printf '%s\n' "$meta" | awk -F '\t' '$1 == "description" { print $2; exit }')
+  fm_when=$(printf '%s\n' "$meta" | awk -F '\t' '$1 == "when_to_use" { print $2; exit }')
   if [ "$fm_name" != "$name" ]; then
     skill_fail "$file: its frontmatter name is \"$fm_name\", not its folder's name \"$name\""
   fi
@@ -215,8 +235,9 @@ for folder in .claude/skills/*/; do
       skill_fail "$file: its frontmatter needs a one-line description: what it does and when to use it"
       ;;
     *)
-      if [ "${#fm_description}" -gt 1536 ]; then
-        skill_fail "$file: its description has ${#fm_description} characters; Claude Code cuts it at 1,536"
+      listed=$(($(chars "$fm_description") + $(chars "$fm_when")))
+      if [ "$listed" -gt 1536 ]; then
+        skill_fail "$file: its description and when_to_use have $listed characters together; Claude Code's skill listing cuts them at 1,536"
       fi
       ;;
   esac
@@ -234,8 +255,9 @@ for folder in .claude/skills/*/; do
       '<'*'>/'*) word=${word#*>/} ;; # <wt>/Cargo.toml: a path in the checkout
     esac
     case "$word" in
-      '' | *'<'* | *'>'* | *'*'* | *'$'* | *'{'* | *'}'*) continue ;;
+      '' | /* | *'<'* | *'>'* | *'*'* | *'$'* | *'{'* | *'}'*) continue ;; # patterns; / starts a path outside the repository
     esac
+    [ -n "$top" ] || continue
     first=${word%%/*}
     printf '%s\n' "$top" | grep -qxF -- "$first" || continue
     git check-ignore -q --no-index -- "${word%/}/" && continue

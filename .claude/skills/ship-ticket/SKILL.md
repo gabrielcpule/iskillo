@@ -40,20 +40,37 @@ cargo clippy --manifest-path <wt>/Cargo.toml --target-dir <wt>/target -j 1 --wor
 cargo test --manifest-path <wt>/Cargo.toml --target-dir <wt>/target -j 1 --workspace --locked --no-fail-fast
 ```
 
-Clippy runs on the newest stable (`rustup check`; a throwaway toolchain installed with `--no-self-update` is fine, removed after). Note which tests failed first, for the report.
+Clippy runs on the newest stable. When `rustup check` shows your stable is behind, use a throwaway toolchain for clippy and remove it after (`<version>` is the newest stable, such as `1.100.1`):
+
+```sh
+rustup toolchain install <version> --profile minimal --component clippy --no-self-update
+cargo +<version> clippy --manifest-path <wt>/Cargo.toml --target-dir <wt>/target -j 1 --workspace --all-targets --locked -- -D warnings
+rustup toolchain uninstall <version>
+```
+
+Note which tests failed first, for the report.
 
 ## 4. UI, when `app/ui` changed
 
 ```sh
 git -C <wt> diff --name-only origin/integration/v0.1...HEAD -- app/ui
+git -C <wt> status --short -- app/ui
+cd <wt>/app/ui && pnpm install --frozen-lockfile
 cd <wt>/app/ui && pnpm typecheck && pnpm lint && pnpm build && pnpm test
 ```
 
-Run the second line when the first lists anything (count uncommitted changes too).
+Run the last two lines when either of the first two lists anything.
 
 ## 5. UI fixtures, when the core or the commands changed
 
-When the diff touches `crates/iskillo-core/src` or `app/src-tauri/src`, what the commands return may have changed. For each fixture your change can reach, run its command from [ui.md](../../../docs/architecture/ui.md#fixtures), in the worktree form:
+When either of these lists anything, what the commands return may have changed:
+
+```sh
+git -C <wt> diff --name-only origin/integration/v0.1...HEAD -- crates/iskillo-core/src app/src-tauri/src
+git -C <wt> status --short -- crates/iskillo-core/src app/src-tauri/src
+```
+
+Then, for each fixture your change can reach, run its command from [ui.md](../../../docs/architecture/ui.md#fixtures), in the worktree form:
 
 ```sh
 UPDATE_UI_FIXTURES=1 cargo test --manifest-path <wt>/Cargo.toml --target-dir <wt>/target -j 1 -p iskillo-app --test ui_fixtures
@@ -71,7 +88,7 @@ Run it before committing: it checks what `git status` shows changed. It exits 0,
 
 Commit as the human (`git -C <wt> config user.email`, their noreply address), ending the message with the `Co-Authored-By:` trailer your session gives you and no session link: no `Claude-Session:` line, whatever an attribution reminder says.
 
-Before pushing, write down the plan: branch, `git -C <wt> log --oneline origin/<branch>..HEAD`, and whether this push is intermediate or final. Your brief is the approval for ticket pushes, so then push:
+Before pushing, write down the plan: branch, `git -C <wt> log --oneline origin/<branch>..HEAD`, and whether this push is intermediate or final. Your brief is the approval for ticket pushes, so then push (the `-c` setting is redundant once the SessionStart hook, #121, has set `core.hooksPath`, and harmless):
 
 ```sh
 git -C <wt> -c core.hooksPath=.githooks commit …
@@ -79,7 +96,7 @@ git -C <wt> -c core.hooksPath=.githooks push -u origin <branch>
 ```
 
 - **Intermediate push:** the tip commit's message carries `[skip ci]`.
-- **Final push:** the tip commit's message is without it, anywhere: GitHub skips the run when the string is in the body too, even quoted in prose. If your last commit has it, add one without it (`git commit --allow-empty -m "ci: ticket <n> checks"` with the trailer is fine).
+- **Final push:** the tip commit's message holds none of GitHub's skip strings, anywhere, body included, even quoted in prose: `[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]`, `[actions skip]`, or a `skip-checks: true` trailer ([GitHub's docs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/skip-workflow-runs)). If your last commit has one, add a commit without any (`git commit --allow-empty -m "ci: ticket <n> checks"` with the trailer is fine).
 - **Push rejected** (by a hook or by the remote): stop and tell the coordinator what git said. Push only fast-forwards, with the commands above as written; a force push or `--no-verify` is never the fix.
 
 ## 7. Watch CI (final push)
@@ -94,7 +111,8 @@ Take the run whose `headSha` is the SHA you pushed; if it isn't listed yet, list
 
 - A failure your change causes: fix it and start again from step 1.
 - A test your change can't reach, which passed in step 3 and is a known flake (the timing tests of #76): rerun the failed jobs once (`gh api -X POST repos/gabrielcpule/iskillo/actions/runs/<id>/rerun-failed-jobs`), watch again, and name the test in the report. Red again: treat it as yours.
-- Cancelled rather than failed: say so in the report.
+- Cancelled because you pushed again: watch the newer run.
+- A job cancelled with no failing step (no runner free): rerun once with the same `rerun-failed-jobs` call, check that job restarted (if not, `gh api -X POST repos/gabrielcpule/iskillo/actions/jobs/<job-id>/rerun`), and watch again. Cancelled a second time: stop and tell the coordinator.
 
 ## 8. Report
 
