@@ -2,7 +2,7 @@
 
 > The maintainer's agent workflow. Contributors don't need it; see [CONTRIBUTING.md](../../.github/CONTRIBUTING.md).
 
-Written 2026-12-03, when work moved from the maintainer's machine to a remote Claude Code session; updated 2026-12-08 after batch 5. Read it top to bottom before doing anything. Implementer and reviewer rules are in [implementer-brief.md](implementer-brief.md). How to build and test is in [AGENTS.md](../../AGENTS.md).
+Written 2026-12-03, when work moved from the maintainer's machine to a remote Claude Code session; updated 2026-12-08 after batch 5. Read it top to bottom before doing anything. Implementer and reviewer rules are in [implementer-brief.md](implementer-brief.md). How to build and test is in [AGENTS.md](../../AGENTS.md); each module's reference is in [docs/architecture/](../architecture/) (#114).
 
 ## Where things stand
 
@@ -26,19 +26,19 @@ Other open follow-ups (#56, #60, #61, #63, #65–#67, #70–#75, #77, #80, #81, 
 
 You are the coordinator: you don't write ticket code yourself, you run subagents. This loop has worked for five batches:
 
-1. **One implementer subagent per ticket**, in parallel, each in its own worktree on `ticket/<n>-<slug>` from `origin/integration/v0.1`. Give each one [implementer-brief.md](implementer-brief.md), the ticket notes above, and the issue (`gh issue view <n> --comments`).
+1. **One implementer subagent per ticket**, in parallel, each in its own worktree on `ticket/<n>-<slug>` from `origin/integration/v0.1`. Give each one [implementer-brief.md](implementer-brief.md), the ticket notes above, the issue (`gh issue view <n> --comments`), and the [docs/architecture/](../architecture/) pages for what the ticket touches (AGENTS.md's "Where to read more" maps folders to pages).
 2. **Independent adversarial review** of anything that writes files or decides what's "checked", and a privacy review for anything that touches the network. A fresh reviewer gets the code, not your conclusions. Must-fixes go back to the implementer, then **the same reviewer re-checks**. Edge cases that aren't must-fix go to a follow-up issue (cap the rounds).
 3. **Combine** on `batch/<n>` from `origin/integration/v0.1` with `--no-ff` merges, keeping both sides of every conflict. Add **tests where the tickets meet**. Have the merger's own resolutions reviewed too: in batch 3 they introduced a real Undo bug.
-4. **Coordinator check:** run the full local suite on the `batch/<n>` tip yourself.
-5. **All-OS run:** push the tip to `verify/batch-<n>` in a commit without `[skip ci]` (an empty `ci: verify batch <n> on every OS` commit is fine). If Windows fails, read the log before changing anything. Batch 3 needed three runs: a real "Access is denied" rename bug, a path-escaping test bug, and Windows-only clippy dead code from `#[cfg(not(windows))]` tests.
-6. **When every OS passes:** fast-forward `integration/v0.1` to the verified SHA. Open ONE PR `integration/v0.1 → main` for the batch (its checks run Linux only; the verify run is the all-OS evidence, so link it), with a ticket table, `Closes #…`, evidence and Merge Danger. **It merges with a merge commit, never a squash.** The owner merges it, unless they ask you to in this session. The ruleset requires `CI passed` on the PR.
+4. **Coordinator check:** run the full local suite on the `batch/<n>` tip yourself: `scripts/preflight.sh` (machine, agent docs, both kinds of hook tests, `pnpm lint`), then `cargo clippy --manifest-path /home/user/wt/batch-<n>/Cargo.toml --target-dir /home/user/wt/batch-<n>/target -j 1 --workspace --all-targets --locked -- -D warnings` and `cargo test` the same way, `cargo deny check`, and in `app/ui` `pnpm typecheck && pnpm lint && pnpm build && pnpm test`.
+5. **All-OS run:** push the tip to `verify/batch-<n>` (`ISKILLO_COORDINATOR=1 git push origin batch/<n>:verify/batch-<n>`; the git hooks refuse it without the variable) in a commit without `[skip ci]` (an empty `ci: verify batch <n> on every OS` commit is fine). If Windows fails, read the log before changing anything. Batch 3 needed three runs: a real "Access is denied" rename bug, a path-escaping test bug, and Windows-only clippy dead code from `#[cfg(not(windows))]` tests.
+6. **When every OS passes:** fast-forward `integration/v0.1` to the verified SHA (`ISKILLO_COORDINATOR=1 git push origin <sha>:integration/v0.1`, never with `--force`). Open ONE PR `integration/v0.1 → main` for the batch (its checks run Linux only; the verify run is the all-OS evidence, so link it), with a ticket table, `Closes #…`, evidence and Merge Danger. **It merges with a merge commit, never a squash.** The owner merges it, unless they ask you to in this session. The ruleset requires `CI passed` on the PR.
 
 Lessons from five batches:
 - Reviews found real write bugs in every round, including in fixes. Never skip the re-check.
 - Tests passing on Linux says little about Windows: the first all-OS run of a batch usually finds something.
 - A test that compares a home folder before and after must skip iskillo's data folder and the folders above it: on Windows it lives under `AppData\Roaming`, which a change can create.
 - Commit as the owner's noreply identity, ending with `Co-Authored-By: Claude …` and no session link (AGENTS.md, Commits). Check `git config user.email` in a fresh checkout.
-- Builds are heavy (the Tauri workspace). With several implementers building at once, set `CARGO_BUILD_JOBS` so the machine doesn't run out of memory (2 per implementer on a 31 GB machine).
+- Builds are heavy (the Tauri workspace). With several implementers building at once, keep each to a few jobs so the machine doesn't run out of memory (2 per implementer on a 31 GB machine). Give cargo the worktree as arguments, `--manifest-path /home/user/wt/<ticket>/Cargo.toml --target-dir /home/user/wt/<ticket>/target -j 1`, the form `.claude/settings.json` pre-approves, not `CARGO_TARGET_DIR=… cargo …` (`.claude/hooks/README.md`).
 
 ## CI
 
@@ -66,7 +66,7 @@ Lessons from five batches:
 
 ## Setting up a fresh machine (e.g. a remote server)
 
-A new machine may not have all of this. Check first, and install what's missing:
+A new machine may not have all of this. Run `scripts/preflight.sh` first: it checks each piece and says what's missing, without changing anything. Then install what it lists:
 
 ```sh
 rustup toolchain install stable            # plus clippy and rustfmt components
@@ -75,7 +75,11 @@ sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev 
 # UI: Node 24 and pnpm (CI uses pnpm/action-setup and Node 24)
 cd app/ui && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
 gh auth status                              # issues, PRs and CI logs all go through gh
+git config core.hooksPath .githooks         # the commit and push hooks (replaces .git/hooks)
 ```
+
+- The hooks refuse pushes to `integration/*`, `batch/*` and `verify/*` unless `ISKILLO_COORDINATOR=1` is set: the coordinator pushes those as `ISKILLO_COORDINATOR=1 git push origin verify/batch-<n>`. Implementers never set it. No one, coordinator included, pushes `main` or force-pushes.
+- `pre-push` also refuses commits by a GitHub App identity that aren't on any remote-tracking ref yet. If it refuses a batch push over a Dependabot commit, run `git fetch origin` first. If its `dependabot/*` branch is gone, fetch its pull request ref into a remote-tracking ref: `git fetch origin refs/pull/<n>/head:refs/remotes/origin/pr/<n>` (a plain `git fetch origin refs/pull/<n>/head` only fills `FETCH_HEAD`, which the hook doesn't count). Never `--no-verify`.
 
 - If `gh` isn't available or authenticated, say so to the owner. The whole issue/PR/CI loop depends on it.
 - If the server can't install the Tauri packages, the core can still be built and tested alone with `cargo test -p iskillo-core -p iskillo-cli`. Say clearly that the app crate wasn't built.

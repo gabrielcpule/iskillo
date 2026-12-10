@@ -405,7 +405,7 @@ export function ListingNote({ listing, tool, id }: { listing: Listing; tool: str
   return (
     <span id={id} className="pill-note setup-listing" title={detail}>
       <span aria-hidden="true">{copy.setup.listing[listing]}</span>
-      <span className="sr-only">{`${copy.setup.listing[listing]}: ${detail}`}</span>
+      <span className="sr-only">{copy.setup.listingSpoken(copy.setup.listing[listing], detail)}</span>
     </span>
   );
 }

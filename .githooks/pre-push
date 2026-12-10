@@ -1,0 +1,148 @@
+#!/bin/sh
+# iskillo pre-push hook: where a push may go and what it may carry (AGENTS.md,
+# "Who this file is for" and "Commits").
+#
+# Turned on with `git config core.hooksPath .githooks`. git gives one line per
+# ref it's about to update on stdin: <local ref> <local sha> <remote ref>
+# <remote sha>, with all zeros for a ref being deleted (local) or made
+# (remote). For each, in order:
+#
+# - main: refused, deleting it too. Changes reach main through pull requests.
+# - integration/*, batch/*, verify/*: refused, deleting them too, unless
+#   ISKILLO_COORDINATOR=1 is set (the maintainer's coordinator session moves
+#   these: `ISKILLO_COORDINATOR=1 git push origin verify/batch-7`). The
+#   variable changes nothing else below.
+# - Deleting any other branch: allowed.
+# - Any other update must be a fast-forward (`git merge-base --is-ancestor`),
+#   so a force push is refused on every ref. When the remote's commit isn't
+#   here, the hook can't tell: refused, asking for a `git fetch` first.
+# - The commits the push carries are checked like pre-commit and commit-msg
+#   check new ones (rules.sh): refused if any has an AI agent's own identity
+#   as author or committer, or a session link anywhere in its message. This
+#   catches commits that ran no hook: cherry-picks, rebases, `git am`, and
+#   commits made before the hooks were turned on. Commits already on the
+#   remote ref, or on any remote-tracking ref (refs/remotes/*, of any remote,
+#   a fetched fork's included), count as already public and aren't checked.
+#   A pushed annotated tag's own message is checked for a session link too.
+#   If git can't list the commits (a tag of a tree or blob), the push is
+#   refused: what can't be checked doesn't leave.
+#
+# POSIX sh only, so it runs in Git for Windows' sh too.
+
+# shellcheck source-path=SCRIPTDIR source=rules.sh
+. "$(dirname -- "$0")/rules.sh"
+
+remote=${1:-origin}
+refused=0
+
+refuse() {
+	echo "iskillo pre-push: refused: $1" >&2
+	echo "  Instead: $2" >&2
+	refused=1
+}
+
+is_zero() {
+	case $1 in
+	*[!0]*) return 1 ;;
+	*) return 0 ;;
+	esac
+}
+
+# check_commits <local sha> <remote sha, or empty for a new ref> <name>
+check_commits() {
+	found=
+	# Fail closed: what isn't a commit (a tag of a tree or a blob), or what git
+	# can't list, can't be checked. git says why on stderr.
+	if ! git cat-file -e "$1^{commit}" 2>/dev/null; then
+		refuse "what you're pushing to $3 isn't a commit or a tag of one, so it can't be checked." "push a commit, or a tag of one."
+		return
+	fi
+	if ! idents=$(git log --format='%h %ae %ce' "$1" --not ${2:+"$2"} --remotes --) ||
+		! links=$(git log -i -E --grep="$SESSION_TRAILER" --grep="$SESSION_LINK" \
+			--format='  %h: the message links to an agent session ("%s").' \
+			"$1" --not ${2:+"$2"} --remotes --); then
+		refuse "git couldn't list the commits pushing to $3 carries, so they can't be checked." "fetch what's missing (\`git fetch\`), then push again."
+		return
+	fi
+	idents=$(printf '%s\n' "$idents" | tr '[:upper:]' '[:lower:]')
+	while read -r short author committer; do
+		[ -n "$short" ] || continue
+		if agent "$author"; then
+			found="$found
+  $short: the author is $author, $AGENT."
+		fi
+		if agent "$committer"; then
+			found="$found
+  $short: the committer is $committer, $AGENT."
+		fi
+	done <<EOF
+$idents
+EOF
+	[ -n "$links" ] && found="$found
+$links"
+
+	# An annotated tag's own message, and that of any tag it points at.
+	object=$1
+	depth=0
+	while [ "$depth" -lt 10 ] && [ "$(git cat-file -t "$object" 2>/dev/null)" = tag ]; do
+		if git cat-file tag "$object" | sed '1,/^$/d' |
+			awk -v trailer="$SESSION_TRAILER" -v link="$SESSION_LINK" '
+				{ sub(/\r$/, ""); line = tolower($0); if (line ~ trailer || line ~ link) hit = 1 }
+				END { exit !hit }'; then
+			found="$found
+  tag $(git rev-parse --short "$object"): the tag's message links to an agent session."
+		fi
+		object=$(git cat-file tag "$object" | sed -n '1s/^object //p')
+		depth=$((depth + 1))
+	done
+
+	[ -z "$found" ] && return 0
+	echo "iskillo pre-push: refused: commits for $3 break AGENTS.md's commit rules:$found" >&2
+	echo "  Instead: fix them first (\`git commit --amend --reset-author\` as yourself, reword the message, or make the tag again), then push again." >&2
+	refused=1
+}
+
+while read -r _local_ref local_sha remote_ref remote_sha; do
+	[ -n "$remote_ref" ] || continue
+	name=${remote_ref#refs/heads/}
+	if is_zero "$local_sha"; then action="deleting"; else action="pushing to"; fi
+
+	case $remote_ref in
+	refs/heads/main)
+		refuse "$action main." "push your ticket/<n>-<slug> branch and open a pull request against main."
+		continue
+		;;
+	refs/heads/integration/* | refs/heads/batch/* | refs/heads/verify/*)
+		if [ "${ISKILLO_COORDINATOR:-}" != 1 ]; then
+			refuse "$action $name, which only the maintainer's coordinator moves." "push your ticket/<n>-<slug> branch (the coordinator sets ISKILLO_COORDINATOR=1 for these pushes)."
+			continue
+		fi
+		;;
+	esac
+
+	# A deletion carries no commits.
+	is_zero "$local_sha" && continue
+
+	if is_zero "$remote_sha"; then
+		check_commits "$local_sha" "" "$name"
+		continue
+	fi
+
+	if ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+		refuse "can't tell whether pushing to $name is a force push: its commit on $remote, $remote_sha, isn't here." "run \`git fetch $remote\`, then push again."
+		continue
+	fi
+
+	if ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+		refuse "pushing to $name would replace commits on $remote (a force push)." "merge $remote's $name into your branch and push without --force, or push to a new branch."
+		continue
+	fi
+
+	check_commits "$local_sha" "$remote_sha" "$name"
+done
+
+if [ "$refused" != 0 ]; then
+	echo "$NO_VERIFY" >&2
+	exit 1
+fi
+exit 0

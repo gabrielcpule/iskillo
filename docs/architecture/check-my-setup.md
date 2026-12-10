@@ -1,0 +1,17 @@
+# Check my setup
+
+Moved from `AGENTS.md` (#114). Read the [rules every change follows](../../AGENTS.md#rules-every-change-follows) first; [writes.md](writes.md) has them in full. Core paths are under `crates/iskillo-core/`.
+
+## What it checks
+
+`Iskillo::check_my_setup` (`setup_check.rs`) is Check my setup (`check_my_setup_with` also reports `SetupProgress` as it goes: `checked` of `total` things the rules run over and the name of the one being read, as the lists show it, never a path; the app's `check_setup` sends it through a Tauri `Channel`, and `components/CheckProgress.tsx` shows it with the time taken, announced politely each tenth of the way; the walkthrough finishes on the first result and a rerun replaces it when done, #98): `setup_scan.rs` runs the Safety Check rules over each installed Skill, every Plugin in `plugins(scope)` (whole folder or OpenCode file; OpenCode package Plugins are listed as not checked), each MCP server as a stand-in `.mcp.json` built from its unmasked definition (`McpEntry::unmasked`, never serialized or printed; Findings carry only the settings file and a program or variable name), and each Project's own Skills, Plugins and MCP servers (nothing read through a link leaving the Project); files are read through `installed_scan.rs` (the bounded reader: regular files only, links only inside the folder, each real folder and file once, 1 MB per file, 32 MB and 5,000 entries per folder read, hook and manifest files first; past a limit the rules rate it High risk) and decoded with `TreeFile::read` (`safety::bytes::decode`), exactly as the Safety Check reads a Source, so programs, archives and cut files are rule Findings in both; it reports what it did not read as `NotChecked` (by name), says what it covers (`checked` / `not_checked`), and never puts file contents or command arguments in a Finding; `plan_setup_fix(finding id)` plans a Finding's fix, and a Finding's id changes with the Skills it lists so a fix never reaches more than the user read.
+
+## Fix duplicates (OpenCode's Seen twice)
+
+OpenCode's Seen twice Finding offers Fix duplicates (`duplicates.rs`, #36): one Activity entry of folder writes that removes links in `~/.config/opencode/skills` to the same real folder as a Library entry of the same name (never a real folder, never a link under another name, never a link another path a Harness reaches a Skill through runs through, followed hop by hop, nothing when that folder is the Library or Claude Code's) and links in, under the same name, the Skills OpenCode only finds in `~/.claude/skills`; its Undo makes each removed link again holding exactly what it held (a removal is refused unless the link still holds exactly the planned text), and removes `~/.config/opencode/skills` again if the fix made it and it's empty.
+
+No `opencode.json` setting stops OpenCode reading Claude Code's folder: only `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS` (or `OPENCODE_DISABLE_CLAUDE_CODE`) in the background service's `~/.config/opencode/service.json` `env`, which also hides every Project's `.claude/skills` (verified in `opencode.rs`). iskillo only reads that file, once per inventory (it holds the service's password; `"disabled": true` means its variables don't apply) and never writes it: the Finding tells the user the `opencode service set env` / `restart` commands, and once it's set the inventory leaves `.claude/skills` out of OpenCode's view.
+
+## Other fixes
+
+Make available's dangling-link fix is in [make-available.md](make-available.md).

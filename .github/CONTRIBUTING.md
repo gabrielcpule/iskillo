@@ -14,20 +14,63 @@ saves us both time.
 ## Build and test
 
 [AGENTS.md](../AGENTS.md) is the reference for the code: every build, test and
-lint command, how the crates fit together, and the rules each part follows.
-Before you open a pull request, run:
+lint command, how the crates fit together, and the rules every change follows;
+each part's own reference is in [docs/architecture/](../docs/architecture/).
+`scripts/preflight.sh` (Linux, macOS) says whether your machine has what the
+build and tests need, then runs the quick checks CI runs that need no build
+(the agent docs check, the git hooks' and Claude Code hooks' tests and
+`pnpm lint`). It installs nothing. Before you open a pull request, run:
 
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked --no-fail-fast
 cargo deny check                      # if you changed Cargo.toml or Cargo.lock
-cd app/ui && pnpm install --frozen-lockfile && pnpm typecheck && pnpm build && pnpm test
+cd app/ui && pnpm install --frozen-lockfile && pnpm typecheck && pnpm lint && pnpm build && pnpm test
 ```
 
 If you changed the core or the app's commands, regenerate the UI fixtures with
-the `UPDATE_UI_FIXTURES=1` commands in AGENTS.md. If you changed a dependency,
-run `scripts/third-party-notices.sh`.
+the `UPDATE_UI_FIXTURES=1` commands in
+[docs/architecture/ui.md](../docs/architecture/ui.md#fixtures). If you changed
+a dependency, run `scripts/third-party-notices.sh`. In `app/ui`, the `typescript`
+package is TypeScript 6, for ESLint's parser; TypeScript 7 is
+`@typescript/native` (what `pnpm typecheck` runs), so point your editor at its
+own TypeScript or at that.
+
+### Git hooks
+
+The commit and push rules below are also git hooks in `.githooks/`, plain
+`sh` that runs anywhere git does, Git for Windows included. Turn them on once
+per clone:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+This replaces `.git/hooks` for this clone, so any hooks you keep there stop
+running; call them from a copy of `.githooks` if you need both. The hooks:
+
+- `commit-msg` refuses a message with a `Claude-Session:` line or a
+  `claude.ai/code/session_…` link.
+- `pre-commit` (and `pre-merge-commit`, for merges) refuses an AI agent's own
+  address as the author or committer (Claude Code's, Codex's, Cursor's and
+  GitHub Copilot's agent addresses, or a GitHub App's `[bot]` address; the
+  list is in `.githooks/rules.sh`): those belong in a `Co-Authored-By:`
+  trailer. Any address that isn't a GitHub noreply address only gets a
+  warning; you may commit with your own.
+- `pre-push` refuses pushing to or deleting `main`, `integration/*`,
+  `batch/*` and `verify/*`, and any force push. If the remote has a commit you
+  never fetched, it asks you to `git fetch` first. It also checks every commit
+  the push carries that isn't on a remote yet, so commits made by
+  `cherry-pick`, `rebase` or `am`, or before you turned the hooks on, get the
+  same author and message checks.
+
+Each refusal says what to do instead. If you know why a rule doesn't fit your
+case, `--no-verify` skips the hook. `sh scripts/test-githooks.sh` tests them.
+If you use Claude Code, `.claude/settings.json` also runs a guard that refuses
+the same commit messages, agent addresses and pushes before the command runs,
+with the same `ISKILLO_COORDINATOR=1` opt-in for the maintainer's coordinator
+([.claude/hooks/README.md](../.claude/hooks/README.md)).
 
 Rules that apply to everyone, not only to agents:
 

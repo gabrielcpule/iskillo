@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "env": {
+    "CARGO_PROFILE_DEV_DEBUG": "0"
+  },
+  "permissions": {
+    "allow": [
+      "Bash(cargo build *)",
+      "Bash(cargo test *)",
+      "Bash(cargo clippy *)",
+      "Bash(cargo fmt *)",
+      "Bash(cargo deny check *)",
+      "Bash(cargo run -p iskillo-cli -- --version)",
+      "Bash(cargo run --locked -p iskillo-cli -- --version)",
+      "Bash(cargo run -p iskillo-cli -- list *)",
+      "Bash(cargo run -p iskillo-cli -- projects *)",
+      "Bash(cargo run -p iskillo-cli -- plugins *)",
+      "Bash(cargo run -p iskillo-cli -- bundles *)",
+      "Bash(cargo run -p iskillo-cli -- check-setup *)",
+      "Bash(cargo run -p iskillo-cli -- search *)",
+      "Bash(pnpm install --frozen-lockfile)",
+      "Bash(pnpm typecheck)",
+      "Bash(pnpm build)",
+      "Bash(pnpm test)",
+      "Bash(pnpm lint)",
+      "Bash(scripts/check-agents-docs.sh)",
+      "Bash(sh scripts/test-githooks.sh)",
+      "Bash(scripts/preflight.sh)",
+      "Bash(scripts/preflight.sh --only rust)",
+      "Bash(scripts/preflight.sh --only ui)",
+      "Bash(scripts/preflight.sh --only repo)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "Bash(git branch)",
+      "Bash(git branch --show-current)",
+      "Bash(git branch --list *)",
+      "Bash(git branch --contains *)",
+      "Bash(git fetch *)",
+      "Bash(git worktree list *)",
+      "Bash(gh issue view *)",
+      "Bash(gh issue list *)",
+      "Bash(gh run view *)",
+      "Bash(gh run list *)",
+      "Bash(gh run watch *)",
+      "Bash(gh pr view *)",
+      "Bash(gh pr checks *)"
+    ],
+    "ask": [
+      "Bash(cargo *--config*)",
+      "Bash(cargo clippy *--fix*)",
+      "Bash(git diff *--output*)",
+      "Bash(git log *--output*)",
+      "Bash(git show *--output*)",
+      "Bash(git fetch *--u*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "SubagentHandback",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/check-before-stop.sh\"",
+            "timeout": 180
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/format-file.sh\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/check-before-stop.sh\"",
+            "timeout": 180
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/check-before-stop.sh\"",
+            "timeout": 180
+          }
+        ]
+      }
+    ]
+  }
+}

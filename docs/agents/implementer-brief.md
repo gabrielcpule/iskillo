@@ -6,7 +6,7 @@ Give this file to every iskillo implementer subagent. Reviewers get **Start**, *
 
 ## Start
 
-Read `AGENTS.md`, the issue with its comments (`gh issue view <n> --repo gabrielcpule/iskillo --comments`), `GLOSSARY.md`, the relevant ADRs in `docs/adr/`, and the relevant part of `docs/superpowers/specs/2026-11-23-iskillo-design.md`. The UI reference is branch `prototype/ui` (d8395ae). Read its screens with `git show d8395ae:<path>`.
+Read `AGENTS.md`, the `docs/architecture/` page for each folder or feature the ticket touches (AGENTS.md's "Where to read more" says which; the coordinator names them in your brief), the issue with its comments (`gh issue view <n> --repo gabrielcpule/iskillo --comments`), `GLOSSARY.md`, the relevant ADRs in `docs/adr/`, and the relevant part of `docs/superpowers/specs/2026-11-23-iskillo-design.md`. The UI reference is branch `prototype/ui` (d8395ae). Read its screens with `git show d8395ae:<path>`.
 
 ## Git
 
@@ -14,13 +14,17 @@ Read `AGENTS.md`, the issue with its comments (`gh issue view <n> --repo gabriel
 - Never push to `main`, never force-push, never merge into `integration/v0.1`. Open no PRs and close no issues; the coordinator does those.
 - Commits end with the `Co-Authored-By:` line the session gives you, and carry no `Claude-Session:` line or other session link.
 - CI: one Linux+UI run per round. Push intermediate commits with `[skip ci]`, and the final push without it.
-- Before the final push, run:
-  - `cargo fmt --all --check`;
-  - `cargo clippy --workspace --all-targets --locked -- -D warnings` on the newest stable (a throwaway toolchain installed with `--no-self-update` is fine; remove it after);
-  - the full `cargo test --workspace --locked --no-fail-fast`;
-  - and if the UI changed, `pnpm typecheck && pnpm build && pnpm test` in `app/ui`.
-- Keep build target dirs on a disk with room. Set `CARGO_BUILD_JOBS` if other builds share the machine.
-- If a guard refuses a command, split it into plain commands. Never reword it or wrap it in a script to get past the guard.
+- Before handing back, run `printf '{"cwd":"/home/user/wt/<ticket>"}' | sh /home/user/wt/<ticket>/.claude/hooks/check-before-stop.sh` (format, typecheck and fixture checks; `.claude/hooks/README.md`).
+- So the pre-approved commands match without a `cd`, give cargo the worktree as arguments: `cargo test --manifest-path /home/user/wt/<ticket>/Cargo.toml --target-dir /home/user/wt/<ticket>/target -j 1 …` (same for `build` and `clippy`).
+- Before the final push, run (`<wt>` is your worktree, `/home/user/wt/<ticket>`, written out in full):
+  - `cargo fmt --manifest-path <wt>/Cargo.toml --all --check`;
+  - `cargo clippy --manifest-path <wt>/Cargo.toml --target-dir <wt>/target -j 1 --workspace --all-targets --locked -- -D warnings` on the newest stable (a throwaway toolchain installed with `--no-self-update` is fine; remove it after);
+  - the full `cargo test --manifest-path <wt>/Cargo.toml --target-dir <wt>/target -j 1 --workspace --locked --no-fail-fast`;
+  - and if the UI changed, `pnpm typecheck && pnpm lint && pnpm build && pnpm test` in `app/ui`;
+  - and if you changed `AGENTS.md`, `docs/`, `.githooks/`, `.claude/` or `scripts/`, `scripts/preflight.sh --only repo` (the agent docs check and the git hooks' and Claude Code hooks' tests).
+- On a fresh machine, `scripts/preflight.sh` first: it says what's missing and installs nothing. Don't change the shared repository's git config: to run the git hooks from your worktree, give git the setting per command (`git -c core.hooksPath=.githooks commit …`, the same for `push`).
+- Keep build target dirs on a disk with room, one per worktree. Keep `-j` low (as above) if other builds share the machine.
+- If the guard (`.claude/hooks/README.md`) refuses a command, split it into plain commands. Never reword it or wrap it in a script to get past the guard, and never set `ISKILLO_COORDINATOR=1`: that opt-in is the coordinator's.
 
 ## Build
 
@@ -30,7 +34,7 @@ Read `AGENTS.md`, the issue with its comments (`gh issue view <n> --repo gabriel
 - **Paths:** keep expected strings in tests OS-neutral (`MAIN_SEPARATOR`). JSON-escaped Windows paths (`C:\\…`) need care.
 - **Platform gates:** a helper used only by `#[cfg(not(windows))]` / `#[cfg(unix)]` tests needs the same gate, or Windows clippy fails on dead code.
 - **UI:** every string goes in `copy/en.ts`, in plain words. axe 0, focus kept, text ≥12px.
-- Update `AGENTS.md` for new modules or rules.
+- Update the `docs/architecture/` page of each module you change. A rule every change follows goes in `AGENTS.md`; a new module gets a page and a row in AGENTS.md's "Where to read more". `scripts/check-agents-docs.sh` must pass.
 
 ## Safety
 

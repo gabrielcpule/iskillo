@@ -142,7 +142,7 @@ After v0.1, macOS comes back first. Check [#100](https://github.com/gabrielcpule
 5. **Try it before merging:** run the dry run from the pull request's branch (Actions → Release → Run workflow → that branch). It builds unsigned and needs no secrets.
 6. **Docs:**
    - this file: the table and the "v0.1 ships Linux installers only" paragraph at the top, and the draft checks in "Cutting a release";
-   - `AGENTS.md`: the release paragraph;
+   - `docs/architecture/releases.md`: the release paragraph;
    - `docs/agents/handoff.md`: the "Releases are Linux only for v0.1" bullet in its CI section;
    - the README: the intro line ("v0.1's installers are for Linux"), the note that a build from source on macOS and Windows doesn't hear about new versions, and the Install section, which gets back these rows and sentence:
 
@@ -163,7 +163,7 @@ Windows signing is [#99](https://github.com/gabrielcpule/iskillo/issues/99); dec
 4. **Try it** with the dry run from the branch, as for macOS.
 5. **Docs:**
    - this file: the table and the "v0.1 ships Linux installers only" paragraph at the top, and the draft checks in "Cutting a release";
-   - `AGENTS.md`: the release paragraph;
+   - `docs/architecture/releases.md`: the release paragraph;
    - `docs/agents/handoff.md`: the "Releases are Linux only for v0.1" bullet in its CI section;
    - the README: the intro line ("v0.1's installers are for Linux"), the note that a build from source on macOS and Windows doesn't hear about new versions, and the Install section, which gets back this row and, while the installer is unsigned, this note (Microsoft recommends telling early users; see [step 4](#4-windows-off-for-v01-unsigned-when-it-returns)):
 
