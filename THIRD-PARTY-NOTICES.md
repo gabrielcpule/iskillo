@@ -214,7 +214,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-### @tauri-apps/api 2.12.5
+### @tauri-apps/api 2.13.0
 
 Licence: Apache-2.0 OR MIT. Home: https://github.com/tauri-apps/tauri#readme
 
@@ -5299,7 +5299,7 @@ Used by:
 - [toml_datetime 1.1.3+spec-1.1.0](https://github.com/toml-rs/toml)
 - [toml_edit 0.19.15](https://github.com/toml-rs/toml)
 - [toml_edit 0.20.2](https://github.com/toml-rs/toml)
-- [toml_edit 0.25.20+spec-1.1.0](https://github.com/toml-rs/toml)
+- [toml_edit 0.25.21+spec-1.1.0](https://github.com/toml-rs/toml)
 - [toml_parser 1.1.7+spec-1.1.0](https://github.com/toml-rs/toml)
 - [toml_writer 1.2.0+spec-1.1.0](https://github.com/toml-rs/toml)
 
@@ -6699,7 +6699,7 @@ Used by:
 - [serde_core 1.0.229](https://github.com/serde-rs/serde)
 - [serde_derive 1.0.229](https://github.com/serde-rs/serde)
 - [serde_derive_internals 0.29.1](https://github.com/serde-rs/serde)
-- [serde_json 1.0.154](https://github.com/serde-rs/json)
+- [serde_json 1.0.157](https://github.com/serde-rs/json)
 - [serde_repr 0.1.21](https://github.com/dtolnay/serde-repr)
 - [servo_arc 0.4.3](https://github.com/servo/stylo)
 - [syn 1.0.109](https://github.com/dtolnay/syn)
@@ -7190,7 +7190,7 @@ THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [yaml-rust2 0.13.0](https://github.com/Ethiraric/yaml-rust2)
+- [yaml-rust2 0.13.2](https://github.com/Ethiraric/yaml-rust2)
 
 ```text
 The MIT License (MIT)
