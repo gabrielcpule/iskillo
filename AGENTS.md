@@ -69,7 +69,7 @@ pnpm install                                  # once
 pnpm dev                                      # the UI alone in a browser, http://localhost:5173
 pnpm tauri dev                                # the desktop app, reloading on change
 pnpm tauri build                              # installers for this OS
-pnpm typecheck && pnpm build                  # what CI checks before the UI tests
+pnpm typecheck && pnpm lint && pnpm build    # what CI checks before the UI tests; lint (eslint.config.js) keeps the bridge and copy rules below
 pnpm test                                     # Playwright smoke + axe-core, against the Vite dev server
 ```
 
