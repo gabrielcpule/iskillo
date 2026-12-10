@@ -5,18 +5,27 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+function markerPath(sessionId, key) {
+  const clean = (v) => String(v).replace(/[^A-Za-z0-9_.-]/g, '_');
+  const dir = process.env.ISKILLO_HOOKS_STATE_DIR || path.join(os.tmpdir(), 'iskillo-claude-hooks');
+  return { dir, file: path.join(dir, `${clean(sessionId ?? 'unknown-session')}.${clean(key)}`) };
+}
+
 /** True the first time it's called for this session and key. */
 export function firstTime(sessionId, key) {
-  const session = String(sessionId ?? 'unknown-session').replace(/[^A-Za-z0-9_.-]/g, '_');
-  const dir = path.join(process.env.ISKILLO_HOOKS_STATE_DIR || path.join(os.tmpdir(), 'iskillo-claude-hooks'));
-  const marker = path.join(dir, `${session}.${key}`);
+  const { dir, file } = markerPath(sessionId, key);
   try {
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(marker, '', { flag: 'wx' });
+    fs.writeFileSync(file, '', { flag: 'wx' });
     return true;
   } catch (e) {
     return e?.code !== 'EEXIST';
   }
+}
+
+/** True when firstTime(sessionId, key) has already been called. */
+export function seen(sessionId, key) {
+  return fs.existsSync(markerPath(sessionId, key).file);
 }
 
 /** Reads the hook's JSON input from stdin; null when it isn't JSON. */

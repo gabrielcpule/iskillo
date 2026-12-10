@@ -101,7 +101,7 @@ function checkCommand(cmd, state, git) {
       for (const w of args) if (w.value === OPT_IN) state.optIn = false;
       return null;
     case 'git':
-      return checkGit(args, cmd.data, state, env, git);
+      return checkGit(args, [...cmd.data, ...pipedText(cmd)], state, env, git);
     case 'iskillo':
       return checkIskillo(args.map((w) => w.value), env, 'iskillo');
     case 'cargo':
@@ -109,6 +109,15 @@ function checkCommand(cmd, state, git) {
     default:
       return null;
   }
+}
+
+/** The words and data of the commands piped into `cmd` (for git commit -F -). */
+function pipedText(cmd) {
+  const out = [];
+  for (let up = cmd.pipeIn, n = 0; up && n < 32; up = up.pipeIn, n++) {
+    out.push(...up.words.map((w) => w.value), ...up.data);
+  }
+  return out;
 }
 
 function harnessReason(what) {
@@ -364,7 +373,19 @@ function checkGit(words, data, state, env, git) {
   return null;
 }
 
-const PUSH_VALUE = ['-o', '--push-option', '--repo', '--receive-pack', '--exec'];
+const PUSH_VALUE = ['--push-option', '--repo', '--receive-pack', '--exec'];
+const PUSH_FORCE = ['--force', '--force-with-lease', '--force-if-includes'];
+const PUSH_EVERY = ['--mirror', '--all', '--branches'];
+
+/**
+ * git accepts any unambiguous prefix of a long option (--force-w for
+ * --force-with-lease). A long option of three or more characters that is a
+ * prefix of one in `names` counts as that option; an ambiguous one makes git
+ * refuse the command anyway.
+ */
+function longOption(opt, names) {
+  return opt.length >= 3 ? names.find((n) => n.startsWith(opt)) ?? null : null;
+}
 
 function checkPush(args, dir, env, git) {
   const positional = [];
@@ -376,13 +397,15 @@ function checkPush(args, dir, env, git) {
     }
     if (a.startsWith('--')) {
       const opt = a.split('=')[0];
-      if (opt === '--force' || opt === '--force-with-lease' || opt === '--force-if-includes') {
+      const force = longOption(opt, PUSH_FORCE);
+      if (force) {
         return `iskillo guard: refused a force push (${opt}). Never force-push; push a new commit instead (AGENTS.md).`;
       }
-      if (opt === '--mirror' || opt === '--all' || opt === '--branches') {
+      const every = longOption(opt, PUSH_EVERY);
+      if (every) {
         return `iskillo guard: refused \`git push ${opt}\`: it pushes every branch, main included. Push your one branch by name.`;
       }
-      if (PUSH_VALUE.includes(a)) j++;
+      if (!a.includes('=') && longOption(opt, PUSH_VALUE) && opt.length >= 4) j++;
       continue;
     }
     if (a.startsWith('-') && a !== '-') {
@@ -410,14 +433,16 @@ function checkPush(args, dir, env, git) {
       return `iskillo guard: refused a force push (+ refspec ${spec}). Never force-push; push a new commit instead (AGENTS.md).`;
     }
     const colon = spec.indexOf(':');
+    const src = colon === -1 ? spec : spec.slice(0, colon);
     let dst = colon === -1 ? spec : spec.slice(colon + 1);
-    if (colon !== -1 && dst === '') continue; // "src:" pushes to the same name as configured; rare
-    if (dst === 'HEAD' || (colon === -1 && spec === 'HEAD')) {
+    if (colon !== -1 && dst === '') continue; // "src:" is rare; git picks the destination from config
+    if (colon === -1 && spec.startsWith('refs/tags/')) continue;
+    // HEAD and @ name the current branch.
+    if (dst === 'HEAD' || dst === '@' || (colon === -1 && (src === 'HEAD' || src === '@'))) {
       const cur = currentBranch(dir, git);
       if (!cur) continue;
       dst = cur;
     }
-    if (colon === -1 && spec.startsWith('refs/tags/')) continue;
     targets.push(dst);
   }
   if (!refspecs.length) {
@@ -434,7 +459,8 @@ function checkPush(args, dir, env, git) {
     }
   }
   for (const t of targets) {
-    const branch = t.replace(/^refs\/heads\//, '');
+    // git expands heads/x to refs/heads/x.
+    const branch = t.replace(/^refs\/heads\//, '').replace(/^heads\//, '');
     if (branch === 'main') {
       return 'iskillo guard: refused a push to main. main changes only through a pull request; push your ticket/<n>-<slug> branch (AGENTS.md).';
     }

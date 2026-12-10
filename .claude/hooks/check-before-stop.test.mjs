@@ -48,26 +48,66 @@ function checkout({ nodeModules = true } = {}) {
   write(root, 'app/ui/src/main.ts', 'export const a = 1;\n');
   write(root, 'app/ui/tests/fixtures/mcp-everywhere.json', '{}\n');
   write(root, '.gitignore', 'node_modules/\n');
-  if (nodeModules) fs.mkdirSync(path.join(root, 'app/ui/node_modules'), { recursive: true });
+  if (nodeModules) fakeTypeScript(root);
   git(root, 'add', '-A');
   git(root, 'commit', '-q', '-m', 'start');
   return root;
 }
 
-/** A stand-in pnpm: `typecheck` fails when any file under src holds BAD. */
-function fakePnpm() {
-  const bin = tmp('iskillo-stop-bin-');
-  const script = path.join(bin, 'pnpm');
-  fs.writeFileSync(script, '#!/bin/sh\nif grep -rq BAD src tests 2>/dev/null; then echo "src/main.ts(1,14): error TS2322: Type \'string\' is not assignable to type \'number\'."; exit 2; fi\necho ok\n');
-  fs.chmodSync(script, 0o755);
-  return bin;
+/**
+ * A stand-in TypeScript in app/ui/node_modules: `tsc --noEmit` fails when a
+ * file under src or tests holds BAD.
+ */
+function fakeTypeScript(root) {
+  write(
+    root,
+    'app/ui/node_modules/typescript/bin/tsc',
+    `const fs = require('fs'), path = require('path');
+const walk = (d) => (fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)])) : []);
+if (process.argv[2] !== '--noEmit') process.exit(9);
+if ([...walk('src'), ...walk('tests')].some((f) => fs.readFileSync(f, 'utf8').includes('BAD'))) {
+  console.log("src/main.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.");
+  process.exit(2);
+}
+`,
+  );
+  write(root, 'app/ui/node_modules/.modules.yaml', 'layoutVersion: 5\n');
 }
 
-function run(input, { bin = fakePnpm(), state = tmp('iskillo-stop-state-') } = {}) {
-  const env = { ...process.env, ISKILLO_HOOKS_STATE_DIR: state, PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+/** A pnpm on PATH that only records that it ran: the hook must never run pnpm. */
+function pnpmSpy() {
+  const bin = tmp('iskillo-stop-bin-');
+  const ran = path.join(bin, 'pnpm-ran');
+  const script = path.join(bin, 'pnpm');
+  fs.writeFileSync(script, `#!/bin/sh\necho "$@" >> '${ran}'\n`);
+  fs.chmodSync(script, 0o755);
+  return { bin, ran };
+}
+
+function run(input, { state = tmp('iskillo-stop-state-') } = {}) {
+  const spy = pnpmSpy();
+  const env = { ...process.env, ISKILLO_HOOKS_STATE_DIR: state, PATH: `${spy.bin}${path.delimiter}${process.env.PATH}` };
   const started = Date.now();
   const r = spawnSync('sh', [path.join(here, 'check-before-stop.sh')], { input: JSON.stringify(input), encoding: 'utf8', env });
-  return { ...r, ms: Date.now() - started, json: r.stdout.trim() ? JSON.parse(r.stdout) : null };
+  assert.equal(fs.existsSync(spy.ran), false, 'the hook must never run pnpm');
+  let json = null;
+  try {
+    json = r.stdout.trim() ? JSON.parse(r.stdout) : null;
+  } catch {
+    // manual mode prints text
+  }
+  return { ...r, ms: Date.now() - started, json };
+}
+
+/** A transcript in the shape Claude Code writes (one JSON object per line). */
+function transcript(uses, { cwd } = {}) {
+  const dir = tmp('iskillo-stop-transcript-');
+  const file = path.join(dir, 'agent-a1.jsonl');
+  const lines = uses.map(([name, input], i) =>
+    JSON.stringify({ type: 'assistant', cwd, uuid: `u${i}`, message: { role: 'assistant', content: [{ type: 'text', text: 'x' }, { type: 'tool_use', id: `t${i}`, name, input }] } }),
+  );
+  fs.writeFileSync(file, `${lines.join('\n')}\nnot json\n`);
+  return file;
 }
 
 const stop = (cwd, extra = {}) => ({ session_id: 'stop-test', hook_event_name: 'Stop', stop_hook_active: false, cwd, ...extra });
@@ -87,7 +127,7 @@ test('an unformatted .rs file keeps the agent working, naming the file', () => {
   const r = run(stop(root));
   assert.equal(r.status, 0);
   assert.equal(r.json.decision, 'block');
-  assert.match(r.json.reason, /^iskillo check-before-stop found one thing/);
+  assert.match(r.json.reason, /^iskillo check-before-stop found one thing to look at:/);
   assert.match(r.json.reason, /Rust files not formatted \(rustfmt --edition 2024 --check\): crates\/iskillo-core\/src\/extra\.rs\. Run `cargo fmt --all`\./);
   assert.ok(r.ms < 5000, `took ${r.ms} ms`);
 });
@@ -98,7 +138,7 @@ test('a .rs file that does not parse is reported with rustfmt\'s message', () =>
   write(root, 'app/ui/tests/fixtures/touched.json', '{}\n');
   const r = run(stop(root));
   assert.equal(r.json.decision, 'block');
-  assert.match(r.json.reason, /rustfmt could not parse a changed \.rs file:\nerror/);
+  assert.match(r.json.reason, /rustfmt reported errors on the changed \.rs files:\nerror/);
 });
 
 test('a renamed file with a space in its path is checked under its new name', () => {
@@ -118,20 +158,18 @@ test('a formatted .rs change outside the core needs nothing', () => {
   assert.equal(r.stdout, '');
 });
 
-test('a UI change runs pnpm typecheck and reports its errors', () => {
+test('a UI change runs tsc --noEmit (never pnpm) and reports its errors', () => {
   const root = checkout();
-  const bin = fakePnpm();
   write(root, 'app/ui/src/main.ts', 'export const a: number = "BAD";\n');
-  const r = run(stop(root), { bin });
+  const r = run(stop(root));
   assert.equal(r.json.decision, 'block');
-  assert.match(r.json.reason, /`pnpm typecheck` in app\/ui failed:\nsrc\/main\.ts\(1,14\): error TS2322/);
+  assert.match(r.json.reason, /`tsc --noEmit` \(what `pnpm typecheck` runs\) failed in app\/ui:\nsrc\/main\.ts\(1,14\): error TS2322/);
 });
 
 test('a UI change that typechecks needs nothing', () => {
   const root = checkout();
-  const bin = fakePnpm();
   write(root, 'app/ui/tests/new.spec.ts', 'export {};\n');
-  const r = run(stop(root), { bin });
+  const r = run(stop(root));
   assert.equal(r.status, 0);
   assert.equal(r.stdout, '');
 });
@@ -140,10 +178,10 @@ test('without app/ui/node_modules the typecheck is skipped with a warning, once'
   const root = checkout({ nodeModules: false });
   write(root, 'app/ui/src/main.ts', 'export const a: number = "BAD";\n');
   const state = tmp('iskillo-stop-state-');
-  const first = run(stop(root), { bin: fakePnpm(), state });
+  const first = run(stop(root), { state });
   assert.equal(first.json.decision, undefined);
   assert.match(first.json.systemMessage, /^iskillo check-before-stop: app\/ui changed but app\/ui\/node_modules is missing/);
-  const second = run(stop(root), { bin: fakePnpm(), state });
+  const second = run(stop(root), { state });
   assert.equal(second.stdout, '');
 });
 
@@ -191,4 +229,136 @@ test('a folder outside any iskillo checkout is left alone', () => {
 
 test('git status -z parsing keeps renames\' new paths and spaces', () => {
   assert.deepEqual(changedPaths(' M a b.rs\0R  new.rs\0old.rs\0?? dir/x.ts\0'), ['a b.rs', 'new.rs', 'dir/x.ts']);
+});
+
+// --- review fixes ------------------------------------------------------------
+
+test('a parse error is reported even when another file is only unformatted', () => {
+  const root = checkout();
+  write(root, 'crates/iskillo-cli/src/a.rs', 'fn a(){let x=1;}\n');
+  write(root, 'crates/iskillo-cli/src/b.rs', 'fn b() { let = ; }\n');
+  const r = run(stop(root));
+  assert.match(r.json.reason, /Rust files not formatted \(rustfmt --edition 2024 --check\): crates\/iskillo-cli\/src\/a\.rs/);
+  assert.match(r.json.reason, /rustfmt reported errors on the changed \.rs files:\nerror: expected/);
+});
+
+test('the fixture reminder comes once per set of changed core files', () => {
+  const root = checkout();
+  const state = tmp('iskillo-stop-state-');
+  write(root, 'crates/iskillo-core/src/lib.rs', 'pub fn one() -> u32 {\n    11\n}\n');
+  assert.match(run(stop(root), { state }).json.reason, /Fixture reminder/);
+  // A later turn, same files: no reminder.
+  assert.equal(run(stop(root), { state }).stdout, '');
+  // Another core file changes: the reminder is back.
+  write(root, 'app/src-tauri/src/commands.rs', 'pub fn two() -> u32 {\n    22\n}\n');
+  assert.match(run(stop(root), { state }).json.reason, /Fixture reminder: app\/src-tauri\/src\/commands\.rs, crates\/iskillo-core\/src\/lib\.rs changed/);
+});
+
+test('node_modules older than the lockfile: a warning, and still never pnpm', () => {
+  const root = checkout();
+  const old = new Date(Date.now() - 3600_000);
+  fs.utimesSync(path.join(root, 'app/ui/node_modules/.modules.yaml'), old, old);
+  write(root, 'app/ui/pnpm-lock.yaml', 'lockfileVersion: 9\n');
+  write(root, 'app/ui/src/main.ts', 'export const a = 2;\n');
+  const r = run(stop(root));
+  assert.equal(r.json.decision, undefined);
+  assert.match(r.json.systemMessage, /node_modules looks older than app\/ui\/pnpm-lock\.yaml/);
+});
+
+test('node_modules without TypeScript: the typecheck is skipped with a warning', () => {
+  const root = checkout();
+  fs.rmSync(path.join(root, 'app/ui/node_modules/typescript'), { recursive: true });
+  write(root, 'app/ui/src/main.ts', 'export const a: number = "BAD";\n');
+  const r = run(stop(root));
+  assert.match(r.json.systemMessage, /has no TypeScript, so the typecheck was skipped/);
+});
+
+test('SubagentStop checks the worktrees its transcript shows, not only cwd', () => {
+  const main = checkout(); // the folder the session started in: clean
+  const cdTarget = checkout();
+  const gitC = checkout();
+  const edited = checkout();
+  write(cdTarget, 'crates/iskillo-cli/src/x.rs', 'fn x(){let a=1;}\n');
+  write(gitC, 'crates/iskillo-cli/src/y.rs', 'fn y(){let a=1;}\n');
+  write(edited, 'crates/iskillo-cli/src/z.rs', 'fn z(){let a=1;}\n');
+  const file = transcript(
+    [
+      ['Bash', { command: `cd ${cdTarget} && cargo test -p iskillo-cli` }],
+      ['Bash', { command: `git -C ${gitC} status` }],
+      ['Edit', { file_path: path.join(edited, 'crates/iskillo-cli/src/z.rs'), old_string: 'a', new_string: 'b' }],
+      ['Read', { file_path: '/etc/hosts' }],
+    ],
+    { cwd: main },
+  );
+  const r = run({ ...stop(main), hook_event_name: 'SubagentStop', agent_id: 'a1', agent_transcript_path: file });
+  assert.equal(r.json.decision, 'block');
+  assert.match(r.json.reason, new RegExp(`In ${cdTarget}: Rust files not formatted.*x\\.rs`));
+  assert.match(r.json.reason, new RegExp(`In ${gitC}: Rust files not formatted.*y\\.rs`));
+  assert.match(r.json.reason, new RegExp(`In ${edited}: Rust files not formatted.*z\\.rs`));
+});
+
+test('Stop reads only the files the main session edited from its transcript', () => {
+  const main = checkout();
+  const looked = checkout();
+  const edited = checkout();
+  write(looked, 'crates/iskillo-cli/src/x.rs', 'fn x(){let a=1;}\n');
+  write(edited, 'crates/iskillo-cli/src/z.rs', 'fn z(){let a=1;}\n');
+  const file = transcript([
+    ['Bash', { command: `cd ${looked} && git diff` }],
+    ['Write', { file_path: path.join(edited, 'crates/iskillo-cli/src/z.rs'), content: '' }],
+  ]);
+  const r = run(stop(main, { transcript_path: file }));
+  assert.match(r.json.reason, new RegExp(`In ${edited}: `));
+  assert.doesNotMatch(r.json.reason, new RegExp(looked));
+});
+
+test('a SubagentHandback with findings is denied once, then goes through, and SubagentStop is skipped', () => {
+  const main = checkout();
+  const wt = checkout();
+  write(wt, 'crates/iskillo-cli/src/x.rs', 'fn x(){let a=1;}\n');
+  // The subagent's transcript, where Claude Code keeps it beside the session's.
+  const sessionDir = tmp('iskillo-stop-session-');
+  const sessionFile = path.join(sessionDir, 's1.jsonl');
+  fs.writeFileSync(sessionFile, '');
+  fs.mkdirSync(path.join(sessionDir, 's1', 'subagents'), { recursive: true });
+  fs.copyFileSync(transcript([['Bash', { command: `cd ${wt} && cargo build` }]]), path.join(sessionDir, 's1', 'subagents', 'agent-a7.jsonl'));
+  const state = tmp('iskillo-stop-state-');
+  const handback = { session_id: 's1', hook_event_name: 'PreToolUse', tool_name: 'SubagentHandback', tool_input: { message: 'done' }, cwd: main, transcript_path: sessionFile, agent_id: 'a7', agent_type: 'general-purpose' };
+
+  const first = run(handback, { state });
+  assert.equal(first.status, 0);
+  const out = first.json.hookSpecificOutput;
+  assert.equal(out.hookEventName, 'PreToolUse');
+  assert.equal(out.permissionDecision, 'deny');
+  assert.match(out.permissionDecisionReason, new RegExp(`In ${wt}: Rust files not formatted`));
+  assert.match(out.permissionDecisionReason, /the next hand-back goes through\.$/);
+
+  const second = run(handback, { state });
+  assert.equal(second.status, 0);
+  assert.equal(second.stdout, '');
+
+  const subagentStop = run({ session_id: 's1', hook_event_name: 'SubagentStop', stop_hook_active: false, cwd: main, agent_id: 'a7', agent_transcript_path: path.join(sessionDir, 's1', 'subagents', 'agent-a7.jsonl') }, { state });
+  assert.equal(subagentStop.stdout, '');
+});
+
+test('other PreToolUse calls are left alone', () => {
+  const root = checkout();
+  write(root, 'crates/iskillo-cli/src/x.rs', 'fn x(){let a=1;}\n');
+  const r = run({ session_id: 's', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, cwd: root });
+  assert.equal(r.stdout, '');
+});
+
+test('run by hand: prints the findings and exits 1, or says there is nothing to fix', () => {
+  const root = checkout();
+  const clean = run({ cwd: root });
+  assert.equal(clean.status, 0);
+  assert.match(clean.stdout, /^iskillo check-before-stop: nothing to fix in /);
+  write(root, 'crates/iskillo-core/src/lib.rs', 'pub fn one()->u32{11}\n');
+  const state = tmp('iskillo-stop-state-');
+  for (let i = 0; i < 2; i++) {
+    const r = run({ cwd: root }, { state });
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /^iskillo check-before-stop found 2 things to look at:/);
+    assert.match(r.stdout, /Fixture reminder/); // every time, by hand
+  }
 });

@@ -21,7 +21,7 @@
       "Bash(pnpm install --frozen-lockfile)",
       "Bash(pnpm typecheck)",
       "Bash(pnpm build)",
-      "Bash(pnpm test *)",
+      "Bash(pnpm test)",
       "Bash(git status *)",
       "Bash(git diff *)",
       "Bash(git log *)",
@@ -41,11 +41,12 @@
       "Bash(gh pr checks *)"
     ],
     "ask": [
+      "Bash(cargo *--config*)",
       "Bash(cargo clippy *--fix*)",
       "Bash(git diff *--output*)",
       "Bash(git log *--output*)",
       "Bash(git show *--output*)",
-      "Bash(git fetch *--upload-pack*)"
+      "Bash(git fetch *--u*)"
     ]
   },
   "hooks": {
@@ -57,6 +58,16 @@
             "type": "command",
             "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.sh\"",
             "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "SubagentHandback",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/check-before-stop.sh\"",
+            "timeout": 180
           }
         ]
       }

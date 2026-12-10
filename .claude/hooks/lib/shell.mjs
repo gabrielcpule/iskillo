@@ -20,8 +20,9 @@ export class ShellSyntaxError extends Error {}
 
 /**
  * @typedef {{ value: string, dynamic: boolean }} Word
- * @typedef {{ words: Word[], data: string[] }} Command
- *   `data` holds the text of the command's here-documents and here-strings.
+ * @typedef {{ words: Word[], data: string[], pipeIn: Command | null }} Command
+ *   `data` holds the text of the command's here-documents and here-strings;
+ *   `pipeIn` is the command whose output is piped into this one.
  */
 
 /**
@@ -46,6 +47,8 @@ class Parser {
     this.i = 0;
     /** @type {{ cmd: Command, delim: string, stripTabs: boolean }[]} */
     this.pending = [];
+    this.cases = 0;
+    this.casePattern = false;
   }
 
   peek(n = 0) {
@@ -58,8 +61,17 @@ class Parser {
    */
   list(out, end) {
     let cur = newCommand();
-    const flush = () => {
-      if (cur.words.length || cur.data.length) out.push(cur);
+    let piped = false;
+    const flush = (pipe = false) => {
+      if (cur.words.length || cur.data.length) {
+        out.push(cur);
+        if (pipe) {
+          const next = newCommand();
+          next.pipeIn = cur;
+          cur = next;
+          return;
+        }
+      }
       cur = newCommand();
     };
     while (this.i < this.s.length) {
@@ -74,13 +86,15 @@ class Parser {
         this.hereDocBodies();
       } else if (c === '#') {
         while (this.i < this.s.length && this.peek() !== '\n') this.i++;
+      } else if (this.casePattern && !cur.words.length && c !== ';') {
+        this.readCasePattern(out);
       } else if (c === ')') {
         this.i++;
         if (end === ')') {
           flush();
           return;
         }
-        // A stray ')' (for example a case pattern): a separator.
+        // A stray ')': a separator.
         flush();
       } else if (c === '(') {
         this.i++;
@@ -98,19 +112,62 @@ class Parser {
       } else if (c === ';' || c === '&' || c === '|') {
         this.i++;
         const n = this.peek();
+        let op = c;
         if ((c === '&' && n === '&') || (c === '|' && (n === '|' || n === '&')) || (c === ';' && (n === ';' || n === '&'))) {
+          op += n;
           this.i++;
+          if (op === ';;' && this.peek() === '&') this.i++;
         }
-        flush();
+        flush(op === '|' || op === '|&');
+        // After ;; ;& ;;& inside a case, the next words are a pattern.
+        if ((op === ';;' || op === ';&') && this.cases > 0) this.casePattern = true;
       } else if (c === '<' || c === '>' || (isDigit(c) && this.fdRedirect())) {
         this.redirect(out, cur);
       } else {
-        cur.words.push(this.word(out));
+        const w = this.word(out);
+        if (!cur.words.length && !w.dynamic && w.value === 'esac' && this.cases > 0) {
+          this.cases--;
+        }
+        cur.words.push(w);
+        // `case WORD in`: the pattern list starts after `in`.
+        if (cur.words.length === 3 && cur.words[0].value === 'case' && !cur.words[0].dynamic && w.value === 'in' && !w.dynamic) {
+          flush();
+          this.cases++;
+          this.casePattern = true;
+        }
       }
     }
     if (end === ')') throw new ShellSyntaxError('unterminated (');
     flush();
     this.hereDocBodies();
+  }
+
+  /**
+   * Reads a case pattern up to its ')' (or `esac`): its words are patterns,
+   * not commands. Substitutions in them still count as commands.
+   */
+  readCasePattern(out) {
+    this.casePattern = false;
+    const rest = this.s.slice(this.i);
+    if (/^esac(?=[\s;&|)]|$)/.test(rest)) {
+      this.i += 4;
+      this.cases--;
+      return;
+    }
+    if (this.peek() === '(') this.i++;
+    while (this.i < this.s.length) {
+      const c = this.peek();
+      if (c === ' ' || c === '\t' || c === '\r' || c === '\n' || c === '|') {
+        this.i++;
+      } else if (c === ')') {
+        this.i++;
+        return;
+      } else {
+        const before = this.i;
+        this.word(out);
+        if (this.i === before) this.i++;
+      }
+    }
   }
 
   /** True when the digits at the cursor are a file descriptor before < or >. */
@@ -186,6 +243,14 @@ class Parser {
     let dynamic = false;
     while (this.i < this.s.length) {
       const c = this.peek();
+      if (c === '(' && !dynamic && /^[A-Za-z_][A-Za-z0-9_]*\+?=$/.test(value)) {
+        // An array assignment, NAME=( … ): its elements are data.
+        const start = this.i;
+        this.i++;
+        this.skipBalanced('(', ')', 1, out);
+        value += this.s.slice(start, this.i);
+        continue;
+      }
       if (c === ' ' || c === '\t' || c === '\r' || OPERATOR_CHARS.has(c)) break;
       if (c === '\\') {
         if (this.peek(1) === '\n') {
@@ -310,7 +375,7 @@ class Parser {
     const n = this.peek(1);
     if (n === '(' && this.peek(2) === '(') {
       this.i += 3;
-      this.skipBalanced('(', ')', 2);
+      this.skipBalanced('(', ')', 2, out);
       return this.s.slice(start, this.i);
     }
     if (n === '(') {
@@ -320,7 +385,7 @@ class Parser {
     }
     if (n === '{') {
       this.i += 2;
-      this.skipBalanced('{', '}', 1);
+      this.skipBalanced('{', '}', 1, out);
       return this.s.slice(start, this.i);
     }
     if (n !== undefined && /[A-Za-z0-9_@*#?$!-]/.test(n)) {
@@ -334,8 +399,11 @@ class Parser {
     return '$';
   }
 
-  /** Skips to the close of a ${ … } or $(( … )), honouring quotes. */
-  skipBalanced(open, close, depth) {
+  /**
+   * Skips to the close of a ${ … }, $(( … )) or NAME=( … ), honouring quotes.
+   * Command substitutions inside, as in ${x:-$(cmd)}, are read as commands.
+   */
+  skipBalanced(open, close, depth, out) {
     while (depth > 0) {
       if (this.i >= this.s.length) throw new ShellSyntaxError(`unterminated ${open}`);
       const c = this.peek();
@@ -346,7 +414,9 @@ class Parser {
         if (end === -1) throw new ShellSyntaxError("unterminated '");
         this.i = end + 1;
       } else if (c === '"') {
-        this.doubleQuoted([]);
+        this.doubleQuoted(out);
+      } else if (c === '$' || c === '`') {
+        this.expansion(out);
       } else {
         if (c === open) depth++;
         else if (c === close) depth--;
@@ -357,7 +427,7 @@ class Parser {
 }
 
 function newCommand() {
-  return { words: [], data: [] };
+  return { words: [], data: [], pipeIn: null };
 }
 
 function isDigit(c) {

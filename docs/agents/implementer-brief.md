@@ -14,6 +14,8 @@ Read `AGENTS.md`, the issue with its comments (`gh issue view <n> --repo gabriel
 - Never push to `main`, never force-push, never merge into `integration/v0.1`. Open no PRs and close no issues; the coordinator does those.
 - Commits end with the `Co-Authored-By:` line the session gives you, and carry no `Claude-Session:` line or other session link.
 - CI: one Linux+UI run per round. Push intermediate commits with `[skip ci]`, and the final push without it.
+- Before handing back, run `printf '{"cwd":"/home/user/wt/<ticket>"}' | sh /home/user/wt/<ticket>/.claude/hooks/check-before-stop.sh` (format, typecheck and fixture checks; `.claude/hooks/README.md`).
+- So the pre-approved commands match without a `cd`, give cargo the worktree as arguments: `cargo test --manifest-path /home/user/wt/<ticket>/Cargo.toml --target-dir /home/user/wt/<ticket>/target -j 1 …` (same for `build` and `clippy`).
 - Before the final push, run:
   - `cargo fmt --all --check`;
   - `cargo clippy --workspace --all-targets --locked -- -D warnings` on the newest stable (a throwaway toolchain installed with `--no-self-update` is fine; remove it after);

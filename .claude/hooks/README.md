@@ -6,30 +6,30 @@
 | :- | :- | :- |
 | `guard.sh` → `guard.mjs` (#106) | `PreToolUse` (`Bash`) | Refuses the repository's "never" commands (rules below) by exiting 2 with one line on stderr, which Claude reads. Anything else exits 0 and the normal permission flow applies. |
 | `format-file.sh` → `format-file.mjs` (#111) | `PostToolUse` (`Edit\|Write\|MultiEdit`) | For a `.rs` file in an iskillo checkout (not under `target/`): `rustfmt --edition 2024` on that file. Silent when nothing changes; when it reformats, a note to Claude naming the files; when rustfmt can't parse it, exit 2 with rustfmt's message. |
-| `check-before-stop.sh` → `check-before-stop.mjs` (#110) | `Stop` and `SubagentStop` | In the checkout of the hook input's `cwd`, for what `git status` shows changed: `rustfmt --edition 2024 --check` on changed `.rs` files, `pnpm typecheck` when `app/ui/src` or `app/ui/tests` changed, and a fixture reminder. Findings keep the agent working once; the next stop goes through. |
+| `check-before-stop.sh` → `check-before-stop.mjs` (#110) | `Stop`, `SubagentStop`, and `PreToolUse` (`SubagentHandback`) | In each iskillo checkout the agent worked in, for what `git status` shows changed: `rustfmt --edition 2024 --check` on changed `.rs` files, `tsc --noEmit` when `app/ui/src` or `app/ui/tests` changed, and a fixture reminder. Findings keep the agent working once. |
 
 ## How they run
 
-- Claude Code runs the hooks from `$CLAUDE_PROJECT_DIR`, the folder the session started in, so a subagent in `/home/user/wt/<ticket>` runs the main checkout's copy of these scripts. The Stop check and the format hook work on the folder in the hook input (`cwd`, `tool_input.file_path`), and act only inside a folder that holds `crates/iskillo-core/Cargo.toml`.
-- When `node` isn't on `PATH`, the launcher (`lib/node.sh`) lets the action go ahead and shows a warning once per session (a `systemMessage`). The format and Stop hooks do the same when `rustfmt`, `pnpm` or `app/ui/node_modules` is missing. Markers for "once" go in `<temp>/iskillo-claude-hooks/`.
+- Claude Code runs the hooks from `$CLAUDE_PROJECT_DIR`, the folder the session started in, so a subagent working in `/home/user/wt/<ticket>` runs the main checkout's copy of these scripts. They act only on folders that hold `crates/iskillo-core/Cargo.toml`.
+- When `node` isn't on `PATH`, the launcher (`lib/node.sh`) lets the action go ahead and shows a warning once per session (a `systemMessage`). The format and Stop hooks do the same when `rustfmt`, `app/ui/node_modules` or TypeScript is missing. Markers for "once" go in `<temp>/iskillo-claude-hooks/`.
 - A hook that fails to start (or crashes) doesn't block anything: Claude Code treats any exit other than 0 and 2 as a non-blocking error, and these hooks don't set `onFailure`.
 - The guard matches the `Bash` tool (Claude Code also runs it for `Monitor` commands). It doesn't read `PowerShell` tool commands. On Windows the launchers need Git Bash, which Claude Code uses for shell hooks when it's installed.
 - Claude Code doesn't read a repository's hooks, `env` or permission rules in a cloud session that starts above several repositories, or in a cloud thread in a project (see the settings page linked below).
 
 ## The guard's rules
 
-It splits the command line into simple commands the way a shell would (`lib/shell.mjs`): quotes, escapes, `;` `&&` `||` `|` `&`, newlines, `( … )`, commands inside `$( … )`, backticks and `<( … )`, redirections, here-documents and here-strings (their text is data, not commands). It looks through leading `VAR=value` assignments and the wrappers `env`, `sudo`, `doas`, `command` (not `command -v`), `builtin`, `exec`, `nohup`, `noglob`, `setsid`, `time`, `nice`, `ionice`, `stdbuf`, `timeout`, `watch`, `xargs`, `npx`, `pnpx`, `bunx` and `pnpm`/`npm`/`yarn`/`bun` `exec`/`dlx`/`x`. Within one command line it follows `cd <dir>`, `export HOME=…` and `export ISKILLO_COORDINATOR=1`.
+It splits the command line into simple commands the way a shell would (`lib/shell.mjs`): quotes, escapes, `;` `&&` `||` `|` `&`, newlines, `( … )`, commands inside `$( … )` (also inside `${ … }`), backticks and `<( … )`, redirections, here-documents and here-strings (their text is data, not commands), array assignments `name=( … )` and `case` patterns (data too). It looks through leading `VAR=value` assignments and the wrappers `env`, `sudo`, `doas`, `command` (not `command -v`), `builtin`, `exec`, `nohup`, `noglob`, `setsid`, `time`, `nice`, `ionice`, `stdbuf`, `timeout`, `watch`, `xargs`, `npx`, `pnpx`, `bunx` and `pnpm`/`npm`/`yarn`/`bun` `exec`/`dlx`/`x`. Within one command line it follows `cd <dir>`, `HOME=…` / `export HOME=…`, and `export` / `unset ISKILLO_COORDINATOR`.
 
 | Rule | Refused | Let through |
 | :- | :- | :- |
-| Claude Code, Codex, OpenCode | `claude`, `codex` or `opencode` run as a program (by name or path, through a wrapper, or the npm packages `@anthropic-ai/claude-code`, `@openai/codex`, `opencode-ai`), even `--version` | the words as arguments, in quotes, comments, commit messages or here-documents; `command -v`, `which` |
+| Claude Code, Codex, OpenCode | `claude`, `codex` or `opencode` run as a program (by name or path, through a wrapper, or the npm packages `@anthropic-ai/claude-code`, `@openai/codex`, `opencode-ai`), even `--version` | the words as arguments, in quotes, comments, commit messages, here-documents, arrays or `case` patterns; `command -v`, `which` |
 | iskillo writes | `off`, `on`, `undo`, `uninstall`, `pin`, `unpin`, `make-available`, `install`, `clear-history` through `iskillo`, `target/*/iskillo` or `cargo run [-p iskillo-cli] -- <subcommand>` | with `--dry-run` or `--help`; with `HOME=/tmp/…` (or `/private/tmp/…`, no `..`, no variables) as an assignment, through `env [-i] HOME=/tmp/…`, or set or exported earlier in the line; the read-only subcommands |
-| `git push` to main | a push whose destination is `main` (`main`, `HEAD:main`, `x:refs/heads/main`, `--delete main`, a bare push or `HEAD` while on `main`), and `--all`, `--branches`, `--mirror` and `:`, which push every branch | `ticket/*` and any other branch, tags |
+| `git push` to main | a push whose destination is `main` (`main`, `HEAD:main`, `x:refs/heads/main`, `x:heads/main`, `--delete main`, a bare push, `HEAD` or `@` while on `main`), and `--all`, `--branches`, `--mirror` and `:`, which push every branch | `ticket/*` and any other branch, tags |
 | Force push | `--force`, `-f` (also in a bundle such as `-uf`), `--force-with-lease[=…]`, `--force-if-includes`, a `+refspec` | `--dry-run` and other options |
 | Protected branches | a push to `integration/*`, `batch/*` or `verify/*` without the opt-in | the same with the opt-in |
-| Session links in commits | `git commit` whose arguments (`-m`, `--message`, `--trailer`, …) or here-document (`-F -`, `"$(cat <<'EOF' … EOF)"`) contain `Claude-Session:` or `claude.ai/code/session` (any case) | `Co-Authored-By:` trailers; the words in other commands |
+| Session links in commits | `git commit` whose arguments (`-m`, `--message`, `--trailer`, …), here-document or here-string, or the text of the commands piped into it (`printf … \| git commit -F -`), contain `Claude-Session:` or `claude.ai/code/session` (any case) | `Co-Authored-By:` trailers; the words in other commands |
 
-A bare `git push [remote]` is judged by the current branch (`git symbolic-ref`), and also by its upstream when `push.default` is `upstream`. Text a shell would refuse (an unterminated quote) runs nothing and is let through.
+git accepts any unambiguous prefix of a long option, so for `git push` a long option of three or more characters that begins one of the refused options counts as it (`--force-w`, `--forc`, `--mir`); an ambiguous prefix makes git refuse the command anyway. A bare `git push [remote]` is judged by the current branch (`git symbolic-ref`), and also by its upstream when `push.default` is `upstream`. Text a shell would refuse (an unterminated quote) runs nothing and is let through.
 
 ### The coordinator opt-in
 
@@ -42,16 +42,29 @@ The git hooks (#107) read the same variable from their environment, which the pr
 
 ### What it doesn't catch
 
-The guard only reads the command text. It catches honest mistakes; it is not a lock. These get past it: `bash -c '…'` and `sh -c '…'` (the quoted text isn't read), `eval`, a script file, a variable or `$( … )` output used as the program name, a git alias, `$( … )` inside an unquoted here-document, `git commit -F <file>` (the file isn't read), and the `PowerShell` tool. The git hooks (#107) are the backstop for commit messages, including `-F`, and pushes.
+The guard only reads the command text. It catches honest mistakes; it is not a lock. These get past it: `bash -c '…'` and `sh -c '…'` (the quoted text isn't read), `eval`, a script file, a variable or `$( … )` output used as the program name, a git alias, `$( … )` inside an unquoted here-document, `git commit -F <file>` (the file isn't read), a message reaching `git commit -F -` other than through a pipe, here-document or here-string on the same line, and the `PowerShell` tool. The git hooks (#107) are the backstop for commit messages, including `-F`, and pushes.
 
 ## The Stop check
 
-- Changed files come from `git status --porcelain=v1 -z --untracked-files=all` at the root of the `cwd`'s checkout (renames as their new path; paths with spaces are fine). Deleted files are skipped.
-- **Rust:** `rustfmt --edition 2024 --check -l` on the changed `.rs` files. The workspace is `edition = "2024"` and has no `rustfmt.toml`, so this matches CI's `cargo fmt --all --check`; like `rustfmt <file>`, it also checks the modules those files declare with `mod`.
-- **UI:** `pnpm typecheck` in `app/ui` when anything under `app/ui/src` or `app/ui/tests` changed, skipped (with a warning) when `app/ui/node_modules` is missing.
-- **Fixtures:** when something under `crates/iskillo-core/src` or `app/src-tauri/src` changed and nothing under `app/ui/tests/fixtures` did, a reminder naming each `UPDATE_UI_FIXTURES=1 cargo test -p iskillo-app --test ui_*fixtures` command (from the files in `app/src-tauri/tests/`), worded "if the commands' output may have changed".
-- Findings go to Claude as `{"decision":"block","reason":…}` with exit 0, which keeps the agent working. Claude Code documents that exit 2 on `Stop`/`SubagentStop` with nothing on stdout and "No such file" or "can't open" on stderr is taken for a missing script, and rustfmt can print such text, so this hook uses the JSON form. When `stop_hook_active` is true (the agent is already continuing because of a stop hook) it lets the stop through without checking, so it blocks at most once in a row. Messages start with `iskillo check-before-stop`, apart from any stop hook the environment adds.
-- No clippy, build or test run. On this repository it takes well under a second on a clean tree or a one-file change, plus the time of `pnpm typecheck` when the UI changed.
+**Which checkouts.** Agents reach a worktree with `cd /home/user/wt/<ticket> && …` or `git -C …`, which leaves the hook input's `cwd` at the folder the session started in. So besides `cwd`, it reads the agent's transcript, whose path the hook input gives (`agent_transcript_path` on SubagentStop, `transcript_path` on Stop; for a hand-back, `<session>/subagents/agent-<agent_id>.jsonl` beside `transcript_path`, the layout of the hooks reference's example, when that file exists). It reads the last 16 MB, and in each JSON line the `tool_use` blocks: Edit, Write, MultiEdit and NotebookEdit file paths, and for a subagent also the `cd <dir>`, `git -C <dir>` and `--manifest-path` targets of its Bash commands (relative to the line's `cwd`). Claude Code doesn't document the transcript's line format, so this part is best-effort. For the main session's Stop only edited files count: the coordinator also `cd`s into worktrees other agents are still writing. At most 12 checkouts.
+
+**What it checks,** in each checkout, for what `git status --porcelain=v1 -z --untracked-files=all` shows changed (renames as their new path; paths with spaces are fine; deleted files skipped):
+
+- **Rust:** `rustfmt --edition 2024 --check -l` on the changed `.rs` files. The workspace is `edition = "2024"` and has no `rustfmt.toml`, so this matches CI's `cargo fmt --all --check`; like `rustfmt <file>`, it also checks the modules those files declare with `mod`. Any rustfmt error output (a file that doesn't parse) is reported, alongside the unformatted files.
+- **UI:** when anything under `app/ui/src` or `app/ui/tests` changed, `node app/ui/node_modules/typescript/bin/tsc --noEmit` in `app/ui`, which is what `pnpm typecheck` runs. It doesn't go through pnpm: pnpm can check and install dependencies (running packages' install scripts) before a script. It never installs anything. It skips with a warning when `node_modules` or TypeScript is missing, and warns when `node_modules/.modules.yaml` is older than `pnpm-lock.yaml`.
+- **Fixtures:** when something under `crates/iskillo-core/src` or `app/src-tauri/src` changed and nothing under `app/ui/tests/fixtures` did, a reminder naming each `UPDATE_UI_FIXTURES=1 cargo test -p iskillo-app --test ui_*fixtures` command (from the files in `app/src-tauri/tests/`), worded "if the commands' output may have changed". It comes once per set of changed core files: again only when that set changes.
+
+**How it keeps the agent working.**
+
+- `Stop` / `SubagentStop`: `{"decision":"block","reason":…}` with exit 0. Claude Code documents that exit 2 on these events with nothing on stdout and "No such file" or "can't open" on stderr is taken for a missing script, and rustfmt can print such text, so this hook uses the JSON form. When `stop_hook_active` is true (the agent is already continuing because of a stop hook) it lets the stop through without checking.
+- `PreToolUse` on `SubagentHandback`: in auto mode a subagent delivers its report through that tool before it stops, so a block at SubagentStop would come after the report. The hooks reference documents that denying a `SubagentHandback` call makes Claude Code tell the subagent, up to three times, that its report wasn't delivered and to call the tool again, and that a subagent denied every time ends without delivering it. So the hook denies only the subagent's first hand-back, and only when it has findings (the reason lists them); every later hand-back goes through, and that subagent's SubagentStop is skipped.
+- Messages start with `iskillo check-before-stop`, apart from any stop hook the environment adds. No clippy, build or test run. On this repository it takes well under a second on a clean tree or a one-file change, plus `tsc` when the UI changed.
+
+**By hand.** Until the hooks are in the main checkout (and as a check of your own), run it on your worktree before handing back. It prints what it finds and exits 1 when there is something:
+
+```sh
+printf '{"cwd":"/home/user/wt/<ticket>"}' | sh /home/user/wt/<ticket>/.claude/hooks/check-before-stop.sh
+```
 
 ## Formatting after an edit: formats, doesn't only report
 
@@ -61,24 +74,36 @@ Rewriting a file Claude has just edited could make its next `Edit` of that file 
 
 `permissions.allow` in `.claude/settings.json` lets these run without a prompt (Claude Code applies a project's allow rules once you accept its workspace trust dialog):
 
-- **Read only:** `git status`, `git diff`, `git log`, `git show`, `git branch` (bare, `--show-current`, `--list …`, `--contains …`), `git worktree list`, `gh issue view|list`, `gh run view|list|watch`, `gh pr view|checks`, and the read-only CLI commands `cargo run -p iskillo-cli -- list|projects|plugins|bundles|check-setup|search …` and `-- --version`. `ask` rules still prompt for `git diff|log|show … --output…`, which writes a file.
-- **Build, test, format:** `cargo build`, `cargo test`, `cargo clippy` (`--fix` asks), `cargo fmt` (writes files when run without `--check`), `cargo deny check`, and in `app/ui` `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm build`, `pnpm test`.
-- **Writes refs only:** `git fetch` (`--upload-pack` asks).
+- **Read only:** `git status`, `git diff`, `git log`, `git show`, `git branch` (bare, `--show-current`, `--list …`, `--contains …`), `git worktree list`, `gh issue view|list`, `gh run view|list|watch`, `gh pr view|checks`, and the read-only CLI commands `cargo run -p iskillo-cli -- list|projects|plugins|bundles|check-setup|search …` and `-- --version`.
+- **Build, test, format:** `cargo build`, `cargo test`, `cargo clippy`, `cargo fmt` (writes files when run without `--check`), `cargo deny check`, and in `app/ui` `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm build`, `pnpm test` (exactly: Playwright's `--config` and `--reporter` load code).
+- **Writes refs only:** `git fetch`.
+
+`ask` rules, which win over allow rules, still prompt for the forms that run or write something else: `cargo … --config …` (a `build.rustc-wrapper` runs any program), `cargo clippy … --fix`, `git diff|log|show … --output…` (writes a file), and `git fetch … --u…` (`--upload-pack` runs a program). The patterns cover option abbreviations where the tool accepts them: git takes `--upl` for `--upload-pack` (tried: it runs the program), hence `--u`; git refuses abbreviations of `--output` for diff, log and show (tried with git 2.43), and cargo refuses abbreviated options (`--conf`, `--fi`).
 
 Left out, so they still ask: every iskillo command that writes, `git push`, `git commit`, `gh issue create|edit|close`, `gh pr create|merge`, `gh api`, and anything that deletes.
 
-**Builds and installs run code.** `cargo build`, `cargo test` and `cargo clippy` run build scripts and proc macros, `pnpm install` runs packages' install scripts, and `pnpm test` runs the test files. That's fine on the maintainer's branches. When reviewing an untrusted pull request branch, don't pre-approve them: add `ask` rules for them in your `.claude/settings.local.json` (ask rules win over allow rules), or review from a folder whose trust dialog you haven't accepted, where Claude Code holds the project's allow rules; and read the diff, `.claude/` included, before building.
+**Builds and installs run code.** `cargo build`, `cargo test` and `cargo clippy` run build scripts and proc macros (of whichever workspace `--manifest-path` names), `pnpm install` runs packages' install scripts, and `pnpm test` runs the test files. That's fine on the maintainer's branches. When reviewing an untrusted pull request branch, don't pre-approve them: add `ask` rules for them in your `.claude/settings.local.json` (ask rules win over allow rules), or review from a folder whose trust dialog you haven't accepted, where Claude Code holds the project's allow rules; and read the diff, `.claude/` included, before building.
 
-**Variable prefixes don't match.** A rule such as `Bash(cargo test *)` matches past only the leading variables Claude Code counts as known-safe, and its permissions page doesn't list them, so `CARGO_TARGET_DIR=… CARGO_BUILD_JOBS=1 cargo test …` can still prompt. A rule written with the prefix and a wildcard (`Bash(CARGO_TARGET_DIR=* cargo test *)`) would also match `CARGO_TARGET_DIR=x <any program> cargo test`, so it isn't listed. Instead:
+**Making the rules match from a worktree.** A rule matches the command's start, after Claude Code strips only the leading variables it counts as known-safe (its permissions page doesn't list them). So `CARGO_TARGET_DIR=… cargo test …` can still prompt, and `cd /home/user/wt/<ticket> && cargo test` prompts for the `cd` when the worktree is outside the session's working directories. A rule written with a prefix and a wildcard (`Bash(CARGO_TARGET_DIR=* cargo test *)`) would also match `CARGO_TARGET_DIR=x <any program> cargo test`, so none is listed. Instead:
 
-- pass the per-worktree values as arguments, which the rules match: `cargo test --target-dir /home/user/wt/<ticket>/target -j 1 …` (also `cargo build`, `cargo clippy`);
-- the stable one is in the `env` block: `CARGO_PROFILE_DEV_DEBUG=0` (no debug info, which keeps test binaries small; CI uses `line-tables-only`).
+- pass the worktree as arguments, which the rules match without a `cd`:
+  ```sh
+  cargo test --manifest-path /home/user/wt/<ticket>/Cargo.toml --target-dir /home/user/wt/<ticket>/target -j 1 --workspace --locked --no-fail-fast
+  cargo clippy --manifest-path /home/user/wt/<ticket>/Cargo.toml --target-dir /home/user/wt/<ticket>/target -j 1 --workspace --all-targets --locked -- -D warnings
+  cargo fmt --manifest-path /home/user/wt/<ticket>/Cargo.toml --all --check
+  ```
+- or add the worktrees' parent to your working directories in `.claude/settings.local.json`, so a `cd` into them doesn't prompt (the UI checks need it: `pnpm` is approved only as `cd app/ui && pnpm …`):
+  ```json
+  { "permissions": { "additionalDirectories": ["/home/user/wt"] } }
+  ```
+  Claude Code still prompts for a `cd` into another folder followed by `git`, since git there can run that folder's hooks.
+- the stable variable is in the `env` block: `CARGO_PROFILE_DEV_DEBUG=0` (no debug info, which keeps test binaries small; CI uses `line-tables-only`).
 
 `gh issue …` and `gh pr …` are refused in Claude Code's remote sessions, where only `gh api` works; those rules help on local machines. Personal additions go in `.claude/settings.local.json`, which `.gitignore` ignores.
 
 ## Sources
 
-- Claude Code hooks reference: <https://code.claude.com/docs/en/hooks> (events and matchers, input fields `tool_input.command`, `tool_input.file_path`, `cwd`, `session_id`, `stop_hook_active`; exit codes 0 and 2 and the non-blocking error; Stop/SubagentStop decision control and the missing-script rule; `$CLAUDE_PROJECT_DIR` and `cwd` in worktrees; hooks running in subagents and for Monitor commands).
-- Claude Code permissions: <https://code.claude.com/docs/en/permissions> (rule syntax, `*` and `:*`, compound commands, wrappers and known-safe variables, deny → ask → allow, workspace trust).
+- Claude Code hooks reference: <https://code.claude.com/docs/en/hooks> (events and matchers, input fields `tool_input.command`, `tool_input.file_path`, `cwd`, `session_id`, `transcript_path`, `agent_transcript_path`, `agent_id`, `stop_hook_active`; exit codes 0 and 2 and the non-blocking error; Stop/SubagentStop decision control and the missing-script rule; `SubagentHandback` and what denying it does; `$CLAUDE_PROJECT_DIR` and `cwd` in worktrees; hooks running in subagents and for Monitor commands).
+- Claude Code permissions: <https://code.claude.com/docs/en/permissions> (rule syntax, `*` and `:*`, compound commands, wrappers and known-safe variables, deny → ask → allow, workspace trust, read-only commands and `cd`, `additionalDirectories`).
 - Claude Code settings: <https://code.claude.com/docs/en/settings> and <https://code.claude.com/docs/en/settings-reference> (`.claude/settings.json` vs `.claude/settings.local.json`, the `env` block).
-- Claude Code tools reference, "Edit tool behavior": <https://code.claude.com/docs/en/tools-reference>.
+- Claude Code tools reference: <https://code.claude.com/docs/en/tools-reference> ("Edit tool behavior"; `SubagentHandback`). The `.claude` directory page, <https://code.claude.com/docs/en/claude-directory>, says where transcripts and subagent transcripts are kept.
