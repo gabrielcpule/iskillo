@@ -151,11 +151,20 @@ fn matrix_targets(job: &str) -> Vec<String> {
 /// The `target:` values in matrix lines, whether the key comes first in its
 /// entry (`- target: …`) or not; `${{ matrix.target }}` uses are skipped.
 fn targets_in(lines: &[String]) -> Vec<String> {
+    matrix_values(lines, "target")
+}
+
+/// The values of `key:` in matrix lines, wherever the key is in its entry,
+/// with any trailing ` # comment` left out; `${{ matrix.<key> }}` uses are
+/// skipped.
+fn matrix_values(lines: &[String], key: &str) -> Vec<String> {
+    let prefix = format!("{key}: ");
     lines
         .iter()
         .map(|line| line.trim_start())
         .map(|line| line.strip_prefix("- ").unwrap_or(line))
-        .filter_map(|line| line.strip_prefix("target: "))
+        .filter_map(|line| line.strip_prefix(prefix.as_str()))
+        .map(|value| value.split(" #").next().unwrap_or(value).trim())
         .filter(|value| !value.starts_with("${{"))
         .map(str::to_owned)
         .collect()
@@ -290,4 +299,174 @@ fn the_apple_secrets_are_read_only_when_macos_is_built() {
             .any(|line| line.contains("secrets.")),
         "the dry run reads no secrets"
     );
+}
+
+// ---- The Linux build's glibc floor (#103) ---------------------------------
+//
+// The Linux installers are built inside an Ubuntu 22.04 container on a
+// current runner, so they need at most glibc 2.35 and run on Ubuntu 22.04
+// and Debian 12. docs/agents/releasing.md ("The Linux build container") says
+// how to bump the image's digest, which Dependabot can't.
+
+/// The glibc version the Linux installers may need at most.
+const GLIBC_FLOOR: &str = "2.35";
+
+/// A Docker Hub image pinned by its digest: `<name>@sha256:<64 hex digits>`.
+fn is_pinned_by_digest(image: &str) -> bool {
+    image.split_once("@sha256:").is_some_and(|(name, digest)| {
+        !name.is_empty()
+            && !name.contains(':')
+            && digest.len() == 64
+            && digest
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    })
+}
+
+#[test]
+fn an_image_counts_as_pinned_only_by_a_full_digest() {
+    let digest = "b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb";
+    assert!(is_pinned_by_digest(&format!("ubuntu@sha256:{digest}")));
+    assert!(!is_pinned_by_digest("ubuntu:22.04"));
+    assert!(!is_pinned_by_digest(&format!(
+        "ubuntu@sha256:{}",
+        &digest[..12]
+    )));
+    assert!(!is_pinned_by_digest(&format!(
+        "ubuntu:22.04@sha256:{digest}"
+    )));
+}
+
+#[test]
+fn linux_builds_run_in_the_same_pinned_ubuntu_22_04_container() {
+    let workflow = repo_file(".github/workflows/release.yml");
+    for job in ["build", "dry-run"] {
+        let lines = release_job(job);
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.trim_start() == "container: ${{ matrix.container }}"),
+            "`{job}` runs in its matrix entry's container"
+        );
+        let linux = matrix_targets(job)
+            .iter()
+            .filter(|target| target.ends_with("-linux-gnu"))
+            .count();
+        let images = matrix_values(&lines, "container");
+        assert_eq!(
+            images.len(),
+            linux,
+            "every Linux entry of `{job}` names its container"
+        );
+        for image in &images {
+            assert!(
+                is_pinned_by_digest(image),
+                "`{job}`'s container {image} is pinned by digest"
+            );
+            // The tag rides in a comment, as actions carry their version.
+            let tagged = format!("container: {image} # ubuntu:22.04");
+            assert!(
+                workflow.lines().any(|line| line.trim_start() == tagged),
+                "`{job}`'s container says it is ubuntu:22.04"
+            );
+        }
+    }
+    assert_eq!(
+        matrix_values(&release_job("dry-run"), "container"),
+        matrix_values(&release_job("build"), "container"),
+        "the dry run builds in the release's container"
+    );
+    // The runner image being retired was the reason for #103: the container
+    // holds the old glibc, so the runner itself can be a current one.
+    assert!(
+        !live_lines(&workflow).any(|line| line.contains("ubuntu-22.04")),
+        "no job runs on the retiring ubuntu-22.04 runner"
+    );
+}
+
+#[test]
+fn each_linux_build_checks_its_glibc_floor() {
+    for job in ["build", "dry-run"] {
+        let lines = release_job(job);
+        let linux = matrix_targets(job)
+            .iter()
+            .filter(|target| target.ends_with("-linux-gnu"))
+            .count();
+        assert_eq!(
+            matrix_values(&lines, "glibc"),
+            vec![format!("\"{GLIBC_FLOOR}\""); linux],
+            "every Linux entry of `{job}` names the glibc floor"
+        );
+        let step = release_step(job, "Check the Linux build's glibc floor");
+        let keyed = |key: &str| -> Vec<&str> {
+            step.iter()
+                .map(|line| line.trim_start())
+                .filter(|line| line.starts_with(key))
+                .collect()
+        };
+        // Exactly on Linux: not skipped by a stray `false &&`, not widened.
+        assert_eq!(
+            keyed("if:"),
+            ["if: runner.os == 'Linux'"],
+            "`{job}` checks the floor on Linux, always"
+        );
+        assert!(
+            keyed("continue-on-error").is_empty(),
+            "`{job}`'s floor check fails the job"
+        );
+        // The floor comes from the matrix, so it can't drift from `glibc`.
+        assert_eq!(
+            keyed("GLIBC:"),
+            ["GLIBC: ${{ matrix.glibc }}"],
+            "`{job}` checks against its matrix entry's floor"
+        );
+        let call: Vec<&String> = step
+            .iter()
+            .filter(|line| line.contains("scripts/check-glibc.sh"))
+            .collect();
+        assert_eq!(call.len(), 1, "`{job}` runs scripts/check-glibc.sh once");
+        for file in [
+            "iskillo-app",
+            "bundle/appimage/*.AppImage",
+            "bundle/deb/*.deb",
+        ] {
+            assert!(call[0].contains(file), "`{job}`'s floor check reads {file}");
+        }
+        // After the build, and before the attestations (`build`) or the
+        // artifact (`dry-run`). In a tag run tauri-action has already
+        // uploaded the installers to the draft by then, so a failed run's
+        // draft is never published (docs/agents/releasing.md).
+        let position = |name: &str| {
+            lines
+                .iter()
+                .position(|line| line.trim_start().starts_with(name))
+                .unwrap_or_else(|| panic!("`{job}` has `{name}`"))
+        };
+        let check = position("- name: Check the Linux build's glibc floor");
+        let built = position("uses: tauri-apps/tauri-action@");
+        let leaves = if job == "build" {
+            position("- uses: actions/attest@")
+        } else {
+            position("- uses: actions/upload-artifact@")
+        };
+        assert!(
+            built < check && check < leaves,
+            "`{job}` checks after the build, before the attestations or the artifact"
+        );
+    }
+}
+
+#[test]
+fn the_docs_name_the_glibc_floor() {
+    for doc in ["docs/agents/releasing.md", "docs/architecture/releases.md"] {
+        let text = repo_file(doc);
+        assert!(
+            text.contains(&format!("glibc {GLIBC_FLOOR}")),
+            "{doc} names the glibc floor"
+        );
+        assert!(
+            text.contains("Ubuntu 22.04"),
+            "{doc} names the build container"
+        );
+    }
 }
