@@ -4,6 +4,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoAxeViolations, textUnder12px } from "./support/a11y";
 import { callsTo, fakeCore } from "./support/fakeCore";
+import { shown } from "./support/inventory";
 import { CHECK, DETECTION, INVENTORY_WITH_MCP, TWICE, TWICE_FIXABLE } from "./support/setupCheck";
 
 const dialog = (page: Page) => page.getByRole("dialog");
@@ -45,6 +46,15 @@ test("Fix duplicates leads with the outcome, with the links behind Show steps an
   await expect(dialog(page).getByText("Fixed duplicates in OpenCode: removed 2 extra links, linked in 1 skill.")).toBeVisible();
   await dialog(page).getByRole("button", { name: "Undo" }).click();
   await expect(dialog(page)).toContainText("Undone: OpenCode's skills folder is as it was.");
+});
+
+test("the steps name OpenCode's own folder where XDG_CONFIG_HOME moved it", async ({ page }) => {
+  await openOn(page, { ...TWICE_FIXABLE, kind: { ...TWICE_FIXABLE.kind, ownFolder: shown("dotfiles/config/opencode/skills") } });
+
+  await dialog(page).getByText("Show steps").click();
+  await expect(dialog(page)).toContainText("Removes the extra links in ~/dotfiles/config/opencode/skills to chart-maker, release-notes.");
+  await expect(dialog(page)).toContainText("Links meeting-notes into ~/dotfiles/config/opencode/skills under the same names");
+  await expect(dialog(page)).not.toContainText("~/.config/opencode/skills");
 });
 
 test("with nothing iskillo can fix, the finding says what the user can do and offers no button", async ({ page }) => {

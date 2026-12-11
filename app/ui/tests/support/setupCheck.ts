@@ -36,6 +36,7 @@ export const TWICE = {
     keptLinks: [],
     otherNames: [],
     readsClaudeFolder: true,
+    ownFolder: shown(".config/opencode/skills"),
   },
 };
 

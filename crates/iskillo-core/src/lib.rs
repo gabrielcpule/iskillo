@@ -117,7 +117,7 @@ pub use uninstall::{
 pub use watch::{WatchedKind, WatchedPath};
 pub use writes::WriteError;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 /// The version of iskillo, shared by every front end.
@@ -224,10 +224,22 @@ impl Iskillo {
     /// The home, and where Codex and OpenCode keep their folders (moved by
     /// `$CODEX_HOME` and `$XDG_CONFIG_HOME`): every path in those folders is
     /// found through it (see [`detect::Homes`]).
+    ///
+    /// A `$CODEX_HOME` that wasn't a folder when iskillo started is kept as
+    /// named (`Environment::codex_home`); once it is one, its real path is
+    /// used, as Codex canonicalizes it when it starts.
     pub(crate) fn homes(&self) -> detect::Homes {
+        let codex_home =
+            self.environment
+                .codex_home
+                .as_deref()
+                .map(|named| match dunce::canonicalize(named) {
+                    Ok(real) if real.is_dir() => real,
+                    _ => named.to_path_buf(),
+                });
         detect::Homes::new(
             &self.environment.home,
-            self.environment.codex_home.as_deref(),
+            codex_home.as_deref(),
             self.environment.xdg_config_home.as_deref(),
         )
     }
@@ -380,12 +392,15 @@ impl Iskillo {
         if codex_home.is_dir() {
             return Ok(());
         }
+        // Plans name the folder a link leads to (`homes`), which may be the
+        // one that went away.
+        let gone = where_a_link_leads(codex_home);
         let mut places = plan
             .files
             .iter()
             .map(|write| &write.file)
             .chain(plan.folders.iter().map(FolderWrite::at));
-        match places.find(|place| place.path.starts_with(codex_home)) {
+        match places.find(|place| gone.iter().any(|folder| place.path.starts_with(folder))) {
             Some(place) => Err(WriteError::Io {
                 file: place.shown.clone(),
                 reason: "the folder CODEX_HOME names isn't there, and Codex doesn't start without it, so nothing was written".to_owned(),
@@ -470,4 +485,30 @@ impl Iskillo {
 pub(crate) struct Writing<'a> {
     _data: data_lock::DataLock,
     _here: std::sync::MutexGuard<'a, ()>,
+}
+
+/// `path`, and each place its links lead to in turn (at most 40, as the OS
+/// follows), with the folders they are in as their real paths: where a
+/// folder named through a link may be, even when it is gone.
+fn where_a_link_leads(path: &Path) -> Vec<PathBuf> {
+    let real_parent = |path: &Path| match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) => dunce::canonicalize(parent)
+            .map(|parent| parent.join(name))
+            .unwrap_or_else(|_| path.to_path_buf()),
+        _ => path.to_path_buf(),
+    };
+    let mut places = vec![path.to_path_buf(), real_parent(path)];
+    let mut at = real_parent(path);
+    for _ in 0..40 {
+        let Ok(target) = std::fs::read_link(&at) else {
+            break;
+        };
+        let target = match at.parent() {
+            Some(parent) => parent.join(target),
+            None => target,
+        };
+        at = real_parent(&target);
+        places.push(at.clone());
+    }
+    places
 }

@@ -150,7 +150,8 @@ impl Environment {
 
 /// Where `$CODEX_HOME` (`value`) puts Codex's folder, as Codex reads it
 /// (`find_codex_home` in openai/codex `codex-rs/utils/home-dir/src/lib.rs`,
-/// 114057a): an empty value counts as unset; a set value must be an
+/// 114057a): an empty value counts as unset, and so does one that isn't
+/// UTF-8 (Codex reads it with `std::env::var(..).ok()`); a set value must be an
 /// existing folder, which Codex canonicalizes (following links, and
 /// resolving a relative value against its working folder). When it isn't
 /// one, Codex refuses to start ("CODEX_HOME points to ..., but that path
@@ -158,7 +159,7 @@ impl Environment {
 /// the value too, made absolute: it finds nothing of Codex's there, and
 /// never makes that folder (see `Iskillo::apply`).
 pub(crate) fn codex_home_from(value: Option<OsString>) -> Option<PathBuf> {
-    let value = PathBuf::from(value.filter(|value| !value.is_empty())?);
+    let value = PathBuf::from(value.filter(|value| !value.is_empty() && value.to_str().is_some())?);
     match dunce::canonicalize(&value) {
         Ok(real) if real.is_dir() => Some(real),
         _ => Some(std::path::absolute(&value).unwrap_or(value)),
@@ -168,7 +169,8 @@ pub(crate) fn codex_home_from(value: Option<OsString>) -> Option<PathBuf> {
 /// Where `$XDG_CONFIG_HOME` (`value`) puts the config folders, as OpenCode
 /// reads it (sst/opencode cc6477a, `packages/util/src/global-roots.ts` and
 /// `packages/cli-rs/crates/local/src/paths.rs`): an empty value counts as
-/// unset; any other is used as it is, on every OS, existing or not
+/// unset; any other is used as it is (`paths.rs` reads it with `var_os`, so
+/// a value that isn't UTF-8 too), on every OS, existing or not
 /// (OpenCode makes its folder there when it starts), and a relative one
 /// against the working folder, so iskillo makes it absolute.
 pub(crate) fn xdg_config_home_from(value: Option<OsString>) -> Option<PathBuf> {
@@ -261,6 +263,26 @@ mod tests {
         assert_eq!(codex_home_from(Some(OsString::new())), None);
         assert_eq!(xdg_config_home_from(None), None);
         assert_eq!(xdg_config_home_from(Some(OsString::new())), None);
+    }
+
+    /// Codex reads `CODEX_HOME` with `std::env::var(..).ok()`, so a value
+    /// that isn't UTF-8 counts as unset and it uses `~/.codex`. OpenCode's
+    /// own Rust paths read `XDG_CONFIG_HOME` with `var_os`, bytes and all.
+    #[cfg(unix)]
+    #[test]
+    fn a_codex_home_that_is_not_utf8_is_unset_as_codex_reads_it() {
+        use std::os::unix::ffi::{OsStrExt, OsStringExt};
+        let folder = tempfile::tempdir().unwrap();
+        let mut bytes = folder.path().as_os_str().to_owned().into_vec();
+        bytes.extend_from_slice(b"/\xff");
+        std::fs::create_dir(std::ffi::OsStr::from_bytes(&bytes)).unwrap();
+        let not_utf8 = OsString::from_vec(bytes);
+
+        assert_eq!(codex_home_from(Some(not_utf8.clone())), None);
+        assert_eq!(
+            xdg_config_home_from(Some(not_utf8.clone())),
+            Some(not_utf8.into())
+        );
     }
 
     #[test]

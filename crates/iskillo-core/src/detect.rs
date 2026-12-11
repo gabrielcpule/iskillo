@@ -241,7 +241,9 @@ pub(crate) fn join(home: &Path, rel: &str) -> PathBuf {
 }
 
 /// `rel` (with `/` separators) inside the Project folder `project` (or
-/// another folder that isn't the home), with native separators.
+/// another folder that isn't the home), with native separators. Also for a
+/// path a file names (a Plugin's manifest) or a folder name read from disk:
+/// those are never Codex's or OpenCode's folders, whatever they look like.
 pub(crate) fn in_folder(folder: &Path, rel: &str) -> PathBuf {
     rel.split('/')
         .fold(folder.to_path_buf(), |path, part| path.join(part))

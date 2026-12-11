@@ -966,9 +966,10 @@ export type SetupFindingKind =
    * `linkedIn` those it links into its own folder (found only in Claude Code's), `keptLinks` those whose
    * extra link stays because another skills folder links through it, `otherNames` those
    * listed under more than one folder name (left alone), and `readsClaudeFolder` whether the user
-   * still has to stop OpenCode reading Claude Code's folder themselves.
+   * still has to stop OpenCode reading Claude Code's folder themselves. `ownFolder` is OpenCode's own
+   * skills folder (`~/.config/opencode/skills`, or where `$XDG_CONFIG_HOME` moves it); null for the others.
    */
-  | { kind: "seenTwice"; harness: HarnessId; skills: string[]; extraLinks: string[]; linkedIn: string[]; keptLinks: string[]; otherNames: string[]; readsClaudeFolder: boolean }
+  | { kind: "seenTwice"; harness: HarnessId; skills: string[]; extraLinks: string[]; linkedIn: string[]; keptLinks: string[]; otherNames: string[]; readsClaudeFolder: boolean; ownFolder: ShownPath | null }
   | { kind: "leftoverFolder"; folder: ShownPath; place: SkillsPlace }
   | { kind: "danglingLink"; link: ShownPath; target: string; place: SkillsPlace; madeAvailable?: string }
   | { kind: "unreadableFile"; file: ShownPath }

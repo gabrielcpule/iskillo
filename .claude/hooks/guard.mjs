@@ -120,11 +120,15 @@ function checkCommand(cmd, state, git) {
   if (!inv) return null;
   const { program, args } = inv;
   const name = programName(program);
+  // Every assignment on the line, as the rules other than iskillo's read them.
+  const all = { ...inv.before, ...assigned };
   const env = {
-    home: 'HOME' in assigned ? assigned.HOME : state.home,
-    optIn: state.optIn || assigned[OPT_IN] === '1',
-    vars: { ...state.vars, ...assigned },
+    home: 'HOME' in all ? all.HOME : state.home,
+    optIn: state.optIn || all[OPT_IN] === '1',
+    vars: { ...state.vars, ...all },
   };
+  // What an iskillo command really gets: after `env -i`, only what follows.
+  const iskilloEnv = inv.cleared ? { home: assigned.HOME, vars: { ...assigned } } : env;
 
   if (inv.packageName && HARNESS_PACKAGES.has(inv.packageName)) return harnessReason(inv.packageName);
   if (HARNESS_PROGRAMS.has(name)) return harnessReason(name);
@@ -151,9 +155,9 @@ function checkCommand(cmd, state, git) {
     case 'git':
       return checkGit(args, [...cmd.data, ...pipedText(cmd)], state, env, git);
     case 'iskillo':
-      return checkIskillo(args.map((w) => w.value), env, 'iskillo');
+      return checkIskillo(args.map((w) => w.value), iskilloEnv, 'iskillo');
     case 'cargo':
-      return checkCargo(args.map((w) => w.value), env);
+      return checkCargo(args.map((w) => w.value), iskilloEnv);
     default:
       return null;
   }
@@ -193,6 +197,8 @@ function programName(w) {
  */
 function unwrap(words, i, assigned) {
   let packageName = null;
+  let cleared = false;
+  const before = {};
   for (let guard = 0; guard < 16 && i < words.length; guard++) {
     const w = words[i];
     if (w.plain && (w.value === '{' || w.value === '!')) {
@@ -204,14 +210,24 @@ function unwrap(words, i, assigned) {
     const next = () => words.slice(i + 1);
     let rest;
     switch (name) {
-      case 'env':
-        rest = skipOptions(next(), { value: ['-u', '--unset', '-C', '--chdir', '-S', '--split-string'] });
+      case 'env': {
+        const options = next();
+        rest = skipOptions(options, { value: ENV_VALUE });
+        if (rest[0]?.value === '-') rest = rest.slice(1);
+        if (clearsEnvironment(options.slice(0, options.length - rest.length))) {
+          // `env -i`: the command sees only the assignments that follow. The
+          // ones before still count for the other rules (`before`).
+          Object.assign(before, assigned);
+          for (const name of Object.keys(assigned)) delete assigned[name];
+          cleared = true;
+        }
         while (rest.length && assignment(rest[0])) {
           const a = assignment(rest[0]);
           assigned[a.name] = a.value;
           rest = rest.slice(1);
         }
         break;
+      }
       case 'sudo':
       case 'doas':
         rest = skipOptions(next(), { value: ['-u', '-g', '-C', '-D', '-h', '-p', '-r', '-t', '-U', '-T'] });
@@ -270,7 +286,7 @@ function unwrap(words, i, assigned) {
       case 'bun': {
         const r = skipOptions(next(), { value: ['-C', '--dir', '--filter', '-F', '--prefix', '-w', '--workspace'] });
         const sub = r[0]?.value;
-        if (!['exec', 'dlx', 'x'].includes(sub ?? '')) return { program: w, args: next(), packageName };
+        if (!['exec', 'dlx', 'x'].includes(sub ?? '')) return { program: w, args: next(), packageName, cleared, before };
         const opts = skipOptions(r.slice(1), { value: ['-p', '--package', '-c', '--call'], collect: true });
         for (const p of opts.collected) packageName ??= pkg(p);
         rest = opts;
@@ -278,13 +294,33 @@ function unwrap(words, i, assigned) {
         break;
       }
       default:
-        return { program: w, args: next(), packageName };
+        return { program: w, args: next(), packageName, cleared, before };
     }
-    if (!rest.length) return packageName ? { program: { value: '', dynamic: true }, args: [], packageName } : null;
+    if (!rest.length) return packageName ? { program: { value: '', dynamic: true }, args: [], packageName, cleared, before } : null;
     i = words.length - rest.length;
   }
   return null;
 }
+
+/** Whether `env`'s options (and a bare `-`) start from an empty environment. */
+function clearsEnvironment(options) {
+  for (let j = 0; j < options.length; j++) {
+    const v = options[j].value;
+    if (v === '-' || v === '--ignore-environment') return true;
+    if (ENV_VALUE.includes(v)) {
+      j++; // its value isn't an option
+    } else if (/^-[^-]/.test(v)) {
+      // Short options run together until one that takes a value: -vi, -iu X.
+      for (const c of v.slice(1)) {
+        if (c === 'i') return true;
+        if ('uCS'.includes(c)) break;
+      }
+    }
+  }
+  return false;
+}
+
+const ENV_VALUE = ['-u', '--unset', '-C', '--chdir', '-S', '--split-string'];
 
 /**
  * Skips leading options. `value` lists options that take the next word as
@@ -347,9 +383,19 @@ function checkIskillo(args, env, shown) {
   if (args.some((a) => a === '--help' || a === '-h' || a === '--version' || a === '-V')) return null;
   if (!sub || !ISKILLO_WRITES.has(sub)) return null;
   if (args.some((a) => a === '--dry-run' || a.startsWith('--dry-run='))) return null;
-  if (isThrowawayHome(env.home)) return null;
-  return `iskillo guard: refused \`${shown} ${sub}\` against your real home. Add --dry-run, or point it at a throwaway home: env -i HOME=/tmp/<fake-home> … (AGENTS.md).`;
+  if (!isThrowawayHome(env.home)) {
+    return `iskillo guard: refused \`${shown} ${sub}\` against your real home. Add --dry-run, or point it at a throwaway home: env -i HOME=/tmp/<fake-home> … (AGENTS.md).`;
+  }
+  // These move Codex's and OpenCode's folders and iskillo's data out of HOME
+  // (#84, #46), so each must be unset, empty or throwaway too.
+  const moved = MOVED_BY.find((name) => env.vars[name] && !isThrowawayHome(env.vars[name]));
+  if (moved) {
+    return `iskillo guard: refused \`${shown} ${sub}\`: ${moved} names a real folder, so it would write there. Start from an empty environment: env -i HOME=/tmp/<fake-home> … (AGENTS.md).`;
+  }
+  return null;
 }
+
+const MOVED_BY = ['CODEX_HOME', 'XDG_CONFIG_HOME', 'XDG_STATE_HOME', 'XDG_DATA_HOME'];
 
 function isThrowawayHome(home) {
   if (!home || home.includes('$')) return false;

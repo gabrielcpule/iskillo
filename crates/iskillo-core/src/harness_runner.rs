@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 /// Runs a Harness's own command line, such as `claude plugin install`.
@@ -15,6 +16,8 @@ pub struct HarnessCommand {
     pub working_dir: Option<PathBuf>,
     /// Text to send on its standard input; it gets no input when `None`.
     pub stdin: Option<String>,
+    /// Variables set for it, over the ones it inherits from iskillo.
+    pub env: Vec<(String, OsString)>,
 }
 
 impl HarnessCommand {
@@ -27,12 +30,19 @@ impl HarnessCommand {
             args: args.into_iter().map(Into::into).collect(),
             working_dir: None,
             stdin: None,
+            env: Vec::new(),
         }
     }
 
     /// Runs it in `dir`.
     pub fn in_dir(mut self, dir: impl Into<PathBuf>) -> Self {
         self.working_dir = Some(dir.into());
+        self
+    }
+
+    /// Sets the variable `name` to `value` for it.
+    pub fn with_env(mut self, name: impl Into<String>, value: impl Into<OsString>) -> Self {
+        self.env.push((name.into(), value.into()));
         self
     }
 

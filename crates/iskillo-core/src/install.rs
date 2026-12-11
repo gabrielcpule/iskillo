@@ -449,7 +449,10 @@ impl Iskillo {
         }
 
         let home = self.homes();
-        let library = self.shown(join(&join(&home, library::FOLDER), &name));
+        let library = self.shown(crate::detect::in_folder(
+            &join(&home, library::FOLDER),
+            &name,
+        ));
         if folders::exists(&library.path) {
             return Err(InstallError::AlreadyInLibrary {
                 name,
@@ -613,7 +616,7 @@ impl Iskillo {
                 continue; // Claude Code without a link never sees it.
             }
             if !native {
-                let link = self.shown(join(
+                let link = self.shown(crate::detect::in_folder(
                     &home.join(description(harness).skill_folders[0]),
                     &name,
                 ));

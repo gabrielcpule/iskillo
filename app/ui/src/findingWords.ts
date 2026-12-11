@@ -76,12 +76,13 @@ export function findingWords(finding: SetupFinding): FindingWords {
         kind.otherNames.length > 0 ? w.otherNames(kind.otherNames.length, c.someNames(kind.otherNames)) : "",
         kind.readsClaudeFolder ? w.claudeFolderStep : "",
       ].filter(Boolean);
+      const folder = kind.ownFolder?.shown ?? w.ownFolder;
       const fix = finding.fix && {
         label: w.fix,
         outcome: w.outcome(kind.extraLinks.length, kind.linkedIn.length),
         steps: [
-          ...(kind.extraLinks.length > 0 ? [w.unlinkStep(c.someNames(kind.extraLinks))] : []),
-          ...(kind.linkedIn.length > 0 ? [w.linkStep(c.someNames(kind.linkedIn))] : []),
+          ...(kind.extraLinks.length > 0 ? [w.unlinkStep(folder, c.someNames(kind.extraLinks))] : []),
+          ...(kind.linkedIn.length > 0 ? [w.linkStep(c.someNames(kind.linkedIn), folder)] : []),
           w.undoStep,
         ],
         // Until the fix is made, the user's own step would hide what it links in.

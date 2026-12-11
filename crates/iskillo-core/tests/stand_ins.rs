@@ -22,6 +22,7 @@ fn the_default_stand_ins_never_leave_the_process() {
     let explained = environment.explain_runner.explain(&ExplainRequest {
         harness: Harness::Codex,
         item_folder: home.join(".agents/skills/release-notes"),
+        codex_home: None,
     });
 
     assert!(matches!(fetched, Err(SourceError::Unreachable { .. })));
@@ -91,6 +92,7 @@ fn a_canned_explain_runner_answers_with_its_text() {
     let answer = runner.explain(&ExplainRequest {
         harness: Harness::ClaudeCode,
         item_folder: "sql-formatter".into(),
+        codex_home: None,
     });
 
     assert_eq!(

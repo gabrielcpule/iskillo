@@ -366,6 +366,35 @@ fn a_codex_home_that_is_a_link_is_read_and_written_through_like_a_linked_dot_cod
     assert!(!home.join(".codex").exists());
 }
 
+/// `$CODEX_HOME` names a link that isn't there when iskillo starts (the app
+/// keeps running) and is made later: from then on iskillo uses the folder it
+/// leads to, as Codex does, exactly as if it had been there at the start.
+#[test]
+fn a_codex_home_made_after_iskillo_started_is_used_by_its_real_path() {
+    let home = machine();
+    fs::create_dir_all(home.join("dotfiles")).expect("makes dotfiles");
+    fs::rename(home.join(".codex"), home.join("dotfiles/codex")).expect("moves ~/.codex");
+    let started_without = open(Environment {
+        codex_home: Some(home.join("codex-link")),
+        ..stand_in(&home)
+    });
+
+    home.link_dir("codex-link", LinkTarget::InHome("dotfiles/codex"));
+    let got = reads(&started_without);
+
+    let expected = reads(&open(Environment {
+        codex_home: Some(home.join("dotfiles/codex")),
+        ..stand_in(&home)
+    }));
+    // Both share the one data folder, where the first `check_item_updates`
+    // keeps what `item_updates` shows the second; the check itself compares.
+    for ((read, expected), (_, got)) in expected.iter().zip(&got) {
+        if *read != "item_updates" {
+            assert_eq!(got, expected, "{read}");
+        }
+    }
+}
+
 #[test]
 fn a_codex_home_that_is_not_there_is_never_read_around_or_made() {
     // The default ~/.codex is full, but Codex reads only $CODEX_HOME, which
@@ -415,6 +444,32 @@ fn a_change_is_refused_rather_than_make_a_codex_home_that_went_away() {
     assert!(matches!(refused, WriteError::Io { .. }), "{refused:?}");
     assert!(!codex_home.exists(), "$CODEX_HOME isn't made again");
     assert!(!home.join(".codex").exists());
+    assert!(iskillo.activity().expect("reads Activity").is_empty());
+}
+
+/// The same through a `$CODEX_HOME` link, whose plans name the folder it
+/// leads to: that folder going away refuses the change too.
+#[test]
+fn a_change_is_refused_when_the_folder_a_codex_home_link_leads_to_went_away() {
+    let home = machine();
+    fs::create_dir_all(home.join("dotfiles")).expect("makes dotfiles");
+    fs::rename(home.join(".codex"), home.join("dotfiles/codex")).expect("moves ~/.codex");
+    home.link_dir("codex-link", LinkTarget::InHome("dotfiles/codex"));
+    let real = home.join("dotfiles/codex");
+    fs::remove_file(real.join("config.toml")).expect("removes config.toml");
+    let iskillo = open(Environment {
+        codex_home: Some(home.join("codex-link")),
+        ..stand_in(&home)
+    });
+    let plan = iskillo
+        .plan_turn(LIBRARY_SKILL, Harness::Codex, Scope::Global, false)
+        .expect("plans");
+
+    fs::remove_dir_all(&real).expect("removes the folder the link leads to");
+    let refused = iskillo.apply(&plan).expect_err("refused");
+
+    assert!(matches!(refused, WriteError::Io { .. }), "{refused:?}");
+    assert!(!real.exists(), "it isn't made again");
     assert!(iskillo.activity().expect("reads Activity").is_empty());
 }
 
@@ -581,6 +636,19 @@ fn fix_duplicates_works_in_opencodes_moved_skills_folder() {
         .into_iter()
         .find(|f| matches!(f.kind, SetupFindingKind::SeenTwice { .. }) && f.fix.is_some())
         .expect("a Seen twice Finding with a fix");
+    // Its steps name the folder the fix changes (#46).
+    let SetupFindingKind::SeenTwice { own_folder, .. } = &finding.kind else {
+        unreachable!()
+    };
+    let own_folder = own_folder.as_ref().expect("OpenCode's own folder");
+    assert_eq!(
+        own_folder.shown,
+        format!("~/{}", rel(&format!("{XDG_CONFIG_HOME}/opencode/skills")))
+    );
+    assert_eq!(
+        own_folder.path,
+        home.join(&format!("{XDG_CONFIG_HOME}/opencode/skills"))
+    );
 
     let plan = iskillo.plan_setup_fix(&finding.id).expect("plans");
     let entry = iskillo.apply(&plan).expect("fixes");
@@ -627,5 +695,33 @@ fn a_codex_home_outside_the_home_gets_only_folders_undo_takes_away_again() {
     assert_eq!(
         fs::read_to_string(codex_home.join("config.toml")).unwrap(),
         ""
+    );
+}
+
+/// A path a Plugin's own manifest names is the Plugin's own file, even when
+/// it looks like one of Codex's or OpenCode's folders: it is found in the
+/// Plugin's folder, and reading it never trips the check that such paths
+/// follow `$CODEX_HOME` (a debug assertion, so this runs in tests).
+#[test]
+fn a_plugin_file_named_like_codexs_folder_is_the_plugins_own() {
+    let home = FakeHome::machine();
+    let root = ".claude/plugins/cache/acme-tools/commit-helper/1.2.0";
+    home.write(
+        &format!("{root}/.claude-plugin/plugin.json"),
+        r#"{ "name": "commit-helper", "version": "1.2.0", "mcpServers": "./.codex/servers.json" }"#,
+    );
+    home.write(
+        &format!("{root}/.codex/servers.json"),
+        r#"{ "mcpServers": { "helper-server": { "command": "helper" } } }"#,
+    );
+    let inventory = open(Environment::stand_in(home.path())).inventory(Scope::Global);
+
+    let server = inventory
+        .mcp_server("helper-server")
+        .expect("read from the Plugin's folder");
+    let defined_in = server.harnesses[0].defined_in.as_ref().expect("a file");
+    assert_eq!(
+        defined_in.path,
+        home.join(&format!("{root}/.codex/servers.json"))
     );
 }

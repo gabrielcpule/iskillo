@@ -326,6 +326,7 @@ impl Prepared {
         let answer = runner.explain(&ExplainRequest {
             harness,
             item_folder: path.clone(),
+            codex_home: None,
         });
         let took = started.elapsed();
         let after = Listing::of(&path);

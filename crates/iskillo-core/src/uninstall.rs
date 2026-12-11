@@ -324,7 +324,7 @@ impl Iskillo {
             return Err(not_in_library());
         };
         let name = name.as_os_str().to_string_lossy().into_owned();
-        let folder = self.shown(join(&library_folder, &name));
+        let folder = self.shown(crate::detect::in_folder(&library_folder, &name));
         if folders::is_link(&folder.path) {
             return Err(UninstallError::NotAFolder {
                 item: item.name.clone(),

@@ -92,7 +92,7 @@ Every module follows these; [docs/architecture/writes.md](docs/architecture/writ
 
 ## Safety
 
-Never run a writing command (`iskillo off|on|undo`, the app's switches) against your real home while developing. For a manual check, point the CLI at a throwaway home: `env -i HOME=/tmp/some-fake-home target/debug/iskillo off <skill> [--tool codex]` (with `XDG_DATA_HOME` unset, iskillo's data folder lands inside that home too, and with `CODEX_HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME` unset, so do Codex's and OpenCode's folders and the Library's lock: `env -i` clears them all). Agents never run the `explain_check` example: it runs a real AI tool, so only the maintainer runs it ([docs/agents/explain-check.md](docs/agents/explain-check.md)).
+Never run a writing command (`iskillo off|on|undo`, the app's switches) against your real home while developing. For a manual check, point the CLI at a throwaway home: `env -i HOME=/tmp/some-fake-home target/debug/iskillo off <skill> [--tool codex]` (with `XDG_DATA_HOME` unset, iskillo's data folder lands inside that home too, and with `CODEX_HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME` unset, so do Codex's and OpenCode's folders and the Library's lock: `env -i` clears them all, and the Claude Code guard refuses a write while one of them names a folder outside `/tmp`). Agents never run the `explain_check` example: it runs a real AI tool, so only the maintainer runs it ([docs/agents/explain-check.md](docs/agents/explain-check.md)).
 
 ## Tests and CI
 

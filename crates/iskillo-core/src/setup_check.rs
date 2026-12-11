@@ -220,6 +220,10 @@ pub enum SetupFindingKind {
         /// Whether OpenCode still reads Claude Code's Skills folder, which
         /// only the user can stop (the step the Finding guides them through).
         reads_claude_folder: bool,
+        /// OpenCode's own Skills folder, where the fix removes and adds links
+        /// (`~/.config/opencode/skills`, or where `$XDG_CONFIG_HOME` moves
+        /// it), for the steps to name; `None` for the others.
+        own_folder: Option<ShownPath>,
     },
     /// `folder` sits in the Skills folder `place` but has no `SKILL.md`, so
     /// the Harnesses that read `place` ignore it.
@@ -715,6 +719,12 @@ fn seen_twice_with_plans(
                     kept_links: duplicates.kept_links.clone(),
                     other_names: duplicates.other_names.clone(),
                     reads_claude_folder: harness == Harness::OpenCode && duplicates.reads_claude,
+                    own_folder: (harness == Harness::OpenCode).then(|| {
+                        inventory_shown(
+                            iskillo.home(),
+                            &iskillo.homes().join(crate::opencode::OWN_SKILLS),
+                        )
+                    }),
                 },
                 fix,
                 fix_blocked: None,

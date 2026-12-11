@@ -50,6 +50,20 @@ fn sends_the_commands_input_and_closes_it() {
     assert_eq!(output.stdout.trim(), "read me as data");
 }
 
+/// A variable set on the command reaches the program (how Explain this
+/// hands Codex the `$CODEX_HOME` iskillo uses, #84).
+#[cfg(unix)]
+#[test]
+fn a_variable_set_on_the_command_reaches_the_program() {
+    let runner = ProcessHarnessRunner::new(Duration::from_secs(30));
+    let command = HarnessCommand::new("sh", ["-c", "printf %s \"$ISKILLO_TEST_FOLDER\""])
+        .with_env("ISKILLO_TEST_FOLDER", "/somewhere/else");
+
+    let output = runner.run(&command).expect("runs");
+
+    assert_eq!(output.stdout, "/somewhere/else");
+}
+
 #[test]
 fn a_program_that_is_not_installed_is_not_found() {
     let runner = ProcessHarnessRunner::new(Duration::from_secs(30));

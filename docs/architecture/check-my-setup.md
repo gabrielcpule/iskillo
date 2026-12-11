@@ -14,6 +14,6 @@ No `opencode.json` setting stops OpenCode reading Claude Code's folder: only `OP
 
 ## Other fixes
 
-`~/.codex` here is `$CODEX_HOME` when that's set, and `~/.config/opencode` is `$XDG_CONFIG_HOME/opencode` (#84, #46): see [core-inventory.md](core-inventory.md). Fix duplicates works in the moved OpenCode Skills folder; the Finding's steps still name `~/.config/opencode/skills` (UI copy, `seenTwice.unlinkStep` / `linkStep`).
+`~/.codex` here is `$CODEX_HOME` when that's set, and `~/.config/opencode` is `$XDG_CONFIG_HOME/opencode` (#84, #46): see [core-inventory.md](core-inventory.md). Fix duplicates works in the moved OpenCode Skills folder, and the Finding carries that folder (`SetupFindingKind::SeenTwice::own_folder`, `ownFolder` in the UI, `None` for the other tools), so its steps (`seenTwice.unlinkStep` / `linkStep`) name where it really is: `~/.config/opencode/skills` by default.
 
 Make available's dangling-link fix is in [make-available.md](make-available.md).
