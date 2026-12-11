@@ -1,7 +1,8 @@
-//! Pin and Unpin (#26) under the roll-back protocol (#33): each is stopped
-//! dead before every write it makes (the link removed and the copy made, the
-//! copy moved aside and the link made again, Codex's switch, the Pin record)
-//! and before the change is marked finished. The Undo of the entry left
+//! Pin and Unpin (#26), and Remove the copy, Forget and Pin again (#82),
+//! under the roll-back protocol (#33): each is stopped dead before every
+//! write it makes (the link removed and the copy made, the copy moved aside
+//! and the link made again, Codex's switch, the Pin record) and before the
+//! change is marked finished. The Undo of the entry left
 //! behind puts every file, link and folder back exactly, an Undo that stops
 //! is finished by undoing again, and at no point does an AI tool load two
 //! Skills of the same name.
@@ -15,6 +16,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
 const SKILL: &str = "release-notes";
+const LIBRARY_ID: &str = "npx-skills:acme-labs/agent-skills/release-notes";
 
 fn machine() -> (FakeHome, Iskillo) {
     let home = FakeHome::builder().claude_code().codex().library().build();
@@ -42,6 +44,47 @@ fn pinned_in_codex(iskillo: &Iskillo) {
     iskillo.apply(&plan).expect("pins");
 }
 
+fn uninstall(iskillo: &Iskillo) {
+    let plan = iskillo.plan_uninstall(LIBRARY_ID).expect("plans");
+    iskillo.uninstall(&plan).expect("uninstalls");
+}
+
+/// Pinned in Claude Code, then the Library's Skill uninstalled.
+fn pinned_in_claude_code_then_uninstalled(iskillo: &Iskillo) {
+    pinned_in_claude_code(iskillo);
+    uninstall(iskillo);
+}
+
+/// Pinned in Codex, then the Library's Skill uninstalled.
+fn pinned_in_codex_then_uninstalled(iskillo: &Iskillo) {
+    pinned_in_codex(iskillo);
+    uninstall(iskillo);
+}
+
+/// Pinned in Codex, then the copy deleted by hand.
+fn pinned_in_codex_copy_deleted(iskillo: &Iskillo) {
+    pinned_in_codex(iskillo);
+    fs::remove_dir_all(iskillo.home().join(".codex/skills").join(SKILL)).expect("deletes it");
+}
+
+fn remove_in_claude_code(iskillo: &Iskillo) -> Plan {
+    iskillo
+        .plan_remove_pinned_copy("folder/release-notes", Harness::ClaudeCode)
+        .expect("plans")
+}
+
+fn remove_in_codex(iskillo: &Iskillo) -> Plan {
+    iskillo
+        .plan_remove_pinned_copy("folder:codex/release-notes", Harness::Codex)
+        .expect("plans")
+}
+
+fn forget_in_codex(iskillo: &Iskillo) -> Plan {
+    iskillo
+        .plan_forget_pin(LIBRARY_ID, Harness::Codex)
+        .expect("plans")
+}
+
 fn pin_in_claude_code(iskillo: &Iskillo) -> Plan {
     iskillo.plan_pin(SKILL, Harness::ClaudeCode).expect("plans")
 }
@@ -60,7 +103,7 @@ fn unpin_in_codex(iskillo: &Iskillo) -> Plan {
     iskillo.plan_unpin(SKILL, Harness::Codex).expect("plans")
 }
 
-const SHAPES: [Shape; 5] = [
+const SHAPES: [Shape; 9] = [
     ("Pin in Claude Code", nothing, pin_in_claude_code),
     ("Pin in Codex", nothing, pin_in_codex),
     (
@@ -74,6 +117,26 @@ const SHAPES: [Shape; 5] = [
         unpin_in_claude_code,
     ),
     ("Unpin in Codex", pinned_in_codex, unpin_in_codex),
+    (
+        "Remove in Claude Code after Uninstall",
+        pinned_in_claude_code_then_uninstalled,
+        remove_in_claude_code,
+    ),
+    (
+        "Remove in Codex after Uninstall",
+        pinned_in_codex_then_uninstalled,
+        remove_in_codex,
+    ),
+    (
+        "Forget in Codex with the copy deleted",
+        pinned_in_codex_copy_deleted,
+        forget_in_codex,
+    ),
+    (
+        "Pin again in Codex",
+        pinned_in_codex_copy_deleted,
+        pin_in_codex,
+    ),
 ];
 
 /// How many Skills named release-notes each AI tool loads (turned on).

@@ -178,6 +178,135 @@ fn removing_a_pinned_copy_is_refused_while_the_library_has_the_skill() {
     ));
 }
 
+/// Remove takes away every switch Pin wrote, even the Library entry's own
+/// `enabled = false` rule when it was off before the Pin: the Library's Skill
+/// is gone, so the rule is about nothing, and left there it would switch off
+/// a Skill installed again at the same path.
+#[test]
+fn removing_a_codex_copy_takes_away_the_rule_that_kept_an_off_library_entry_off() {
+    let (home, iskillo) = machine();
+    let off = iskillo
+        .plan_turn(LIBRARY_ID, Harness::Codex, Scope::Global, false)
+        .expect("plans");
+    iskillo.apply(&off).expect("turns off");
+    pin(&iskillo, SKILL, Harness::Codex);
+    uninstall(&iskillo);
+
+    let plan = iskillo
+        .plan_remove_pinned_copy(CODEX_COPY_ID, Harness::Codex)
+        .expect("plans");
+    assert!(
+        plan.steps
+            .iter()
+            .any(|s| matches!(&s.change, Change::ClearSetting { item } if item == SKILL)),
+        "the plan shows the config step: {:?}",
+        plan.steps
+    );
+    iskillo.apply(&plan).expect("removes");
+
+    let config = fs::read_to_string(home.join(".codex/config.toml")).unwrap_or_default();
+    assert!(
+        !config.contains("release-notes"),
+        "a switch of the Pin's stays: {config}"
+    );
+}
+
+/// `~/.agents` linked from dotfiles: Pin wrote its rule for the Library
+/// entry by the resolved path, and Remove finds it there.
+#[cfg(unix)]
+#[test]
+fn review_removing_a_codex_copy_takes_the_pins_switch_away_with_a_dotfiles_linked_library() {
+    let (home, iskillo) = machine();
+    fs::create_dir_all(home.join("dotfiles")).unwrap();
+    fs::rename(home.join(".agents"), home.join("dotfiles/agents")).unwrap();
+    std::os::unix::fs::symlink(home.join("dotfiles/agents"), home.join(".agents")).unwrap();
+    let config_before = fs::read_to_string(home.join(".codex/config.toml")).unwrap();
+    pin(&iskillo, SKILL, Harness::Codex);
+    uninstall(&iskillo);
+
+    let plan = iskillo
+        .plan_remove_pinned_copy(CODEX_COPY_ID, Harness::Codex)
+        .expect("plans");
+    iskillo.apply(&plan).expect("removes");
+
+    assert_eq!(
+        fs::read_to_string(home.join(".codex/config.toml")).unwrap(),
+        config_before
+    );
+}
+
+/// `~/.codex/skills` linked from dotfiles: Pin wrote the copy's rule by the
+/// resolved path, and Forget, with the copy deleted, finds it there.
+#[cfg(unix)]
+#[test]
+fn review_forgetting_a_codex_pin_takes_the_copys_rule_away_with_a_dotfiles_linked_codex_folder() {
+    let (home, iskillo) = machine();
+    fs::create_dir_all(home.join("dotfiles")).unwrap();
+    fs::rename(
+        home.join(".codex/skills"),
+        home.join("dotfiles/codex-skills"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(
+        home.join("dotfiles/codex-skills"),
+        home.join(".codex/skills"),
+    )
+    .unwrap();
+    let library = fs::canonicalize(home.join(".agents/skills/release-notes/SKILL.md")).unwrap();
+    let config = home.join(".codex/config.toml");
+    let text = fs::read_to_string(&config).unwrap();
+    fs::write(
+        &config,
+        format!(
+            "{text}\n[[skills.config]]\nname = \"{SKILL}\"\nenabled = false\n\n[[skills.config]]\npath = \"{}\"\nenabled = true\n",
+            library.display()
+        ),
+    )
+    .unwrap();
+    pin(&iskillo, SKILL, Harness::Codex);
+    assert!(
+        fs::read_to_string(&config)
+            .unwrap()
+            .contains("codex-skills/release-notes"),
+        "Pin wrote the copy's rule by its resolved path"
+    );
+    fs::remove_dir_all(home.join("dotfiles/codex-skills/release-notes")).unwrap();
+
+    let plan = iskillo
+        .plan_forget_pin(LIBRARY_ID, Harness::Codex)
+        .expect("plans");
+    iskillo.apply(&plan).expect("forgets");
+
+    let after = fs::read_to_string(&config).unwrap();
+    assert!(
+        !after.contains("codex-skills/release-notes"),
+        "the copy's rule stays: {after}"
+    );
+}
+
+/// Forget in Codex reads Codex's config: one it can't parse refuses the
+/// plan, naming the file, and nothing is written.
+#[test]
+fn forgetting_a_codex_pin_refuses_a_config_it_cant_read() {
+    let (home, iskillo) = machine();
+    pin(&iskillo, SKILL, Harness::Codex);
+    fs::remove_dir_all(home.join(".codex/skills/release-notes")).unwrap();
+    fs::write(
+        home.join(".codex/config.toml"),
+        "[[skills.config]\nbroken = ",
+    )
+    .unwrap();
+    let records_before = records(&iskillo);
+
+    let refused = iskillo.plan_forget_pin(LIBRARY_ID, Harness::Codex);
+
+    assert!(
+        matches!(&refused, Err(PinError::Unreadable { file, .. }) if file.contains("config.toml")),
+        "{refused:?}"
+    );
+    assert_eq!(records(&iskillo), records_before);
+}
+
 // --- What the copy leaves out is said before pinning -----------------------------
 
 #[test]

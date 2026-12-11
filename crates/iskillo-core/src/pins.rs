@@ -156,13 +156,17 @@ impl PinRecord {
     }
 
     /// The Library folder, resolved, as the inventory has Items' folders.
+    /// Gone (uninstalled), the path it would have, through any link above
+    /// it (`~/.agents` from dotfiles): Pin wrote its Codex rules by that.
     fn library_real(&self) -> PathBuf {
-        inv_folder::canonical(&self.library).unwrap_or_else(|_| self.library.clone())
+        inv_folder::canonical(&self.library)
+            .unwrap_or_else(|_| folders::real_path_to_be(&self.library))
     }
 
-    /// The copy's folder, resolved.
+    /// The copy's folder, resolved; gone, the path it would have, as for
+    /// [`Self::library_real`].
     fn copy_real(&self) -> PathBuf {
-        inv_folder::canonical(&self.copy).unwrap_or_else(|_| self.copy.clone())
+        inv_folder::canonical(&self.copy).unwrap_or_else(|_| folders::real_path_to_be(&self.copy))
     }
 
     /// Whether this records a Pin of `item` in its Harness: `item` is the
@@ -526,9 +530,9 @@ impl Iskillo {
     /// from `harness` once its Library folder is gone (the Skill was
     /// uninstalled, see [`PinState::LibraryGone`]), #82: the copy is moved
     /// aside into iskillo's data folder (kept for the Undo, as Unpin keeps
-    /// it), its record goes, and in Codex so do Pin's own switches (the
-    /// copy's path rules; the Library entry's goes back to what it was
-    /// before the Pin). One Activity entry, one Undo. While the Library
+    /// it), its record goes, and in Codex so does every path rule for the
+    /// copy or the Library entry (Pin's own switches, see
+    /// `codex_pin_rules_away`). One Activity entry, one Undo. While the Library
     /// still has the Skill it's refused as [`PinError::LibraryThere`]:
     /// unpin it instead. Reads only.
     pub fn plan_remove_pinned_copy(&self, item: &str, harness: Harness) -> Result<Plan, PinError> {
@@ -1010,18 +1014,14 @@ impl Iskillo {
             copy.clone(),
         )];
         let mut files = Vec::new();
-        let mut notes = Vec::new();
         if harness == Harness::Codex
-            && let Some((write, _, guessed)) = self.codex_back_to_library(record)?
+            && let Some(write) = self.codex_pin_rules_away(record)?
         {
-            // The Library's Skill is gone: these settings are about
-            // nothing now.
             steps.push(step(
                 Change::ClearSetting { item: name.clone() },
                 write.file.clone(),
             ));
             files.push(write);
-            notes.extend(guessed);
         }
         let mut edited = self.edited_for_pin(self.pins_file(), Format::Json)?;
         set_record(&mut edited, &record.key(), None)?;
@@ -1037,7 +1037,6 @@ impl Iskillo {
                 hash,
                 kept: None,
             }],
-            notes,
             ..Plan::default()
         })
     }
@@ -1184,6 +1183,27 @@ impl Iskillo {
             Change::ClearSetting { item: name.clone() }
         };
         Ok(Some((file_write(edited), change, guessed)))
+    }
+
+    /// Codex's config without any path rule for the copy or the Library
+    /// entry, for Remove: the Library's Skill is gone, so every switch the
+    /// Pin wrote is about nothing now, and the Library entry's own rule left
+    /// there would switch off a Skill installed again at that path. Uninstall
+    /// takes a Skill's path rules away too, keeping them only for its Pin
+    /// (`KeptReason::PinnedThere`), so this leaves Codex's config as
+    /// Uninstall would have without the Pin. `None` when there's none.
+    fn codex_pin_rules_away(&self, record: &PinRecord) -> Result<Option<FileWrite>, PinError> {
+        let mut edited = self.edited_for_pin(self.codex_file(), Format::Toml)?;
+        let in_file = |e: crate::TurnError| PinError::Unreadable {
+            file: edited_shown(&self.codex_file()),
+            reason: e.to_string(),
+        };
+        let name = &record.skill;
+        for folder in [record.copy_real(), record.library_real()] {
+            drop_codex_path_rules(&mut edited, &folder_item_named(name, folder), false)
+                .map_err(in_file)?;
+        }
+        Ok((!edited.edits.is_empty()).then(|| file_write(edited)))
     }
 
     /// [`Iskillo::open_edited`], naming `file` if it can't be read.

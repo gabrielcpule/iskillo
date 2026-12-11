@@ -263,18 +263,33 @@ pub(crate) fn same_drive(a: &Path, b: &Path) -> bool {
     }
     #[cfg(not(unix))]
     {
-        // The volume a path starts with (`C:`, `\\server\share`).
-        let volume = |path: &Path| match path.components().next() {
-            Some(std::path::Component::Prefix(prefix)) => {
-                Some(prefix.as_os_str().to_string_lossy().to_lowercase())
-            }
-            _ => None,
-        };
         match (volume(&a), volume(&b)) {
             (Some(a), Some(b)) => a == b,
             _ => true,
         }
     }
+}
+
+/// The volume a Windows path starts with, the same however it's spelled:
+/// `C:` for `c:\…` and `\\?\C:\…`, `\\server\share` (any case) for
+/// `\\server\share\…` and `\\?\UNC\server\share\…`. `None` without one.
+#[cfg(not(unix))]
+fn volume(path: &Path) -> Option<String> {
+    use std::path::{Component, Prefix};
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return None;
+    };
+    Some(match prefix.kind() {
+        Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => {
+            format!("{}:", char::from(letter).to_ascii_uppercase())
+        }
+        Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => format!(
+            "\\\\{}\\{}",
+            server.to_string_lossy().to_lowercase(),
+            share.to_string_lossy().to_lowercase()
+        ),
+        _ => prefix.as_os_str().to_string_lossy().to_lowercase(),
+    })
 }
 
 fn object_sha(kind: &str, body: &[u8]) -> [u8; 20] {
@@ -896,6 +911,19 @@ pub(crate) fn remove_link(at: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A drive spelled two ways is one drive (`same_drive`, #82).
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_volume_is_the_same_however_its_spelled() {
+        let of = |p: &str| volume(Path::new(p));
+        assert_eq!(of(r"\\?\c:\Users\me"), of(r"C:\Users\me\AppData"));
+        assert_eq!(of(r"c:\x"), Some("C:".to_owned()));
+        assert_ne!(of(r"C:\x"), of(r"D:\x"));
+        assert_eq!(of(r"\\?\UNC\Server\Share\x"), of(r"\\server\SHARE\y"));
+        assert_ne!(of(r"\\server\one\x"), of(r"\\server\two\x"));
+        assert_eq!(of(r"relative\path"), None);
+    }
 
     #[test]
     fn the_tree_hash_is_the_one_git_gives() {

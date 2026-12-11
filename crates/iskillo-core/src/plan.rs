@@ -118,7 +118,7 @@ impl std::fmt::Display for PlanNote {
             ),
             PlanNote::EarlierStateGuessed { harness, skill, on } => write!(
                 f,
-                "{skill} was pinned by an earlier iskillo, which didn't note whether it was on in {harness} before, so it's {} there now, as {harness}'s settings for every skill named {skill} make it.",
+                "{skill} was pinned by an earlier iskillo, which didn't note whether it was on in {harness}. This change leaves it {} in {harness}, going by {harness}'s settings for every skill named {skill}.",
                 if *on { "on" } else { "off" }
             ),
             PlanNote::CopyLeavesOut {

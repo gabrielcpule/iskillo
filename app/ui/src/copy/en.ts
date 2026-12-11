@@ -446,7 +446,7 @@ export const en = {
     npxSkillsReplacesPin: (tool: string) => `npx skills update and npx skills remove replace a copy pinned for ${tool} with its link to your library again. iskillo tells you if that happens.`,
     // A Codex pin made by an earlier iskillo, which didn't note whether the skill was on there (#82).
     earlierStateGuessed: (skill: string, tool: string, on: boolean) =>
-      `${skill} was pinned by an earlier version of iskillo, which didn't note whether it was on in ${tool}. It's ${on ? "on" : "off"} now, as ${tool}'s settings for every skill named ${skill} make it.`,
+      `${skill} was pinned by an earlier version of iskillo, which didn't note whether it was on in ${tool}. This change leaves it ${on ? "on" : "off"} in ${tool}, going by ${tool}'s settings for every skill named ${skill}.`,
     // A pin copies only plain files (#82); `links` and `folders` are paths inside the skill's folder.
     copyLeavesOut: (tool: string, links: string[], folders: string[]) =>
       `The copy for ${tool} has only the skill's plain files. It leaves out ${[
