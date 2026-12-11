@@ -23,6 +23,12 @@ name: Release
 # Never on pull_request, pull_request_target or workflow_run, and no caches:
 # a release is built from the tag alone, with nothing a branch or a pull
 # request could have written.
+#
+# Linux is built inside an Ubuntu 22.04 container on a current runner (#103),
+# so the installers need at most glibc 2.35 and run on Ubuntu 22.04 and
+# Debian 12; each Linux build checks that before anything leaves the job.
+# Dependabot doesn't bump the container's digest: docs/agents/releasing.md
+# ("The Linux build container") says how.
 on:
   push:
     tags: ["v*"]
@@ -121,6 +127,15 @@ jobs:
     name: build (${{ matrix.name }})
     needs: draft
     runs-on: ${{ matrix.os }}
+    # Linux only; an entry without `container` (macOS, Windows) runs on the
+    # runner itself.
+    container: ${{ matrix.container }}
+    env:
+      # No FUSE in a container, so an AppImage tool unpacks itself instead of
+      # mounting. Tauri's bundler already sets this for linuxdeploy
+      # (crates/tauri-bundler/src/bundle/linux/appimage/linuxdeploy.rs at
+      # tauri-cli-v2.13.0); here it holds for every AppImage the job runs.
+      APPIMAGE_EXTRACT_AND_RUN: "1"
     timeout-minutes: 90
     # The signing secrets live only in this environment: a required reviewer
     # approves each run, and only v* tags may deploy to it.
@@ -136,9 +151,14 @@ jobs:
         include:
           # Linux: built on the oldest base with WebKitGTK 4.1, so the glibc
           # it needs is old enough for most distributions
-          # (https://v2.tauri.app/distribute/appimage/).
+          # (https://v2.tauri.app/distribute/appimage/). That base is an
+          # Ubuntu 22.04 container, pinned by digest, on a current runner:
+          # the runner only hosts it, so its own Ubuntu release never reaches
+          # the build (#103). `glibc` is the newest the build may need.
           - name: Linux x64
-            os: ubuntu-22.04
+            os: ubuntu-latest
+            container: ubuntu@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb # ubuntu:22.04
+            glibc: "2.35"
             target: x86_64-unknown-linux-gnu
             bundles: appimage,deb,rpm
             attest: |
@@ -186,6 +206,18 @@ jobs:
           #     target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
           # -----------------------------------------------------------------
     steps:
+      # The container is a bare Ubuntu. actions/checkout needs git (without it
+      # it downloads a tarball with no .git), and git refuses a checkout owned
+      # by another user (the runner's; the container runs as root) unless it's
+      # a safe.directory. No secret is in this step's environment.
+      - name: Install git in the build container
+        if: matrix.container
+        shell: bash
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -285,6 +317,22 @@ jobs:
           # Only matters once Windows is built again.
           updaterJsonPreferNsis: true
 
+      # The Linux installers need at most the matrix entry's `glibc`: fail if
+      # the app, or anything the AppImage bundles (a prebuilt AppRun, and
+      # libraries copied from the container), needs a newer one.
+      # tauri-action has already uploaded to the draft by then; a failed run's
+      # draft is never published (docs/agents/releasing.md), and nothing is
+      # attested.
+      - name: Check the Linux build's glibc floor
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          GLIBC: ${{ matrix.glibc }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          release="target/$TARGET/release"
+          scripts/check-glibc.sh "$GLIBC" "$release/iskillo-app" "$release"/bundle/appimage/*.AppImage "$release"/bundle/deb/*.deb
+
       # `tauri build` only warns when the private key isn't the one whose
       # public half the app has; every update would then be refused.
       - name: Check the updater signatures match the app's key
@@ -372,6 +420,13 @@ jobs:
     name: dry run (${{ matrix.name }})
     if: github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    env:
+      # No FUSE in a container, so an AppImage tool unpacks itself instead of
+      # mounting. Tauri's bundler already sets this for linuxdeploy
+      # (crates/tauri-bundler/src/bundle/linux/appimage/linuxdeploy.rs at
+      # tauri-cli-v2.13.0); here it holds for every AppImage the job runs.
+      APPIMAGE_EXTRACT_AND_RUN: "1"
     timeout-minutes: 90
     permissions:
       contents: read # checkout only
@@ -381,7 +436,9 @@ jobs:
         # The same platforms as `build` (release_config.rs checks it).
         include:
           - name: Linux x64
-            os: ubuntu-22.04
+            os: ubuntu-latest
+            container: ubuntu@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb # ubuntu:22.04
+            glibc: "2.35"
             target: x86_64-unknown-linux-gnu
             bundles: appimage,deb,rpm
           # ---- macOS: OFF for v0.1 (#115), as in `build` ------------------
@@ -400,6 +457,18 @@ jobs:
           #   bundles: nsis
           # -----------------------------------------------------------------
     steps:
+      # The container is a bare Ubuntu. actions/checkout needs git (without it
+      # it downloads a tarball with no .git), and git refuses a checkout owned
+      # by another user (the runner's; the container runs as root) unless it's
+      # a safe.directory. No secret is in this step's environment.
+      - name: Install git in the build container
+        if: matrix.container
+        shell: bash
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -408,20 +477,37 @@ jobs:
         with:
           target: ${{ matrix.target }}
 
+      # The key's path goes through $GITHUB_ENV: in a container job,
+      # `runner.temp` can name the runner's own folder, not the container's.
       - name: Make a throwaway updater key
         shell: bash
-        run: pnpm --dir app/ui tauri signer generate --ci -w "$RUNNER_TEMP/dry-run.key"
+        run: |
+          pnpm --dir app/ui tauri signer generate --ci -w "$RUNNER_TEMP/dry-run.key"
+          echo "DRY_RUN_KEY=$RUNNER_TEMP/dry-run.key" >> "$GITHUB_ENV"
 
       - name: Build (unsigned)
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ runner.temp }}/dry-run.key
+          TAURI_SIGNING_PRIVATE_KEY: ${{ env.DRY_RUN_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:
           # No releaseId or tagName: build only, upload nothing.
           projectPath: app
           tauriScript: pnpm --dir ui tauri
           args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config src-tauri/tauri.release.conf.json -- --locked
+
+      # The Linux installers need at most the matrix entry's `glibc`: fail if
+      # the app, or anything the AppImage bundles (a prebuilt AppRun, and
+      # libraries copied from the container), needs a newer one.
+      - name: Check the Linux build's glibc floor
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          GLIBC: ${{ matrix.glibc }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          release="target/$TARGET/release"
+          scripts/check-glibc.sh "$GLIBC" "$release/iskillo-app" "$release"/bundle/appimage/*.AppImage "$release"/bundle/deb/*.deb
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

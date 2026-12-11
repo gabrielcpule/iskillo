@@ -8,7 +8,7 @@ A `v*` tag runs [`.github/workflows/release.yml`](../../.github/workflows/releas
 
 | Platform | Installers | Signing |
 |---|---|---|
-| Linux x64 (built on Ubuntu 22.04 for an older glibc) | `.AppImage`, `.deb`, `.rpm` | None: Linux doesn't require it. Users verify with the attestations; an AppImage could also carry a GPG signature ([Tauri](https://v2.tauri.app/distribute/sign/linux/)), not set up |
+| Linux x64 (built in an Ubuntu 22.04 container, so it needs glibc 2.35 at most: Ubuntu 22.04, Debian 12 and newer; see [The Linux build container](#the-linux-build-container)) | `.AppImage`, `.deb`, `.rpm` | None: Linux doesn't require it. Users verify with the attestations; an AppImage could also carry a GPG signature ([Tauri](https://v2.tauri.app/distribute/sign/linux/)), not set up |
 | macOS, Apple silicon and Intel (one build each): **off for v0.1** | `.dmg`, and `.app.tar.gz` for the updater | Developer ID, notarised and stapled |
 | Windows x64: **off for v0.1** | NSIS `-setup.exe` (per-user, no admin rights) | Unsigned when it returns, until [#99](https://github.com/gabrielcpule/iskillo/issues/99) |
 
@@ -127,13 +127,42 @@ It checks that `latest.json` names that version; has an entry for every platform
 
 Last, with an older iskillo installed and the update check on in Settings, launch it: it should show that the new version is available.
 
+## The Linux build container
+
+Tauri recommends building Linux installers on "the oldest base system you intend to support" that has WebKitGTK 4.1, naming Ubuntu 22.04 and Debian 12, because "building on a newer base system can raise the minimum glibc version required by your app" ([Tauri: AppImage](https://v2.tauri.app/distribute/appimage/)). GitHub is retiring its `ubuntu-22.04` runner image ([#103](https://github.com/gabrielcpule/iskillo/issues/103)), so the Linux build runs in an `ubuntu:22.04` container on `ubuntu-latest` instead. The runner only hosts the container: everything the build compiles, links and bundles comes from the container, so the runner's own Ubuntu release never reaches the installers, and the job doesn't need moving again when GitHub retires the next image.
+
+In `release.yml`, the Linux entry of `build`'s matrix and of `dry-run`'s carries:
+
+- `container: ubuntu@sha256:<digest> # ubuntu:22.04`: the image pinned by digest, with its tag in a comment, as actions are pinned by commit. Both jobs name the same digest.
+- `glibc: "2.35"`: the newest glibc the installers may need (Ubuntu 22.04's).
+
+What the container changes in the jobs:
+
+- The image is bare. A first step installs git (without it `actions/checkout` downloads a tarball with no `.git`) and marks the checkout a git `safe.directory` (it belongs to the runner's user; the container runs as root). `.github/actions/release-setup` then installs, besides Tauri's packages, what a runner image already has: `build-essential`, `curl` (rustup), `jq` (`check-updater.sh`), `file` and `pkg-config` (the AppImage bundler), `xz-utils`. It runs `apt-get` without `sudo` when it is root.
+- `actions/setup-node` runs before `pnpm/action-setup`, which installs pnpm with the `npm` on `PATH`.
+- `APPIMAGE_EXTRACT_AND_RUN=1`: a container has no FUSE, so an AppImage tool unpacks itself instead of mounting (Tauri's bundler already sets it for linuxdeploy).
+- Run steps that need bash say `shell: bash`; a container's default shell is `sh`.
+- Nothing else moves: the `release` environment's secrets reach the same steps as before, the dry run reads none, and there are still no caches.
+
+**The floor check.** After `tauri build`, "Check the Linux build's glibc floor" runs [`scripts/check-glibc.sh`](../../scripts/check-glibc.sh) with the entry's `glibc`. It reads the newest `GLIBC_x.y` symbol version (`objdump -T`) of the app's executable, of the AppImage's runtime and of every ELF file in the AppImage's payload (the AppRun and libraries come from outside the app's own build), and of the `.deb`'s files, and fails the job if any is newer than the floor. The `.rpm` carries the same executable. In `build` it runs before the attestations; tauri-action has already uploaded to the draft by then, and a draft from a failed run is never published. If it fails, its output names the file: usually a prebuilt tool Tauri downloads into the AppImage, or a dependency's prebuilt library.
+
+**Bumping the image's digest.** Dependabot can't: its `github-actions` updates cover `uses:` references in repository syntax only, and its `docker` updates cover Dockerfiles, Kubernetes manifests, Helm charts and Compose files, not a workflow's `container:` ([Dependabot: supported ecosystems](https://docs.github.com/en/code-security/dependabot/ecosystems-supported-by-dependabot/supported-ecosystems-and-repositories)). The packages the build installs come fresh from Ubuntu's 22.04 archive on every run, so the digest fixes only the starting system; bump it when you take Dependabot's monthly actions pull request, or before a release. The `Digest:` line of
+
+```sh
+docker buildx imagetools inspect ubuntu:22.04
+```
+
+is the new digest (the multi-platform index's, as pinned now). Put it in both matrix entries (`app/src-tauri/tests/release_config.rs` fails if they differ, or if either isn't a full digest), and run the dry run on the branch before merging.
+
+**Raising the floor.** When Ubuntu 22.04 leaves standard support ([Ubuntu release cycle](https://ubuntu.com/about/release-cycle)) or a dependency needs a newer WebKitGTK, pick the next base (a `debian:12` image has glibc 2.36, `ubuntu:24.04` has 2.39), then change, in one pull request: both `container` lines and both `glibc` values in `release.yml`, `GLIBC_FLOOR` and the image tag the tests expect in `release_config.rs`, this section and the table at the top, `docs/architecture/releases.md`, and the README's Install section if it names distributions.
+
 ## Turning macOS back on
 
 After v0.1, macOS comes back first. Check [#100](https://github.com/gabrielcpule/iskillo/issues/100) (a Dock-launched app may not find `claude`) and [#104](https://github.com/gabrielcpule/iskillo/issues/104) (DMG notarisation) before shipping it. The change is one pull request:
 
 1. **Apple setup** (once): the Apple Developer Program membership, then [step 3](#3-apple-certificate-and-notarisation-only-once-macos-is-back-on) for the certificate, and the six Apple secrets in the `release` environment ([step 2](#2-the-release-environment-and-its-secrets)): `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`.
 2. **`.github/workflows/release.yml`:** `grep -n "macOS: OFF for v0.1"` finds every block. Uncomment:
-   - the two macOS entries in `build`'s matrix, and the same two in `dry-run`'s;
+   - the two macOS entries in `build`'s matrix, and the same two in `dry-run`'s. They have no `container`, so `container: ${{ matrix.container }}` is empty for them and they should run on the runner itself; GitHub documents that for an empty service image, not a job's, so check it in the dry run;
    - the six `APPLE_*` lines in "Check the release secrets are set" and in "Build, sign and upload to the draft".
 
    Then reword the file's header comment: the `push of a v* tag` line (it names only the Linux installers) and the "v0.1 ships Linux only" paragraph below it. "Check the macOS app is signed and notarised" is already there and runs on macOS only. The secrets check still asks for the Apple secrets on macOS, so a build without them fails, naming them.
