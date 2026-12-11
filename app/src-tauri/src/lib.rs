@@ -116,6 +116,7 @@ pub fn run() {
             pin::pin_skill,
             pin::unpin_skill,
             pin::forget_pin,
+            pin::remove_pinned_copy,
             plugins::list_plugins,
             plugins::set_plugin_state,
             bundles::list_bundles,

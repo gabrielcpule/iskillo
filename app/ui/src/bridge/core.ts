@@ -334,12 +334,23 @@ export type PinError =
   | { kind: "nestedSkills"; item: string; nested: string[] }
   | { kind: "libraryGone"; item: string; folder: ShownPath }
   | { kind: "unreadable"; file: string; reason: string }
-  | { kind: "notReplaced"; item: string; harness: HarnessId };
+  | { kind: "notReplaced"; item: string; harness: HarnessId }
+  | { kind: "libraryThere"; item: string; harness: HarnessId }
+  | { kind: "dataFolderOnAnotherDrive"; dataFolder: ShownPath };
 
-/** Pin a copy in one AI tool: possible, done (since when, where the copy is, and why Unpin isn't possible if it isn't), or not possible and why. */
-export type PinState = { state: "available" } | { state: "pinned"; since: string; copy: ShownPath; library: ShownPath; unpin: PinError | null } | { state: "unavailable"; reason: PinError }
+/**
+ * Pin a copy in one AI tool: possible (with what its plan says, such as what
+ * the copy leaves out), done (since when, where the copy is, and why Unpin
+ * isn't possible if it isn't), or not possible and why.
+ */
+export type PinState =
+  | { state: "available"; notes?: PlanNote[] }
+  | { state: "pinned"; since: string; copy: ShownPath; library: ShownPath; unpin: PinError | null }
+  | { state: "unavailable"; reason: PinError }
   /** Its copy is gone (npx skills replaced it with the link, or it was removed): pin again (unless `pinAgain` says why not) or forget the pin. */
-  | { state: "replaced"; since: string; copy: ShownPath; replacedByLink: boolean; pinAgain: PinError | null };
+  | { state: "replaced"; since: string; copy: ShownPath; replacedByLink: boolean; pinAgain: PinError | null; notes?: PlanNote[] }
+  /** Pinned, but the library's copy is gone (it was uninstalled): the copy can be removed (unless `remove` says why not). */
+  | { state: "libraryGone"; since: string; copy: ShownPath; library: ShownPath; remove: PinError | null };
 
 export interface HarnessPin {
   harness: HarnessId;
@@ -503,7 +514,9 @@ export type Change =
   | { kind: "pin"; item: string }
   | { kind: "unpin"; item: string }
   | { kind: "forgetPin"; item: string }
-  | { kind: "rememberPin"; item: string };
+  | { kind: "rememberPin"; item: string }
+  | { kind: "removePinnedCopy"; item: string }
+  | { kind: "restorePinnedCopy"; item: string };
 
 /** Who a project setting reaches; null for the user's own settings (Everywhere). */
 export type Sharing = "justMe" | "sharedViaGit";
@@ -541,7 +554,9 @@ export type PlanNote =
   /** A Claude Code pin: npx skills update and remove replace the pinned copy with its link again. */
   | { kind: "npxSkillsReplacesPin"; harness: HarnessId; skill: string }
   /** A Codex pin made by an earlier iskillo, which didn't note whether the library's copy was on there: Pin again or Forget goes by Codex's settings for every skill of that name (`on`). */
-  | { kind: "earlierStateGuessed"; harness: HarnessId; skill: string; on: boolean };
+  | { kind: "earlierStateGuessed"; harness: HarnessId; skill: string; on: boolean }
+  /** A pin's copy has only the plain files: it leaves out the links and empty folders in the library's copy (paths inside the skill's folder). */
+  | { kind: "copyLeavesOut"; harness: HarnessId; skill: string; links: string[]; emptyFolders: string[] };
 
 export interface ActivityEntry {
   /** What the change could also reach that iskillo can't check; absent when nothing. */
@@ -807,20 +822,27 @@ export async function uninstall(plan: UninstallPlan): Promise<ActivityEntry> {
 
 // --- Pin a copy (pin_skill, unpin_skill; app/src-tauri/src/pin.rs) ----------
 
-/** Why a Pin or Unpin wasn't made; nothing was changed. */
-export type PinFailure = { kind: "refused"; reason: PinError } | { kind: "changed-outside"; file: string } | { kind: "other"; message: string } | { kind: "desktop-only" };
+/** Why a Pin or Unpin wasn't made; nothing was changed. `library-changed`: the library's copy changed after the pin was planned. */
+export type PinFailure = { kind: "refused"; reason: PinError } | { kind: "changed-outside"; file: string } | { kind: "library-changed"; folder: string } | { kind: "other"; message: string } | { kind: "desktop-only" };
+
+/** What a pin change does: pin (true), unpin (false), forget a pin whose copy is gone, or remove a copy whose library skill was uninstalled. */
+export type PinAction = boolean | "forget" | "remove";
+
+const PIN_COMMANDS = { forget: "forget_pin", remove: "remove_pinned_copy", pin: "pin_skill", unpin: "unpin_skill" } as const;
 
 /**
  * Pins a copy of the library skill `itemId` in `harness` (or, with `pin`
  * false, unpins it there: `itemId` may be the library skill or its copy;
- * with "forget", forgets a pin whose copy is gone: only its record goes).
+ * with "forget", forgets a pin whose copy is gone: only its record goes;
+ * with "remove", removes a pinned copy whose library skill was uninstalled).
  * Resolves with the one Activity entry (for Undo); rejects with a
  * {@link PinFailure}.
  */
-export async function pinSkill(itemId: string, harness: HarnessId, pin: boolean | "forget"): Promise<ActivityEntry> {
+export async function pinSkill(itemId: string, harness: HarnessId, pin: PinAction): Promise<ActivityEntry> {
   if (!inDesktopApp()) throw { kind: "desktop-only" } satisfies PinFailure;
+  const command = pin === "forget" || pin === "remove" ? PIN_COMMANDS[pin] : pin ? PIN_COMMANDS.pin : PIN_COMMANDS.unpin;
   try {
-    return await invoke<ActivityEntry>(pin === "forget" ? "forget_pin" : pin ? "pin_skill" : "unpin_skill", { itemId, harness });
+    return await invoke<ActivityEntry>(command, { itemId, harness });
   } catch (error) {
     throw asFailure<PinFailure>(error);
   }

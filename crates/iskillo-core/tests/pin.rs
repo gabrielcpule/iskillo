@@ -458,7 +458,7 @@ fn a_pin_planned_before_the_library_folder_changed_writes_nothing() {
     let refused = iskillo.apply(&plan);
 
     assert!(
-        matches!(refused, Err(WriteError::Invalid { .. })),
+        matches!(refused, Err(WriteError::FolderChangedSincePlanned { .. })),
         "{refused:?}"
     );
     assert_eq!(snapshot(&home, iskillo.data_dir()), before);
@@ -489,11 +489,14 @@ fn item_detail_offers_pin_and_unpin_under_each_ai_tool() {
             .find(|p| p.harness == harness)
             .map(|p| p.pin)
     };
-    assert_eq!(
+    assert!(matches!(
         state(LIBRARY_ID, Harness::ClaudeCode),
-        Some(PinState::Available)
+        Some(PinState::Available { .. })
+    ));
+    assert_eq!(
+        state(LIBRARY_ID, Harness::Codex),
+        Some(PinState::Available { notes: Vec::new() })
     );
-    assert_eq!(state(LIBRARY_ID, Harness::Codex), Some(PinState::Available));
     assert!(matches!(
         state(LIBRARY_ID, Harness::OpenCode),
         Some(PinState::Unavailable {
@@ -840,7 +843,7 @@ fn forgetting_a_replaced_pin_is_one_undoable_change_and_pin_is_offered_again() {
             .find(|p| p.harness == Harness::ClaudeCode)
             .map(|p| p.pin)
     };
-    assert_eq!(state(&iskillo), Some(PinState::Available));
+    assert!(matches!(state(&iskillo), Some(PinState::Available { .. })));
     iskillo.undo(entry.id).expect("undoes");
     assert_eq!(
         fs::read_to_string(iskillo.data_dir().join(PINS_FILE)).unwrap(),

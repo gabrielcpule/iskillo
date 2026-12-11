@@ -19,6 +19,8 @@ Moved from `AGENTS.md` (#114). [AGENTS.md](../../AGENTS.md#rules-every-change-fo
 
 A plan's folders and links are `FolderWrite`s (in `src/plan.rs`), applied through the same pipeline as its files by `folders.rs`: `AddFolder` (a checked copy, by git tree hash), `RemoveFolder`, `AddLink` (a junction on Windows), `RemoveLink`, `MoveAside` / `MoveBack` (Uninstall and Unpin; see [uninstall.md](uninstall.md)), `MakeFolder` and `RemoveEmptyFolder`. Each one that removes or moves something first checks it's still what was planned (its git tree hash, or the link's exact target); `RemoveEmptyFolder` leaves a folder that holds anything.
 
+Before anything is written, each `AddFolder`'s source (a Pin's Library folder, an install's checked copy) is checked by tree hash, and a change is refused as `WriteError::FolderChangedSincePlanned` naming that folder (#82); copying checks it again. `MoveAside` is a rename, refused across drives; a planner that moves aside checks `folders::same_drive` first so the refusal can be shown beforehand (Unpin: [pins.md](pins.md)).
+
 `folders::still_possible_after` counts a place an earlier write in the same plan freed (`RemoveLink`/`RemoveFolder`/`MoveAside` at that path) as free; `already_done` counts a `RemoveFolder` whose place holds a link, and a `RemoveLink` whose place isn't a link, as done.
 
 ## The Undo order

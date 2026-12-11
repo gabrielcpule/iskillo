@@ -579,6 +579,46 @@ pub(crate) fn build(paths: &Paths<'_>, scope: Scope) -> Inventory {
     }
 }
 
+/// The Library Skill whose folder (resolved) is `folder`, as an Item no
+/// Harness sees, with the Source and id each Harness would give it. For a
+/// Library Skill pinned in a Harness that reaches it only through a link
+/// (Claude Code): once the link is replaced by the copy nothing else finds
+/// it, and it would drop out of My setup (#82; see [`crate::pins`]).
+pub(crate) fn unseen_library_skill(paths: &Paths<'_>, folder: &Path) -> Option<Found> {
+    let home = folder::canonical(paths.home).unwrap_or_else(|_| paths.home.to_path_buf());
+    let skill = folder::skill_md(folder)?;
+    let folder_name = folder.file_name()?.to_string_lossy().into_owned();
+    let entry = folder::Entry {
+        folder_name: folder_name.clone(),
+        seen_at: folder.to_path_buf(),
+        resolved: folder.to_path_buf(),
+        linked: false,
+        skill,
+    };
+    let stores = sources::Stores::in_home(&home);
+    // Its problems are reported where every Harness reads it.
+    let lock = sources::read_lock(&home, paths.xdg_state_home, &mut Vec::new());
+    let origin = sources::origin(&home, &stores, lock.as_ref(), &entry);
+    if !matches!(origin.source, Source::NpxSkills { .. } | Source::Library) {
+        return None;
+    }
+    Some(Found {
+        item: Item {
+            id: format!("{}/{folder_name}", origin.group_id),
+            kind: ItemKind::Skill,
+            name: entry.skill.name.unwrap_or(folder_name),
+            description: entry.skill.description,
+            category: origin.category,
+            folder: folder::shown(&home, folder),
+            harnesses: Vec::new(),
+            unseen: Vec::new(),
+        },
+        group_id: origin.group_id,
+        source: origin.source,
+        place: origin.place,
+    })
+}
+
 /// Groups found Skills by Source, in the order the UI shows them.
 fn group(harnesses: &[Harness], found: Vec<Found>) -> Vec<SourceGroup> {
     let mut groups: Vec<SourceGroup> = Vec::new();

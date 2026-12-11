@@ -233,6 +233,8 @@ function Row({ item, source, harnesses, onTurn, onFollowEverywhere, pending, isN
   const itemHref = useContext(ItemHrefContext);
   const hasUpdate = useUpdateAvailable(item.id);
   const managed = item.harnesses.some((e) => e.placement === "managedElsewhere");
+  // A pinned copy says so: Unpin is on its page (#82).
+  const pinnedIn = item.harnesses.filter((e) => e.placement === "pinned").map((e) => copy.harness[e.harness]);
   // The AI tools that can't see it and say why.
   const unseenNotes = harnesses.filter((h) => !item.harnesses.some((e) => e.harness === h) && item.unseen?.some((u) => u.harness === h));
   const picked = selection?.selected.has(item.id) ?? false;
@@ -262,6 +264,7 @@ function Row({ item, source, harnesses, onTurn, onFollowEverywhere, pending, isN
       ))}
       <td className="setup-c-note">
         {managed && source.kind === "plugin" && <span className="pill-note">{copy.setup.comesWithPlugin(source.plugin)}</span>}
+        {pinnedIn.length > 0 && <span className="pill-note">{copy.setup.pinnedCopy(copy.check.list(pinnedIn))}</span>}
         {/* Each tool's dash already says why to screen readers; this is the same note, visible. */}
         {unseenNotes.length > 0 && (
           <span className="setup-unseen" aria-hidden="true">

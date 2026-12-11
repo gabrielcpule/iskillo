@@ -24,5 +24,5 @@ Every command returning an Activity entry (switches, Undo, `list_activity`, Inst
 - `src/history.rs`: `plan_clear_history` / `clear_history` (the shown preview comes back and is cleared only if unchanged, else `changed-since-shown`). See [history.md](history.md).
 - `src/make_available.rs`: `make_available(item_ids)` plans and applies Make available in Codex (the Item page's Codex cell, `ItemDetailPage.tsx`, and a My setup group's Codex cell, `InventoryTable.tsx`). See [make-available.md](make-available.md).
 - `src/bulk.rs`: `plan_skills_state` previews a bulk change; `set_skills_state` gets that preview's number back, plans again and applies only if it's the same change as the kept plan (else `changed-since-shown`). See [bulk.md](bulk.md).
-- `src/pin.rs`: `pin_skill` / `unpin_skill` (and `forget_pin`). See [pins.md](pins.md).
+- `src/pin.rs`: `pin_skill` / `unpin_skill` (and `forget_pin`, `remove_pinned_copy`; a Library folder that changed after the plan is `library-changed`). See [pins.md](pins.md).
 - Bundles reuse `set_skill_state` / `set_mcp_state` / `set_plugin_state` ([bundles.md](bundles.md)); `check_setup` sends Check my setup's progress through a Tauri `Channel` ([check-my-setup.md](check-my-setup.md)).

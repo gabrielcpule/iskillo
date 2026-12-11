@@ -10,7 +10,7 @@ One Plan, so one Activity entry and one Undo: the lock record (`LockWrite::set_s
 
 A folder write that stops after its folder moved returns what it did with the error (`folders::Stopped`), so the roll-back moves it back or, if it can't, the entry stays unfinished and its Undo finds the folder (an unfinished entry's `MoveBack` takes the kept folder's hash as it is, and so does one whose Undo stopped after moving the folder back: it stays `undoing`, so an Undo refused because the folder changed as it moved back can be tried again). A name two Library Skills share is refused as `Ambiguous` (name it by id).
 
-Uninstall leaves pinned copies and their records, naming them (`UninstallPlan.pinned`), and keeps the Codex path rule a Codex pin depends on (`KeptReason::PinnedThere`); see [pins.md](pins.md). iskillo's own Uninstall drops Make available's record entries for the folder it moves aside in the same Plan (see [make-available.md](make-available.md)). Clear history later removes the folders Uninstall kept ([history.md](history.md)).
+Uninstall leaves pinned copies and their records, naming them (`UninstallPlan.pinned`), and keeps the Codex path rule a Codex pin depends on (`KeptReason::PinnedThere`); afterwards the copy's page offers Remove the copy (`plan_remove_pinned_copy`, #82); see [pins.md](pins.md). iskillo's own Uninstall drops Make available's record entries for the folder it moves aside in the same Plan (see [make-available.md](make-available.md)). Clear history later removes the folders Uninstall kept ([history.md](history.md)).
 
 ## The app and the UI
 

@@ -103,3 +103,27 @@ fn a_pin_npx_skills_replaced_is_listed_and_can_be_forgotten() {
     let (_, stdout, _) = iskillo(&home, &["list"]);
     assert!(!stdout.contains("npx skills replaced"), "{stdout}");
 }
+
+#[test]
+fn unpin_remove_takes_away_a_copy_left_after_uninstall() {
+    let home = home();
+    let (code, _, stderr) = iskillo(&home, &["pin", "release-notes", "--tool", "claude"]);
+    assert_eq!(code, 0, "{stderr}");
+    let (code, _, stderr) = iskillo(&home, &["uninstall", "release-notes"]);
+    assert_eq!(code, 0, "{stderr}");
+    let (code, _, stderr) = iskillo(&home, &["unpin", "release-notes", "--tool", "claude"]);
+    assert_ne!(code, 0);
+    assert!(stderr.contains("gone from your library"), "{stderr}");
+
+    let (code, stdout, stderr) = iskillo(
+        &home,
+        &["unpin", "release-notes", "--tool", "claude", "--remove"],
+    );
+
+    assert_eq!(code, 0, "{stderr}");
+    assert!(
+        stdout.contains("Removed the pinned copy of release-notes"),
+        "{stdout}"
+    );
+    assert!(!home.join(".claude/skills/release-notes").exists());
+}

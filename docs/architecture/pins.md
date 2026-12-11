@@ -8,11 +8,23 @@ Pin a copy (`pins.rs`, #26): `Iskillo::plan_pin(item, harness)` / `plan_unpin` (
 
 ## How a pinned copy shows
 
-A pinned copy is an Item of its own (`Placement::Pinned`, `Reach::Pinned`); the Library Item says `UnseenReason::Pinned` where the copy replaced it (still Works in Compatibility). `ItemDetail.pins` gives each AI tool's `PinState` (Available / Pinned / Unavailable with the `PinError`), shown under Advanced on the Item page (`pins.ts` words reasons; `pin_skill` / `unpin_skill` in `app/src-tauri/src/pin.rs`).
+A pinned copy is an Item of its own (`Placement::Pinned`, `Reach::Pinned`; My setup's row says "Pinned copy for …"); the Library Item says `UnseenReason::Pinned` where the copy replaced it (still Works in Compatibility). Where no AI tool finds the Library Skill any more (only Claude Code reached it, through the link Pin replaced), `pins::mark` adds it without AI tools (`inventory::unseen_library_skill`, same id and Source), so it stays in My setup with the reason and its page keeps Unpin (#82). `ItemDetail.pins` gives each AI tool's `PinState` (Available with the plan's notes / Pinned / Unavailable with the `PinError` / Replaced / LibraryGone), shown under Advanced on the Item page (`pins.ts` words reasons; `pin_skill` / `unpin_skill` / `forget_pin` / `remove_pinned_copy` in `app/src-tauri/src/pin.rs`).
+
+## What the copy leaves out
+
+Pin copies plain files only (`AddFolder`, by tree hash; nothing is followed, ADR 0007), so the links inside the Library folder and the folders that hold no file aren't in the copy. `folders::left_out` names them (the topmost empty folder only) and the Pin's plan carries `PlanNote::CopyLeavesOut`; `PinState::Available.notes` (and `Replaced.notes` for Pin again) carry it to the page, which says it before the click.
+
+## Unpin and the data folder's drive
+
+Unpin (and Remove the copy) move the copy aside into iskillo's data folder with one rename, which can't cross drives (`folders::moved`). `folders::same_drive` (the device on Unix, the volume on Windows; unknown counts as the same) refuses it while planning as `PinError::DataFolderOnAnotherDrive`, so `PinState::Pinned.unpin` says so before the click.
+
+## A Library that changed after the Pin was planned
+
+`writes.rs` checks each `AddFolder`'s source by tree hash before anything is written, refusing as `WriteError::FolderChangedSincePlanned` naming the folder (the Library's, for a Pin); the app turns it into `PinFailure::LibraryChanged` and the toast says the library's copy changed while pinning.
 
 ## With Uninstall, Install and Updates
 
-Uninstall leaves pinned copies and their records, naming them (`UninstallPlan.pinned`), and keeps the Codex path rule a Codex pin depends on (`KeptReason::PinnedThere`); Unpin then refuses as `LibraryGone`. Install leaves an AI tool with a pinned copy from that Library folder unpicked and off (`TargetNote::PinnedThere`), so a Skill coming back never loads twice. `ItemUpdate.pinned` names the AI tools an Update of the Library doesn't reach.
+Uninstall leaves pinned copies and their records, naming them (`UninstallPlan.pinned`), and keeps the Codex path rule a Codex pin depends on (`KeptReason::PinnedThere`); Unpin then refuses as `LibraryGone`, and the copy's `PinState::LibraryGone` offers Remove the copy instead (#82): `plan_remove_pinned_copy` moves the copy aside into the data folder (`Change::RemovePinnedCopy`, kept for the Undo), removes the record and, in Codex, Pin's switches (the copy's path rules; the Library entry's back to its state before the Pin, `ClearSetting`). It's refused as `LibraryThere` while the Library has the Skill (unpin it). Claude Code's `skillOverrides` key for that name stays. The copy's page foot says it's unpinned or removed under Advanced, not uninstalled. Install leaves an AI tool with a pinned copy from that Library folder unpicked and off (`TargetNote::PinnedThere`), so a Skill coming back never loads twice. `ItemUpdate.pinned` names the AI tools an Update of the Library doesn't reach.
 
 ## When `npx skills` replaces a pin
 

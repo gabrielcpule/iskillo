@@ -99,7 +99,7 @@ use crate::inventory::{
     Found, Inventory, Item, ItemKind, Paths, Placement, Problem, Scope, Source, SourceGroup, State,
     Unseen, UnseenReason, codex,
 };
-use crate::plan::{Change, FileWrite, FolderWrite, Plan, Step};
+use crate::plan::{Change, FileWrite, FolderWrite, Plan, PlanNote, Step};
 use crate::turn::{Edited, codex_switch_into, drop_codex_path_rules};
 use crate::{Harness, Iskillo, ShownPath, library, opencode};
 use serde::{Deserialize, Serialize};
@@ -147,6 +147,12 @@ impl PinRecord {
     /// Whether the copy is still there: a plain folder, not a link.
     fn live(&self) -> bool {
         !folders::is_link(&self.copy) && self.copy.is_dir()
+    }
+
+    /// Whether the Library folder it was copied from is gone (uninstalled):
+    /// nothing for Unpin to go back to.
+    fn library_gone(&self) -> bool {
+        folders::is_link(&self.library) || !self.library.is_dir()
     }
 
     /// The Library folder, resolved, as the inventory has Items' folders.
@@ -240,11 +246,13 @@ fn all_records(paths: &Paths<'_>, problems: &mut Vec<Problem>) -> Vec<PinRecord>
 /// Library entry out of Codex where Codex uses a pinned copy instead (it's
 /// off there, which is Pin's doing). A record whose copy isn't there any
 /// more (`npx skills update` put Claude Code's link back over it, say) is a
-/// [`Problem::PinnedCopyReplaced`], never dropped silently. Returns the Pins
-/// it found copies for.
+/// [`Problem::PinnedCopyReplaced`], never dropped silently. A Library Skill
+/// no Harness finds any more (pinned in Claude Code, which reached it only
+/// through the link Pin replaced) is added without Harnesses, so it stays
+/// listed with why (#82). Returns the Pins it found copies for.
 pub(crate) fn mark(
     paths: &Paths<'_>,
-    found: &mut [Found],
+    found: &mut Vec<Found>,
     problems: &mut Vec<Problem>,
 ) -> Vec<PinRecord> {
     let mut marked = Vec::new();
@@ -273,6 +281,15 @@ pub(crate) fn mark(
         }
         if !is_there {
             continue;
+        }
+        // The Library Skill stays listed where nothing else finds it any
+        // more (Claude Code alone reached it, through the link Pin replaced).
+        let library = record.library_real();
+        if !record.library_gone()
+            && !found.iter().any(|f| f.item.folder.path == library)
+            && let Some(unseen) = crate::inventory::unseen_library_skill(paths, &library)
+        {
+            found.push(unseen);
         }
         if record.harness == Harness::Codex {
             let library = record.library_real();
@@ -416,6 +433,15 @@ pub enum PinError {
     #[error("{item}'s copy pinned for {harness} is still there: unpin it instead")]
     #[serde(rename_all = "camelCase")]
     NotReplaced { item: String, harness: Harness },
+    #[error("{item} is still in your library: unpin it for {harness} instead")]
+    #[serde(rename_all = "camelCase")]
+    LibraryThere { item: String, harness: Harness },
+    #[error(
+        "iskillo's data folder ({}) is on another drive, and the copy is moved there whole to keep it for Undo, which can't be done between drives",
+        .data_folder.shown
+    )]
+    #[serde(rename_all = "camelCase")]
+    DataFolderOnAnotherDrive { data_folder: ShownPath },
 }
 
 /// Whether one Harness can pin an Item, or has.
@@ -430,8 +456,10 @@ pub struct HarnessPin {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum PinState {
-    /// Pin can be planned ([`Iskillo::plan_pin`]).
-    Available,
+    /// Pin can be planned ([`Iskillo::plan_pin`]), with its plan's notes
+    /// (what the copy leaves out, say), shown before pinning.
+    #[serde(rename_all = "camelCase")]
+    Available { notes: Vec<PlanNote> },
     /// The Harness uses a frozen copy at `copy`, pinned `since` (RFC 3339)
     /// from the Library folder `library`. `unpin` says why Unpin can't be
     /// planned, if it can't.
@@ -450,13 +478,26 @@ pub enum PinState {
     /// Claude Code's link back over a pinned copy), or nothing. The way out
     /// is to forget the Pin ([`Iskillo::plan_forget_pin`]) or pin again
     /// ([`Iskillo::plan_pin`], replacing the record); `pin_again` says why
-    /// that isn't possible, if it isn't.
+    /// that isn't possible, if it isn't, and `notes` are its plan's notes.
     #[serde(rename_all = "camelCase")]
     Replaced {
         since: String,
         copy: ShownPath,
         replaced_by_link: bool,
         pin_again: Option<PinError>,
+        notes: Vec<PlanNote>,
+    },
+    /// The Harness uses a frozen copy at `copy`, pinned `since` from the
+    /// Library folder `library`, which is gone now (the Skill was
+    /// uninstalled), so there's nothing to unpin to. The copy can be removed
+    /// ([`Iskillo::plan_remove_pinned_copy`]); `remove` says why not, if it
+    /// can't.
+    #[serde(rename_all = "camelCase")]
+    LibraryGone {
+        since: String,
+        copy: ShownPath,
+        library: ShownPath,
+        remove: Option<PinError>,
     },
 }
 
@@ -479,6 +520,21 @@ impl Iskillo {
         let inventory = self.inventory(Scope::Global);
         let records = self.pin_records()?;
         self.plan_unpin_in(&inventory, &records, item, harness)
+    }
+
+    /// Plans removing the pinned copy of `item` (the copy's id, or its name)
+    /// from `harness` once its Library folder is gone (the Skill was
+    /// uninstalled, see [`PinState::LibraryGone`]), #82: the copy is moved
+    /// aside into iskillo's data folder (kept for the Undo, as Unpin keeps
+    /// it), its record goes, and in Codex so do Pin's own switches (the
+    /// copy's path rules; the Library entry's goes back to what it was
+    /// before the Pin). One Activity entry, one Undo. While the Library
+    /// still has the Skill it's refused as [`PinError::LibraryThere`]:
+    /// unpin it instead. Reads only.
+    pub fn plan_remove_pinned_copy(&self, item: &str, harness: Harness) -> Result<Plan, PinError> {
+        let inventory = self.inventory(Scope::Global);
+        let records = self.pin_records()?;
+        self.plan_remove_in(&inventory, &records, item, harness)
     }
 
     /// Plans forgetting the Pin of `item` (the Library Skill's id or name)
@@ -526,12 +582,12 @@ impl Iskillo {
         let mut notes = Vec::new();
         // Codex: the Pin's own switch goes too, so the Library entry gets
         // back the state it had before the Pin (#82).
-        if harness == Harness::Codex {
-            if let Some((write, change, guessed)) = self.codex_back_to_library(record)? {
-                steps.push(step(change, write.file.clone()));
-                files.push(write);
-                notes.extend(guessed);
-            }
+        if harness == Harness::Codex
+            && let Some((write, change, guessed)) = self.codex_back_to_library(record)?
+        {
+            steps.push(step(change, write.file.clone()));
+            files.push(write);
+            notes.extend(guessed);
         }
         let mut edited = self.edited_for_pin(self.pins_file(), Format::Json)?;
         set_record(&mut edited, &record.key(), None)?;
@@ -590,11 +646,23 @@ impl Iskillo {
                         .find(|record| record.harness == harness && record.about(item))
                 };
                 let pin = match (pinned, replaced()) {
-                    (None, Some(record)) => PinState::Replaced {
+                    (None, Some(record)) => {
+                        let again = self.plan_pin_in(inventory, &all, &item.id, harness);
+                        PinState::Replaced {
+                            since: record.since.clone(),
+                            copy: self.shown(record.copy.clone()),
+                            replaced_by_link: folders::is_link(&record.copy),
+                            notes: again.as_ref().map(|p| p.notes.clone()).unwrap_or_default(),
+                            pin_again: again.err(),
+                        }
+                    }
+                    (Some(record), _) if record.library_gone() => PinState::LibraryGone {
                         since: record.since.clone(),
                         copy: self.shown(record.copy.clone()),
-                        replaced_by_link: folders::is_link(&record.copy),
-                        pin_again: self.plan_pin_in(inventory, &all, &item.id, harness).err(),
+                        library: self.shown(record.library.clone()),
+                        remove: self
+                            .plan_remove_in(inventory, &records, &item.id, harness)
+                            .err(),
                     },
                     (Some(record), _) => PinState::Pinned {
                         since: record.since.clone(),
@@ -605,7 +673,7 @@ impl Iskillo {
                             .err(),
                     },
                     (None, None) => match self.plan_pin_in(inventory, &all, &item.id, harness) {
-                        Ok(_) => PinState::Available,
+                        Ok(plan) => PinState::Available { notes: plan.notes },
                         Err(reason) => PinState::Unavailable { reason },
                     },
                 };
@@ -726,6 +794,8 @@ impl Iskillo {
             });
         }
         let hash = folders::tree_hash(&item.folder.path).map_err(unreadable)?;
+        // Only plain files are copied: say what that leaves out (#82).
+        let left_out = folders::left_out(&item.folder.path).map_err(unreadable)?;
         if entry.seen_at.len() > 1 {
             return Err(PinError::ReachedTwice {
                 item: name(),
@@ -883,15 +953,104 @@ impl Iskillo {
             steps,
             files,
             folders: folder_writes,
-            notes: if harness == Harness::ClaudeCode {
-                vec![crate::plan::PlanNote::NpxSkillsReplacesPin {
-                    harness,
-                    skill: item.name.clone(),
-                }]
-            } else {
+            notes: {
+                if harness == Harness::ClaudeCode {
+                    notes.push(PlanNote::NpxSkillsReplacesPin {
+                        harness,
+                        skill: item.name.clone(),
+                    });
+                }
+                if !left_out.is_empty() {
+                    notes.push(PlanNote::CopyLeavesOut {
+                        harness,
+                        skill: item.name.clone(),
+                        links: left_out.links,
+                        empty_folders: left_out.empty_folders,
+                    });
+                }
                 notes
             },
             ..Plan::default()
+        })
+    }
+
+    /// Plans removing a pinned copy whose Library folder is gone (see
+    /// [`Iskillo::plan_remove_pinned_copy`]).
+    fn plan_remove_in(
+        &self,
+        inventory: &Inventory,
+        records: &[PinRecord],
+        asked: &str,
+        harness: Harness,
+    ) -> Result<Plan, PinError> {
+        let record = find_record(inventory, records, asked, harness)?;
+        let name = record.skill.clone();
+        if !record.library_gone() {
+            return Err(PinError::LibraryThere {
+                item: name,
+                harness,
+            });
+        }
+        let copy = self.shown(record.copy.clone());
+        self.movable_aside(&copy)?;
+        let hash = folders::tree_hash(&copy.path).map_err(|e| PinError::Unreadable {
+            file: copy.shown.clone(),
+            reason: e.to_string(),
+        })?;
+        let step = |change: Change, file: ShownPath| Step {
+            harness: Some(harness),
+            change,
+            file,
+            sharing: None,
+            project: None,
+            kind: ItemKind::Skill,
+        };
+        let mut steps = vec![step(
+            Change::RemovePinnedCopy { item: name.clone() },
+            copy.clone(),
+        )];
+        let mut files = Vec::new();
+        let mut notes = Vec::new();
+        if harness == Harness::Codex
+            && let Some((write, _, guessed)) = self.codex_back_to_library(record)?
+        {
+            // The Library's Skill is gone: these settings are about
+            // nothing now.
+            steps.push(step(
+                Change::ClearSetting { item: name.clone() },
+                write.file.clone(),
+            ));
+            files.push(write);
+            notes.extend(guessed);
+        }
+        let mut edited = self.edited_for_pin(self.pins_file(), Format::Json)?;
+        set_record(&mut edited, &record.key(), None)?;
+        files.push(file_write(edited));
+        Ok(Plan {
+            summary: format!(
+                "Remove the copy of {name} pinned for {harness}: {name} is gone from your library, so {harness} won't load it any more."
+            ),
+            steps,
+            files,
+            folders: vec![FolderWrite::MoveAside {
+                at: copy,
+                hash,
+                kept: None,
+            }],
+            notes,
+            ..Plan::default()
+        })
+    }
+
+    /// Refuses moving `copy` aside into iskillo's data folder when that's on
+    /// another drive, so it's said before Unpin is tried (the move itself
+    /// would be refused: see [`crate::folders`]).
+    fn movable_aside(&self, copy: &ShownPath) -> Result<(), PinError> {
+        if folders::same_drive(&copy.path, self.data_dir()) {
+            return Ok(());
+        }
+        Err(PinError::DataFolderOnAnotherDrive {
+            data_folder: self.shown(self.data_dir().to_path_buf()),
         })
     }
 
@@ -902,46 +1061,16 @@ impl Iskillo {
         asked: &str,
         harness: Harness,
     ) -> Result<Plan, PinError> {
-        let item = inventory
-            .all_skills()
-            .find(|item| item.id == asked)
-            .or_else(|| {
-                inventory
-                    .all_skills()
-                    .filter(|item| item.name == asked)
-                    .find(|item| {
-                        records
-                            .iter()
-                            .any(|record| record.harness == harness && record.about(item))
-                    })
-            });
-        let record = records.iter().find(|record| {
-            record.harness == harness
-                && match item {
-                    Some(item) => record.about(item),
-                    None => record.skill == asked,
-                }
-        });
-        let Some(record) = record else {
-            return Err(match item {
-                Some(item) => PinError::NotPinned {
-                    item: item.name.clone(),
-                    harness,
-                },
-                None => PinError::NotFound {
-                    item: asked.to_owned(),
-                },
-            });
-        };
+        let record = find_record(inventory, records, asked, harness)?;
         let name = record.skill.clone();
-        let library = self.shown(record.library.clone());
-        if folders::is_link(&library.path) || !library.path.is_dir() {
+        if record.library_gone() {
             return Err(PinError::LibraryGone {
                 item: name,
-                folder: library,
+                folder: self.shown(record.library.clone()),
             });
         }
         let copy = self.shown(record.copy.clone());
+        self.movable_aside(&copy)?;
         let hash = folders::tree_hash(&copy.path).map_err(|e| PinError::Unreadable {
             file: copy.shown.clone(),
             reason: e.to_string(),
@@ -1026,7 +1155,7 @@ impl Iskillo {
     fn codex_back_to_library(
         &self,
         record: &PinRecord,
-    ) -> Result<Option<(FileWrite, Change, Option<crate::plan::PlanNote>)>, PinError> {
+    ) -> Result<Option<(FileWrite, Change, Option<PlanNote>)>, PinError> {
         let mut edited = self.edited_for_pin(self.codex_file(), Format::Toml)?;
         let in_file = |e: crate::TurnError| PinError::Unreadable {
             file: edited_shown(&self.codex_file()),
@@ -1105,13 +1234,13 @@ fn earlier_codex_state(
     record: &PinRecord,
     rules: &codex::SkillRules,
     library: &Path,
-) -> (State, Option<crate::plan::PlanNote>) {
+) -> (State, Option<PlanNote>) {
     let state = |on: bool| if on { State::On } else { State::Off };
     match record.library_on {
         Some(on) => (state(on), None),
         None => {
             let guessed = rules.state_by_name(&record.skill, library);
-            let note = crate::plan::PlanNote::EarlierStateGuessed {
+            let note = PlanNote::EarlierStateGuessed {
                 harness: Harness::Codex,
                 skill: record.skill.clone(),
                 on: guessed == State::On,
@@ -1119,6 +1248,45 @@ fn earlier_codex_state(
             (guessed, Some(note))
         }
     }
+}
+
+/// The record of the Pin of `asked` (an Item's id, or a Skill's name) in
+/// `harness`, among `records`: the Library Skill's or the copy's.
+fn find_record<'a>(
+    inventory: &Inventory,
+    records: &'a [PinRecord],
+    asked: &str,
+    harness: Harness,
+) -> Result<&'a PinRecord, PinError> {
+    let item = inventory
+        .all_skills()
+        .find(|item| item.id == asked)
+        .or_else(|| {
+            inventory
+                .all_skills()
+                .filter(|item| item.name == asked)
+                .find(|item| {
+                    records
+                        .iter()
+                        .any(|record| record.harness == harness && record.about(item))
+                })
+        });
+    let record = records.iter().find(|record| {
+        record.harness == harness
+            && match item {
+                Some(item) => record.about(item),
+                None => record.skill == asked,
+            }
+    });
+    record.ok_or_else(|| match item {
+        Some(item) => PinError::NotPinned {
+            item: item.name.clone(),
+            harness,
+        },
+        None => PinError::NotFound {
+            item: asked.to_owned(),
+        },
+    })
 }
 
 /// The name of the Library folder `folder` (resolved) is directly in.

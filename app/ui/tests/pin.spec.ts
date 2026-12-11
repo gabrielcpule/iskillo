@@ -195,3 +195,77 @@ test("a Claude Code pin npx skills replaced says so, in My setup and on its page
 
   await expect(page.locator(".toast")).toContainText("Undone: the pin of release-notes for Claude Code is remembered again.");
 });
+
+// --- #82: the gaps after #26 -------------------------------------------------
+
+/** The item's facts with `pin` for one AI tool. */
+function withPin(harness: string, pin: Record<string, unknown>): FakeCoreOptions {
+  const facts = ITEM_FACTS[RELEASE_NOTES] as Record<string, unknown>;
+  const pins = (facts.pins as { harness: string }[]).map((p) => (p.harness === harness ? { harness, pin } : p));
+  return { itemFacts: { ...ITEM_FACTS, [RELEASE_NOTES]: { ...facts, pins } } };
+}
+
+test("what a pin's copy leaves out is said before pinning", async ({ page }) => {
+  await openItem(page, withPin("codex", { state: "available", notes: [{ kind: "copyLeavesOut", harness: "codex", skill: "release-notes", links: ["latest.txt"], emptyFolders: ["drafts"] }] }));
+  const codex = advanced(page, "Codex");
+  await codex.getByText("Advanced").click();
+
+  await expect(codex).toContainText("The copy for Codex has only the skill's plain files. It leaves out a link (latest.txt) and an empty folder (drafts), so check the copy still works as you expect.");
+  await expect(codex.getByRole("button", { name: "Pin a copy of release-notes for Codex" })).toBeVisible();
+  await expectNoAxeViolations(page);
+  expect(await textUnder12px(page)).toEqual([]);
+});
+
+test("a pinned copy whose library skill was uninstalled can be removed, and the removal undone", async ({ page }) => {
+  await openItem(page, withPin("claude", { state: "libraryGone", since: "2026-11-30T09:00:00Z", copy: shown(".claude/skills/release-notes"), library: shown(".agents/skills/release-notes"), remove: null }));
+  const claude = advanced(page, "Claude Code");
+  await claude.getByText("Advanced").click();
+  await expect(claude).toContainText("Pinned on Nov 30, 2026, and it's gone from your library (~/.agents/skills/release-notes) since, so there's nothing to unpin to. Claude Code keeps using the copy at ~/.claude/skills/release-notes.");
+  await expect(claude).toContainText("Remove the copy so Claude Code stops using it.");
+  await expectNoAxeViolations(page);
+
+  await claude.getByRole("button", { name: "Remove the copy of release-notes pinned for Claude Code" }).click();
+
+  await expect(page.locator(".toast")).toContainText("Removed the copy of release-notes pinned for Claude Code.");
+  expect(await callsTo(page, "remove_pinned_copy")).toEqual([{ cmd: "remove_pinned_copy", args: { itemId: RELEASE_NOTES, harness: "claude" } }]);
+
+  await page.locator(".toast").getByRole("button", { name: "Undo" }).click();
+
+  await expect(page.locator(".toast")).toContainText("Undone: the copy of release-notes pinned for Claude Code is back");
+  await expect(claude.getByRole("button", { name: "Remove the copy of release-notes pinned for Claude Code" })).toBeVisible();
+});
+
+test("Unpin says before the click that iskillo's data folder is on another drive", async ({ page }) => {
+  await openItem(page, withPin("claude", { state: "pinned", since: "2026-11-30T09:00:00Z", copy: shown(".claude/skills/release-notes"), library: shown(".agents/skills/release-notes"), unpin: { kind: "dataFolderOnAnotherDrive", dataFolder: { path: "/mnt/data/iskillo", shown: "/mnt/data/iskillo" } } }));
+  const claude = advanced(page, "Claude Code");
+  await claude.getByText("Advanced").click();
+
+  await expect(claude).toContainText("Unpin isn't available. iskillo keeps the copy in its data folder (/mnt/data/iskillo) so you can undo this, and that folder is on another drive");
+  const unpin = claude.getByRole("button", { name: "Unpin release-notes for Claude Code" });
+  await expect(unpin).toHaveAttribute("aria-disabled", "true");
+  await unpin.click({ force: true });
+  expect(await callsTo(page, "unpin_skill")).toEqual([]);
+  await expectNoAxeViolations(page);
+});
+
+test("a library that changed while pinning says so in plain words", async ({ page }) => {
+  await openItem(page, { refusePin: { kind: "library-changed", folder: "~/.agents/skills/release-notes" } });
+  const claude = advanced(page, "Claude Code");
+  await claude.getByText("Advanced").click();
+
+  await claude.getByRole("button", { name: "Pin a copy of release-notes for Claude Code" }).click();
+
+  await expect(page.locator(".toast")).toContainText("Your library's copy of this skill (~/.agents/skills/release-notes) changed while iskillo was pinning it, so nothing was pinned.");
+});
+
+test("a pinned copy says so in My setup", async ({ page }) => {
+  const inventory = structuredClone(DETAIL_CORE.inventory) as { skills: { items: { id: string; harnesses: { harness: string; placement: string }[] }[] }[] };
+  for (const item of inventory.skills.flatMap((g) => g.items)) {
+    if (item.id === RELEASE_NOTES) for (const e of item.harnesses) if (e.harness === "claude") e.placement = "pinned";
+  }
+  await fakeCore(page, { ...DETAIL_CORE, inventory });
+  await page.goto("/#/setup");
+
+  await expect(page.getByText("Pinned copy for Claude Code")).toBeVisible();
+  await expectNoAxeViolations(page);
+});
