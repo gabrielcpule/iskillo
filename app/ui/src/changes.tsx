@@ -477,6 +477,8 @@ export function planNoteWords(note: PlanNote): string {
       return copy.change.appliesToRepository(copy.harness[note.harness], note.repository);
     case "npxSkillsReplacesPin":
       return copy.change.npxSkillsReplacesPin(copy.harness[note.harness]);
+    case "earlierStateGuessed":
+      return copy.change.earlierStateGuessed(note.skill, copy.harness[note.harness], note.on);
   }
 }
 

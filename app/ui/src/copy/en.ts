@@ -437,6 +437,9 @@ export const en = {
     saveShared: "Save shared via git instead",
     // A Just-me change written to the one file the whole repository reads (a subfolder project, or a worktree).
     npxSkillsReplacesPin: (tool: string) => `npx skills update and npx skills remove replace a copy pinned for ${tool} with its link to your library again. iskillo tells you if that happens.`,
+    // A Codex pin made by an earlier iskillo, which didn't note whether the skill was on there (#82).
+    earlierStateGuessed: (skill: string, tool: string, on: boolean) =>
+      `${skill} was pinned by an earlier version of iskillo, which didn't note whether it was on in ${tool}. It's ${on ? "on" : "off"} now, as ${tool}'s settings for every skill named ${skill} make it.`,
     appliesToRepository: (tool: string, repository: string) => `${tool} keeps one Just-me file for all of ${repository}, so this applies to all of ${repository}: its other folders and worktrees too.`,
   },
 

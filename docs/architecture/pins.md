@@ -16,7 +16,11 @@ Uninstall leaves pinned copies and their records, naming them (`UninstallPlan.pi
 
 ## When `npx skills` replaces a pin
 
-`npx skills update`/`remove` replace a Claude Code pinned copy with the link again (vercel-labs/skills, cited in `pins.rs`; Codex's copy isn't touched): a Claude Code Plan carries `PlanNote::NpxSkillsReplacesPin` and the UI says so before pinning; a record whose copy is gone is a `Problem::PinnedCopyReplaced` and the Skill's `PinState::Replaced`, never dropped silently, with Pin again (`plan_pin` replaces the record) or `plan_forget_pin` (only the record goes, `Change::ForgetPin`; `forget_pin` in the app).
+`npx skills update`/`remove` replace a Claude Code pinned copy with the link again (vercel-labs/skills, cited in `pins.rs`; Codex's copy isn't touched): a Claude Code Plan carries `PlanNote::NpxSkillsReplacesPin` and the UI says so before pinning; a record whose copy is gone is a `Problem::PinnedCopyReplaced` and the Skill's `PinState::Replaced`, never dropped silently, with Pin again (`plan_pin` replaces the record) or `plan_forget_pin` (the record goes, `Change::ForgetPin`; `forget_pin` in the app).
+
+## A Codex pin whose copy is gone (#82)
+
+Pin's own path rule turns the Library entry off in Codex, so a Codex record keeps the state the Library entry had when it was pinned (`libraryOn`). Pin again gives the new copy that state (not the Library entry's current, Pin-made off), and Forget takes Pin's switches away: the copy's path rules go and the Library entry gets that state back (a `TurnOn`/`ClearSetting` step on `config.toml` in the same plan), so Codex loads the Library's Skill again. A record made before iskillo kept `libraryOn` falls back to Codex's rules for every Skill of that name (`SkillRules::state_by_name`: on unless a rule by name turns it off), and the plan carries `PlanNote::EarlierStateGuessed` saying so.
 
 ## Folder writes and Undo
 

@@ -539,7 +539,9 @@ export type PlanNote =
   /** It wrote the AI tool's one Just-me file for the whole git repository `repository` (its folder's name), not one only this project reads. */
   | { kind: "appliesToRepository"; harness: HarnessId; repository: string; file: ShownPath }
   /** A Claude Code pin: npx skills update and remove replace the pinned copy with its link again. */
-  | { kind: "npxSkillsReplacesPin"; harness: HarnessId; skill: string };
+  | { kind: "npxSkillsReplacesPin"; harness: HarnessId; skill: string }
+  /** A Codex pin made by an earlier iskillo, which didn't note whether the library's copy was on there: Pin again or Forget goes by Codex's settings for every skill of that name (`on`). */
+  | { kind: "earlierStateGuessed"; harness: HarnessId; skill: string; on: boolean };
 
 export interface ActivityEntry {
   /** What the change could also reach that iskillo can't check; absent when nothing. */

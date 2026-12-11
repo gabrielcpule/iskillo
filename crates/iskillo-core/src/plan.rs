@@ -74,6 +74,16 @@ pub enum PlanNote {
     /// copy, replacing it.
     #[serde(rename_all = "camelCase")]
     NpxSkillsReplacesPin { harness: Harness, skill: String },
+    /// A Codex Pin of `skill` recorded before iskillo kept the state the
+    /// Library entry had when it was pinned (see [`crate::pins`]): Pin again
+    /// or Forget gives the Library entry (or the copy) the state `harness`'s
+    /// rules for every Skill of that name give it, `on` or off.
+    #[serde(rename_all = "camelCase")]
+    EarlierStateGuessed {
+        harness: Harness,
+        skill: String,
+        on: bool,
+    },
 }
 
 impl std::fmt::Display for PlanNote {
@@ -95,6 +105,11 @@ impl std::fmt::Display for PlanNote {
             PlanNote::NpxSkillsReplacesPin { harness, skill } => write!(
                 f,
                 "`npx skills update` and `npx skills remove` replace {harness}'s pinned copy of {skill} with its link to your library again; iskillo then says the copy was replaced. A Codex pin isn't affected."
+            ),
+            PlanNote::EarlierStateGuessed { harness, skill, on } => write!(
+                f,
+                "{skill} was pinned by an earlier iskillo, which didn't note whether it was on in {harness} before, so it's {} there now, as {harness}'s settings for every skill named {skill} make it.",
+                if *on { "on" } else { "off" }
             ),
         }
     }
