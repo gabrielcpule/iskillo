@@ -22,7 +22,7 @@ Every switch (Skills, MCP Servers, Plugins) refuses a plan that edits nothing (`
 
 `Iskillo::item_detail` (`detail.rs`) gives one Item's page: a cell per Harness × Scope (Everywhere, each Project, worktrees following it), the basic v0.1 Compatibility check, how it reaches each Harness, and who else manages it.
 
-An Item can have no Harness entries: a Library Skill every Harness's pinned copy replaced, or one only Claude Code reached before Pin replaced its link (`pins::mark` adds it through `inventory::unseen_library_skill`, #82), so it stays listed with why each Harness doesn't see it ([pins.md](pins.md)).
+An Item can have no Harness entries: a Library Skill every Harness's pinned copy replaced, or one only Claude Code reached before Pin replaced its link (`pins::mark` adds it through `inventory::unseen_library_skill`, #82), so it stays listed with why each Harness doesn't see it ([pins.md](pins.md)). A pinned copy's entry says `library_gone` once that Library Skill is uninstalled (only Remove the copy is left), which a Project's view and `iskillo list --project` use to say so (#82).
 
 ## MCP Servers
 

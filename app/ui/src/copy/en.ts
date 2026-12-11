@@ -150,6 +150,15 @@ export const en = {
     comesWithPlugin: (plugin: string) => `Comes with the ${plugin} plugin`,
     // A frozen copy of a library skill (#26); its page has Unpin under Advanced (#82).
     pinnedCopy: (tools: string) => `Pinned copy for ${tools}`,
+    // In a project: a pin is set Everywhere only (#82), so a pinned skill's cell says so and links to its page, where Unpin
+    // (or, once its library skill is uninstalled, Remove the copy) is.
+    pinnedEverywhere: "Pinned Everywhere",
+    pinnedEverywhereCopy: (item: string, tool: string) => `Pinned Everywhere: ${item} in ${tool}. Open its page to unpin it.`,
+    pinnedEverywhereCopyWhy: "This frozen copy is used in every project. You can still turn it on or off here; unpin it on the skill's page.",
+    pinnedEverywhereGone: (item: string, tool: string) => `Pinned Everywhere: ${item} in ${tool}. Open its page to remove the copy.`,
+    pinnedEverywhereGoneWhy: "Its library skill is gone. Remove the copy on the skill's page.",
+    pinnedEverywhereLibrary: (item: string, tool: string) => `Pinned Everywhere: ${tool} uses a copy of ${item}. Open its page to unpin it.`,
+    pinnedEverywhereLibraryWhy: "A pin is the same in every project, so it can't be set or changed for one. Unpin it on the skill's page.",
     notSeen: (tool: string) => `${tool} doesn't load this`,
     // Why an AI tool can't see a skill, for its dash and the row's note.
     unseen: {

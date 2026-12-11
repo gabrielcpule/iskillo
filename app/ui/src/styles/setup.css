@@ -153,6 +153,10 @@ button.setup-gs.is-busy .setup-gs-track { opacity: 0.6; }
 .setup-override { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 /* How Claude Code lists a skill that is on but not in full: plain words under its switch. */
 .setup-listing { display: block; white-space: nowrap; }
+/* In a project: a pinned skill's "Pinned Everywhere", a link to its page (where Unpin is) under its switch or dash; 24px high, a target WCAG 2.2 accepts. */
+.setup-pinned { display: flex; align-items: center; min-height: 24px; width: fit-content; color: var(--focus); text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+.setup-pinned:hover { color: var(--ink); }
+span.setup-pinned { color: var(--ink-3); text-decoration: none; }
 .storage { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); font-weight: 600; padding: 1px 7px 1px 5px; border-radius: 99px; white-space: nowrap; }
 .storage svg { fill: currentColor; stroke: currentColor; }
 .storage-justMe { background: var(--sunk); color: var(--ink-2); }

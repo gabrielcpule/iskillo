@@ -214,6 +214,7 @@ pub(super) fn add_skills(
                             project: None,
                             listing: None,
                             no_switch: None,
+                            library_gone: false,
                         });
                         item.harnesses.sort_by_key(|e| e.harness);
                     }

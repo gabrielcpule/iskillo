@@ -1229,6 +1229,71 @@ mod tests {
     }
 
     #[test]
+    fn a_skill_pinned_everywhere_reaches_a_projects_ui_in_the_shape_bridge_core_ts_expects() {
+        // The shape app/ui/tests/support/projects.ts mirrors for the
+        // "Pinned Everywhere" label (#82).
+        let home = FakeHome::builder()
+            .claude_code()
+            .codex()
+            .library()
+            .projects()
+            .build();
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+        let plan = iskillo
+            .plan_pin("release-notes", Harness::ClaudeCode)
+            .expect("plans");
+        iskillo.apply(&plan).expect("pins");
+        let acme = home.join("code/acme-web").display().to_string();
+
+        let sent = serde_json::to_value(inventory_in(&iskillo, Some(&acme))).expect("serializes");
+
+        let items: Vec<&serde_json::Value> = sent["skills"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|g| g["items"].as_array().unwrap())
+            .collect();
+        let item = |id: &str| *items.iter().find(|i| i["id"] == id).expect(id);
+        let copy = &item("folder/release-notes")["harnesses"][0];
+        assert_eq!(copy["harness"], "claude");
+        assert_eq!(copy["placement"], "pinned");
+        assert_eq!(copy["state"], "off");
+        assert_eq!(copy["project"]["setHere"], "justMe");
+        assert_eq!(copy["project"]["switch"]["kind"], "saves");
+        let library = item("npx-skills:acme-labs/agent-skills/release-notes");
+        assert_eq!(
+            library["unseen"][0],
+            json!({
+                "harness": "claude",
+                "reason": {
+                    "kind": "pinned",
+                    "copy": {
+                        "path": home.join(".claude/skills/release-notes"),
+                        "shown": "~/.claude/skills/release-notes",
+                    },
+                },
+            })
+        );
+        assert_eq!(copy.get("libraryGone"), None);
+
+        // Once the library skill is uninstalled, the copy says so.
+        let plan = iskillo
+            .plan_uninstall("npx-skills:acme-labs/agent-skills/release-notes")
+            .expect("plans");
+        iskillo.uninstall(&plan).expect("uninstalls");
+        let sent = serde_json::to_value(inventory_in(&iskillo, Some(&acme))).expect("serializes");
+        let copy = sent["skills"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|g| g["items"].as_array().unwrap())
+            .find(|i| i["id"] == "folder/release-notes")
+            .expect("the copy stays");
+        assert_eq!(copy["harnesses"][0]["placement"], "pinned");
+        assert_eq!(copy["harnesses"][0]["libraryGone"], true);
+    }
+
+    #[test]
     fn a_project_inventory_and_its_switches_reach_the_ui_in_the_shape_bridge_core_ts_expects() {
         let home = FakeHome::machine();
         let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");

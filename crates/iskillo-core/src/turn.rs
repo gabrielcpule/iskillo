@@ -1617,6 +1617,7 @@ mod tests {
                 project: None,
                 listing: None,
                 no_switch: None,
+                library_gone: false,
             };
 
             let id = opencode_switch_id(&item, &entry);

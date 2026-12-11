@@ -23,6 +23,9 @@ export type ItemHref = (item: InventoryItem) => string;
 /** When set, each item's name links to its page. */
 export const ItemHrefContext = createContext<ItemHref | null>(null);
 
+/** Whether the table shows a project's view (pinned skills then say a pin is Everywhere only, #82). */
+const InProjectContext = createContext(false);
+
 /** The key of one switch: an item in one AI tool. */
 export function switchKey(itemId: string, harness: HarnessId): string {
   return `${itemId}|${harness}`;
@@ -94,7 +97,7 @@ export function InventoryTable({
   }
 
   return (
-    <>
+    <InProjectContext.Provider value={inventory.scope !== "global"}>
       {onTurn && <p className="setup-hint muted">{copy.setup.switchHint}</p>}
       <div className="setup-table-wrap">
         <table className={`setup-table${selection ? " has-select" : ""}`}>
@@ -129,7 +132,7 @@ export function InventoryTable({
         </table>
       </div>
       <Problems problems={inventory.problems} />
-    </>
+    </InProjectContext.Provider>
   );
 }
 
@@ -310,15 +313,36 @@ function Cell({ item, harness, entry, onTurn, onFollowEverywhere, busy }: { item
   const tool = copy.harness[harness];
   const whyId = useId();
   const listingId = useId();
+  const inProject = useContext(InProjectContext);
   if (!entry) {
     const why = unseenWords(item, harness);
-    return (
+    const dash = (
       <span className="setup-na" title={why}>
         <span aria-hidden="true">–</span>
         <span className="sr-only">{why}</span>
       </span>
     );
+    // The library's skill, where this AI tool uses a copy pinned Everywhere instead.
+    if (inProject && item.unseen?.some((u) => u.harness === harness && u.reason.kind === "pinned")) {
+      return (
+        <span className="setup-cell">
+          {dash}
+          <PinnedEverywhere item={item} label={copy.setup.pinnedEverywhereLibrary(item.name, tool)} why={copy.setup.pinnedEverywhereLibraryWhy} />
+        </span>
+      );
+    }
+    return dash;
   }
+  // A pinned copy keeps its state and switch in a project, and says the pin itself is Everywhere only;
+  // once its library skill is uninstalled, its page offers Remove the copy instead of Unpin.
+  const pinned =
+    inProject && entry.placement === "pinned" ? (
+      entry.libraryGone ? (
+        <PinnedEverywhere item={item} label={copy.setup.pinnedEverywhereGone(item.name, tool)} why={copy.setup.pinnedEverywhereGoneWhy} />
+      ) : (
+        <PinnedEverywhere item={item} label={copy.setup.pinnedEverywhereCopy(item.name, tool)} why={copy.setup.pinnedEverywhereCopyWhy} />
+      )
+    ) : null;
   const on = entry.state === "on";
   // In a project: an outlined switch follows Everywhere; the project's own
   // settings (exceptions) are labelled with who they reach.
@@ -345,6 +369,7 @@ function Cell({ item, harness, entry, onTurn, onFollowEverywhere, busy }: { item
           <SwitchFace on={on} />
         </button>
         {listing}
+        {pinned}
         {notPossible && (
           <span id={whyId} className="sr-only">
             {notPossible}
@@ -385,6 +410,7 @@ function Cell({ item, harness, entry, onTurn, onFollowEverywhere, busy }: { item
     <span className="setup-cell">
       {control}
       {listing}
+      {pinned}
       {sharing && (
       <span className="setup-override">
         <span className={`storage storage-${sharing}`} title={copy.setup.sharingTitle[sharing]}>
@@ -398,6 +424,25 @@ function Cell({ item, harness, entry, onTurn, onFollowEverywhere, busy }: { item
         )}
       </span>
       )}
+    </span>
+  );
+}
+
+/**
+ * "Pinned Everywhere", in a project's view: a pin can't be set or changed for
+ * one project (#82), so the cell says so and links to the skill's page, where
+ * Unpin (or Remove the copy) is. `label` names the skill and the AI tool for
+ * screen readers; `why` is the tooltip.
+ */
+function PinnedEverywhere({ item, label, why }: { item: InventoryItem; label: string; why: string }) {
+  const itemHref = useContext(ItemHrefContext);
+  return itemHref ? (
+    <a className="pill-note setup-pinned" href={itemHref(item)} aria-label={label} title={why}>
+      {copy.setup.pinnedEverywhere}
+    </a>
+  ) : (
+    <span className="pill-note setup-pinned" title={why}>
+      {copy.setup.pinnedEverywhere}
     </span>
   );
 }

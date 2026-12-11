@@ -115,6 +115,7 @@ pub(super) fn add_global_skills(
                         project: None,
                         listing: None,
                         no_switch: None,
+                        library_gone: false,
                     }),
                 }
                 continue;
@@ -146,6 +147,7 @@ pub(super) fn add_global_skills(
                         project: None,
                         listing: None,
                         no_switch: None,
+                        library_gone: false,
                     }],
                     unseen: Vec::new(),
                 },
@@ -289,6 +291,7 @@ pub(super) fn add_plugin_skills(paths: &Paths<'_>, project: Option<&Path>, found
                         project: None,
                         listing: None,
                         no_switch: None,
+                        library_gone: false,
                     }],
                     unseen: Vec::new(),
                 },
