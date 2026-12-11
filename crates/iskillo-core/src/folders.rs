@@ -183,6 +183,115 @@ pub(crate) fn nested_skills(folder: &Path) -> io::Result<Vec<String>> {
     Ok(out)
 }
 
+/// What a copy of `folder` leaves out ([`FolderWrite::AddFolder`] copies
+/// plain files only, as the tree hash counts them): the links (and junctions)
+/// inside it, and the folders that hold no file, each by path from `folder`
+/// with `/` separators. A folder that's left out is named, not what's in it.
+pub(crate) fn left_out(folder: &Path) -> io::Result<LeftOut> {
+    /// Walks `at`; whether it holds a file that's copied.
+    fn walk(at: &Path, path: &str, out: &mut LeftOut) -> io::Result<bool> {
+        let mut entries: Vec<fs::DirEntry> = fs::read_dir(at)?.collect::<Result<_, _>>()?;
+        entries.sort_by_key(fs::DirEntry::file_name);
+        let mut holds_files = false;
+        let mut empty = Vec::new();
+        for entry in entries {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let inner = match path {
+                "" => name,
+                _ => format!("{path}/{name}"),
+            };
+            let kind = entry.file_type()?;
+            if is_link(&entry.path()) {
+                out.links.push(inner);
+            } else if kind.is_dir() {
+                let (links, folders) = (out.links.len(), out.empty_folders.len());
+                if walk(&entry.path(), &inner, out)? {
+                    holds_files = true;
+                } else if out.links.len() == links {
+                    // Named itself, not the empty folders in it.
+                    out.empty_folders.truncate(folders);
+                    empty.push(inner);
+                }
+            } else if kind.is_file() {
+                holds_files = true;
+            }
+        }
+        out.empty_folders.extend(empty);
+        Ok(holds_files)
+    }
+    let mut out = LeftOut::default();
+    walk(folder, "", &mut out)?;
+    out.links.sort();
+    out.empty_folders.sort();
+    Ok(out)
+}
+
+/// What a copy leaves out (see [`left_out`]).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct LeftOut {
+    pub(crate) links: Vec<String>,
+    pub(crate) empty_folders: Vec<String>,
+}
+
+impl LeftOut {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.links.is_empty() && self.empty_folders.is_empty()
+    }
+}
+
+/// Whether `a` and `b` (or, for one that doesn't exist yet, the nearest
+/// folder above it that does) are on the same drive, so a folder can be
+/// moved from one to the other by a rename ([`FolderWrite::MoveAside`]
+/// refuses otherwise). On Unix, the same file system (device); on Windows,
+/// the same volume. When that can't be told, they count as the same: the
+/// move itself still refuses.
+pub(crate) fn same_drive(a: &Path, b: &Path) -> bool {
+    /// The nearest of `path` and the folders above it that exists, resolved.
+    fn existing(path: &Path) -> Option<PathBuf> {
+        path.ancestors().find_map(|at| dunce::canonicalize(at).ok())
+    }
+    let (Some(a), Some(b)) = (existing(a), existing(b)) else {
+        return true;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        match (fs::metadata(&a), fs::metadata(&b)) {
+            (Ok(a), Ok(b)) => a.dev() == b.dev(),
+            _ => true,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        match (volume(&a), volume(&b)) {
+            (Some(a), Some(b)) => a == b,
+            _ => true,
+        }
+    }
+}
+
+/// The volume a Windows path starts with, the same however it's spelled:
+/// `C:` for `c:\…` and `\\?\C:\…`, `\\server\share` (any case) for
+/// `\\server\share\…` and `\\?\UNC\server\share\…`. `None` without one.
+#[cfg(not(unix))]
+fn volume(path: &Path) -> Option<String> {
+    use std::path::{Component, Prefix};
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return None;
+    };
+    Some(match prefix.kind() {
+        Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => {
+            format!("{}:", char::from(letter).to_ascii_uppercase())
+        }
+        Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => format!(
+            "\\\\{}\\{}",
+            server.to_string_lossy().to_lowercase(),
+            share.to_string_lossy().to_lowercase()
+        ),
+        _ => prefix.as_os_str().to_string_lossy().to_lowercase(),
+    })
+}
+
 fn object_sha(kind: &str, body: &[u8]) -> [u8; 20] {
     let mut sha = sha1_smol::Sha1::new();
     sha.update(format!("{kind} {}\0", body.len()).as_bytes());
@@ -802,6 +911,19 @@ pub(crate) fn remove_link(at: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A drive spelled two ways is one drive (`same_drive`, #82).
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_volume_is_the_same_however_its_spelled() {
+        let of = |p: &str| volume(Path::new(p));
+        assert_eq!(of(r"\\?\c:\Users\me"), of(r"C:\Users\me\AppData"));
+        assert_eq!(of(r"c:\x"), Some("C:".to_owned()));
+        assert_ne!(of(r"C:\x"), of(r"D:\x"));
+        assert_eq!(of(r"\\?\UNC\Server\Share\x"), of(r"\\server\SHARE\y"));
+        assert_ne!(of(r"\\server\one\x"), of(r"\\server\two\x"));
+        assert_eq!(of(r"relative\path"), None);
+    }
 
     #[test]
     fn the_tree_hash_is_the_one_git_gives() {

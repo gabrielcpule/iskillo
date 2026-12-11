@@ -458,7 +458,7 @@ fn a_pin_planned_before_the_library_folder_changed_writes_nothing() {
     let refused = iskillo.apply(&plan);
 
     assert!(
-        matches!(refused, Err(WriteError::Invalid { .. })),
+        matches!(refused, Err(WriteError::FolderChangedSincePlanned { .. })),
         "{refused:?}"
     );
     assert_eq!(snapshot(&home, iskillo.data_dir()), before);
@@ -489,11 +489,14 @@ fn item_detail_offers_pin_and_unpin_under_each_ai_tool() {
             .find(|p| p.harness == harness)
             .map(|p| p.pin)
     };
-    assert_eq!(
+    assert!(matches!(
         state(LIBRARY_ID, Harness::ClaudeCode),
-        Some(PinState::Available)
+        Some(PinState::Available { .. })
+    ));
+    assert_eq!(
+        state(LIBRARY_ID, Harness::Codex),
+        Some(PinState::Available { notes: Vec::new() })
     );
-    assert_eq!(state(LIBRARY_ID, Harness::Codex), Some(PinState::Available));
     assert!(matches!(
         state(LIBRARY_ID, Harness::OpenCode),
         Some(PinState::Unavailable {
@@ -840,7 +843,7 @@ fn forgetting_a_replaced_pin_is_one_undoable_change_and_pin_is_offered_again() {
             .find(|p| p.harness == Harness::ClaudeCode)
             .map(|p| p.pin)
     };
-    assert_eq!(state(&iskillo), Some(PinState::Available));
+    assert!(matches!(state(&iskillo), Some(PinState::Available { .. })));
     iskillo.undo(entry.id).expect("undoes");
     assert_eq!(
         fs::read_to_string(iskillo.data_dir().join(PINS_FILE)).unwrap(),
@@ -893,4 +896,153 @@ fn a_claude_code_pin_says_npx_skills_replaces_it_and_a_codex_pin_does_not() {
     );
     assert!(claude.notes[0].to_string().contains("npx skills update"));
     assert!(codex.notes.is_empty(), "{:?}", codex.notes);
+}
+
+// --- #82: a Codex pin whose copy the user deleted -----------------------------
+
+/// The Pin records in iskillo's data folder, as JSON.
+fn records(iskillo: &Iskillo) -> serde_json::Value {
+    let text = fs::read_to_string(iskillo.data_dir().join(PINS_FILE)).expect("a records file");
+    serde_json::from_str(&text).unwrap()
+}
+
+/// Review #26 (#82): the user deletes Codex's pinned copy, then pins again.
+/// The first Pin's own path rule turned the Library entry off, but the new
+/// copy must get the state the Library entry had before that Pin: on.
+#[test]
+fn review2_codex_pin_again_after_copy_deleted_keeps_it_on() {
+    let (home, iskillo) = machine();
+    pin(&iskillo, SKILL, Harness::Codex);
+    fs::remove_dir_all(home.join(".codex/skills/release-notes")).unwrap();
+
+    pin(&iskillo, SKILL, Harness::Codex);
+
+    let codex = loaded(&iskillo, Harness::Codex, SKILL);
+    assert_eq!(codex.len(), 1, "Codex loads none or two: {codex:?}");
+    assert_eq!(codex[0].0, CODEX_COPY_ID);
+    assert_eq!(codex[0].1.placement, Placement::Pinned);
+}
+
+#[test]
+fn a_codex_pin_records_the_state_the_library_entry_had() {
+    let (_home, iskillo) = machine();
+    pin(&iskillo, SKILL, Harness::Codex);
+    let pinned = records(&iskillo);
+    let record = pinned["pins"].as_object().unwrap().values().next().unwrap();
+    assert_eq!(record["libraryOn"], true, "{record}");
+
+    // Claude Code's pin has nothing of the kind to remember.
+    let (_home, iskillo) = machine();
+    pin(&iskillo, SKILL, Harness::ClaudeCode);
+    let pinned = records(&iskillo);
+    let record = pinned["pins"].as_object().unwrap().values().next().unwrap();
+    assert!(record.get("libraryOn").is_none(), "{record}");
+}
+
+#[test]
+fn pinning_again_in_codex_keeps_a_library_entry_that_was_off_off() {
+    let (home, iskillo) = machine();
+    let off = iskillo
+        .plan_turn(LIBRARY_ID, Harness::Codex, Scope::Global, false)
+        .expect("plans");
+    iskillo.apply(&off).expect("turns off");
+    pin(&iskillo, SKILL, Harness::Codex);
+    fs::remove_dir_all(home.join(".codex/skills/release-notes")).unwrap();
+
+    pin(&iskillo, SKILL, Harness::Codex);
+
+    assert_eq!(
+        entry(&iskillo, CODEX_COPY_ID, Harness::Codex).map(|e| e.state),
+        Some(State::Off)
+    );
+    assert!(loaded(&iskillo, Harness::Codex, SKILL).is_empty());
+}
+
+/// Forgetting a Codex pin whose copy is gone takes away the Pin's own switch
+/// too: the Library entry gets back the state it had before the Pin, so
+/// Codex loads it again.
+#[test]
+fn forgetting_a_codex_pin_whose_copy_was_deleted_turns_the_library_entry_back_on() {
+    let (home, iskillo) = machine();
+    pin(&iskillo, SKILL, Harness::Codex);
+    fs::remove_dir_all(home.join(".codex/skills/release-notes")).unwrap();
+    let before = snapshot(&home, iskillo.data_dir());
+    let records_before = fs::read_to_string(iskillo.data_dir().join(PINS_FILE)).unwrap();
+
+    let plan = iskillo
+        .plan_forget_pin(LIBRARY_ID, Harness::Codex)
+        .expect("plans");
+    let forgot = iskillo.apply(&plan).expect("forgets");
+
+    let codex = loaded(&iskillo, Harness::Codex, SKILL);
+    assert_eq!(codex.len(), 1, "Codex loads nothing: {codex:?}");
+    assert_eq!(codex[0].0, LIBRARY_ID);
+    assert!(iskillo.inventory(Scope::Global).problems.is_empty());
+    assert_eq!(activity_len(&iskillo), 2, "one entry for the forget");
+
+    iskillo.undo(forgot.id).expect("undoes");
+    assert_eq!(snapshot(&home, iskillo.data_dir()), before);
+    assert_eq!(
+        fs::read_to_string(iskillo.data_dir().join(PINS_FILE)).unwrap(),
+        records_before
+    );
+}
+
+#[test]
+fn forgetting_a_codex_pin_of_a_library_entry_that_was_off_leaves_it_off() {
+    let (home, iskillo) = machine();
+    let off = iskillo
+        .plan_turn(LIBRARY_ID, Harness::Codex, Scope::Global, false)
+        .expect("plans");
+    iskillo.apply(&off).expect("turns off");
+    pin(&iskillo, SKILL, Harness::Codex);
+    fs::remove_dir_all(home.join(".codex/skills/release-notes")).unwrap();
+
+    let plan = iskillo
+        .plan_forget_pin(LIBRARY_ID, Harness::Codex)
+        .expect("plans");
+    iskillo.apply(&plan).expect("forgets");
+
+    assert_eq!(
+        entry(&iskillo, LIBRARY_ID, Harness::Codex).map(|e| e.state),
+        Some(State::Off)
+    );
+}
+
+/// A Codex pin recorded before iskillo kept the Library entry's state: Pin
+/// again and Forget give the Library entry the state Codex's rules for every
+/// Skill of that name give it (on, unless a rule by name turns it off), and
+/// the plan says that's a guess.
+#[test]
+fn a_codex_pin_recorded_without_the_library_state_falls_back_to_codexs_rules_by_name_and_says_so() {
+    use iskillo_core::PlanNote;
+    let (home, iskillo) = machine();
+    pin(&iskillo, SKILL, Harness::Codex);
+    let file = iskillo.data_dir().join(PINS_FILE);
+    let text = fs::read_to_string(&file).unwrap();
+    let old = text.replace("\"libraryOn\": true,", "");
+    assert_ne!(old, text, "the record had the field: {text}");
+    fs::write(&file, old).unwrap();
+    fs::remove_dir_all(home.join(".codex/skills/release-notes")).unwrap();
+
+    let plan = iskillo.plan_pin(SKILL, Harness::Codex).expect("plans");
+
+    assert!(
+        plan.notes.contains(&PlanNote::EarlierStateGuessed {
+            harness: Harness::Codex,
+            skill: SKILL.to_owned(),
+            on: true,
+        }),
+        "{:?}",
+        plan.notes
+    );
+    iskillo.apply(&plan).expect("pins again");
+    assert_eq!(
+        entry(&iskillo, CODEX_COPY_ID, Harness::Codex).map(|e| e.state),
+        Some(State::On)
+    );
+}
+
+fn activity_len(iskillo: &Iskillo) -> usize {
+    iskillo.activity().expect("reads Activity").len()
 }

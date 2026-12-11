@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type KeyboardEvent, type ReactNode } from "react";
-import { itemDetail, type Compatibility, type DetailCell, type DetailFailure, type ItemDetail, type PinState, type Reach, type RowPlace, type Sharing, type UnseenReason } from "../bridge/core";
+import { itemDetail, type Compatibility, type DetailCell, type DetailFailure, type ItemDetail, type PinAction, type PinState, type PlanNote, type Reach, type RowPlace, type Sharing, type UnseenReason } from "../bridge/core";
 import type { PageProps } from "../App";
-import { focusWhenShown, useChanges } from "../changes";
+import { focusWhenShown, planNoteWords, useChanges } from "../changes";
 import { HarnessShape } from "../components/HarnessShape";
 import { ListingNote, SharingIcon, sourceWords } from "../components/InventoryTable";
 import { copy } from "../copy";
@@ -473,7 +473,7 @@ function Note({ detail, harness, codexEverywhereOnly }: { detail: ItemDetail; ha
       {reach && "through" in reach && reach.through.length > 1 && <p className="detail-hint">{words.reach.seenTwice(tool, reach.through.length)}</p>}
       {codexEverywhereOnly && <p className="detail-hint">{words.codexEverywhereOnly}</p>}
       {switchable && <p className="detail-hint">{copy.takesEffect[harness]}</p>}
-      {pin && (pin.state === "pinned" || compatibility.level !== "unsupported") && <Advanced item={detail.item} harness={harness} pin={pin} />}
+      {pin && (pin.state === "pinned" || pin.state === "libraryGone" || compatibility.level !== "unsupported") && <Advanced item={detail.item} harness={harness} pin={pin} />}
     </div>
   );
 }
@@ -481,21 +481,32 @@ function Note({ detail, harness, codexEverywhereOnly }: { detail: ItemDetail; ha
 /**
  * Advanced, for one AI tool (#26): pinned (since when, where the copy is,
  * and Unpin), Pin a copy, a pin whose copy npx skills replaced (Pin again,
- * Forget this pin), or why Pin isn't available here. Claude Code's says up
- * front that npx skills update and remove replace a pinned copy.
+ * Forget this pin), a pinned copy whose library skill was uninstalled
+ * (Remove the copy, #82), or why Pin isn't available here. Claude Code's
+ * says up front that npx skills update and remove replace a pinned copy,
+ * and a pin says up front what its copy leaves out.
  */
 function Advanced({ item, harness, pin }: { item: ItemDetail["item"]; harness: HarnessId; pin: PinState }) {
   const tool = copy.harness[harness];
   const changes = useChanges();
   const hint = useId();
   const [busy, setBusy] = useState(false);
-  const run = (on: boolean | "forget", from: HTMLElement) => {
+  const run = (on: PinAction, from: HTMLElement) => {
     if (busy) return;
     setBusy(true);
     void changes.pin(item.id, harness, on, from).finally(() => setBusy(false));
   };
   const holds = words.pinHolds[harness];
-  const button = (label: string, name: string, on: boolean | "forget", refused: unknown = null) => (
+  // What the pin's plan says besides what pinHolds already does.
+  const notes = (planned: PlanNote[] | undefined) =>
+    (planned ?? [])
+      .filter((note) => note.kind !== "npxSkillsReplacesPin")
+      .map((note, n) => (
+        <p key={n} className="detail-hint">
+          {planNoteWords(note)}
+        </p>
+      ));
+  const button = (label: string, name: string, on: PinAction, refused: unknown = null) => (
     <button
       type="button"
       className="btn btn-sm"
@@ -526,7 +537,16 @@ function Advanced({ item, harness, pin }: { item: ItemDetail["item"]; harness: H
             {words.pinBody(tool)}
           </p>
           {holds && <p className="detail-hint">{holds}</p>}
+          {notes(pin.notes)}
           {button(words.pin, words.pinLabel(item.name, tool), true)}
+        </>
+      ) : pin.state === "libraryGone" ? (
+        <>
+          <p className="detail-hint">{words.pinLibraryGone(tool, words.date(pin.since), pin.copy.shown, pin.library.shown)}</p>
+          <p id={hint} className="detail-hint">
+            {pin.remove ? words.removeCopyUnavailable(pinWords(pin.remove)) : words.removeCopyBody(tool)}
+          </p>
+          {button(words.removeCopy, words.removeCopyLabel(item.name, tool), "remove", pin.remove)}
         </>
       ) : pin.state === "replaced" ? (
         <>
@@ -536,6 +556,7 @@ function Advanced({ item, harness, pin }: { item: ItemDetail["item"]; harness: H
           <p id={hint} className="detail-hint">
             {pin.pinAgain ? words.pinUnavailable(pinWords(pin.pinAgain)) : words.pinReplacedSince(words.date(pin.since))}
           </p>
+          {!pin.pinAgain && notes(pin.notes)}
           <div className="detail-adv-actions">
             {button(words.pinAgain, words.pinAgainLabel(item.name, tool), true, pin.pinAgain)}
             {button(words.forgetPin, words.forgetPinLabel(item.name, tool), "forget")}
@@ -583,6 +604,8 @@ function Uninstall({ detail }: { detail: ItemDetail }) {
   const [asking, setAsking] = useState(false);
   const managed = detail.managedElsewhere;
   const inLibrary = detail.source.kind === "npxSkills" || detail.source.kind === "library";
+  // A pinned copy is unpinned or removed under Advanced, not uninstalled (#82).
+  const pinnedCopy = !inLibrary && (detail.pins ?? []).some((p) => p.pin.state === "pinned" || p.pin.state === "libraryGone");
   const [label, text] =
     managed?.kind === "installer"
       ? [words.uninstallWithOrchestra, words.uninstallWithOrchestraHint]
@@ -590,7 +613,7 @@ function Uninstall({ detail }: { detail: ItemDetail }) {
         ? [words.uninstallWithPlugin(managed.plugin), words.uninstallWithPluginHint(managed.plugin)]
         : inLibrary
           ? [words.uninstall, words.removeHint]
-          : [words.uninstall, detail.source.kind === "project" ? words.uninstallProjectsOwn : words.uninstallNotInLibrary];
+          : [words.uninstall, detail.source.kind === "project" ? words.uninstallProjectsOwn : pinnedCopy ? words.uninstallPinnedCopy : words.uninstallNotInLibrary];
   if (!inLibrary || managed) {
     return (
       <>

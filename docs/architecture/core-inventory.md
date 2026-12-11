@@ -22,6 +22,8 @@ Every switch (Skills, MCP Servers, Plugins) refuses a plan that edits nothing (`
 
 `Iskillo::item_detail` (`detail.rs`) gives one Item's page: a cell per Harness × Scope (Everywhere, each Project, worktrees following it), the basic v0.1 Compatibility check, how it reaches each Harness, and who else manages it.
 
+An Item can have no Harness entries: a Library Skill every Harness's pinned copy replaced, or one only Claude Code reached before Pin replaced its link (`pins::mark` adds it through `inventory::unseen_library_skill`, #82), so it stays listed with why each Harness doesn't see it ([pins.md](pins.md)).
+
 ## MCP Servers
 
 MCP Servers are `Inventory::mcp_servers` (`mcp/`, one adapter per Harness, verified shapes and off switches in `mcp/mod.rs`), switched with `plan_mcp_turn`; `Environment::claude_code_system` is Claude Code's system folder for the organization's servers (inside the fake home in stand-ins). Installing one is in [install.md](install.md).

@@ -1,7 +1,9 @@
 //! Pin a copy (#26): the app's side of `Iskillo::plan_pin` and
-//! `Iskillo::plan_unpin`, under "Advanced" on an Item's page. Each plans and
-//! applies at once (one Activity entry, one Undo); the page already showed
-//! whether Pin is available and why not, from `ItemDetail.pins`.
+//! `Iskillo::plan_unpin` (and of `plan_forget_pin` and
+//! `plan_remove_pinned_copy`, #82), under "Advanced" on an Item's page. Each
+//! plans and applies at once (one Activity entry, one Undo); the page already
+//! showed whether it's possible and why not, and the plan's notes, from
+//! `ItemDetail.pins`.
 
 use crate::commands::AppState;
 use iskillo_core::ShownEntry;
@@ -18,6 +20,10 @@ pub enum PinFailure {
     /// A file, link or folder changed outside iskillo since the page was
     /// read: look again and retry.
     ChangedOutside { file: String },
+    /// The Library's folder of the Skill (`folder`, shown) changed after the
+    /// Pin was planned (`npx skills update` ran meanwhile, say), so nothing
+    /// was copied: look again and retry.
+    LibraryChanged { folder: String },
     /// Anything else, in the core's words.
     Other { message: String },
 }
@@ -33,6 +39,9 @@ impl From<WriteError> for PinFailure {
         match error {
             WriteError::ChangedSincePlanned { file } | WriteError::ChangedSince { file } => {
                 PinFailure::ChangedOutside { file }
+            }
+            WriteError::FolderChangedSincePlanned { folder } => {
+                PinFailure::LibraryChanged { folder }
             }
             other => PinFailure::other(other),
         }
@@ -72,6 +81,35 @@ pub fn forget_in(
 ) -> Result<ActivityEntry, PinFailure> {
     let plan = iskillo.plan_forget_pin(item_id, harness)?;
     Ok(iskillo.apply(&plan)?)
+}
+
+/// Removes the pinned copy of `item_id` in `harness` whose Library folder is
+/// gone (the Skill was uninstalled): the copy is kept in iskillo's data
+/// folder for the Undo. Returns the Activity entry.
+pub fn remove_in(
+    iskillo: &Iskillo,
+    item_id: &str,
+    harness: Harness,
+) -> Result<ActivityEntry, PinFailure> {
+    let plan = iskillo.plan_remove_pinned_copy(item_id, harness)?;
+    Ok(iskillo.apply(&plan)?)
+}
+
+/// Removes a pinned copy left after its Skill was uninstalled, for its
+/// page's "Remove the copy".
+#[tauri::command]
+pub async fn remove_pinned_copy(
+    item_id: String,
+    harness: Harness,
+    state: State<'_, AppState>,
+) -> Result<ShownEntry, PinFailure> {
+    let iskillo = state
+        .iskillo()
+        .ok_or_else(|| PinFailure::other("iskillo couldn't open your home folder"))?;
+    tauri::async_runtime::spawn_blocking(move || remove_in(&iskillo, &item_id, harness))
+        .await
+        .map_err(PinFailure::other)?
+        .map(ShownEntry::from)
 }
 
 /// Forgets a Pin whose copy is gone, for its page's "Forget this pin".
@@ -156,5 +194,34 @@ mod tests {
         assert!(iskillo_testkit::is_link(
             &home.join(".claude/skills/release-notes")
         ));
+    }
+
+    #[test]
+    fn a_library_that_changed_after_the_pin_was_planned_is_its_own_failure() {
+        let failure = PinFailure::from(WriteError::FolderChangedSincePlanned {
+            folder: "~/.agents/skills/release-notes".to_owned(),
+        });
+
+        let json = serde_json::to_value(&failure).unwrap();
+
+        assert_eq!(json["kind"], "library-changed");
+        assert_eq!(json["folder"], "~/.agents/skills/release-notes");
+    }
+
+    #[test]
+    fn a_copy_left_after_uninstall_is_removed_in_one_activity_entry() {
+        let home = FakeHome::builder().claude_code().codex().library().build();
+        let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+        pin_in(&iskillo, "release-notes", Harness::ClaudeCode, true).expect("pins");
+        let plan = iskillo
+            .plan_uninstall("npx-skills:acme-labs/agent-skills/release-notes")
+            .expect("plans");
+        iskillo.uninstall(&plan).expect("uninstalls");
+
+        let removed =
+            remove_in(&iskillo, "folder/release-notes", Harness::ClaudeCode).expect("removes");
+
+        assert_eq!(removed.id, 3);
+        assert!(!home.join(".claude/skills/release-notes").exists());
     }
 }

@@ -153,13 +153,19 @@ enum Command {
     /// Unpin a skill in one AI tool: its frozen copy is kept in iskillo's
     /// data folder and the library entry reaches that AI tool again. With
     /// --forget, forget a pin whose copy is gone (npx skills replaced it):
-    /// only its record goes.
+    /// only its record goes (in Codex, its switches too). With --remove,
+    /// remove a pinned copy whose library skill was uninstalled: it's kept
+    /// in iskillo's data folder for Undo.
     Unpin {
         #[command(flatten)]
         pin: PinArgs,
         /// Forget a pin whose copy is gone, instead of unpinning.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "remove")]
         forget: bool,
+        /// Remove a pinned copy whose library skill was uninstalled, instead
+        /// of unpinning.
+        #[arg(long)]
+        remove: bool,
     },
     /// Undo one change from `iskillo activity`, and only that change.
     Undo {
@@ -316,9 +322,15 @@ where
             Ok(plan) => apply_turn(&iskillo, &plan, pin.dry_run, out, err),
             Err(e) => fail(err, e),
         },
-        Command::Unpin { pin, forget } => {
+        Command::Unpin {
+            pin,
+            forget,
+            remove,
+        } => {
             let planned = if forget {
                 iskillo.plan_forget_pin(&pin.skill, pin.tool.into())
+            } else if remove {
+                iskillo.plan_remove_pinned_copy(&pin.skill, pin.tool.into())
             } else {
                 iskillo.plan_unpin(&pin.skill, pin.tool.into())
             };

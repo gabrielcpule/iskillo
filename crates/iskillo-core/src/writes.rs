@@ -85,6 +85,10 @@ pub enum WriteError {
         "{file} is in the project but leads outside it through a link, so iskillo won't write there. Nothing was changed."
     )]
     OutsideProject { file: String },
+    #[error(
+        "{folder} changed after this change was planned, so nothing was copied from it or written. Look again and retry."
+    )]
+    FolderChangedSincePlanned { folder: String },
     #[error("the new {file} wouldn't be valid ({reason}), so nothing was written")]
     Invalid { file: String, reason: String },
     #[error("couldn't write {file}: {reason}")]
@@ -161,6 +165,17 @@ fn apply_watched(
         if !folders::still_possible_after(folder, &plan.folders[..n], data_dir) {
             return Err(WriteError::ChangedSincePlanned {
                 file: folder.at().shown.clone(),
+            });
+        }
+        // The folder a copy is made from (a Pin's Library folder, an
+        // install's checked copy) is checked before anything is written, so
+        // the refusal names it (#82); copying checks it again.
+        if let FolderWrite::AddFolder { from, hash, .. } = folder
+            && folders::tree_hash(from).ok().as_ref() != Some(hash)
+        {
+            let real_home = dunce::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
+            return Err(WriteError::FolderChangedSincePlanned {
+                folder: crate::detect::shown_from_home(&real_home, from),
             });
         }
     }

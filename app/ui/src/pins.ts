@@ -44,6 +44,10 @@ export function pinWords(reason: PinError): string {
       return words.unreadable(reason.file);
     case "notReplaced":
       return words.notReplaced(copy.harness[reason.harness]);
+    case "libraryThere":
+      return words.libraryThere(copy.harness[reason.harness]);
+    case "dataFolderOnAnotherDrive":
+      return words.dataFolderOnAnotherDrive(reason.dataFolder.shown);
   }
 }
 
@@ -54,6 +58,8 @@ export function pinFailureWords(failure: PinFailure): string {
       return copy.change.failed(pinWords(failure.reason));
     case "changed-outside":
       return words.changedOutside(failure.file);
+    case "library-changed":
+      return words.libraryChanged(failure.folder);
     case "other":
       return copy.change.failed(failure.message);
     case "desktop-only":
