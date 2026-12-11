@@ -271,11 +271,13 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_codex_home_that_is_not_utf8_is_unset_as_codex_reads_it() {
-        use std::os::unix::ffi::{OsStrExt, OsStringExt};
+        use std::os::unix::ffi::OsStringExt;
+        // The folder isn't made: macOS refuses a name that isn't UTF-8, and
+        // `codex_home_from` would return a missing folder as it is, so `None`
+        // shows the value itself was refused.
         let folder = tempfile::tempdir().unwrap();
         let mut bytes = folder.path().as_os_str().to_owned().into_vec();
         bytes.extend_from_slice(b"/\xff");
-        std::fs::create_dir(std::ffi::OsStr::from_bytes(&bytes)).unwrap();
         let not_utf8 = OsString::from_vec(bytes);
 
         assert_eq!(codex_home_from(Some(not_utf8.clone())), None);
