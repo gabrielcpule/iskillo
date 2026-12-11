@@ -643,7 +643,11 @@ fn fix_duplicates_works_in_opencodes_moved_skills_folder() {
     let own_folder = own_folder.as_ref().expect("OpenCode's own folder");
     assert_eq!(
         own_folder.shown,
-        format!("~/{}", rel(&format!("{XDG_CONFIG_HOME}/opencode/skills")))
+        format!(
+            "~{}{}",
+            std::path::MAIN_SEPARATOR,
+            rel(&format!("{XDG_CONFIG_HOME}/opencode/skills"))
+        )
     );
     assert_eq!(
         own_folder.path,

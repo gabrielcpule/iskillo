@@ -4,6 +4,13 @@
 use iskillo_core::Environment;
 use iskillo_testkit::FakeHome;
 
+/// A line as the CLI prints it here: shown paths use this platform's
+/// separator (`~\.claude\...` on Windows). The lines it is used on have
+/// no other `/`.
+fn shown(line: &str) -> String {
+    line.replace('/', std::path::MAIN_SEPARATOR_STR)
+}
+
 /// Runs `iskillo <args>` and returns (exit code, stdout, stderr).
 fn iskillo(home: &FakeHome, args: &[&str]) -> (i32, String, String) {
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
@@ -174,11 +181,11 @@ fn a_projects_list_says_which_skills_are_pinned_everywhere() {
         "{stdout}"
     );
     assert!(
-        stdout.contains("  release-notes in Claude Code: the frozen copy at ~/.claude/skills/release-notes (`iskillo unpin release-notes --tool claude` unpins it Everywhere)"),
+        stdout.contains(&shown("  release-notes in Claude Code: the frozen copy at ~/.claude/skills/release-notes (`iskillo unpin release-notes --tool claude` unpins it Everywhere)")),
         "{stdout}"
     );
     assert!(
-        stdout.contains("  release-notes in Codex: the frozen copy at ~/.codex/skills/release-notes (`iskillo unpin release-notes --tool codex` unpins it Everywhere)"),
+        stdout.contains(&shown("  release-notes in Codex: the frozen copy at ~/.codex/skills/release-notes (`iskillo unpin release-notes --tool codex` unpins it Everywhere)")),
         "{stdout}"
     );
 
@@ -238,7 +245,7 @@ fn a_projects_list_says_a_copy_whose_library_skill_is_gone_can_only_be_removed()
 
     assert_eq!(code, 0, "{stderr}");
     assert!(
-        stdout.contains("  release-notes in Claude Code: the frozen copy at ~/.claude/skills/release-notes (its library skill is gone, so `iskillo unpin release-notes --tool claude --remove` removes the copy)"),
+        stdout.contains(&shown("  release-notes in Claude Code: the frozen copy at ~/.claude/skills/release-notes (its library skill is gone, so `iskillo unpin release-notes --tool claude --remove` removes the copy)")),
         "{stdout}"
     );
     assert!(!stdout.contains("unpins it Everywhere"), "{stdout}");

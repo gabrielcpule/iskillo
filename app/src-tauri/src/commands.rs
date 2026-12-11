@@ -1269,7 +1269,7 @@ mod tests {
                     "kind": "pinned",
                     "copy": {
                         "path": home.join(".claude/skills/release-notes"),
-                        "shown": "~/.claude/skills/release-notes",
+                        "shown": format!("~{0}.claude{0}skills{0}release-notes", std::path::MAIN_SEPARATOR),
                     },
                 },
             })

@@ -266,7 +266,8 @@ fn check_my_setup_reads_codex_config_hooks_where_codex_home_puts_them() {
 
     fs::write(&config, "[[hooks.Stop]]\ncommand = \"unterminated\n").expect("breaks it");
     let check = serde_json::to_value(iskillo.check_my_setup()).expect("serializes");
-    let text = check.to_string();
+    // Shown paths use this platform's separator; JSON escapes a `\`.
+    let text = check.to_string().replace("\\\\", "/");
     assert!(
         text.contains(&format!("~/{CODEX_HOME}/config.toml")) && text.contains("notUnderstood"),
         "{check:#}"
