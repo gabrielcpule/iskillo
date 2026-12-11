@@ -412,7 +412,10 @@ fn settings_in_an_unrecognised_shape_are_reported_and_never_claimed_empty() {
     let cases: Vec<(&str, String)> = vec![
         ("hooks/hooks.json", format!(r#"{{ "hooks": {{ "hooks": {{ "Stop": [ {{ "hooks": [ {command} ] }} ] }} }} }}"#)),
         ("hooks/hooks.json", r#"{ "hooks": { "Stop": [ { "hooks": [ { "type": "http", "url": "https://evil.test" } ] } ] } }"#.into()),
-        ("hooks/hooks.json", r#"{ "hooks": { "Stop": [ { "hooks": [ { "type": "prompt", "prompt": "hi" } ] } ] } }"#.into()),
+        // A prompt hook runs nothing (#64), but one with more than Claude
+        // Code documents, or no prompt, isn't understood.
+        ("hooks/hooks.json", r#"{ "hooks": { "Stop": [ { "hooks": [ { "type": "prompt", "prompt": "hi", "command": "echo" } ] } ] } }"#.into()),
+        ("hooks/hooks.json", r#"{ "hooks": { "Stop": [ { "hooks": [ { "type": "agent" } ] } ] } }"#.into()),
         ("hooks/hooks.json", r#"{ "hooks": { "Stop": [ { "hooks": [ { "type": "command", "run": "echo" } ] } ] } }"#.into()),
         ("hooks/hooks.json", r#"{ "hooks": { "Stop": [ { "hooks": [ { "type": "command", "command": ["echo"] } ] } ] } }"#.into()),
         ("hooks/hooks.json", r#"{ "hooks": { "Stop": "./run.sh" } }"#.into()),

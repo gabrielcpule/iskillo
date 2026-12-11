@@ -562,7 +562,7 @@ export const en = {
       skipped: {
         unreadable: "couldn't be read",
         linkLeavesItem: "a link to something outside the folder",
-        notUnderstood: "sets up hooks or servers, but isn't valid JSON",
+        notUnderstood: "sets up hooks or servers, but isn't valid JSON or TOML",
         special: "not a file",
         gitFolder: "git history",
         brokenLink: "a link to something that's gone",

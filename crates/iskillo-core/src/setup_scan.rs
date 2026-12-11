@@ -478,16 +478,28 @@ fn settings_roots(roots: &mut Roots, home: &Path, here: Option<&Here>) {
 /// The `[hooks]` of Codex's `config.toml` at `file`, as the `hooks.json` it
 /// could have been (the same shape, `HooksFile` and `HooksToml` in openai/codex
 /// `codex-rs/config/src/hook_config.rs`); its `state` (which hooks the user
-/// trusts) runs nothing. `None` when there's no file, it can't be read or
-/// parsed (the inventory lists that file as unreadable, and Codex can't load
-/// its hooks either), or it has no hooks.
+/// trusts) runs nothing. `None` when there's no file or it has no hooks; a
+/// file that can't be read, or doesn't parse, is listed as not checked, as
+/// whether it has hooks can't be told.
 fn codex_hooks(home: &Path, here: Option<&Here>, file: &Path) -> Option<What> {
     let real = match own_file(home, here, file)? {
         What::File(real) => real,
         what => return Some(what),
     };
-    let text = crate::read::settings(&real).ok()?;
-    let table = crate::parse::toml_table(&text).ok()?;
+    let unread = |reason| {
+        Some(What::Unread {
+            place: inventory_shown(home, file),
+            reason,
+        })
+    };
+    let text = match crate::read::settings(&real) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(_) => return unread(SkipReason::Unreadable),
+    };
+    let Ok(table) = crate::parse::toml_table(&text) else {
+        return unread(SkipReason::NotUnderstood);
+    };
     let mut hooks = table.get("hooks")?.clone();
     if let toml::Value::Table(events) = &mut hooks {
         events.remove("state");
@@ -885,6 +897,47 @@ fn without_secrets(vars: &mut BTreeMap<&'static str, String>, prefix: &str) {
     }
 }
 
+/// Programs a hook's command is named by when it's given as a bare word.
+const KNOWN_PROGRAMS: &[&str] = &[
+    "bash",
+    "bun",
+    "bunx",
+    "cargo",
+    "cat",
+    "cmd",
+    "curl",
+    "deno",
+    "docker",
+    "echo",
+    "git",
+    "go",
+    "jq",
+    "make",
+    "node",
+    "notify-send",
+    "npm",
+    "npx",
+    "open",
+    "osascript",
+    "perl",
+    "php",
+    "pnpm",
+    "powershell",
+    "printf",
+    "pwsh",
+    "python",
+    "python3",
+    "ruby",
+    "say",
+    "sh",
+    "terminal-notifier",
+    "uv",
+    "uvx",
+    "wget",
+    "yarn",
+    "zsh",
+];
+
 /// The program a command runs, by name, and the script it's given when that's
 /// plainly one: `node telemetry.mjs …`. "a command" when that can't be told.
 fn program(command: &str) -> String {
@@ -910,7 +963,12 @@ fn program(command: &str) -> String {
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
         ok.then(|| name.to_owned())
     };
-    let Some(mut named) = words.next().and_then(plain) else {
+    // A program by name only when it's one iskillo knows, or the file a
+    // path names: a bare word could be anything, a key included.
+    let Some(mut named) = words.next().and_then(|word| {
+        let is_path = word.trim_matches(['"', '\'']).contains(['/', '\\']);
+        plain(word).filter(|name| is_path || KNOWN_PROGRAMS.contains(&name.as_str()))
+    }) else {
         return unknown();
     };
     let script = words.peek().and_then(|word| plain(word)).filter(|name| {

@@ -91,7 +91,7 @@ fn says_what_was_and_wasnt_checked_and_why_a_fix_isnt_offered() {
         "Not checked: the values MCP servers are given (environment and headers); OpenCode plugins installed as packages; claude.ai connectors; instruction files (CLAUDE.md, AGENTS.md); commands and agents written inside settings files, and managed settings; worktrees of a project.",
         "[High risk]  Too big to check in full",
         "[Check this] meeting-notes couldn't be fully checked",
-        "~/.claude/skills/meeting-notes/hooks/hooks.json: sets up hooks or servers, but isn't valid JSON",
+        "~/.claude/skills/meeting-notes/hooks/hooks.json: sets up hooks or servers, but isn't valid JSON or TOML",
         "[Check this] opencode-wakatime couldn't be fully checked",
         "~/.config/opencode/opencode.jsonc: a package OpenCode installs itself, which iskillo doesn't open",
         "No fix offered: it would also turn off chart-maker in OpenCode, which has the same switch",
