@@ -159,20 +159,30 @@ impl PinRecord {
     /// Gone (uninstalled), the path it would have, through any link above
     /// it (`~/.agents` from dotfiles): Pin wrote its Codex rules by that.
     fn library_real(&self) -> PathBuf {
-        inv_folder::canonical(&self.library)
-            .unwrap_or_else(|_| folders::real_path_to_be(&self.library))
+        real_place(&self.library)
     }
 
-    /// The copy's folder, resolved; gone, the path it would have, as for
-    /// [`Self::library_real`].
+    /// The copy's folder, resolved, as for [`Self::library_real`].
     fn copy_real(&self) -> PathBuf {
-        inv_folder::canonical(&self.copy).unwrap_or_else(|_| folders::real_path_to_be(&self.copy))
+        real_place(&self.copy)
     }
 
     /// Whether this records a Pin of `item` in its Harness: `item` is the
     /// Library Skill it was copied from, or the copy itself.
     fn about(&self, item: &Item) -> bool {
         item.folder.path == self.library_real() || item.folder.path == self.copy_real()
+    }
+}
+
+/// A record's folder (`place`), resolved: through any link above it, but
+/// never through a link at the place itself. Pin's copy and the Library
+/// folder it copied are plain folders, so a link there now is something
+/// else's (Make available's, or the user's own Skill linked in), never the
+/// Pin's.
+fn real_place(place: &Path) -> PathBuf {
+    match (folders::is_link(place), place.parent(), place.file_name()) {
+        (true, Some(parent), Some(name)) => folders::real_path_to_be(parent).join(name),
+        _ => inv_folder::canonical(place).unwrap_or_else(|_| folders::real_path_to_be(place)),
     }
 }
 
@@ -1163,7 +1173,11 @@ impl Iskillo {
         let name = &record.skill;
         let library_item = folder_item_named(name, record.library_real());
         let copy_item = folder_item_named(name, record.copy_real());
-        drop_codex_path_rules(&mut edited, &copy_item, false).map_err(in_file)?;
+        // A link at either place is something else's (see `real_place`), and
+        // Codex's rules for it follow the link: those are its own switches.
+        if !folders::is_link(&record.copy) {
+            drop_codex_path_rules(&mut edited, &copy_item, false).map_err(in_file)?;
+        }
         let rules = codex::SkillRules::parse(&edited.doc.text()).map_err(|reason| {
             PinError::Unreadable {
                 file: edited.file.shown.clone(),
@@ -1171,7 +1185,9 @@ impl Iskillo {
             }
         })?;
         let (state, guessed) = earlier_codex_state(record, &rules, &library_item.folder.path);
-        if rules.state(name, &library_item.folder.path) != state {
+        if !folders::is_link(&record.library)
+            && rules.state(name, &library_item.folder.path) != state
+        {
             codex_switch_into(&mut edited, &library_item, state == State::On).map_err(in_file)?;
         }
         if edited.edits.is_empty() {
@@ -1199,9 +1215,16 @@ impl Iskillo {
             reason: e.to_string(),
         };
         let name = &record.skill;
-        for folder in [record.copy_real(), record.library_real()] {
-            drop_codex_path_rules(&mut edited, &folder_item_named(name, folder), false)
-                .map_err(in_file)?;
+        // A link at either place is something else's (see `real_place`), and
+        // Codex's rules for it follow the link: those are its own switches.
+        for (place, folder) in [
+            (&record.copy, record.copy_real()),
+            (&record.library, record.library_real()),
+        ] {
+            if !folders::is_link(place) {
+                drop_codex_path_rules(&mut edited, &folder_item_named(name, folder), false)
+                    .map_err(in_file)?;
+            }
         }
         Ok((!edited.edits.is_empty()).then(|| file_write(edited)))
     }

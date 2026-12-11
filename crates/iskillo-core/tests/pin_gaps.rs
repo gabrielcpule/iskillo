@@ -307,6 +307,54 @@ fn forgetting_a_codex_pin_refuses_a_config_it_cant_read() {
     assert_eq!(records(&iskillo), records_before);
 }
 
+/// After Uninstall the user links their own working copy in at the
+/// Library's place: its switch in Codex is its own now, and Remove leaves it
+/// alone (#82).
+#[cfg(unix)]
+#[test]
+fn review_remove_leaves_the_switch_of_a_skill_linked_in_at_the_librarys_place() {
+    let (home, iskillo) = machine();
+    pin(&iskillo, SKILL, Harness::Codex);
+    uninstall(&iskillo);
+    home.write(
+        "work/my-notes/SKILL.md",
+        "---\nname: my-notes\ndescription: My own notes.\n---\n\nNotes.\n",
+    );
+    std::os::unix::fs::symlink(
+        home.join("work/my-notes"),
+        home.join(".agents/skills/release-notes"),
+    )
+    .unwrap();
+    let mine = |iskillo: &Iskillo| {
+        iskillo
+            .inventory(Scope::Global)
+            .all_skills()
+            .find(|item| item.name == "my-notes")
+            .and_then(|item| item.entry(Harness::Codex).map(|e| e.state))
+    };
+    if mine(&iskillo) == Some(State::On) {
+        let id = iskillo
+            .inventory(Scope::Global)
+            .all_skills()
+            .find(|item| item.name == "my-notes")
+            .map(|item| item.id.clone())
+            .unwrap();
+        let off = iskillo
+            .plan_turn(&id, Harness::Codex, Scope::Global, false)
+            .expect("plans");
+        iskillo.apply(&off).expect("turns it off");
+    }
+    assert_eq!(mine(&iskillo), Some(State::Off));
+
+    let plan = iskillo
+        .plan_remove_pinned_copy(SKILL, Harness::Codex)
+        .expect("plans");
+    iskillo.apply(&plan).expect("removes");
+
+    assert_eq!(mine(&iskillo), Some(State::Off));
+    assert!(!home.join(".codex/skills/release-notes").exists());
+}
+
 // --- What the copy leaves out is said before pinning -----------------------------
 
 #[test]
