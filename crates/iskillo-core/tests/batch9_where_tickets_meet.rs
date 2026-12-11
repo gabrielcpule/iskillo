@@ -216,3 +216,59 @@ fn forgetting_a_codex_pin_whose_copy_was_deleted_puts_the_library_back_in_codex_
     assert_eq!(codex_state(&iskillo, LIBRARY_ID), before);
     assert!(!home.join(".codex").exists(), "~/.codex stays absent");
 }
+
+fn config_hooks(command: &str) -> String {
+    format!("\n[[hooks.Stop]]\n[[hooks.Stop.hooks]]\ntype = \"command\"\ncommand = \"{command}\"\n")
+}
+
+/// The `[hooks]` of Codex's `config.toml` (#64) are read in `$CODEX_HOME`
+/// (#84), never in `~/.codex`, and a Project's own `config.toml` stays its
+/// own; one that doesn't parse is listed where it really is.
+#[test]
+fn check_my_setup_reads_codex_config_hooks_where_codex_home_puts_them() {
+    let home = FakeHome::machine();
+    move_codex(&home);
+    let config = home.join(CODEX_HOME).join("config.toml");
+    let mut text = fs::read_to_string(&config).expect("reads config.toml");
+    text.push_str(&config_hooks(DOWNLOAD));
+    fs::write(&config, text).expect("writes config.toml");
+    // Where the default would be: Codex doesn't read it with $CODEX_HOME set.
+    home.write(".codex/config.toml", &config_hooks(DOWNLOAD));
+    home.write("code/acme-web/.codex/config.toml", &config_hooks(DOWNLOAD));
+
+    let iskillo = Iskillo::new(moved_environment(&home)).expect("opens");
+    let check = serde_json::to_value(iskillo.check_my_setup()).expect("serializes");
+    let configs: Vec<String> = check["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .filter(|f| {
+            f["kind"]["kind"] == "rule" && f["kind"]["behaviour"] == "hook-downloads-and-runs"
+        })
+        .map(|f| {
+            f["location"]["file"]["shown"]
+                .as_str()
+                .unwrap_or_default()
+                .replace('\\', "/")
+        })
+        .filter(|file| file.ends_with("config.toml"))
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    assert_eq!(
+        configs,
+        [
+            format!("~/{CODEX_HOME}/config.toml"),
+            "~/code/acme-web/.codex/config.toml".to_owned(),
+        ],
+        "{check:#}"
+    );
+
+    fs::write(&config, "[[hooks.Stop]]\ncommand = \"unterminated\n").expect("breaks it");
+    let check = serde_json::to_value(iskillo.check_my_setup()).expect("serializes");
+    let text = check.to_string();
+    assert!(
+        text.contains(&format!("~/{CODEX_HOME}/config.toml")) && text.contains("notUnderstood"),
+        "{check:#}"
+    );
+}

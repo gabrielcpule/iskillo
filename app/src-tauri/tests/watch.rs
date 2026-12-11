@@ -223,9 +223,9 @@ fn edits_where_codex_home_and_xdg_config_home_point_are_noticed_and_the_default_
     );
 
     home.write("moved/codex/config.toml", "model = \"gpt-5-codex\"\n");
-    assert!(notified(&rx), "an edit in $CODEX_HOME is noticed");
-    std::thread::sleep(QUIET * 3);
-    while rx.try_recv().is_ok() {}
+    // An edit in $CODEX_HOME is noticed; then wait for the watcher to go
+    // quiet rather than for a fixed time (#76).
+    settled(&rx);
     home.write(
         "moved/config/opencode/opencode.jsonc",
         "{ \"model\": \"x\" }\n",
