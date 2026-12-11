@@ -77,12 +77,44 @@ fn a_hand_edit_to_a_settings_file_is_noticed_once_per_burst() {
             &format!("{{ \"model\": \"{model}\" }}"),
         );
     }
-    // Time for the OS to pass the changes on to the watcher.
-    std::thread::sleep(QUIET * 3);
+    // Time for the OS to pass the changes on to the watcher (FSEvents and
+    // ReadDirectoryChangesW can take a while on a busy machine).
+    std::thread::sleep(Duration::from_secs(1));
     drop(held);
 
     assert!(notified(&rx), "the burst is noticed");
     assert!(quiet(&rx), "one notification for the whole burst");
+}
+
+/// A quiet time long enough that only a stall of this test's thread of
+/// nearly all of it could split two edits written 200 ms apart.
+const LONG_QUIET: Duration = Duration::from_secs(2);
+
+#[test]
+fn edits_less_than_the_quiet_time_apart_make_one_notification() {
+    // The test above keeps the watcher still, so its burst is all waiting
+    // when the watcher looks, whatever the quiet time. This one checks the
+    // quiet time itself: a second edit 200 ms after the first, as an
+    // installer writing one file after another, is part of the same burst.
+    let home = FakeHome::machine();
+    let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+    let (tx, rx) = mpsc::channel();
+    let _watching = Watching::start(iskillo.watched_paths(), LONG_QUIET, move || {
+        let _ = tx.send(());
+    })
+    .expect("starts");
+    std::thread::sleep(Duration::from_millis(300));
+    while rx.try_recv().is_ok() {}
+
+    home.write(".claude/settings.json", "{ \"model\": \"sonnet\" }");
+    std::thread::sleep(Duration::from_millis(200));
+    home.write(".codex/config.toml", "model = \"o3\"\n");
+
+    assert!(notified(&rx), "the edits are noticed");
+    assert!(
+        rx.recv_timeout(LONG_QUIET + SILENCE).is_err(),
+        "one notification for both edits"
+    );
 }
 
 #[test]

@@ -115,7 +115,8 @@ const ALLOWANCE: u32 = if cfg!(any(windows, target_os = "macos")) {
 /// times and the quickest kept, so a while the CPU runs slower doesn't fail
 /// it: under four busy programs on the test's own core every check passed
 /// at the first try, but once in ten runs one failed five tries in a row
-/// (#76). Something quadratic fails every try, so trying more costs only
+/// (#76); on CI's virtual machines CPU time can also hold the hypervisor's
+/// steal. Something quadratic fails every try, so trying more costs only
 /// time, on a failure.
 fn assert_in_proportion(label: &str, run: impl Fn(usize)) {
     assert_in_proportion_after(label, |size| size, |size| run(*size));

@@ -7,14 +7,22 @@
 //! thread waits for a CPU for longer on the long run than on the short one,
 //! and the ratio says nothing about the code. The time the thread spends
 //! running doesn't count waiting, for a CPU or for the disk, so the ratio
-//! is the code's again. The work timed must run on the calling thread.
+//! is the code's again. The work timed must run on the calling thread. On
+//! a virtual machine (CI's runners) it can still include time the
+//! hypervisor gave the CPU to another machine, if the guest isn't told of
+//! it, so a test still keeps the quickest of several tries.
 //!
 //! - Linux and macOS: `clock_gettime(CLOCK_THREAD_CPUTIME_ID)`, user and
 //!   system time, in nanoseconds (POSIX; macOS has it since 10.12).
 //! - Windows: `QueryThreadCycleTime`, the CPU cycles charged to the thread,
 //!   converted to time at a rate measured once per process. `GetThreadTimes`
 //!   would give time directly but only moves at each clock tick (about
-//!   15.6 ms), coarser than much of the work timed.
+//!   15.6 ms), coarser than much of the work timed. Microsoft's
+//!   documentation of `QueryThreadCycleTime` warns not to convert its cycles
+//!   to elapsed time: the rate is an estimate. A ratio of two readings
+//!   doesn't depend on it; only fixed amounts of time do (the proportion
+//!   tests' 15 ms slack, and this module's own test, which doesn't bound it
+//!   on Windows).
 
 use std::time::Duration;
 
@@ -105,9 +113,14 @@ mod tests {
         let (_, slept) = cpu_timed(|| std::thread::sleep(Duration::from_millis(200)));
 
         // Spinning for 50 ms on the wall runs at most that long; on a busy
-        // machine less. Sleeping runs hardly at all.
-        assert!(spun <= Duration::from_millis(60), "{spun:?}");
-        assert!(spun > Duration::ZERO, "{spun:?}");
-        assert!(slept < Duration::from_millis(20), "{slept:?}");
+        // machine less. Sleeping runs hardly at all. On Windows the time is
+        // cycles at an estimated rate, which a busy machine can make too
+        // low and the time too long, so there spinning is only compared
+        // with sleeping.
+        if !cfg!(windows) {
+            assert!(spun <= Duration::from_millis(60), "{spun:?}");
+            assert!(slept < Duration::from_millis(20), "{slept:?}");
+        }
+        assert!(spun > slept * 4, "spun {spun:?}, slept {slept:?}");
     }
 }
