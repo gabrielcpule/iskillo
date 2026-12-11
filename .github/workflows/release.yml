@@ -494,8 +494,7 @@ jobs:
           # No releaseId or tagName: build only, upload nothing.
           projectPath: app
           tauriScript: pnpm --dir ui tauri
-          # TEMPORARY (#103 verification only, reverted in the next commit).
-          args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config src-tauri/tauri.release.conf.json --ignore-version-mismatches -- --locked
+          args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config src-tauri/tauri.release.conf.json -- --locked
 
       # The Linux installers need at most the matrix entry's `glibc`: fail if
       # the app, or anything the AppImage bundles (a prebuilt AppRun, and
