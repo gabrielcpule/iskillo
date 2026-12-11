@@ -8,6 +8,10 @@ Moved from `AGENTS.md` (#114). Read the [rules every change follows](../../AGENT
 
 `src/watch.rs` watches `Iskillo::watched_paths()` (every settings file and Skills folder the inventory reads, plus the Library lock) and emits `setup-changed` so the UI reads the setup again (links in watched folders aren't followed: the folder each leads to is watched without its subfolders and only its `SKILL.md` counts, and a Project folder that is a link or leads outside the Project is never walked; a file `Iskillo::watched_digest` gives a digest for, so far only `~/.claude.json`, counts only when that digest changed, so Claude Code rewriting its history and counters about once a minute neither re-reads the setup nor reruns Check my setup, #98); a change refused because a file changed outside iskillo reaches the UI as `changed-outside`.
 
+## Where the AI tools' folders are (#84, #46)
+
+`AppState::for_this_machine` opens the core over `Environment::for_this_machine()`, which reads `CODEX_HOME` and `XDG_CONFIG_HOME` once, from the app's own environment, when the app starts (see [core-inventory.md](core-inventory.md)); the watcher then watches the folders they name. An app started from the Dock, Finder or a desktop launcher gets the session's environment, not the shell's, so a variable set only in a shell profile doesn't reach it (#100) and the app reads the default folders while the CLI started from that shell reads the moved ones; nothing here works around that yet. A change to either variable takes effect when the app starts again.
+
 ## Update checks
 
 `src/updates.rs` runs the launch-time checks in the background when Settings' update check is on, failing closed when the settings file can't be read (iskillo's own, then Item Updates only when `Iskillo::item_updates_due()`, i.e. the last check is older than `ITEM_UPDATES_INTERVAL`, 12 h; emitting `item-updates-changed`); "Check now" is never held back; `item_updates` / `check_item_updates` read or run the Item check for the Updates page and My setup's "Update available" markers (`src/itemUpdates.tsx` in the UI). The core's side is in [item-updates.md](item-updates.md).

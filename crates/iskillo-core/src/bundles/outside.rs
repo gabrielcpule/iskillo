@@ -22,6 +22,7 @@
 //! - OpenCode: its Plugins are code, listed with the Plugins; nothing here.
 
 use super::{HookFrom, InstructionLine};
+use crate::detect::Homes;
 use crate::inventory::Problem;
 use crate::inventory::folder::shown;
 use crate::read::{self, Fence};
@@ -72,8 +73,9 @@ const MAX_BIN_ENTRIES: usize = 64;
 /// Hook files, then instruction files, each with its Harness.
 pub(crate) type Files = (Vec<(Harness, PathBuf)>, Vec<(Harness, PathBuf)>);
 
-/// The user's hook files and instruction files, with their Harness.
-pub(crate) fn user_files(home: &Path) -> Files {
+/// The user's hook files and instruction files, with their Harness (Codex's
+/// in `$CODEX_HOME` when that's set: see [`Homes::join`]).
+pub(crate) fn user_files(home: &Homes) -> Files {
     let claude = home.join(".claude");
     let codex = home.join(".codex");
     (
@@ -109,7 +111,7 @@ pub(crate) fn project_files(project: &Path) -> Files {
 /// Reads the hooks and instruction lines for the user and, with `project`,
 /// for that Project too (fenced to it).
 pub(crate) fn read_outside(
-    home: &Path,
+    home: &Homes,
     project: Option<&Path>,
     problems: &mut Vec<Problem>,
 ) -> Outside {

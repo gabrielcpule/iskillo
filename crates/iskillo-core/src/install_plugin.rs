@@ -394,10 +394,12 @@ impl Iskillo {
     }
 
     /// The empty folders `at`'s parents need, outermost first, up to (not
-    /// including) the home: each one that isn't there yet, made by the plan
-    /// so its Undo takes it away again.
+    /// including) the home, or `$CODEX_HOME` or `$XDG_CONFIG_HOME` when it's
+    /// in one: each one that isn't there yet, made by the plan so its Undo
+    /// takes it away again.
     fn missing_parents(&self, planned: &mut Planned, at: &Path) {
-        let home = self.home();
+        let homes = self.homes();
+        let home = homes.root_of(at);
         let mut missing = Vec::new();
         let mut parent = at.parent();
         while let Some(folder) = parent {
@@ -591,7 +593,7 @@ impl Iskillo {
     ) -> Result<(), InstallError> {
         let harness = Harness::Codex;
         let name = &chosen.name;
-        let base = join(self.home(), CODEX_CACHE).join(MARKETPLACE).join(name);
+        let base = self.homes().join(CODEX_CACHE).join(MARKETPLACE).join(name);
         // An empty folder (an Undo stopped before tidying it away) holds no
         // Plugin.
         let empty = std::fs::read_dir(&base).is_ok_and(|mut entries| entries.next().is_none());
@@ -606,11 +608,14 @@ impl Iskillo {
         self.add_plugin_folder(planned, harness, name, at, copy)?;
         let (file, sharing) = match &project {
             None => (
-                self.shown(join(self.home(), description(harness).skill_switches)),
+                self.shown(self.homes().join(description(harness).skill_switches)),
                 None,
             ),
             Some(project) => (
-                self.shown(join(&project.path, ".codex/config.toml")),
+                self.shown(crate::detect::in_folder(
+                    &project.path,
+                    ".codex/config.toml",
+                )),
                 Some(Sharing::SharedViaGit),
             ),
         };
@@ -647,11 +652,11 @@ impl Iskillo {
         let harness = Harness::OpenCode;
         let name = &chosen.name;
         let id = chosen.opencode_id.clone().unwrap_or_default();
-        let at = self.shown(join(self.home(), OPENCODE_FOLDER).join(name));
+        let at = self.shown(self.homes().join(OPENCODE_FOLDER).join(name));
         // Off first, so it never loads on its own while installing.
         if !on {
             let mut edited =
-                Edited::open(opencode::settings_file(self.home()), Format::Jsonc, None)?;
+                Edited::open(opencode::settings_file(&self.homes()), Format::Jsonc, None)?;
             let bad = unreadable(&edited.file);
             let edit = edited
                 .doc

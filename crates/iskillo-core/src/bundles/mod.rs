@@ -228,7 +228,7 @@ impl Iskillo {
             Scope::Global => None,
         };
         let mut problems = Vec::new();
-        let outside = outside::read_outside(self.home(), project.as_deref(), &mut problems);
+        let outside = outside::read_outside(&self.homes(), project.as_deref(), &mut problems);
         let programs = Programs::new(
             self.home(),
             &self.environment.program_folders,
@@ -270,7 +270,7 @@ impl Iskillo {
 /// The files Bundles read besides the inventory's: hook and instruction
 /// files, the user's or, with `project`, that Project's. For the watcher.
 pub(crate) fn watched_files(
-    home: &std::path::Path,
+    home: &crate::detect::Homes,
     project: Option<&std::path::Path>,
 ) -> Vec<std::path::PathBuf> {
     let (hooks, lines) = match project {

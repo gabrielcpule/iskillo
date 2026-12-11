@@ -8,7 +8,7 @@ use super::{
     Paths, Protocol, Transport, Unmasked, command_transport, read_text_in, same_folder, shown,
     unreadable, url_transport,
 };
-use crate::detect::{description, join};
+use crate::detect::{Homes, description};
 use crate::inventory::{Problem, State};
 use crate::read::Fence;
 use crate::{Harness, Sharing};
@@ -22,8 +22,8 @@ pub(crate) const ENABLED: &str = "enabled";
 pub(crate) const PROJECT_CONFIG: &str = ".codex/config.toml";
 
 /// The user's `config.toml`.
-pub(crate) fn user_config(home: &Path) -> PathBuf {
-    join(home, description(HARNESS).skill_switches)
+pub(crate) fn user_config(home: &Homes) -> PathBuf {
+    home.join(description(HARNESS).skill_switches)
 }
 
 pub(super) fn servers(
@@ -38,7 +38,7 @@ pub(super) fn servers(
 
 /// MCP Servers that come with a Codex Plugin, which its own switch turns on
 /// and off. Their definitions have Claude Code's shape (`.mcp.json`).
-fn plugin_servers(home: &Path, project: Option<&Path>, problems: &mut Vec<Problem>) -> Vec<Found> {
+fn plugin_servers(home: &Homes, project: Option<&Path>, problems: &mut Vec<Problem>) -> Vec<Found> {
     let mut found = Vec::new();
     for (plugin, servers) in crate::plugins::codex::plugin_mcp_servers(home, project, problems) {
         for (name, def, file) in servers {
@@ -104,7 +104,7 @@ fn own_servers(
             .collect();
     };
 
-    let project_path = join(project, PROJECT_CONFIG);
+    let project_path = crate::detect::in_folder(project, PROJECT_CONFIG);
     let project_config =
         read_toml_in(home, &Fence::of(home, project), &project_path, problems).unwrap_or_default();
     let project_file = shown(home, &project_path);

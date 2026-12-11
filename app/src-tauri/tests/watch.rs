@@ -126,6 +126,56 @@ fn nothing_is_noticed_after_watching_stops() {
     assert!(quiet(&rx));
 }
 
+// --- CODEX_HOME and XDG_CONFIG_HOME (#84, #46) -------------------------------------
+
+/// Starts watching what the core lists for `home` with Codex's folder in
+/// `codex` and the config folders in `config` (both relative to the home).
+fn watch_moved(home: &FakeHome, codex: &str, config: &str) -> (Watching, Receiver<()>) {
+    let iskillo = Iskillo::new(Environment {
+        codex_home: Some(home.join(codex)),
+        xdg_config_home: Some(home.join(config)),
+        ..Environment::stand_in(home.path())
+    })
+    .expect("opens");
+    let (tx, rx) = mpsc::channel();
+    let watching = Watching::start(iskillo.watched_paths(), QUIET, move || {
+        let _ = tx.send(());
+    })
+    .expect("starts");
+    std::thread::sleep(Duration::from_millis(300));
+    while rx.try_recv().is_ok() {}
+    (watching, rx)
+}
+
+#[test]
+fn edits_where_codex_home_and_xdg_config_home_point_are_noticed_and_the_default_folders_are_not_watched()
+ {
+    let home = FakeHome::builder().claude_code().build();
+    home.write("moved/codex/config.toml", "model = \"o3\"\n");
+    home.write("moved/config/opencode/opencode.jsonc", "{}\n");
+    let (_watching, rx) = watch_moved(&home, "moved/codex", "moved/config");
+
+    home.write(".codex/config.toml", "model = \"o3\"\n");
+    home.write(".config/opencode/opencode.jsonc", "{}\n");
+    assert!(
+        quiet(&rx),
+        "the default folders aren't Codex's or OpenCode's"
+    );
+
+    home.write("moved/codex/config.toml", "model = \"gpt-5-codex\"\n");
+    assert!(notified(&rx), "an edit in $CODEX_HOME is noticed");
+    std::thread::sleep(QUIET * 3);
+    while rx.try_recv().is_ok() {}
+    home.write(
+        "moved/config/opencode/opencode.jsonc",
+        "{ \"model\": \"x\" }\n",
+    );
+    assert!(
+        notified(&rx),
+        "an edit in $XDG_CONFIG_HOME/opencode is noticed"
+    );
+}
+
 // --- A Project's links (#58) -----------------------------------------------------
 
 /// Starts watching what the core lists for `home` and the Project in `rel`,

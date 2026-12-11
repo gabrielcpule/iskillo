@@ -409,6 +409,8 @@ pub(crate) struct Found {
 
 pub(crate) struct Paths<'a> {
     pub(crate) home: &'a Path,
+    /// The home, and where Codex and OpenCode keep their folders.
+    pub(crate) homes: crate::detect::Homes,
     pub(crate) xdg_state_home: Option<&'a Path>,
     /// Claude Code's system folder, with the organization's settings.
     pub(crate) claude_code_system: &'a Path,
@@ -475,14 +477,14 @@ pub(crate) fn opencode_deeper(
     if !inventory.harnesses.contains(&Harness::OpenCode) {
         return Vec::new();
     }
-    let home = folder::canonical(paths.home).unwrap_or_else(|_| paths.home.to_path_buf());
+    let home = paths.homes.canonical();
     let reads_claude = inventory.opencode_reads_claude;
     let read = |rel: &&&str| reads_claude || **rel != crate::opencode::CLAUDE_SKILLS;
     let mut folders: Vec<PathBuf> = description(Harness::OpenCode)
         .skill_folders
         .iter()
         .filter(read)
-        .map(|rel| join(&home, rel))
+        .map(|rel| home.join(rel))
         .collect();
     let mut rules = opencode::read_rules(paths, &home, &mut Vec::new());
     if let Scope::Project(project) = &inventory.scope {
@@ -535,7 +537,7 @@ pub(crate) fn build(paths: &Paths<'_>, scope: Scope) -> Inventory {
         harnesses.push(Harness::Codex);
     }
     let opencode_reads_claude = {
-        let home = folder::canonical(paths.home).unwrap_or_else(|_| paths.home.to_path_buf());
+        let home = paths.homes.canonical();
         opencode::reads_claude_skills(paths, &home, &mut problems)
     };
     if opencode::global_skills(paths, opencode_reads_claude, &mut found, &mut problems) {

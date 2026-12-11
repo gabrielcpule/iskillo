@@ -959,17 +959,20 @@ impl Iskillo {
                 )
             }
             (Harness::Codex, None) => (
-                self.shown(join(home, description(Harness::Codex).skill_switches)),
+                self.shown(
+                    self.homes()
+                        .join(description(Harness::Codex).skill_switches),
+                ),
                 Format::Toml,
                 vec!["mcp_servers".to_owned()],
             ),
             (Harness::Codex, Some(project)) => (
-                self.shown(join(project, ".codex/config.toml")),
+                self.shown(crate::detect::in_folder(project, ".codex/config.toml")),
                 Format::Toml,
                 vec!["mcp_servers".to_owned()],
             ),
             (Harness::OpenCode, None) => (
-                opencode::settings_file(home),
+                opencode::settings_file(&self.homes()),
                 Format::Jsonc,
                 vec!["mcp".to_owned(), "servers".to_owned()],
             ),

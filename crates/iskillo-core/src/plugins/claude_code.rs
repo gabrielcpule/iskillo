@@ -571,7 +571,7 @@ pub(crate) fn mcp_servers(
     for declared in each(manifest.get("mcpServers")) {
         match declared {
             Value::String(rel) if rel.ends_with(".json") => {
-                let file = join(root, rel.trim_start_matches("./"));
+                let file = crate::detect::in_folder(root, rel.trim_start_matches("./"));
                 if file != default
                     && let Some(json) = read(&file)
                 {

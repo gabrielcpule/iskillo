@@ -6,7 +6,7 @@ use super::{
     CatalogResult, CheckTarget, NotCheckedReason, ResultKind, SearchCompatibility,
     UnsupportedReason, check_link, compatibility, github_repo, matches_every_word,
 };
-use crate::detect::join;
+use crate::detect::{Homes, join};
 use crate::plugins::claude_code::KNOWN_MARKETPLACES;
 use crate::{Catalog, Harness, SourceClient};
 use serde_json::Value;
@@ -71,7 +71,7 @@ enum From {
 }
 
 /// `harness`'s marketplaces to search, at most [`MOST_MARKETPLACES`].
-pub(super) fn list(home: &Path, harness: Harness) -> Vec<Marketplace> {
+pub(super) fn list(home: &Homes, harness: Harness) -> Vec<Marketplace> {
     let mut marketplaces = match harness {
         Harness::ClaudeCode => claude_marketplaces(home),
         Harness::Codex => codex_marketplaces(home),
@@ -157,8 +157,8 @@ fn claude_marketplaces(home: &Path) -> Vec<Marketplace> {
 
 /// Codex's: each `[marketplaces.<name>]` in `config.toml` with a copy, then
 /// the curated one, from Codex's copy or fetched.
-fn codex_marketplaces(home: &Path) -> Vec<Marketplace> {
-    let config = crate::plugins::read::text(&join(home, CODEX_CONFIG))
+fn codex_marketplaces(home: &Homes) -> Vec<Marketplace> {
+    let config = crate::plugins::read::text(&home.join(CODEX_CONFIG))
         .ok()
         .flatten()
         .and_then(|text| crate::parse::toml_table(&text).ok())
@@ -177,7 +177,7 @@ fn codex_marketplaces(home: &Path) -> Vec<Marketplace> {
             let root = if local {
                 PathBuf::from(text("source").filter(|s| !s.is_empty())?)
             } else {
-                join(home, CODEX_COPIES).join(name)
+                home.join(CODEX_COPIES).join(name)
             };
             let manifest = codex_manifest(&root)?;
             Some(Marketplace {
@@ -191,7 +191,7 @@ fn codex_marketplaces(home: &Path) -> Vec<Marketplace> {
         })
         .collect();
     if !marketplaces.iter().any(|m| m.name == CODEX_OFFICIAL.name) {
-        let root = join(home, CODEX_OFFICIAL_COPY);
+        let root = home.join(CODEX_OFFICIAL_COPY);
         marketplaces.push(match codex_manifest(&root) {
             Some(manifest) => Marketplace {
                 name: CODEX_OFFICIAL.name.to_owned(),

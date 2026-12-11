@@ -15,7 +15,7 @@ use super::folder::{self, Read};
 use super::sources::{self, Origin, Stores};
 use super::{Found, HarnessEntry, Item, ItemKind, Paths, Placement, Problem};
 use crate::Harness;
-use crate::detect::{description, join};
+use crate::detect::{Homes, description};
 use crate::opencode::{self, Rule};
 use std::path::Path;
 
@@ -31,12 +31,12 @@ pub(crate) fn global_skills(
     found: &mut Vec<Found>,
     problems: &mut Vec<Problem>,
 ) -> bool {
-    let home = folder::canonical(paths.home).unwrap_or_else(|_| paths.home.to_path_buf());
-    let home = home.as_path();
-    if !join(home, opencode::FOLDER).is_dir() {
+    let homes = paths.homes.canonical();
+    let home = homes.home.as_path();
+    if !homes.join(opencode::FOLDER).is_dir() {
         return false;
     }
-    let rules = read_rules(paths, home, problems);
+    let rules = read_rules(paths, &homes, problems);
     let stores = Stores::in_home(home);
     // Claude Code's adapter already reported any problem with the lock.
     let lock = sources::read_lock(home, paths.xdg_state_home, &mut Vec::new());
@@ -48,7 +48,7 @@ pub(crate) fn global_skills(
         .iter()
         .filter(|rel| reads_claude || **rel != opencode::CLAUDE_SKILLS);
     for (n, rel) in folders.enumerate() {
-        for read in folder::read(&join(home, rel)) {
+        for read in folder::read(&homes.join(rel)) {
             let entry = match read {
                 Read::Skill(entry) => entry,
                 // Links in the other folders are Claude Code's or the
@@ -124,10 +124,10 @@ pub(crate) fn global_skills(
 /// `problems`, and counts as not set, as OpenCode's own default.
 pub(crate) fn reads_claude_skills(
     paths: &Paths<'_>,
-    home: &Path,
+    home: &Homes,
     problems: &mut Vec<Problem>,
 ) -> bool {
-    let file = join(home, opencode::SERVICE_FILE);
+    let file = home.join(opencode::SERVICE_FILE);
     if !paths.has(&file) {
         return true;
     }
@@ -196,7 +196,11 @@ fn new_item(
 
 /// The permission rules in OpenCode's settings files, in the order OpenCode
 /// applies them. A file that isn't valid JSONC is reported and skipped.
-pub(super) fn read_rules(paths: &Paths<'_>, home: &Path, problems: &mut Vec<Problem>) -> Vec<Rule> {
+pub(super) fn read_rules(
+    paths: &Paths<'_>,
+    home: &Homes,
+    problems: &mut Vec<Problem>,
+) -> Vec<Rule> {
     let mut rules = Vec::new();
     let files = opencode::every_settings_file(home);
     for file in files.into_iter().filter(|file| paths.has(file)) {

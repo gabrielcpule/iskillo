@@ -521,8 +521,10 @@ export const en = {
         ]
           .filter(Boolean)
           .join(" "),
-      unlinkStep: (names: string) => `Removes the extra links in ~/.config/opencode/skills to ${names}. The skills library has the same skills under the same names, so OpenCode loads the same copy.`,
-      linkStep: (names: string) => `Links ${names} into ~/.config/opencode/skills under the same names, from Claude Code's skills folder.`,
+      // `folder` is OpenCode's own skills folder as the core shows it (~/.config/opencode/skills by default).
+      unlinkStep: (folder: string, names: string) => `Removes the extra links in ${folder} to ${names}. The skills library has the same skills under the same names, so OpenCode loads the same copy.`,
+      linkStep: (names: string, folder: string) => `Links ${names} into ${folder} under the same names, from Claude Code's skills folder.`,
+      ownFolder: "OpenCode's own skills folder",
       undoStep: "You can undo this in Activity.",
       // The step only the user can take: iskillo never changes OpenCode's service settings.
       claudeFolderStep: "To have OpenCode find each skill once, stop it reading Claude Code's skills folder yourself: run opencode service set env OPENCODE_DISABLE_CLAUDE_CODE_SKILLS 1, then opencode service restart. This also hides every project's .claude/skills folder from OpenCode.",

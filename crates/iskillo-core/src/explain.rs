@@ -28,6 +28,12 @@ pub struct ExplainRequest {
     pub harness: Harness,
     /// The fetched copy of the Item, as checked by the Safety Check.
     pub item_folder: PathBuf,
+    /// The `$CODEX_HOME` iskillo uses ([`Environment::codex_home`]), absolute:
+    /// Codex runs in a folder of its own, where a relative one it inherited
+    /// would name another folder.
+    ///
+    /// [`Environment::codex_home`]: crate::Environment::codex_home
+    pub codex_home: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -146,6 +152,7 @@ impl Iskillo {
         let text = self.environment.explain_runner.explain(&ExplainRequest {
             harness,
             item_folder: copy.path().to_path_buf(),
+            codex_home: self.environment.codex_home.clone(),
         })?;
         Ok(Explanation { harness, text })
     }
@@ -195,7 +202,8 @@ impl ExplainRunner for HarnessExplainRunner {
             .prefix("iskillo-explain-")
             .tempdir()
             .map_err(|e| failed(e.to_string()))?;
-        let command = command_for(harness, files)?.in_dir(room.path());
+        let command =
+            command_for(harness, files, request.codex_home.as_deref())?.in_dir(room.path());
         let sent = Sent::new(command.stdin.as_deref().unwrap_or(""), &end);
         let output = self.runner.run(&command).map_err(|error| match error {
             RunError::NotFound { .. } => ExplainError::Unavailable { harness },
@@ -222,7 +230,11 @@ impl ExplainRunner for HarnessExplainRunner {
 /// tools, with `files` (and, where there's no flag for it, the instruction)
 /// on its input. Flags checked against `claude --help` (2.1) and the Codex
 /// CLI and config references.
-fn command_for(harness: Harness, files: String) -> Result<HarnessCommand, ExplainError> {
+fn command_for(
+    harness: Harness,
+    files: String,
+    codex_home: Option<&Path>,
+) -> Result<HarnessCommand, ExplainError> {
     match harness {
         Harness::ClaudeCode => Ok(HarnessCommand::new(
             "claude",
@@ -248,30 +260,34 @@ fn command_for(harness: Harness, files: String) -> Result<HarnessCommand, Explai
             ],
         )
         .with_stdin(files)),
-        Harness::Codex => Ok(HarnessCommand::new(
-            "codex",
-            [
-                "exec",
-                // Commands can't write files or reach the network.
-                "--sandbox",
-                "read-only",
-                // No user config (so no MCP servers) and no exec rules.
-                "--ignore-user-config",
-                "--ignore-rules",
-                "--skip-git-repo-check",
-                "--ephemeral",
-                // No command, web search or image tools.
-                "-c",
-                "features.shell_tool=false",
-                "-c",
-                "web_search=\"disabled\"",
-                "-c",
-                "features.view_image=false",
-                // The prompt comes on the input.
-                "-",
-            ],
-        )
-        .with_stdin(format!("{INSTRUCTION}\n\n{files}"))),
+        Harness::Codex => Ok(codex_home.into_iter().fold(
+            HarnessCommand::new(
+                "codex",
+                [
+                    "exec",
+                    // Commands can't write files or reach the network.
+                    "--sandbox",
+                    "read-only",
+                    // No user config (so no MCP servers) and no exec rules.
+                    "--ignore-user-config",
+                    "--ignore-rules",
+                    "--skip-git-repo-check",
+                    "--ephemeral",
+                    // No command, web search or image tools.
+                    "-c",
+                    "features.shell_tool=false",
+                    "-c",
+                    "web_search=\"disabled\"",
+                    "-c",
+                    "features.view_image=false",
+                    // The prompt comes on the input.
+                    "-",
+                ],
+            )
+            .with_stdin(format!("{INSTRUCTION}\n\n{files}")),
+            // The folder iskillo reads, absolute: Codex runs elsewhere.
+            |command, folder| command.with_env("CODEX_HOME", folder),
+        )),
         Harness::OpenCode => Err(ExplainError::NotOffered { harness }),
     }
 }

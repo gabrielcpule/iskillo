@@ -22,4 +22,6 @@ MCP Servers: from the checked `server.json` only (one `npm` package as `npx -y <
 
 ## Undo
 
+`~/.codex` here is `$CODEX_HOME` when that's set, and `~/.config/opencode` is `$XDG_CONFIG_HOME/opencode` (#84, #46): see [core-inventory.md](core-inventory.md). With `$CODEX_HOME` outside the home, the folders a Codex Plugin install makes start there (`Homes::root_of`), so its Undo takes them away again.
+
 An install's Undo removes the folders it made only after the files it put there are put back; the full order (`writes::in_order`, `folders::remove_if_empty`, `writes/install_stopped.rs`) is in [writes.md](writes.md#the-undo-order). Install of a Plugin or MCP Server never looks at Pins (`tests/batch5_where_tickets_meet.rs`).

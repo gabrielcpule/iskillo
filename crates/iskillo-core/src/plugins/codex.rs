@@ -44,7 +44,7 @@ use super::claude_code::McpDefinition;
 use super::turn::{Edited, PluginTurnError};
 use super::{Contents, Found, Installed, NoSwitch, Plugin, inside, masked, read, split_key};
 use crate::config_doc::Format;
-use crate::detect::{description, join};
+use crate::detect::{Homes, description};
 use crate::inventory::folder;
 use crate::inventory::{NotPossible, Problem, ProjectSetting, ProjectSwitch, State};
 use crate::read::Fence;
@@ -61,18 +61,18 @@ const REMOTE_MARKER: &str = ".codex-remote-plugin-install.json";
 const DEFAULT_KEY: &str = "_default";
 
 /// Whether Codex is on the machine: its settings folder exists.
-pub(crate) fn on_machine(home: &Path) -> bool {
-    join(home, description(HARNESS).folder).is_dir()
+pub(crate) fn on_machine(home: &Homes) -> bool {
+    home.join(description(HARNESS).folder).is_dir()
 }
 
 /// The user's `config.toml`.
-fn user_config(home: &Path) -> PathBuf {
-    join(home, description(HARNESS).skill_switches)
+fn user_config(home: &Homes) -> PathBuf {
+    home.join(description(HARNESS).skill_switches)
 }
 
 /// A Project's own Codex config, which teammates get through git.
 pub(crate) fn project_config(project: &Path) -> PathBuf {
-    join(project, ".codex/config.toml")
+    crate::detect::in_folder(project, ".codex/config.toml")
 }
 
 /// A `config.toml` read as a table; empty when it's missing, reported (never
@@ -164,7 +164,7 @@ fn trusted(config: &toml::Table, project: &Path) -> bool {
 }
 
 pub(crate) fn plugins(
-    home: &Path,
+    home: &Homes,
     project: Option<&Path>,
     problems: &mut Vec<Problem>,
 ) -> Vec<Found> {
@@ -201,7 +201,7 @@ pub(crate) fn plugins(
     let mut found = Vec::new();
     for key in &keys {
         let (name, marketplace) = split_key(key);
-        let Some(root) = active_version(&join(home, CACHE).join(marketplace).join(name)) else {
+        let Some(root) = active_version(&home.join(CACHE).join(marketplace).join(name)) else {
             // Listed but not installed: Codex reports it as an error and
             // loads nothing.
             continue;
@@ -256,7 +256,7 @@ pub(crate) fn plugins(
     }
 
     // Plugins installed from the user's ChatGPT account, with no entry.
-    for (marketplace, plugin_dir) in plugin_dirs(&join(home, CACHE)) {
+    for (marketplace, plugin_dir) in plugin_dirs(&home.join(CACHE)) {
         let name = file_name(&plugin_dir);
         let key = format!("{name}@{marketplace}");
         if keys.contains(&key) || !valid_id(&key) || !plugin_dir.join(REMOTE_MARKER).is_file() {
@@ -389,7 +389,11 @@ fn active_version(plugin_dir: &Path) -> Option<PathBuf> {
 fn manifest(root: &Path) -> Value {
     [".codex-plugin/plugin.json", ".claude-plugin/plugin.json"]
         .iter()
-        .find_map(|rel| read::json_in(root, &join(root, rel)).ok().flatten())
+        .find_map(|rel| {
+            read::json_in(root, &crate::detect::in_folder(root, rel))
+                .ok()
+                .flatten()
+        })
         .filter(Value::is_object)
         .unwrap_or_else(|| Value::Object(serde_json::Map::new()))
 }
@@ -415,7 +419,7 @@ fn contents(root: &Path, manifest: &Value) -> (Contents, Vec<String>) {
 
 /// Each Codex Plugin in `project` (or everywhere) with the folders of the
 /// Skills it brings, for the Skills inventory.
-pub(crate) fn plugin_skills(home: &Path, project: Option<&Path>) -> Vec<(Plugin, Vec<PathBuf>)> {
+pub(crate) fn plugin_skills(home: &Homes, project: Option<&Path>) -> Vec<(Plugin, Vec<PathBuf>)> {
     plugins(home, project, &mut Vec::new())
         .into_iter()
         .filter_map(|found| {
@@ -483,7 +487,7 @@ pub(crate) fn switch(
         "enabled".to_owned(),
     ];
     let (file, sharing) = match project {
-        None => (user_config(iskillo.home()), None),
+        None => (user_config(&iskillo.homes()), None),
         Some(project) => (project_config(project), Some(Sharing::SharedViaGit)),
     };
     let mut edited = Edited::open(iskillo.shown_path(file), Format::Toml, sharing)?;
@@ -494,7 +498,7 @@ pub(crate) fn switch(
 /// Each Codex Plugin in `project` (or everywhere) with the MCP Servers it
 /// brings (name, definition, file), for the MCP inventory.
 pub(crate) fn plugin_mcp_servers(
-    home: &Path,
+    home: &Homes,
     project: Option<&Path>,
     problems: &mut Vec<Problem>,
 ) -> Vec<(Plugin, Vec<McpDefinition>)> {

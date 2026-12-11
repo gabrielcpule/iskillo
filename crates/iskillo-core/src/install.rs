@@ -448,8 +448,11 @@ impl Iskillo {
             });
         }
 
-        let home = self.home().to_path_buf();
-        let library = self.shown(join(&join(&home, library::FOLDER), &name));
+        let home = self.homes();
+        let library = self.shown(crate::detect::in_folder(
+            &join(&home, library::FOLDER),
+            &name,
+        ));
         if folders::exists(&library.path) {
             return Err(InstallError::AlreadyInLibrary {
                 name,
@@ -613,8 +616,8 @@ impl Iskillo {
                 continue; // Claude Code without a link never sees it.
             }
             if !native {
-                let link = self.shown(join(
-                    &join(&home, description(harness).skill_folders[0]),
+                let link = self.shown(crate::detect::in_folder(
+                    &home.join(description(harness).skill_folders[0]),
                     &name,
                 ));
                 if folders::exists(&link.path) {
@@ -859,7 +862,7 @@ impl Iskillo {
         own.contains(&library::FOLDER)
             || own
                 .iter()
-                .any(|rel| folders::same_place(&join(self.home(), rel), &library))
+                .any(|rel| folders::same_place(&self.homes().join(rel), &library))
     }
 
     /// Claude Code's Everywhere switch, under the folder name Claude Code
@@ -916,7 +919,7 @@ impl Iskillo {
         let file = opencode::project_settings_file(self.home(), project);
         let unreadable = unreadable(&file);
         let mut rules = Vec::new();
-        let mut globals = opencode::settings_files(self.home());
+        let mut globals = opencode::settings_files(&self.homes());
         if !globals.iter().any(|p| p == global_path) {
             globals.push(global_path.to_path_buf());
         }
