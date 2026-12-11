@@ -32,6 +32,9 @@ pub(crate) struct Declared {
     /// What each MCP Server's command comes to, with its environment, and
     /// the environment Claude Code's settings give every command.
     pub server_commands: Vec<ServerCommand>,
+    /// What Claude Code's prompt and agent hooks ask a model, which runs
+    /// nothing on the computer: instructions, read as instructions are.
+    pub prompts: Vec<ServerCommand>,
     /// Files that declare something and weren't understood.
     pub unread: BTreeSet<String>,
     /// Folders a Plugin's manifest names for its commands, agents, Skills
@@ -110,6 +113,9 @@ enum Place {
     /// Where a Harness looks for commands, in a format that isn't read.
     OpenCode,
     CodexConfig,
+    /// A Codex agent (`.codex/agents/**/*.toml`): instructions, and settings
+    /// of its own.
+    CodexAgent,
     /// Any other JSON, which may be an example of one of these.
     Other,
 }
@@ -129,6 +135,7 @@ fn place(path: &str) -> Option<Place> {
         "opencode.json" | "opencode.jsonc" => Place::OpenCode,
         "config.toml" if parent == ".codex" => Place::CodexConfig,
         "monitors.json" if parent == "monitors" => Place::Monitors,
+        _ if super::places::is_codex_agent(&path) => Place::CodexAgent,
         _ if name.ends_with(".json") => Place::Other,
         _ => return None,
     })
@@ -176,6 +183,7 @@ impl<'a> Reader<'a> {
             Place::Settings => folder == ".claude",
             Place::OpenCode => folder.is_empty() || folder == ".opencode",
             Place::CodexConfig => folder == ".codex",
+            Place::CodexAgent => lower.starts_with(".codex/agents/"),
             Place::Registry | Place::Other => false,
         };
         self.strict = loaded;
@@ -200,6 +208,11 @@ impl<'a> Reader<'a> {
             }
             (Place::CodexConfig, _) => {
                 if !is_inert_codex(file) {
+                    self.unread(file);
+                }
+            }
+            (Place::CodexAgent, _) => {
+                if !is_inert_codex_agent(file) {
                     self.unread(file);
                 }
             }
@@ -322,9 +335,53 @@ impl<'a> Reader<'a> {
             "id",
         ];
         const COMMANDS: &[&str] = &["command", "bash", "powershell"];
+        // A prompt or agent hook sends its prompt to a model, which decides
+        // (https://code.claude.com/docs/en/hooks, "Prompt and agent hook
+        // fields"): nothing runs on the computer by it.
+        const PROMPT: &[&str] = &[
+            "type",
+            "prompt",
+            "model",
+            "if",
+            "timeout",
+            "statusMessage",
+            "once",
+            "matcher",
+            "description",
+            "name",
+            "id",
+        ];
         let Some(object) = hook.as_object() else {
             return self.unread(file);
         };
+        let kind = object.get("type").and_then(Value::as_str);
+        if matches!(kind, Some("prompt" | "agent")) {
+            if object.keys().any(|key| !PROMPT.contains(&key.as_str())) {
+                self.unread(file);
+            }
+            let Some(prompt) = object.get("prompt").and_then(Value::as_str) else {
+                return self.unread(file);
+            };
+            if self.out.prompts.len() >= MAX_DECLARED {
+                return self.unread(file);
+            }
+            // From the last prompt's line on, so a file of many is read
+            // once.
+            let after = match self.out.prompts.last() {
+                Some(last) if last.file == file.path => last.line.unwrap_or(0),
+                _ => 0,
+            };
+            let line = self
+                .line_of(file, prompt, after)
+                .or_else(|| self.line_of(file, "prompt", after));
+            let prompt = self.within_limit(file, prompt.to_owned());
+            self.out.prompts.push(ServerCommand {
+                command: prompt,
+                file: file.path.clone(),
+                line,
+            });
+            return;
+        }
         let of_a_command = object
             .get("type")
             .is_none_or(|kind| kind.as_str() == Some("command"));
@@ -1065,6 +1122,72 @@ fn is_inert_opencode(json: &Value) -> bool {
             )
         })
     })
+}
+
+/// A Codex agent file with nothing in it that could run something. It's a
+/// `config.toml` of its own (`RawAgentRoleFileToml`, `config: ConfigToml`
+/// flattened, in openai/codex `codex-rs/agent-roles/src/agent_role_config.rs`,
+/// 114057a), so only what's known to run nothing passes:
+///
+/// - its name, what it's for and its instructions, and the model settings
+///   the docs list (<https://developers.openai.com/codex/subagents>, "Custom
+///   agent file schema": `model`, `model_reasoning_effort`,
+///   `model_reasoning_summary`, `model_verbosity`), with the approval policy
+///   and sandbox (as in [`is_inert_codex`]);
+/// - `background_terminal_max_timeout`, a number, as Codex's own
+///   `codex-rs/core/assets/agent/builtins/awaiter.toml` sets it;
+/// - `features`, feature switches only: `true`, `false` or numbers, never a
+///   word (`network_proxy.proxy_url` would send traffic elsewhere;
+///   `FeaturesToml` in `codex-rs/features/src/lib.rs`);
+/// - `skills`: which installed Skills it loads and how (`config`, `bundled`,
+///   `include_instructions`, `max_context_tokens`, `catalog_layout`;
+///   `SkillsConfig` in `codex-rs/config/src/skills_config.rs`), as the docs'
+///   `ui-fixer` example does. Skills are instructions; this names no program.
+///
+/// Everything else (`mcp_servers`, `hooks`, `notify`, `model_providers`,
+/// `profiles`, `shell_environment_policy`, …) isn't understood.
+fn is_inert_codex_agent(file: &TreeFile) -> bool {
+    const PLAIN: &[&str] = &[
+        "name",
+        "description",
+        "nickname_candidates",
+        "developer_instructions",
+        "model",
+        "model_reasoning_effort",
+        "model_reasoning_summary",
+        "model_verbosity",
+        "approval_policy",
+        "sandbox_mode",
+    ];
+    const SKILLS: &[&str] = &[
+        "config",
+        "bundled",
+        "include_instructions",
+        "max_context_tokens",
+        "catalog_layout",
+    ];
+    let switch =
+        |value: &toml::Value| matches!(value, toml::Value::Boolean(_) | toml::Value::Integer(_));
+    let text = file.text.as_deref().filter(|_| !file.cut);
+    text.and_then(|text| crate::parse::toml_table(text).ok())
+        .is_some_and(|table| {
+            table.iter().all(|(key, value)| match key.as_str() {
+                key if PLAIN.contains(&key) => true,
+                "background_terminal_max_timeout" => value.is_integer(),
+                "features" => value.as_table().is_some_and(|features| {
+                    features.values().all(|feature| {
+                        switch(feature)
+                            || feature
+                                .as_table()
+                                .is_some_and(|settings| settings.values().all(switch))
+                    })
+                }),
+                "skills" => value
+                    .as_table()
+                    .is_some_and(|skills| skills.keys().all(|key| SKILLS.contains(&key.as_str()))),
+                _ => false,
+            })
+        })
 }
 
 /// Codex settings with nothing in them that could run something.

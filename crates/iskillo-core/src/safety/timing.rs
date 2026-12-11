@@ -212,6 +212,19 @@ fn settings_take_time_in_proportion() {
         },
         read,
     );
+    assert_in_proportion_after(
+        "prompt hooks",
+        |size| {
+            let hooks = "\n{ \"type\": \"prompt\", \"prompt\": \"c\" },".repeat(size / 64);
+            folder(
+                ".claude/settings.json",
+                format!(
+                    "{{ \"hooks\": {{ \"Stop\": [ {{ \"hooks\": [ {hooks} {{ \"type\": \"prompt\", \"prompt\": \"c\" }} ] }} ] }} }}"
+                ),
+            )
+        },
+        read,
+    );
     for seed in HOSTILE {
         assert_in_proportion_after(
             &format!("front matter of {seed:?}"),

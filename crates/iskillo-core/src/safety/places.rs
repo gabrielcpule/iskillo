@@ -137,7 +137,7 @@ impl<'a> Places<'a> {
             || in_named_folder
             || (self.in_a_skill_folder(path) && !is_for_people(file.name()));
         let extension = file.extension();
-        written_for_ai && extension.is_none_or(|ext| is_document(&ext))
+        (written_for_ai && extension.is_none_or(|ext| is_document(&ext))) || is_codex_agent(path)
     }
 
     fn in_a_skill_folder(&self, path: &str) -> bool {
@@ -326,4 +326,14 @@ pub(crate) fn is_instruction_path(path: &str) -> bool {
                     | ".cursor"
             )
         })
+}
+
+/// Whether a file is a Codex agent: a `.toml` file anywhere in a `.codex`
+/// folder's `agents` folder, whose `developer_instructions` Codex loads
+/// (`discover_agent_roles_in_dir` and `collect_agent_role_files` in
+/// openai/codex `codex-rs/agent-roles/src/`, 114057a).
+pub(crate) fn is_codex_agent(path: &str) -> bool {
+    let path = path.to_ascii_lowercase();
+    path.ends_with(".toml")
+        && (path.starts_with(".codex/agents/") || path.contains("/.codex/agents/"))
 }

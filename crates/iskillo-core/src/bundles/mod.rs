@@ -31,7 +31,7 @@
 //! event and file, a line by the file name it includes or its heading.
 
 mod definitions;
-mod outside;
+pub(crate) mod outside;
 
 use crate::inventory::folder::shown;
 use crate::inventory::{Inventory, Item, Problem, Scope, Source};

@@ -15,8 +15,10 @@
 //!   over everything installed (see [`crate::setup_scan`]): each Skill's real
 //!   folder, every Plugin in the Plugins list (its whole folder, hooks and
 //!   all), how each MCP Server runs (its values hidden), Projects' own
-//!   Skills, Plugins and MCP Servers, and the other folders in a Skills
-//!   folder that something may load from. Each says which file and line, and
+//!   Skills, Plugins and MCP Servers, the other folders in a Skills folder
+//!   that something may load from, the hooks in the AI tools' own settings
+//!   and the commands and agents they load outside Skills and Plugins (the
+//!   user's and each Project's). Each says which file and line, and
 //!   never quotes it: what's installed can hold the user's own secrets.
 //! - **Not checked**: what couldn't be read (see [`crate::installed_scan`]),
 //!   by name. An Item counts as checked only when all of it was.
@@ -45,8 +47,8 @@ use std::path::{Path, PathBuf};
 pub struct SetupCheck {
     /// Most severe first.
     pub findings: Vec<SetupFinding>,
-    /// How many installed Skills, Plugins, MCP Servers and folders were
-    /// scanned whole with the Safety Check rules.
+    /// How many installed Skills, Plugins, MCP Servers, settings files and
+    /// folders were scanned whole with the Safety Check rules.
     pub items_checked: usize,
     /// How many were scanned except for files a Finding names: a
     /// `NotChecked` Finding, or a rule's (a program, a packed file, a file
@@ -74,6 +76,15 @@ pub enum Covered {
     McpServers,
     /// Each Project's own Skills, Plugins and MCP Servers.
     Projects,
+    /// Hooks in the user's and each Project's AI-tool settings: Claude Code's
+    /// `settings.json` and `settings.local.json`, Codex's `hooks.json` and the
+    /// hooks in its `config.toml`. OpenCode keeps none in its settings.
+    SettingsHooks,
+    /// The commands and agents each AI tool loads outside Skills and
+    /// Plugins, the user's and each Project's: Claude Code's `commands` and
+    /// `agents` folders, Codex's `agents`, OpenCode's `commands` and
+    /// `agents` (and `command`, `agent`, `mode`, `modes`).
+    CommandsAndAgents,
     /// The setup itself: switches that disagree, Skills seen twice, leftover
     /// folders, broken links and files that can't be read.
     Setup,
@@ -91,19 +102,24 @@ pub enum NotCovered {
     OpenCodePackages,
     /// claude.ai connectors, which aren't defined on this computer.
     AccountConnectors,
-    /// Hooks in the Harnesses' own settings.
-    SettingsHooks,
-    /// Commands, agents and instruction files outside Skills and Plugins.
-    CommandsAndAgents,
+    /// Instruction files outside Skills and Plugins: `CLAUDE.md`,
+    /// `AGENTS.md` and the files they include.
+    InstructionFiles,
+    /// Commands and agents written inside settings files rather than in
+    /// their own (OpenCode's `commands` and `agents`, a Codex agent a
+    /// `config.toml` names elsewhere), and managed settings.
+    CommandsInSettings,
     /// Git worktrees of a Project, which follow it.
     Worktrees,
 }
 
-const CHECKED: [Covered; 5] = [
+const CHECKED: [Covered; 7] = [
     Covered::SkillsEverywhere,
     Covered::Plugins,
     Covered::McpServers,
     Covered::Projects,
+    Covered::SettingsHooks,
+    Covered::CommandsAndAgents,
     Covered::Setup,
 ];
 
@@ -111,8 +127,8 @@ const NOT_CHECKED: [NotCovered; 6] = [
     NotCovered::McpValues,
     NotCovered::OpenCodePackages,
     NotCovered::AccountConnectors,
-    NotCovered::SettingsHooks,
-    NotCovered::CommandsAndAgents,
+    NotCovered::InstructionFiles,
+    NotCovered::CommandsInSettings,
     NotCovered::Worktrees,
 ];
 
