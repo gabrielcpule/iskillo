@@ -311,7 +311,7 @@ impl Iskillo {
             Source::NpxSkills { .. } | Source::Library => {}
         }
 
-        let home = self.home().to_path_buf();
+        let home = self.homes();
         let library_folder = join(&home, library::FOLDER);
         let library_real = dunce::canonicalize(&library_folder).map_err(|_| not_in_library())?;
         let rel = item
@@ -388,7 +388,7 @@ impl Iskillo {
         let mut looked: Vec<PathBuf> = Vec::new();
         for harness in HARNESSES {
             for rel in description(harness).skill_folders {
-                let skills = join(&home, rel);
+                let skills = home.join(rel);
                 if folders::same_place(&skills, &library_folder)
                     || looked.iter().any(|seen| folders::same_place(seen, &skills))
                 {

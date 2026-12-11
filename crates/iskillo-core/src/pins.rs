@@ -670,7 +670,7 @@ impl Iskillo {
             item: name(),
             harness,
         })?;
-        let home = inv_folder::canonical(self.home()).unwrap_or_else(|_| self.home().to_path_buf());
+        let home = self.homes().canonical();
         let library_folder = join(&home, library::FOLDER);
         let folder_name = library_child(&library_folder, &item.folder.path).ok_or_else(|| {
             PinError::NotInLibrary {
@@ -698,7 +698,7 @@ impl Iskillo {
                 through: entry.seen_at.clone(),
             });
         }
-        let own_folder = join(&home, own_skills(harness));
+        let own_folder = home.join(own_skills(harness));
         let shared = [
             library::FOLDER,
             own_skills(Harness::ClaudeCode),
@@ -707,7 +707,7 @@ impl Iskillo {
         ]
         .iter()
         .filter(|rel| **rel != own_skills(harness))
-        .any(|rel| folders::same_place(&own_folder, &join(&home, rel)));
+        .any(|rel| folders::same_place(&own_folder, &home.join(rel)));
         if shared {
             return Err(PinError::SharedFolder {
                 harness,

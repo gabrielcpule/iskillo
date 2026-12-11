@@ -96,7 +96,7 @@ pub(crate) fn claude_code_project_key(
 pub(crate) fn project_files(project: &Path) -> Vec<std::path::PathBuf> {
     vec![
         crate::detect::join(project, claude_code::PROJECT_MCP_FILE),
-        crate::detect::join(project, codex::PROJECT_CONFIG),
+        crate::detect::in_folder(project, codex::PROJECT_CONFIG),
     ]
 }
 
@@ -328,7 +328,7 @@ pub(crate) struct Found {
 
 /// What the adapters read from outside the home: Claude Code's system folder.
 pub(crate) struct Paths<'a> {
-    pub(crate) home: &'a Path,
+    pub(crate) home: &'a crate::detect::Homes,
     pub(crate) claude_code_system: &'a Path,
 }
 
@@ -339,7 +339,7 @@ pub(crate) fn build(
     scope: &Scope,
     problems: &mut Vec<Problem>,
 ) -> Vec<McpGroup> {
-    let home = canonical(paths.home);
+    let home = paths.home.canonical();
     let paths = Paths {
         home: &home,
         claude_code_system: paths.claude_code_system,

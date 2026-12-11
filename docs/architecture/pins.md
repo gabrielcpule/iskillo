@@ -24,4 +24,6 @@ Uninstall leaves pinned copies and their records, naming them (`UninstallPlan.pi
 
 ## Pin and Make available
 
+`~/.codex` here is `$CODEX_HOME` when that's set, and `~/.config/opencode` is `$XDG_CONFIG_HOME/opencode` (#84, #46): see [core-inventory.md](core-inventory.md). `tests/codex_home_and_xdg_config.rs` pins a copy with `$CODEX_HOME` set.
+
 Pin and Make available both put a folder at `~/.codex/skills/<name>`: each is refused (`PinError::InTheWay`, `CantMakeAvailable::InTheWay`) while the other's is there, a Pin record whose place holds a link is a replaced Pin (never a pinned copy), and Make available's dangling-link fix only ever removes a link; Install of a Plugin or MCP Server never looks at Pins (`tests/batch5_where_tickets_meet.rs`).

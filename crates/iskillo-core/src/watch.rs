@@ -8,7 +8,7 @@
 //! Paths for Harnesses that aren't set up yet are listed too: their files may
 //! appear later. The home folder itself is never listed.
 
-use crate::detect::{description, join, shown_from_home};
+use crate::detect::{Homes, description, join, shown_from_home};
 use crate::inventory::{claude_code, project};
 use crate::read::Fence;
 use crate::{Harness, Platform, ShownPath, library, opencode};
@@ -33,7 +33,7 @@ pub enum WatchedKind {
 
 /// Every path to watch, in Harness order then the lock, each listed once.
 pub(crate) fn watched_paths(
-    home: &Path,
+    home: &Homes,
     xdg_state_home: Option<&Path>,
     data_dir: &Path,
 ) -> Vec<WatchedPath> {
@@ -48,20 +48,20 @@ pub(crate) fn watched_paths(
         // Its settings files, then the Skills folders it reads.
         let files = match harness {
             Harness::ClaudeCode => vec![
-                join(home, description.skill_switches),
-                join(home, claude_code::INSTALLED_PLUGINS),
+                home.join(description.skill_switches),
+                home.join(claude_code::INSTALLED_PLUGINS),
                 // The Plugins iskillo installed in its own marketplace.
-                join(home, crate::install_plugin::MARKETPLACE_FOLDER)
+                home.join(crate::install_plugin::MARKETPLACE_FOLDER)
                     .join(".claude-plugin")
                     .join("marketplace.json"),
                 // MCP Servers and their per-Project off switches.
-                join(home, crate::mcp::CLAUDE_STATE_FILE),
+                home.join(crate::mcp::CLAUDE_STATE_FILE),
             ],
-            Harness::Codex => vec![join(home, description.skill_switches)],
+            Harness::Codex => vec![home.join(description.skill_switches)],
             Harness::OpenCode => {
                 let mut files = opencode::every_settings_file(home);
                 // Whether OpenCode reads Claude Code's Skills folder.
-                files.push(join(home, opencode::SERVICE_FILE));
+                files.push(home.join(opencode::SERVICE_FILE));
                 files
             }
         };
@@ -69,7 +69,7 @@ pub(crate) fn watched_paths(
             add(file, WatchedKind::File);
         }
         for folder in description.skill_folders {
-            add(join(home, folder), WatchedKind::Folder);
+            add(home.join(folder), WatchedKind::Folder);
         }
     }
     // Plugins Codex and OpenCode find in folders (their settings files are
@@ -96,7 +96,7 @@ pub(crate) fn watched_paths(
 /// `project`: Claude Code's shared and Just-me settings, OpenCode's Project
 /// settings files, and each Harness's Project Skills folders. The Project
 /// folder itself is never listed.
-pub(crate) fn project_paths(home: &Path, project: &Path, platform: Platform) -> Vec<WatchedPath> {
+pub(crate) fn project_paths(home: &Homes, project: &Path, platform: Platform) -> Vec<WatchedPath> {
     let mut paths: Vec<(PathBuf, WatchedKind)> = Vec::new();
     let mut add = |path: PathBuf, kind: WatchedKind| {
         if !paths.iter().any(|(listed, _)| *listed == path) {

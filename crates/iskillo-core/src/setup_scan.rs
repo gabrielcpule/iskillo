@@ -123,7 +123,7 @@ struct Here {
 
 /// Everything the rules run over, Everywhere first, then each Project's own.
 fn roots(iskillo: &Iskillo, inventory: &Inventory) -> Vec<Root> {
-    let home = iskillo.home();
+    let home = &iskillo.homes();
     let mut roots = Roots::default();
     skill_roots(&mut roots, inventory, None);
     loadable_folders(&mut roots, home, inventory);
@@ -234,7 +234,7 @@ fn within(here: &Here, place: &ShownPath) -> What {
 
 /// The folders in a Skills folder that something may load from, which no
 /// list has as an Item.
-fn loadable_folders(roots: &mut Roots, home: &Path, inventory: &Inventory) {
+fn loadable_folders(roots: &mut Roots, home: &crate::detect::Homes, inventory: &Inventory) {
     for (folder, _, readers) in skills_folders(home, inventory) {
         let mut entries: Vec<PathBuf> = std::fs::read_dir(&folder)
             .into_iter()
@@ -264,7 +264,7 @@ fn loadable_folders(roots: &mut Roots, home: &Path, inventory: &Inventory) {
 /// Every Plugin in the Plugins list for `scope`: its folder, or the file it
 /// is. In a Project, the Plugins only it has: the user's are there already.
 fn plugin_roots(roots: &mut Roots, iskillo: &Iskillo, scope: &Scope, here: Option<&Here>) {
-    let home = iskillo.home();
+    let home = &iskillo.homes();
     for plugin in iskillo.plugins(scope.clone()).all() {
         if here.is_some() && plugin.installed == Installed::User {
             continue;

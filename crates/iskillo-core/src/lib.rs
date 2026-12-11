@@ -221,6 +221,17 @@ impl Iskillo {
         &self.environment.home
     }
 
+    /// The home, and where Codex and OpenCode keep their folders (moved by
+    /// `$CODEX_HOME` and `$XDG_CONFIG_HOME`): every path in those folders is
+    /// found through it (see [`detect::Homes`]).
+    pub(crate) fn homes(&self) -> detect::Homes {
+        detect::Homes::new(
+            &self.environment.home,
+            self.environment.codex_home.as_deref(),
+            self.environment.xdg_config_home.as_deref(),
+        )
+    }
+
     /// The platform whose Harness paths and link rules apply.
     pub fn platform(&self) -> Platform {
         self.environment.platform
@@ -230,10 +241,7 @@ impl Iskillo {
     /// version and where its settings live, plus the AI tools iskillo noticed
     /// but doesn't support yet. Reads only; changes nothing.
     pub fn detect_harnesses(&self) -> Detection {
-        detect::detect(
-            &self.environment.home,
-            self.environment.harness_runner.as_ref(),
-        )
+        detect::detect(&self.homes(), self.environment.harness_runner.as_ref())
     }
 
     /// Where the inventory reads from, with the files in `planned` as they
@@ -241,6 +249,7 @@ impl Iskillo {
     pub(crate) fn inventory_paths<'a>(&'a self, planned: &'a [FileWrite]) -> inventory::Paths<'a> {
         inventory::Paths {
             home: &self.environment.home,
+            homes: self.homes(),
             xdg_state_home: self.environment.xdg_state_home.as_deref(),
             claude_code_system: &self.environment.claude_code_system,
             planned,
@@ -257,7 +266,7 @@ impl Iskillo {
         let mut inventory = inventory::build(&self.inventory_paths(&self.planned), scope);
         inventory.mcp_servers = mcp::build(
             &mcp::Paths {
-                home: &self.environment.home,
+                home: &self.homes(),
                 claude_code_system: &self.environment.claude_code_system,
             },
             &inventory.harnesses,
@@ -281,7 +290,7 @@ impl Iskillo {
     /// home itself never is. Reads nothing.
     pub fn watched_paths(&self) -> Vec<WatchedPath> {
         watch::watched_paths(
-            &self.environment.home,
+            &self.homes(),
             self.environment.xdg_state_home.as_deref(),
             &self.environment.data_dir,
         )
@@ -297,7 +306,7 @@ impl Iskillo {
     /// Just-me file and where links lead.
     pub fn watched_paths_in(&self, project: &Path) -> Vec<WatchedPath> {
         let project = dunce::canonicalize(project).unwrap_or_else(|_| project.to_path_buf());
-        watch::project_paths(&self.environment.home, &project, self.environment.platform)
+        watch::project_paths(&self.homes(), &project, self.environment.platform)
     }
 
     /// For a watched file iskillo reads only part of, a digest of that part:
@@ -350,6 +359,7 @@ impl Iskillo {
         _writing: &Writing<'_>,
         plan: &Plan,
     ) -> Result<ActivityEntry, WriteError> {
+        self.refuse_a_missing_codex_home(plan)?;
         let now = clock::timestamp(self.environment.clock.now());
         writes::apply(
             &self.environment.data_dir,
@@ -357,6 +367,31 @@ impl Iskillo {
             now,
             plan,
         )
+    }
+
+    /// Refuses `plan` when it would write in the folder `$CODEX_HOME` names
+    /// and that folder isn't there: Codex then refuses to start rather than
+    /// make it (see [`Environment::codex_home`]), so iskillo doesn't make it
+    /// either. Its Undo too, if the folder went away since.
+    fn refuse_a_missing_codex_home(&self, plan: &Plan) -> Result<(), WriteError> {
+        let Some(codex_home) = &self.environment.codex_home else {
+            return Ok(());
+        };
+        if codex_home.is_dir() {
+            return Ok(());
+        }
+        let mut places = plan
+            .files
+            .iter()
+            .map(|write| &write.file)
+            .chain(plan.folders.iter().map(FolderWrite::at));
+        match places.find(|place| place.path.starts_with(codex_home)) {
+            Some(place) => Err(WriteError::Io {
+                file: place.shown.clone(),
+                reason: "the folder CODEX_HOME names isn't there, and Codex doesn't start without it, so nothing was written".to_owned(),
+            }),
+            None => Ok(()),
+        }
     }
 
     /// Applies `plan` like [`Iskillo::apply`]. When one of its files changed

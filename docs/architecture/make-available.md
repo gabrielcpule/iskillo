@@ -10,6 +10,8 @@ A recorded link whose folder is gone is Check my setup's dangling-link Finding w
 
 Pin and Make available both put a folder at `~/.codex/skills/<name>`: how they keep out of each other's way is in [pins.md](pins.md).
 
+`~/.codex` here is `$CODEX_HOME` when that's set, and `~/.config/opencode` is `$XDG_CONFIG_HOME/opencode` (#84, #46): see [core-inventory.md](core-inventory.md). `tests/codex_home_and_xdg_config.rs` makes a Skill available with `$CODEX_HOME` set.
+
 ## The app
 
 `src/make_available.rs` in `app/src-tauri`: `make_available(item_ids)` plans and applies Make available in Codex (the Item page's Codex cell, `ItemDetailPage.tsx`, and a My setup group's Codex cell, `InventoryTable.tsx`).

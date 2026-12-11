@@ -28,7 +28,7 @@
 //! Reads only. Nothing changes unless the user applies a fix, through
 //! [`Iskillo::plan_setup_fix`] and [`Iskillo::apply`].
 
-use crate::detect::{description, join};
+use crate::detect::{Homes, description};
 use crate::installed_scan::{self, SkipReason};
 use crate::inventory::{HarnessEntry, Inventory, Item, ItemKind, Placement, Problem, Scope, State};
 use crate::safety::Severity;
@@ -396,7 +396,7 @@ impl Iskillo {
                 .into_iter()
                 .map(|(finding, _)| finding),
         );
-        findings.extend(leftover_folders(self.home(), &inventory));
+        findings.extend(leftover_folders(&self.homes(), &inventory));
         findings.extend(problems(self, &inventory));
         let scan = crate::setup_scan::scan(self, &inventory, progress);
         findings.extend(scan.findings);
@@ -471,7 +471,7 @@ impl Iskillo {
             let mut skills: Vec<String> = description(Harness::OpenCode)
                 .skill_folders
                 .iter()
-                .flat_map(|folder| installed_scan::skill_folders(&join(self.home(), folder)))
+                .flat_map(|folder| installed_scan::skill_folders(&self.homes().join(folder)))
                 .filter(|folder| {
                     folder
                         .file_name()
@@ -757,7 +757,7 @@ fn fix_outcome(duplicates: &crate::duplicates::Duplicates) -> String {
 /// Every Global Skills folder: whose it is, and the Harnesses in the
 /// inventory that read it.
 pub(crate) fn skills_folders(
-    home: &Path,
+    home: &Homes,
     inventory: &Inventory,
 ) -> Vec<(PathBuf, SkillsPlace, Vec<Harness>)> {
     let mut folders: Vec<(PathBuf, SkillsPlace, Vec<Harness>)> = Vec::new();
@@ -770,7 +770,7 @@ pub(crate) fn skills_folders(
             {
                 continue;
             }
-            let path = join(home, folder);
+            let path = home.join(folder);
             match folders.iter_mut().find(|(p, _, _)| *p == path) {
                 Some((_, _, readers)) => readers.push(harness),
                 None => {
@@ -806,7 +806,7 @@ fn place_words(place: SkillsPlace) -> String {
 /// Folders in a Skills folder that nothing loads from: no `SKILL.md`, however
 /// deep a Harness looks, and no Plugin manifest. Hidden folders and broken
 /// links are left out.
-fn leftover_folders(home: &Path, inventory: &Inventory) -> Vec<SetupFinding> {
+fn leftover_folders(home: &Homes, inventory: &Inventory) -> Vec<SetupFinding> {
     let mut findings = Vec::new();
     for (folder, place, readers) in skills_folders(home, inventory) {
         let Ok(listing) = std::fs::read_dir(&folder) else {
@@ -854,7 +854,7 @@ fn leftover_folders(home: &Path, inventory: &Inventory) -> Vec<SetupFinding> {
 /// The inventory's problems: broken links and files it couldn't read, each
 /// reported once, and switches it took for empty because they can't be read.
 fn problems(iskillo: &Iskillo, inventory: &Inventory) -> Vec<SetupFinding> {
-    let home = iskillo.home();
+    let home = &iskillo.homes();
     let folders = skills_folders(home, inventory);
     let mut findings: Vec<SetupFinding> = Vec::new();
     for problem in &inventory.problems {
@@ -974,8 +974,8 @@ impl Iskillo {
     /// The file that holds `harness`'s Global Skill switches.
     fn switch_file(&self, harness: Harness) -> ShownPath {
         let path = match harness {
-            Harness::OpenCode => return crate::opencode::settings_file(self.home()),
-            other => join(self.home(), description(other).skill_switches),
+            Harness::OpenCode => return crate::opencode::settings_file(&self.homes()),
+            other => self.homes().join(description(other).skill_switches),
         };
         inventory_shown(self.home(), &path)
     }

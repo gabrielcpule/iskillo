@@ -3,7 +3,9 @@
 //!
 //! Verified for OpenCode 2.4 (2026-11) against its docs and the 2.4.1 binary:
 //!
-//! - Settings: `~/.config/opencode/opencode.json` and `opencode.jsonc`, both
+//! - Settings: `~/.config/opencode/opencode.json` and `opencode.jsonc` (in
+//!   `$XDG_CONFIG_HOME/opencode` when that's set, as every file here: see
+//!   [`crate::environment::xdg_config_home_from`]), both
 //!   JSONC (comments and trailing commas allowed). OpenCode writes its own
 //!   changes to the last of those two that exists, or creates
 //!   `opencode.jsonc` (https://opencode.ai/docs/config/; `Config.update` in
@@ -55,13 +57,14 @@
 
 use crate::ShownPath;
 use crate::config_doc::{ConfigDoc, KeyEdit};
-use crate::detect::{join, shown_from_home};
+use crate::detect::{Homes, in_folder, shown_from_home};
 use crate::inventory::State;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-/// OpenCode's settings folder, relative to the home.
-pub(crate) const FOLDER: &str = ".config/opencode";
+/// OpenCode's settings folder, relative to the home; `$XDG_CONFIG_HOME`
+/// moves it (found through [`Homes::join`]).
+pub(crate) const FOLDER: &str = crate::detect::OPENCODE_FOLDER;
 
 /// Its settings files, in the order OpenCode reads them. Not `config.json`:
 /// in OpenCode 2.4.1's binary only the command line's update check reads it
@@ -117,15 +120,15 @@ pub(crate) struct Rule {
 }
 
 /// Both places OpenCode reads settings from, whether or not they exist.
-pub(crate) fn every_settings_file(home: &Path) -> Vec<PathBuf> {
+pub(crate) fn every_settings_file(home: &Homes) -> Vec<PathBuf> {
     FILES
         .iter()
-        .map(|name| join(home, FOLDER).join(name))
+        .map(|name| home.join(FOLDER).join(name))
         .collect()
 }
 
 /// The settings files that exist, in the order OpenCode reads them.
-pub(crate) fn settings_files(home: &Path) -> Vec<PathBuf> {
+pub(crate) fn settings_files(home: &Homes) -> Vec<PathBuf> {
     every_settings_file(home)
         .into_iter()
         .filter(|path| crate::read::exists(path))
@@ -134,10 +137,10 @@ pub(crate) fn settings_files(home: &Path) -> Vec<PathBuf> {
 
 /// The file OpenCode (and so iskillo) writes its settings to: the last
 /// settings file that exists, or a new `opencode.jsonc`.
-pub(crate) fn settings_file(home: &Path) -> ShownPath {
+pub(crate) fn settings_file(home: &Homes) -> ShownPath {
     let path = settings_files(home)
         .pop()
-        .unwrap_or_else(|| join(home, FOLDER).join(NEW_FILE));
+        .unwrap_or_else(|| home.join(FOLDER).join(NEW_FILE));
     ShownPath {
         shown: shown_from_home(home, &path),
         path,
@@ -174,7 +177,10 @@ pub(crate) fn project_settings_files(project: &Path) -> Vec<PathBuf> {
 /// Every file OpenCode could read Project settings from, whether it exists
 /// or not.
 pub(crate) fn every_project_settings_file(project: &Path) -> Vec<PathBuf> {
-    PROJECT_FILES.iter().map(|rel| join(project, rel)).collect()
+    PROJECT_FILES
+        .iter()
+        .map(|rel| in_folder(project, rel))
+        .collect()
 }
 
 /// The Project file iskillo writes OpenCode's Project settings to: the last
