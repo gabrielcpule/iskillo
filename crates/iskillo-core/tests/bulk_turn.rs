@@ -7,6 +7,7 @@
 
 use iskillo_core::inventory::{Scope, State};
 use iskillo_core::{BulkTurn, Environment, Harness, Iskillo, Sharing, TurnError, WriteError};
+use iskillo_testkit::cpu::cpu_timed;
 use iskillo_testkit::{FakeHome, names};
 use std::fs;
 use std::time::Instant;
@@ -608,9 +609,11 @@ fn many_with_projects(skills: usize) -> FakeHome {
 }
 
 /// Fails when planning eight times as many Skills takes far more than eight
-/// times as long. Quickest of a few runs per size, so a slow moment on a
-/// shared machine doesn't fail it; a plan that reads the setup again for each
-/// Skill takes about 64 times as long.
+/// times as long; a plan that reads the setup again for each Skill takes
+/// about 64 times as long. Timed in this thread's CPU time, not on the wall:
+/// on a busy machine the wait for a CPU or the disk grows faster than the
+/// work and failed it with nothing wrong in the plan (#76). Quickest of a few
+/// runs per size, so a moment the CPU runs slower doesn't fail it.
 #[test]
 fn planning_takes_time_in_proportion_to_the_skills_even_with_a_name_two_share() {
     let time = |skills: usize| {
@@ -621,9 +624,8 @@ fn planning_takes_time_in_proportion_to_the_skills_even_with_a_name_two_share() 
             .collect();
         (0..3)
             .map(|_| {
-                let started = Instant::now();
-                let bulk = iskillo.plan_bulk_turn(&asked, Scope::Global, false);
-                let took = started.elapsed();
+                let (bulk, took) =
+                    cpu_timed(|| iskillo.plan_bulk_turn(&asked, Scope::Global, false));
                 assert_eq!(bulk.changes.len(), skills - 1, "{:?}", bulk.skipped);
                 assert!(
                     matches!(&bulk.skipped[..], [skip] if skip.name == "skill-000"),

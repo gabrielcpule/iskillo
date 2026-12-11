@@ -7,6 +7,7 @@ use iskillo_app_lib::watch::Watching;
 use iskillo_core::{Environment, Iskillo};
 use iskillo_testkit::{FakeHome, LinkTarget, names};
 use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// How long the watcher waits for a burst of changes to settle in tests.
@@ -39,10 +40,36 @@ fn quiet(rx: &Receiver<()>) -> bool {
     rx.recv_timeout(SILENCE).is_err()
 }
 
+/// [`watch`], but each notification then waits for `hold` before the
+/// watcher goes on, so a test can keep the watcher's thread still.
+fn watch_holding(home: &FakeHome, hold: Arc<Mutex<()>>) -> (Watching, Receiver<()>) {
+    let iskillo = Iskillo::new(Environment::stand_in(home.path())).expect("opens");
+    let (tx, rx) = mpsc::channel();
+    let watching = Watching::start(iskillo.watched_paths(), QUIET, move || {
+        let _ = tx.send(());
+        drop(hold.lock());
+    })
+    .expect("starts");
+    std::thread::sleep(Duration::from_millis(300));
+    while rx.try_recv().is_ok() {}
+    (watching, rx)
+}
+
 #[test]
 fn a_hand_edit_to_a_settings_file_is_noticed_once_per_burst() {
+    // A burst is changes less than `QUIET` apart. Three edits written one
+    // after the other can still be further apart on a busy machine (this
+    // thread waiting for a CPU, or for the disk mid-write), which split the
+    // burst and failed this test with nothing wrong in the watcher (#76). So
+    // the watcher's thread is kept still, in its notification for a first
+    // edit, while the burst is written: however long that takes, all of the
+    // burst is waiting when the watcher goes on, and makes one notification.
     let home = FakeHome::machine();
-    let (_watching, rx) = watch(&home);
+    let hold = Arc::new(Mutex::new(()));
+    let (_watching, rx) = watch_holding(&home, Arc::clone(&hold));
+    let held = hold.lock().expect("held");
+    home.write(".claude/settings.json", "{ \"model\": \"default\" }");
+    assert!(notified(&rx), "the edit is noticed");
 
     for model in ["sonnet", "haiku", "opus"] {
         home.write(
@@ -50,8 +77,11 @@ fn a_hand_edit_to_a_settings_file_is_noticed_once_per_burst() {
             &format!("{{ \"model\": \"{model}\" }}"),
         );
     }
+    // Time for the OS to pass the changes on to the watcher.
+    std::thread::sleep(QUIET * 3);
+    drop(held);
 
-    assert!(notified(&rx), "the edit is noticed");
+    assert!(notified(&rx), "the burst is noticed");
     assert!(quiet(&rx), "one notification for the whole burst");
 }
 
@@ -76,10 +106,8 @@ fn a_settings_file_whose_folder_does_not_exist_yet_is_noticed_when_it_appears() 
 
     home.write(".codex/config.toml", "model = \"gpt-5-codex\"\n");
 
-    assert!(notified(&rx), "the new folder or the file in it is noticed");
     // Settle, then a later edit inside the new folder is noticed too.
-    std::thread::sleep(QUIET * 3);
-    while rx.try_recv().is_ok() {}
+    settled(&rx);
     home.write(".codex/config.toml", "model = \"o3\"\n");
     assert!(notified(&rx), "the folder that appeared is watched now");
 }
@@ -218,12 +246,18 @@ fn a_project_skills_folder_linked_inside_the_project_is_not_walked() {
     assert!(quiet(&rx));
 }
 
-/// Waits for the notification a change causes, then lets the watcher move
-/// its watches and forgets anything else it reported.
+/// Waits for the notification a change causes, then for the watcher to go
+/// quiet (it has moved its watches by then), forgetting anything else it
+/// reported: a change of several steps may make more than one burst on a
+/// busy machine, and a fixed wait could end before the last (#76).
 fn settled(rx: &Receiver<()>) {
     assert!(notified(rx), "the change is noticed");
-    std::thread::sleep(Duration::from_millis(500));
-    while rx.try_recv().is_ok() {}
+    for _ in 0..20 {
+        if quiet(rx) {
+            return;
+        }
+    }
+    panic!("the watcher never went quiet");
 }
 
 #[test]
@@ -359,13 +393,22 @@ fn watch_comparing(home: &FakeHome) -> (Watching, Receiver<()>) {
     (watching, rx)
 }
 
-/// Rewrites `~/.claude.json` with `change` made to it, as Claude Code does.
+/// Rewrites `~/.claude.json` with `change` made to it, as Claude Code does:
+/// the whole file written beside it, then renamed over it, so a reader never
+/// sees it half written (its CHANGELOG.md: "Fixed config file corruption
+/// issue by enforcing atomic writes", and "startup no longer stalls on
+/// repeated rename retries when `~/.claude.json` is read-only";
+/// anthropics/claude-code 60c5be4). Written in place, a busy machine could
+/// pause between emptying the file and filling it for longer than `QUIET`:
+/// the watcher then read it empty, a change, and failed these tests (#76).
 fn rewrite_claude_json(home: &FakeHome, change: impl FnOnce(&mut serde_json::Value)) {
     let path = home.join(".claude.json");
     let mut state: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     change(&mut state);
-    std::fs::write(&path, serde_json::to_string_pretty(&state).unwrap()).unwrap();
+    let beside = home.join(".claude.json.tmp");
+    std::fs::write(&beside, serde_json::to_string_pretty(&state).unwrap()).unwrap();
+    std::fs::rename(&beside, &path).unwrap();
 }
 
 #[test]

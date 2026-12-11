@@ -2271,6 +2271,7 @@ dependencies = [
  "flate2",
  "jsonc-parser",
  "junction",
+ "libc",
  "rusqlite",
  "serde_json",
  "tar",
