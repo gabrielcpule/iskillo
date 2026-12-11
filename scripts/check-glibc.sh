@@ -13,8 +13,9 @@
 #   - any other file: that file, which must be ELF.
 # An ELF file's need is the newest GLIBC_x.y symbol version `objdump -T`
 # lists for it. The script prints the newest need per argument and the files
-# over the floor, and fails if none of the files needs glibc at all (a sign
-# the check read nothing).
+# over the floor. Each argument must hold at least one ELF file that needs
+# glibc, or the check read nothing there and fails; the AppImage's runtime
+# is static and is the one exception, but its payload must hold one.
 #
 # Run in the release workflow's Linux build container, after the build
 # (.github/workflows/release.yml). Needs bash, objdump (binutils), dpkg-deb
@@ -50,7 +51,8 @@ newer() {
 }
 
 over=0
-any=0
+# Set by check_files when a file it checked needs glibc; reset per argument.
+found=0
 
 # check_files <label> <file>...: each ELF file's need against the floor.
 check_files() {
@@ -60,7 +62,7 @@ check_files() {
     is_elf "$file" || continue
     need=$(glibc_need "$file")
     [ -n "$need" ] || continue
-    any=1
+    found=1
     if [ -z "$newest" ] || newer "$need" "$newest"; then newest=$need; fi
     if newer "$need" "$floor"; then
       echo "::error::$label: ${file#"$work"/} needs glibc $need, newer than $floor"
@@ -77,23 +79,33 @@ check_tree() {
   check_files "$1" "${files[@]}"
 }
 
+# require_found <label>: the last check found an ELF file that needs glibc.
+require_found() {
+  [ "$found" = 1 ] || fail "$1 holds no ELF file that needs glibc; nothing was checked there"
+}
+
 for arg in "$@"; do
+  found=0
   case "$arg" in
     *.AppImage)
       [ -f "$arg" ] || fail "$arg isn't a file"
+      # The runtime is usually static: it needn't need glibc.
       check_files "$(basename "$arg") (runtime)" "$arg"
+      found=0
       dir="$work/appimage-$(basename "$arg")"
       mkdir -p "$dir"
       app=$(cd "$(dirname "$arg")" && pwd)/$(basename "$arg")
       (cd "$dir" && "$app" --appimage-extract >/dev/null) || fail "couldn't unpack $arg"
       [ -d "$dir/squashfs-root" ] || fail "$arg unpacked to nothing"
       check_tree "$(basename "$arg") (payload)" "$dir/squashfs-root"
+      require_found "$arg (payload)"
       ;;
     *.deb)
       [ -f "$arg" ] || fail "$arg isn't a file"
       dir="$work/deb-$(basename "$arg")"
       dpkg-deb -x "$arg" "$dir" || fail "couldn't unpack $arg"
       check_tree "$(basename "$arg")" "$dir"
+      require_found "$arg"
       ;;
     *)
       if [ -d "$arg" ]; then
@@ -102,10 +114,10 @@ for arg in "$@"; do
         is_elf "$arg" || fail "$arg isn't an ELF file"
         check_files "$arg" "$arg"
       fi
+      require_found "$arg"
       ;;
   esac
 done
 
-[ "$any" = 1 ] || fail "no file given needs glibc; nothing was checked"
 [ "$over" = 0 ] || fail "the build needs a newer glibc than $floor"
 echo "check-glibc: every file needs glibc $floor or older"

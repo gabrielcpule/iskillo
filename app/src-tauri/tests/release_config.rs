@@ -398,17 +398,44 @@ fn each_linux_build_checks_its_glibc_floor() {
             "every Linux entry of `{job}` names the glibc floor"
         );
         let step = release_step(job, "Check the Linux build's glibc floor");
-        assert!(
+        let keyed = |key: &str| -> Vec<&str> {
             step.iter()
-                .any(|line| line.contains("scripts/check-glibc.sh")),
-            "`{job}` runs scripts/check-glibc.sh"
+                .map(|line| line.trim_start())
+                .filter(|line| line.starts_with(key))
+                .collect()
+        };
+        // Exactly on Linux: not skipped by a stray `false &&`, not widened.
+        assert_eq!(
+            keyed("if:"),
+            ["if: runner.os == 'Linux'"],
+            "`{job}` checks the floor on Linux, always"
         );
         assert!(
-            step.iter()
-                .any(|line| line.contains("runner.os == 'Linux'")),
-            "`{job}` checks the floor on Linux only"
+            keyed("continue-on-error").is_empty(),
+            "`{job}`'s floor check fails the job"
         );
-        // After the build, and before anything leaves the job.
+        // The floor comes from the matrix, so it can't drift from `glibc`.
+        assert_eq!(
+            keyed("GLIBC:"),
+            ["GLIBC: ${{ matrix.glibc }}"],
+            "`{job}` checks against its matrix entry's floor"
+        );
+        let call: Vec<&String> = step
+            .iter()
+            .filter(|line| line.contains("scripts/check-glibc.sh"))
+            .collect();
+        assert_eq!(call.len(), 1, "`{job}` runs scripts/check-glibc.sh once");
+        for file in [
+            "iskillo-app",
+            "bundle/appimage/*.AppImage",
+            "bundle/deb/*.deb",
+        ] {
+            assert!(call[0].contains(file), "`{job}`'s floor check reads {file}");
+        }
+        // After the build, and before the attestations (`build`) or the
+        // artifact (`dry-run`). In a tag run tauri-action has already
+        // uploaded the installers to the draft by then, so a failed run's
+        // draft is never published (docs/agents/releasing.md).
         let position = |name: &str| {
             lines
                 .iter()
@@ -424,7 +451,7 @@ fn each_linux_build_checks_its_glibc_floor() {
         };
         assert!(
             built < check && check < leaves,
-            "`{job}` checks between build and upload"
+            "`{job}` checks after the build, before the attestations or the artifact"
         );
     }
 }

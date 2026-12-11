@@ -26,7 +26,9 @@ name: Release
 #
 # Linux is built inside an Ubuntu 22.04 container on a current runner (#103),
 # so the installers need at most glibc 2.35 and run on Ubuntu 22.04 and
-# Debian 12; each Linux build checks that before anything leaves the job.
+# Debian 12. Each Linux build checks that after `tauri build`, before the
+# attestations or the dry run's artifact; in a tag run the draft already
+# holds the installers by then, and a failed run's draft is never published.
 # Dependabot doesn't bump the container's digest: docs/agents/releasing.md
 # ("The Linux build container") says how.
 on:
@@ -206,10 +208,11 @@ jobs:
           #     target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
           # -----------------------------------------------------------------
     steps:
-      # The container is a bare Ubuntu. actions/checkout needs git (without it
-      # it downloads a tarball with no .git), and git refuses a checkout owned
-      # by another user (the runner's; the container runs as root) unless it's
-      # a safe.directory. No secret is in this step's environment.
+      # The container is a bare Ubuntu: actions/checkout needs git, or it
+      # downloads a tarball with no .git. Checkout marks the workspace a git
+      # safe.directory for itself only; the line below does it for any git
+      # use after checkout (the checkout belongs to the runner's user, the
+      # container runs as root). No secret is in this step's environment.
       - name: Install git in the build container
         if: matrix.container
         shell: bash
@@ -457,10 +460,11 @@ jobs:
           #   bundles: nsis
           # -----------------------------------------------------------------
     steps:
-      # The container is a bare Ubuntu. actions/checkout needs git (without it
-      # it downloads a tarball with no .git), and git refuses a checkout owned
-      # by another user (the runner's; the container runs as root) unless it's
-      # a safe.directory. No secret is in this step's environment.
+      # The container is a bare Ubuntu: actions/checkout needs git, or it
+      # downloads a tarball with no .git. Checkout marks the workspace a git
+      # safe.directory for itself only; the line below does it for any git
+      # use after checkout (the checkout belongs to the runner's user, the
+      # container runs as root). No secret is in this step's environment.
       - name: Install git in the build container
         if: matrix.container
         shell: bash
