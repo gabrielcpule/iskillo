@@ -29,7 +29,7 @@
 //! A Finding says which file and line, never quotes it, and names a command
 //! by its program, never its arguments.
 
-use crate::detect::{description, join};
+use crate::detect::{Homes, description, in_folder, join};
 use crate::installed_scan::{self, Reading, SkipReason};
 use crate::inventory::{Inventory, ItemKind, Scope, Source};
 use crate::mcp::{CLAUDE_STATE_FILE, ManagedBy, McpServer, McpSource, Unmasked};
@@ -430,7 +430,7 @@ fn server_roots(roots: &mut Roots, home: &Path, inventory: &Inventory, here: Opt
 ///
 /// The file lists are the Bundles' ([`crate::bundles::outside`]), so both
 /// read the same files.
-fn settings_roots(roots: &mut Roots, home: &Path, here: Option<&Here>) {
+fn settings_roots(roots: &mut Roots, home: &Homes, here: Option<&Here>) {
     let (files, codex_config) = match here {
         None => (
             crate::bundles::outside::user_files(home).0,
@@ -438,7 +438,7 @@ fn settings_roots(roots: &mut Roots, home: &Path, here: Option<&Here>) {
         ),
         Some(here) => (
             crate::bundles::outside::project_files(&here.shown.path).0,
-            join(&here.shown.path, crate::mcp::codex::PROJECT_CONFIG),
+            in_folder(&here.shown.path, crate::mcp::codex::PROJECT_CONFIG),
         ),
     };
     for (harness, file) in files {
@@ -545,7 +545,7 @@ const LOOSE: [(Harness, &str, &str); 9] = [
 /// a Project's, read whole like a Skill's folder: as instructions, where the
 /// rules look for hidden instructions, commands run when it loads
 /// (`` !`command` ``) and settings in front matter.
-fn loose_roots(roots: &mut Roots, home: &Path, here: Option<&Here>) {
+fn loose_roots(roots: &mut Roots, home: &Homes, here: Option<&Here>) {
     for (harness, folder, name) in LOOSE {
         // Where the tool keeps it, and where the rules read it as being.
         let (settings, as_folder) = match (harness, here) {
@@ -557,10 +557,14 @@ fn loose_roots(roots: &mut Roots, home: &Path, here: Option<&Here>) {
                     .unwrap_or_default(),
                 ".codex",
             ),
-            (Harness::OpenCode, None) => (join(home, crate::opencode::FOLDER), ".opencode"),
-            (Harness::ClaudeCode, Some(here)) => (join(&here.shown.path, ".claude"), ".claude"),
-            (Harness::Codex, Some(here)) => (join(&here.shown.path, ".codex"), ".codex"),
-            (Harness::OpenCode, Some(here)) => (join(&here.shown.path, ".opencode"), ".opencode"),
+            (Harness::OpenCode, None) => (home.join(crate::opencode::FOLDER), ".opencode"),
+            (Harness::ClaudeCode, Some(here)) => {
+                (in_folder(&here.shown.path, ".claude"), ".claude")
+            }
+            (Harness::Codex, Some(here)) => (in_folder(&here.shown.path, ".codex"), ".codex"),
+            (Harness::OpenCode, Some(here)) => {
+                (in_folder(&here.shown.path, ".opencode"), ".opencode")
+            }
         };
         let path = settings.join(folder);
         let Some(what) = own_file(home, here, &path) else {
