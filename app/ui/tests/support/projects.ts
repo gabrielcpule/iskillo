@@ -136,9 +136,11 @@ export const ACME_INVENTORY = {
 };
 
 /**
- * acme-web after release-notes was pinned everywhere for Claude Code and
+ * acme-web after release-notes was pinned Everywhere for Claude Code and
  * Codex (#82; see a_skill_pinned_everywhere_reaches_a_projects_ui_in_the_shape_bridge_core_ts_expects
- * in app/src-tauri/src/commands.rs): the library's release-notes says each
+ * in app/src-tauri/src/commands.rs), with OpenCode set not to read
+ * .claude/skills (a Claude Code pin is refused while it does), so OpenCode
+ * no longer sees acme-release. The library's release-notes says each AI tool
  * uses a pinned copy instead, and each copy is listed with its own switch
  * here. acme-web's own "off, just me" for release-notes in Claude Code is
  * keyed by name, so it reaches the copy too.
@@ -156,6 +158,12 @@ export const ACME_PINNED_INVENTORY = (() => {
     { harness: "codex", reason: { kind: "pinned", copy: shown(".codex/skills/release-notes") } },
   ];
   library.counts = counts([1, 1], [1, 1], [2, 2]);
+  const own = inventory.skills.find((g) => g.id === "project:.claude/skills");
+  const release = own?.items.find((i) => i.id === "project:.claude/skills/acme-release");
+  if (!own || !release) throw new Error("ACME_INVENTORY lost acme-release");
+  release.harnesses = release.harnesses.filter((e) => e.harness !== "opencode");
+  release.unseen = [...release.unseen, { harness: "opencode", reason: { kind: "onlyIn", folder: shown("code/acme-web/.claude/skills") } }];
+  own.counts = counts([1, 1], [0, 0], [0, 0]);
   (inventory.skills as unknown[]).push(
     {
       id: "folder",
@@ -184,3 +192,20 @@ export const ACME_PINNED_INVENTORY = (() => {
   );
   return inventory;
 })();
+
+/**
+ * acme-web after release-notes was also uninstalled: the pinned copies stay,
+ * each with libraryGone (Unpin has nothing to go back to; Remove the copy is
+ * on its page), and the library's release-notes is gone.
+ */
+export const ACME_LIBRARY_GONE_INVENTORY = (() => {
+  const inventory = structuredClone(ACME_PINNED_INVENTORY);
+  const library = inventory.skills.find((g) => g.id === "npx-skills:acme-labs/agent-skills");
+  if (!library) throw new Error("ACME_PINNED_INVENTORY lost the library");
+  library.items = library.items.filter((i) => i.id !== "npx-skills:acme-labs/agent-skills/release-notes");
+  library.counts = counts([1, 1], [1, 1], [1, 1]);
+  for (const group of inventory.skills)
+    for (const it of group.items) for (const e of it.harnesses as { placement?: string; libraryGone?: boolean }[]) if (e.placement === "pinned") e.libraryGone = true;
+  return inventory;
+})();
+

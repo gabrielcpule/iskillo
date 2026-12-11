@@ -492,6 +492,7 @@ impl Iskillo {
             project: None,
             listing: None,
             no_switch: None,
+            library_gone: false,
         };
 
         let mut planned = Planned::new(display.clone(), ItemKind::Skill);

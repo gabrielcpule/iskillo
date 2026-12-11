@@ -263,6 +263,11 @@ pub struct HarnessEntry {
     /// switch for it (in a Project, its [`ProjectSetting`] says so too).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub no_switch: Option<NotPossible>,
+    /// A pinned copy ([`Placement::Pinned`]) whose Library Skill is gone
+    /// (uninstalled): there's nothing for Unpin to go back to, so the copy
+    /// can only be removed (see [`crate::pins`]). Not sent when false.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub library_gone: bool,
 }
 
 /// How Claude Code lists a Skill that's on, besides in full (`"on"`), per its

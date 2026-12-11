@@ -68,7 +68,7 @@ pub(crate) fn render(out: &mut dyn Write, inventory: &Inventory) -> io::Result<(
                         // A pin is Everywhere-only (#82): in a Project, its
                         // copy's cell says so next to the state it has here.
                         if in_project && entry.placement == Placement::Pinned {
-                            format!("{state}, pinned everywhere")
+                            format!("{state}, pinned Everywhere")
                         } else {
                             state
                         }
@@ -117,8 +117,9 @@ pub(crate) fn render(out: &mut dyn Write, inventory: &Inventory) -> io::Result<(
 }
 
 /// In a Project, each pinned copy in plain words: a pin is set for every
-/// Project at once, so it can't be set or changed for this one (#82; see
-/// docs/architecture/pins.md).
+/// Project at once (Pinned Everywhere), so it can't be set or changed for
+/// this one (#82; see docs/architecture/pins.md). A copy whose Library Skill
+/// is gone names Remove the copy instead of Unpin.
 fn pinned_everywhere(out: &mut dyn Write, inventory: &Inventory) -> io::Result<()> {
     let pinned: Vec<_> = inventory
         .all_skills()
@@ -126,7 +127,7 @@ fn pinned_everywhere(out: &mut dyn Write, inventory: &Inventory) -> io::Result<(
             item.harnesses
                 .iter()
                 .filter(|entry| entry.placement == Placement::Pinned)
-                .map(move |entry| (item, entry.harness))
+                .map(move |entry| (item, entry))
         })
         .collect();
     if pinned.is_empty() {
@@ -135,16 +136,26 @@ fn pinned_everywhere(out: &mut dyn Write, inventory: &Inventory) -> io::Result<(
     writeln!(out)?;
     writeln!(
         out,
-        "Pinned everywhere: a pin is the same in every project, so it can't be set or changed for this one."
+        "Pinned Everywhere: a pin is the same in every project, so it can't be set or changed for this one."
     )?;
-    for (item, harness) in pinned {
+    for (item, entry) in pinned {
+        let tool = tool_flag(entry.harness);
+        // Uninstalled since: Unpin has nothing to go back to (#82).
+        let how = if entry.library_gone {
+            format!(
+                "its library skill is gone, so `iskillo unpin {} --tool {tool} --remove` removes the copy",
+                item.name
+            )
+        } else {
+            format!(
+                "`iskillo unpin {} --tool {tool}` unpins it Everywhere",
+                item.name
+            )
+        };
         writeln!(
             out,
-            "  {} in {harness}: the frozen copy at {} (`iskillo unpin {} --tool {}` unpins it everywhere)",
-            item.name,
-            item.folder.shown,
-            item.name,
-            tool_flag(harness)
+            "  {} in {}: the frozen copy at {} ({how})",
+            item.name, entry.harness, item.folder.shown
         )?;
     }
     Ok(())

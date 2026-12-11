@@ -23,7 +23,7 @@ export type ItemHref = (item: InventoryItem) => string;
 /** When set, each item's name links to its page. */
 export const ItemHrefContext = createContext<ItemHref | null>(null);
 
-/** Whether the table shows a project's view (pinned skills then say a pin is everywhere only, #82). */
+/** Whether the table shows a project's view (pinned skills then say a pin is Everywhere only, #82). */
 const InProjectContext = createContext(false);
 
 /** The key of one switch: an item in one AI tool. */
@@ -322,19 +322,27 @@ function Cell({ item, harness, entry, onTurn, onFollowEverywhere, busy }: { item
         <span className="sr-only">{why}</span>
       </span>
     );
-    // The library's skill, where this AI tool uses a copy pinned everywhere instead.
+    // The library's skill, where this AI tool uses a copy pinned Everywhere instead.
     if (inProject && item.unseen?.some((u) => u.harness === harness && u.reason.kind === "pinned")) {
       return (
         <span className="setup-cell">
           {dash}
-          <PinnedEverywhere item={item} label={copy.setup.pinnedEverywhereLibrary(item.name, tool)} />
+          <PinnedEverywhere item={item} label={copy.setup.pinnedEverywhereLibrary(item.name, tool)} why={copy.setup.pinnedEverywhereLibraryWhy} />
         </span>
       );
     }
     return dash;
   }
-  // A pinned copy keeps its state and switch in a project, and says the pin itself is everywhere only.
-  const pinned = inProject && entry.placement === "pinned" ? <PinnedEverywhere item={item} label={copy.setup.pinnedEverywhereCopy(item.name, tool)} /> : null;
+  // A pinned copy keeps its state and switch in a project, and says the pin itself is Everywhere only;
+  // once its library skill is uninstalled, its page offers Remove the copy instead of Unpin.
+  const pinned =
+    inProject && entry.placement === "pinned" ? (
+      entry.libraryGone ? (
+        <PinnedEverywhere item={item} label={copy.setup.pinnedEverywhereGone(item.name, tool)} why={copy.setup.pinnedEverywhereGoneWhy} />
+      ) : (
+        <PinnedEverywhere item={item} label={copy.setup.pinnedEverywhereCopy(item.name, tool)} why={copy.setup.pinnedEverywhereCopyWhy} />
+      )
+    ) : null;
   const on = entry.state === "on";
   // In a project: an outlined switch follows Everywhere; the project's own
   // settings (exceptions) are labelled with who they reach.
@@ -421,13 +429,13 @@ function Cell({ item, harness, entry, onTurn, onFollowEverywhere, busy }: { item
 }
 
 /**
- * "Pinned everywhere", in a project's view: a pin can't be set or changed for
+ * "Pinned Everywhere", in a project's view: a pin can't be set or changed for
  * one project (#82), so the cell says so and links to the skill's page, where
- * Unpin is. `label` names the skill and the AI tool for screen readers.
+ * Unpin (or Remove the copy) is. `label` names the skill and the AI tool for
+ * screen readers; `why` is the tooltip.
  */
-function PinnedEverywhere({ item, label }: { item: InventoryItem; label: string }) {
+function PinnedEverywhere({ item, label, why }: { item: InventoryItem; label: string; why: string }) {
   const itemHref = useContext(ItemHrefContext);
-  const why = copy.setup.pinnedEverywhereWhy;
   return itemHref ? (
     <a className="pill-note setup-pinned" href={itemHref(item)} aria-label={label} title={why}>
       {copy.setup.pinnedEverywhere}

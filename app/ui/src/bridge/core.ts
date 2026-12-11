@@ -115,6 +115,8 @@ export interface HarnessEntry {
   listing?: Listing;
   /** Why it can't be switched here (the organization's setting, or a Claude Code value iskillo never overwrites). */
   noSwitch?: NotPossible;
+  /** A pinned copy whose library skill is gone (uninstalled): it can only be removed, not unpinned. */
+  libraryGone?: boolean;
 }
 
 export interface InventoryItem {

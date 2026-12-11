@@ -122,3 +122,43 @@ fn a_projects_inventory_says_the_same_as_everywhere_about_pins() {
     assert_eq!(pinned(&project), pinned(&everywhere));
     assert_eq!(pinned(&project).len(), 4, "{:?}", pinned(&project));
 }
+
+#[test]
+fn a_copy_whose_library_skill_is_gone_says_so_in_a_projects_inventory() {
+    let (home, iskillo) = pinned_in_both();
+    let acme = Scope::Project(home.join(names::ACME_WEB));
+    let library_gone = |inventory: &Inventory, id: &str, harness: Harness| {
+        item(inventory, id)
+            .entry(harness)
+            .expect("the copy is loaded")
+            .library_gone
+    };
+    let before = iskillo.inventory(acme.clone());
+    assert!(!library_gone(&before, CLAUDE_COPY_ID, Harness::ClaudeCode));
+    assert!(!library_gone(&before, CODEX_COPY_ID, Harness::Codex));
+
+    let plan = iskillo.plan_uninstall(LIBRARY_ID).expect("plans");
+    iskillo.uninstall(&plan).expect("uninstalls");
+
+    let after = iskillo.inventory(acme);
+    for (copy, harness) in [
+        (CLAUDE_COPY_ID, Harness::ClaudeCode),
+        (CODEX_COPY_ID, Harness::Codex),
+    ] {
+        let entry = item(&after, copy).entry(harness).unwrap();
+        assert_eq!(entry.placement, Placement::Pinned, "{copy}");
+        assert!(entry.library_gone, "{copy}");
+        let sent = serde_json::to_value(entry).unwrap();
+        assert_eq!(sent["libraryGone"], true, "{sent}");
+    }
+    let sent = serde_json::to_value(
+        before
+            .all_skills()
+            .find(|i| i.id == CLAUDE_COPY_ID)
+            .unwrap()
+            .entry(Harness::ClaudeCode)
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(sent.get("libraryGone").is_none(), "{sent}");
+}

@@ -256,7 +256,9 @@ fn all_records(paths: &Paths<'_>, problems: &mut Vec<Problem>) -> Vec<PinRecord>
     }
 }
 
-/// Marks each pinned copy's entry [`Placement::Pinned`], and takes the
+/// Marks each pinned copy's entry [`Placement::Pinned`] (with
+/// [`HarnessEntry::library_gone`](crate::inventory::HarnessEntry::library_gone)
+/// once its Library Skill is uninstalled), and takes the
 /// Library entry out of Codex where Codex uses a pinned copy instead (it's
 /// off there, which is Pin's doing). A record whose copy isn't there any
 /// more (`npx skills update` put Claude Code's link back over it, say) is a
@@ -289,6 +291,8 @@ pub(crate) fn mark(
             for entry in &mut found.item.harnesses {
                 if entry.harness == record.harness && entry.placement == Placement::OwnFolder {
                     entry.placement = Placement::Pinned;
+                    // Uninstalled since: the copy can only be removed (#82).
+                    entry.library_gone = record.library_gone();
                     is_there = true;
                 }
             }

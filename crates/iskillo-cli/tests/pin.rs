@@ -128,7 +128,7 @@ fn unpin_remove_takes_away_a_copy_left_after_uninstall() {
     assert!(!home.join(".claude/skills/release-notes").exists());
 }
 
-// --- #82: a Project's view says a Skill is pinned everywhere ----------------
+// --- #82: a Project's view says a Skill is pinned Everywhere ----------------
 
 #[test]
 fn a_projects_list_says_which_skills_are_pinned_everywhere() {
@@ -160,25 +160,25 @@ fn a_projects_list_says_which_skills_are_pinned_everywhere() {
     assert!(
         copies
             .iter()
-            .any(|line| line.contains("off (just me), pinned everywhere")),
+            .any(|line| line.contains("off (just me), pinned Everywhere")),
         "{stdout}"
     );
     assert!(
         copies
             .iter()
-            .any(|line| line.contains("on, pinned everywhere")),
+            .any(|line| line.contains("on, pinned Everywhere")),
         "{stdout}"
     );
     assert!(
-        stdout.contains("Pinned everywhere: a pin is the same in every project, so it can't be set or changed for this one."),
+        stdout.contains("Pinned Everywhere: a pin is the same in every project, so it can't be set or changed for this one."),
         "{stdout}"
     );
     assert!(
-        stdout.contains("  release-notes in Claude Code: the frozen copy at ~/.claude/skills/release-notes (`iskillo unpin release-notes --tool claude` unpins it everywhere)"),
+        stdout.contains("  release-notes in Claude Code: the frozen copy at ~/.claude/skills/release-notes (`iskillo unpin release-notes --tool claude` unpins it Everywhere)"),
         "{stdout}"
     );
     assert!(
-        stdout.contains("  release-notes in Codex: the frozen copy at ~/.codex/skills/release-notes (`iskillo unpin release-notes --tool codex` unpins it everywhere)"),
+        stdout.contains("  release-notes in Codex: the frozen copy at ~/.codex/skills/release-notes (`iskillo unpin release-notes --tool codex` unpins it Everywhere)"),
         "{stdout}"
     );
 
@@ -215,4 +215,38 @@ fn a_projects_list_says_which_skills_are_pinned_everywhere() {
         ],
         "{stdout}"
     );
+}
+
+#[test]
+fn a_projects_list_says_a_copy_whose_library_skill_is_gone_can_only_be_removed() {
+    let home = FakeHome::builder()
+        .claude_code()
+        .codex()
+        .library()
+        .projects()
+        .build();
+    let (code, _, stderr) = iskillo(&home, &["pin", "release-notes", "--tool", "claude"]);
+    assert_eq!(code, 0, "{stderr}");
+    let (code, _, stderr) = iskillo(&home, &["uninstall", "release-notes"]);
+    assert_eq!(code, 0, "{stderr}");
+    let acme = home
+        .join(iskillo_testkit::names::ACME_WEB)
+        .display()
+        .to_string();
+
+    let (code, stdout, stderr) = iskillo(&home, &["list", "--project", &acme]);
+
+    assert_eq!(code, 0, "{stderr}");
+    assert!(
+        stdout.contains("  release-notes in Claude Code: the frozen copy at ~/.claude/skills/release-notes (its library skill is gone, so `iskillo unpin release-notes --tool claude --remove` removes the copy)"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("unpins it Everywhere"), "{stdout}");
+    // The command it names works.
+    let (code, stdout, stderr) = iskillo(
+        &home,
+        &["unpin", "release-notes", "--tool", "claude", "--remove"],
+    );
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.contains("Removed the pinned copy"), "{stdout}");
 }

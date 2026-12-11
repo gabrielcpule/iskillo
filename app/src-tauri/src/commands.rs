@@ -1231,7 +1231,7 @@ mod tests {
     #[test]
     fn a_skill_pinned_everywhere_reaches_a_projects_ui_in_the_shape_bridge_core_ts_expects() {
         // The shape app/ui/tests/support/projects.ts mirrors for the
-        // "Pinned everywhere" label (#82).
+        // "Pinned Everywhere" label (#82).
         let home = FakeHome::builder()
             .claude_code()
             .codex()
@@ -1274,6 +1274,23 @@ mod tests {
                 },
             })
         );
+        assert_eq!(copy.get("libraryGone"), None);
+
+        // Once the library skill is uninstalled, the copy says so.
+        let plan = iskillo
+            .plan_uninstall("npx-skills:acme-labs/agent-skills/release-notes")
+            .expect("plans");
+        iskillo.uninstall(&plan).expect("uninstalls");
+        let sent = serde_json::to_value(inventory_in(&iskillo, Some(&acme))).expect("serializes");
+        let copy = sent["skills"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|g| g["items"].as_array().unwrap())
+            .find(|i| i["id"] == "folder/release-notes")
+            .expect("the copy stays");
+        assert_eq!(copy["harnesses"][0]["placement"], "pinned");
+        assert_eq!(copy["harnesses"][0]["libraryGone"], true);
     }
 
     #[test]
