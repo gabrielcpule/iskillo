@@ -134,3 +134,53 @@ export const ACME_INVENTORY = {
     { harness: "opencode", skills: 0 },
   ],
 };
+
+/**
+ * acme-web after release-notes was pinned everywhere for Claude Code and
+ * Codex (#82; see a_skill_pinned_everywhere_reaches_a_projects_ui_in_the_shape_bridge_core_ts_expects
+ * in app/src-tauri/src/commands.rs): the library's release-notes says each
+ * uses a pinned copy instead, and each copy is listed with its own switch
+ * here. acme-web's own "off, just me" for release-notes in Claude Code is
+ * keyed by name, so it reaches the copy too.
+ */
+export const ACME_PINNED_INVENTORY = (() => {
+  const inventory = structuredClone(ACME_INVENTORY) as unknown as {
+    skills: { id: string; items: { id: string; harnesses: { harness: string }[]; unseen: unknown[] }[]; counts: unknown }[];
+  };
+  const library = inventory.skills.find((g) => g.id === "npx-skills:acme-labs/agent-skills");
+  const notes = library?.items.find((i) => i.id === "npx-skills:acme-labs/agent-skills/release-notes");
+  if (!library || !notes) throw new Error("ACME_INVENTORY lost release-notes");
+  notes.harnesses = notes.harnesses.filter((e) => e.harness === "opencode");
+  notes.unseen = [
+    { harness: "claude", reason: { kind: "pinned", copy: shown(".claude/skills/release-notes") } },
+    { harness: "codex", reason: { kind: "pinned", copy: shown(".codex/skills/release-notes") } },
+  ];
+  library.counts = counts([1, 1], [1, 1], [2, 2]);
+  (inventory.skills as unknown[]).push(
+    {
+      id: "folder",
+      source: { kind: "folder" },
+      place: shown(".claude/skills"),
+      items: [
+        item("folder", "release-notes", ".claude/skills/release-notes", [cell("claude", "off", "on", "justMe", CLAUDE_SWITCH, ".claude/skills/release-notes", "pinned")], [
+          { harness: "codex", reason: { kind: "onlyIn", folder: shown(".claude/skills") } },
+          { harness: "opencode", reason: { kind: "onlyIn", folder: shown(".claude/skills") } },
+        ]),
+      ],
+      counts: counts([0, 1], [0, 0], [0, 0]),
+    },
+    {
+      id: "folder:codex",
+      source: { kind: "folder" },
+      place: shown(".codex/skills"),
+      items: [
+        item("folder:codex", "release-notes", ".codex/skills/release-notes", [cell("codex", "on", "on", null, CODEX_EVERYWHERE, ".codex/skills/release-notes", "pinned")], [
+          { harness: "claude", reason: { kind: "onlyIn", folder: shown(".codex/skills") } },
+          { harness: "opencode", reason: { kind: "onlyIn", folder: shown(".codex/skills") } },
+        ]),
+      ],
+      counts: counts([0, 0], [1, 1], [0, 0]),
+    },
+  );
+  return inventory;
+})();

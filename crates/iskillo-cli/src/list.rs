@@ -30,7 +30,8 @@ pub(crate) fn render(out: &mut dyn Write, inventory: &Inventory) -> io::Result<(
         _ => "Skills, everywhere".to_owned(),
     };
     row(out, &heading, &tools.join("  "))?;
-    if matches!(inventory.scope, Scope::Project(_)) {
+    let in_project = matches!(inventory.scope, Scope::Project(_));
+    if in_project {
         writeln!(
             out,
             "A plain on or off follows your Everywhere setting; this project's own settings say who they reach."
@@ -59,10 +60,17 @@ pub(crate) fn render(out: &mut dyn Write, inventory: &Inventory) -> io::Result<(
                             (State::On, _) => "on",
                             (State::Off, _) => "off",
                         };
-                        match entry.project.as_ref().and_then(|p| p.set_here) {
+                        let state = match entry.project.as_ref().and_then(|p| p.set_here) {
                             Some(Sharing::JustMe) => format!("{state} (just me)"),
                             Some(Sharing::SharedViaGit) => format!("{state} (shared via git)"),
                             None => state.to_owned(),
+                        };
+                        // A pin is Everywhere-only (#82): in a Project, its
+                        // copy's cell says so next to the state it has here.
+                        if in_project && entry.placement == Placement::Pinned {
+                            format!("{state}, pinned everywhere")
+                        } else {
+                            state
                         }
                     }
                     None => "-".to_owned(),
@@ -102,7 +110,44 @@ pub(crate) fn render(out: &mut dyn Write, inventory: &Inventory) -> io::Result<(
             )?;
         }
     }
+    if in_project {
+        pinned_everywhere(out, inventory)?;
+    }
     problems(out, &inventory.problems)
+}
+
+/// In a Project, each pinned copy in plain words: a pin is set for every
+/// Project at once, so it can't be set or changed for this one (#82; see
+/// docs/architecture/pins.md).
+fn pinned_everywhere(out: &mut dyn Write, inventory: &Inventory) -> io::Result<()> {
+    let pinned: Vec<_> = inventory
+        .all_skills()
+        .flat_map(|item| {
+            item.harnesses
+                .iter()
+                .filter(|entry| entry.placement == Placement::Pinned)
+                .map(move |entry| (item, entry.harness))
+        })
+        .collect();
+    if pinned.is_empty() {
+        return Ok(());
+    }
+    writeln!(out)?;
+    writeln!(
+        out,
+        "Pinned everywhere: a pin is the same in every project, so it can't be set or changed for this one."
+    )?;
+    for (item, harness) in pinned {
+        writeln!(
+            out,
+            "  {} in {harness}: the frozen copy at {} (`iskillo unpin {} --tool {}` unpins it everywhere)",
+            item.name,
+            item.folder.shown,
+            item.name,
+            tool_flag(harness)
+        )?;
+    }
+    Ok(())
 }
 
 /// What couldn't be read, under a heading; nothing when all could.
