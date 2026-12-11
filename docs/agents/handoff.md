@@ -6,7 +6,7 @@ Written 2026-12-03, when work moved from the maintainer's machine to a remote Cl
 
 ## Where things stand
 
-- **Spec:** #12 (v0.1). Batches 1–8 are merged into `main`, and batch 9 (#64, #82, #84 with #46, #76, #103) is its pull request from `integration/v0.1`. Batch 6 shipped releases (Linux-first, #115), Clear history and plans without texts (#79); batches 7 and 8 the agent tooling (guard, git hooks, preflight, ship skills).
+- **Spec:** #12 (v0.1). Batches 1–8 are merged into `main`, and batch 9 (#64, #82, #84 with #46, #76, #103) is its pull request from `integration/v0.1`. Pin per Project is decided: Pin stays Everywhere-only in v0.1 and a Project's view says "Pinned Everywhere" (the owner's option C, [pins.md](../architecture/pins.md)). Batch 6 shipped releases (Linux-first, #115), Clear history and plans without texts (#79); batches 7 and 8 the agent tooling (guard, git hooks, preflight, ship skills).
 - **History:** batch 4 merged as PR #78, batch 5 as PR #96, batch 6 as PR #117, batch 7 as PR #118 and batch 8 as PR #126, each with a merge commit. PRs before #87 belong to the history before it was rewritten, so they aren't on GitHub; the issues kept their numbers.
 - **The repository is public** (since 2026-12-08). #88 (PR #90) prepared it: licence, README, community files, hardened CI, cargo deny, Dependabot. A ruleset on `main` requires a PR, merge commits only and the `CI passed` check, and blocks force pushes and deletion. Another ruleset blocks deleting or force-pushing `integration/v0.1`.
 - **`integration/v0.1`** = `main`'s second parent after each batch PR. Every ticket branches from here. **Never delete it.**
@@ -16,7 +16,7 @@ Written 2026-12-03, when work moved from the maintainer's machine to a remote Cl
 
 | Work | Tickets | Notes |
 |---|---|---|
-| **Needs the owner** | #105 the app's bundle identifier (before tagging v0.1) · Pin per Project (options A/B/C, a batch 9 follow-up of #82) · a manual launch of the Linux AppImage and .deb on Ubuntu 22.04 and Debian 12 (a batch 9 follow-up of #103) | Don't start these without the owner. The first tag release is the first run of the container `build` job's signing, attestation and draft upload: watch it. |
+| **Needs the owner** | #105 the app's bundle identifier (before tagging v0.1) · a manual launch of the Linux AppImage and .deb on Ubuntu 22.04 and Debian 12 (a batch 9 follow-up of #103) | Don't start these without the owner. The first tag release is the first run of the container `build` job's signing, attestation and draft upload: watch it. |
 | **Release readiness** | #101 release testing off the maintainer's machine · #102 usability study | Ask the owner which come before v0.1. |
 | **Candidates for batch 10** | the batch 9 follow-ups (filed with its pull request, `needs-triage`) · #41 external links · #42 skip link · #43 Explain Cancel · #48 watch added Projects · #85 Activity wording · #65 Codex Undo comment · #116 Windows folder move · #120 guard shell-scope gaps | Ask the owner which go into v0.1. |
 
