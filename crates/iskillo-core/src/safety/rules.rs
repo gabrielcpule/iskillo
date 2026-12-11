@@ -810,19 +810,27 @@ pub(crate) fn combine(rules: &RuleSet, mut raws: Vec<Raw>) -> Vec<Raw> {
                     .filter(|(k, _)| !matches!(**k, "host" | "name" | "file"))
                     .map(|(k, v)| (*k, v.clone())),
             );
+            // The same place, whatever line each quotes: a hook's command,
+            // or the line of the file it's written on.
+            let same = |a: Option<&Location>, b: Option<&Location>| match (a, b) {
+                (Some(a), Some(b)) => a.file == b.file && a.line == b.line,
+                (a, b) => a.is_none() && b.is_none(),
+            };
             let mut also_in: Vec<Location> = Vec::new();
             for &j in &connected {
                 consumed[j] = true;
                 for location in raws[j].location.iter().chain(raws[j].also_in.iter()) {
                     if also_in.len() < MAX_ALSO_IN
-                        && Some(location) != first.location.as_ref()
-                        && !also_in.contains(location)
+                        && !same(Some(location), first.location.as_ref())
+                        && !also_in
+                            .iter()
+                            .any(|known| same(Some(known), Some(location)))
                     {
                         also_in.push(location.clone());
                     }
                 }
             }
-            if raws[lead].location == first.location {
+            if same(raws[lead].location.as_ref(), first.location.as_ref()) {
                 vars.insert("name", "the command".to_string());
             }
             consumed[i] = true;

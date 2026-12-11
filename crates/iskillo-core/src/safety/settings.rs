@@ -110,6 +110,9 @@ enum Place {
     /// Where a Harness looks for commands, in a format that isn't read.
     OpenCode,
     CodexConfig,
+    /// A Codex agent (`.codex/agents/**/*.toml`): instructions, and settings
+    /// of its own.
+    CodexAgent,
     /// Any other JSON, which may be an example of one of these.
     Other,
 }
@@ -129,6 +132,7 @@ fn place(path: &str) -> Option<Place> {
         "opencode.json" | "opencode.jsonc" => Place::OpenCode,
         "config.toml" if parent == ".codex" => Place::CodexConfig,
         "monitors.json" if parent == "monitors" => Place::Monitors,
+        _ if super::places::is_codex_agent(&path) => Place::CodexAgent,
         _ if name.ends_with(".json") => Place::Other,
         _ => return None,
     })
@@ -176,6 +180,7 @@ impl<'a> Reader<'a> {
             Place::Settings => folder == ".claude",
             Place::OpenCode => folder.is_empty() || folder == ".opencode",
             Place::CodexConfig => folder == ".codex",
+            Place::CodexAgent => lower.starts_with(".codex/agents/"),
             Place::Registry | Place::Other => false,
         };
         self.strict = loaded;
@@ -199,7 +204,12 @@ impl<'a> Reader<'a> {
                 }
             }
             (Place::CodexConfig, _) => {
-                if !is_inert_codex(file) {
+                if !is_inert_codex(file, &[]) {
+                    self.unread(file);
+                }
+            }
+            (Place::CodexAgent, _) => {
+                if !is_inert_codex(file, CODEX_AGENT_KEYS) {
                     self.unread(file);
                 }
             }
@@ -1067,8 +1077,20 @@ fn is_inert_opencode(json: &Value) -> bool {
     })
 }
 
-/// Codex settings with nothing in them that could run something.
-fn is_inert_codex(file: &TreeFile) -> bool {
+/// What a Codex agent file has besides settings: its name, what it's for and
+/// its instructions (`RawAgentRoleFileToml` in openai/codex
+/// `codex-rs/agent-roles/src/agent_role_config.rs`, 114057a). The rest of it
+/// is a `config.toml` of its own.
+const CODEX_AGENT_KEYS: &[&str] = &[
+    "name",
+    "description",
+    "nickname_candidates",
+    "developer_instructions",
+];
+
+/// Codex settings with nothing in them that could run something, besides
+/// the keys `also`.
+fn is_inert_codex(file: &TreeFile, also: &[&str]) -> bool {
     let text = file.text.as_deref().filter(|_| !file.cut);
     text.and_then(|text| crate::parse::toml_table(text).ok())
         .is_some_and(|table| {
@@ -1076,7 +1098,7 @@ fn is_inert_codex(file: &TreeFile) -> bool {
                 matches!(
                     key.as_str(),
                     "model" | "model_reasoning_effort" | "approval_policy" | "sandbox_mode"
-                )
+                ) || also.contains(&key.as_str())
             })
         })
 }

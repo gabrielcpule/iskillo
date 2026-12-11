@@ -1022,14 +1022,14 @@ export interface SetupFinding {
 }
 
 /** Something Check my setup covers (worded by copy.check.covered). */
-export type Covered = "skillsEverywhere" | "plugins" | "mcpServers" | "projects" | "setup";
+export type Covered = "skillsEverywhere" | "plugins" | "mcpServers" | "projects" | "settingsHooks" | "commandsAndAgents" | "setup";
 /** Something installed that it doesn't look into (worded by copy.check.notCovered). */
-export type NotCovered = "mcpValues" | "openCodePackages" | "accountConnectors" | "settingsHooks" | "commandsAndAgents" | "worktrees";
+export type NotCovered = "mcpValues" | "openCodePackages" | "accountConnectors" | "instructionFiles" | "commandsInSettings" | "worktrees";
 
 export interface SetupCheck {
   /** Most severe first. */
   findings: SetupFinding[];
-  /** How many skills, plugins, MCP servers and folders were scanned whole. */
+  /** How many skills, plugins, MCP servers, settings files and folders were scanned whole. */
   itemsChecked: number;
   /** How many were scanned except for files a finding names. */
   itemsPartlyChecked: number;

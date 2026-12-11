@@ -707,6 +707,8 @@ fn it_says_what_was_and_wasnt_checked() {
             "plugins",
             "mcpServers",
             "projects",
+            "settingsHooks",
+            "commandsAndAgents",
             "setup"
         ])
     );
@@ -716,8 +718,8 @@ fn it_says_what_was_and_wasnt_checked() {
             "mcpValues",
             "openCodePackages",
             "accountConnectors",
-            "settingsHooks",
-            "commandsAndAgents",
+            "instructionFiles",
+            "commandsInSettings",
             "worktrees"
         ])
     );

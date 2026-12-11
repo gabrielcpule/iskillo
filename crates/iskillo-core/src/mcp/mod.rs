@@ -51,7 +51,7 @@
 //! are masked ([`mask`]).
 
 mod claude_code;
-mod codex;
+pub(crate) mod codex;
 pub(crate) mod mask;
 mod opencode;
 mod turn;

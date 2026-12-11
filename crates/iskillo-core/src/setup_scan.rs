@@ -18,12 +18,18 @@
 //! - each Project's own Skills, Plugins and MCP Servers. A Project is
 //!   untrusted: its files are read through the same bounded reader, and
 //!   nothing is read through a link that leaves it;
-//! - the other folders in a Skills folder that something may load from.
+//! - the other folders in a Skills folder that something may load from;
+//! - the hooks in the AI tools' own settings, the user's and each Project's
+//!   (see [`settings_roots`]), read as that tool's settings, so a hook is
+//!   rated exactly as in a checked repository;
+//! - the commands and agents each AI tool loads outside Skills and Plugins,
+//!   the user's and each Project's (see [`loose_roots`]), read like a
+//!   Skill's files: as instructions.
 //!
 //! A Finding says which file and line, never quotes it, and names a command
 //! by its program, never its arguments.
 
-use crate::detect::join;
+use crate::detect::{description, join};
 use crate::installed_scan::{self, Reading, SkipReason};
 use crate::inventory::{Inventory, ItemKind, Scope, Source};
 use crate::mcp::{CLAUDE_STATE_FILE, ManagedBy, McpServer, McpSource, Unmasked};
@@ -45,9 +51,15 @@ enum What {
     Folder(PathBuf),
     /// One file (canonical): an OpenCode Plugin that's a file.
     File(PathBuf),
-    /// An MCP Server's definition with its values hidden, as the text of a
-    /// `.mcp.json`, and the files that define it that way.
-    Server {
+    /// One settings file (canonical), read as `as_file`: where its AI tool
+    /// keeps it, such as `.claude/settings.json`.
+    Settings { real: PathBuf, as_file: String },
+    /// What's defined in the files `defined_in`, written out as the text of
+    /// the file `as_file` the rules read it in: an MCP Server's definition
+    /// (every value in it, see [`definition`]) as a `.mcp.json`, or the
+    /// hooks in Codex's `config.toml` as a `.codex/hooks.json`.
+    Definition {
+        as_file: &'static str,
         json: String,
         defined_in: Vec<ShownPath>,
     },
@@ -87,8 +99,10 @@ enum Key<'a> {
 impl Root {
     fn key(&self) -> Key<'_> {
         match &self.what {
-            What::Folder(path) | What::File(path) => Key::Path(path),
-            What::Server { .. } | What::Unread { .. } => Key::Owner(&self.owner),
+            What::Folder(path) | What::File(path) | What::Settings { real: path, .. } => {
+                Key::Path(path)
+            }
+            What::Definition { .. } | What::Unread { .. } => Key::Owner(&self.owner),
         }
     }
 }
@@ -129,6 +143,8 @@ fn roots(iskillo: &Iskillo, inventory: &Inventory) -> Vec<Root> {
     loadable_folders(&mut roots, home, inventory);
     plugin_roots(&mut roots, iskillo, &Scope::Global, None);
     server_roots(&mut roots, home, inventory, None);
+    settings_roots(&mut roots, home, None);
+    loose_roots(&mut roots, home, None);
     // Worktrees follow their Project and aren't read (`NotCovered::Worktrees`).
     for project in iskillo.projects().projects {
         let Ok(folder) = dunce::canonicalize(&project.folder.path) else {
@@ -143,6 +159,8 @@ fn roots(iskillo: &Iskillo, inventory: &Inventory) -> Vec<Root> {
         skill_roots(&mut roots, &inventory, Some(&here));
         plugin_roots(&mut roots, iskillo, &scope, Some(&here));
         server_roots(&mut roots, home, &inventory, Some(&here));
+        settings_roots(&mut roots, home, Some(&here));
+        loose_roots(&mut roots, home, Some(&here));
     }
     roots.0
 }
@@ -377,7 +395,11 @@ fn server_roots(roots: &mut Roots, home: &Path, inventory: &Inventory, here: Opt
             }
             for (json, harnesses, defined_in) in ways {
                 roots.add(Root {
-                    what: What::Server { json, defined_in },
+                    what: What::Definition {
+                        as_file: ".mcp.json",
+                        json,
+                        defined_in,
+                    },
                     name: server.name.clone(),
                     item: Some(item(server)),
                     owner: in_project(format!("{}:{}", server.id, ids(&harnesses))),
@@ -386,6 +408,210 @@ fn server_roots(roots: &mut Roots, home: &Path, inventory: &Inventory, here: Opt
                 });
             }
         }
+    }
+}
+
+/// The settings files the AI tools take hooks from, the user's or (with
+/// `here`) a Project's, each read as where its tool keeps it, so the
+/// Safety Check's own reading of settings applies:
+///
+/// - Claude Code: `~/.claude/settings.json`, and a Project's
+///   `.claude/settings.json` and `.claude/settings.local.json`
+///   (<https://code.claude.com/docs/en/hooks>). Every hook in them, and the
+///   settings that are commands (`apiKeyHelper`, `statusLine`, …) and the
+///   `env` every command starts with.
+/// - Codex: `hooks.json` in its settings folder and the `[hooks]` table of
+///   its `config.toml`, the user's and a Project's `.codex` (openai/codex
+///   `codex-rs/hooks/src/engine/discovery.rs`, `load_hooks_json` and
+///   `load_toml_hooks_from_layer`, 114057a). Only `[hooks]` is read of
+///   `config.toml`; the rest is the MCP Servers list's and the switches'.
+/// - OpenCode keeps no hooks in its settings: they're Plugins, checked with
+///   the Plugins (anomalyco/opencode 2.5.1, `packages/schema/src/config.ts`).
+///
+/// The file lists are the Bundles' ([`crate::bundles::outside`]), so both
+/// read the same files.
+fn settings_roots(roots: &mut Roots, home: &Path, here: Option<&Here>) {
+    let (files, codex_config) = match here {
+        None => (
+            crate::bundles::outside::user_files(home).0,
+            crate::mcp::codex::user_config(home),
+        ),
+        Some(here) => (
+            crate::bundles::outside::project_files(&here.shown.path).0,
+            join(&here.shown.path, crate::mcp::codex::PROJECT_CONFIG),
+        ),
+    };
+    for (harness, file) in files {
+        let file_name = name_of(&file);
+        let (folder, name) = match (harness, file_name.as_str()) {
+            (Harness::ClaudeCode, "settings.local.json") => {
+                (".claude", "Claude Code local settings")
+            }
+            (Harness::ClaudeCode, _) => (".claude", "Claude Code settings"),
+            _ => (".codex", "Codex hooks"),
+        };
+        let Some(what) = own_file(home, here, &file) else {
+            continue;
+        };
+        let what = match what {
+            What::File(real) => What::Settings {
+                real,
+                as_file: format!("{folder}/{file_name}"),
+            },
+            what => what,
+        };
+        roots.add(own_root(home, here, what, &file, name, harness, "settings"));
+    }
+    if let Some(what) = codex_hooks(home, here, &codex_config) {
+        roots.add(own_root(
+            home,
+            here,
+            what,
+            &codex_config,
+            "Codex settings",
+            Harness::Codex,
+            "settings",
+        ));
+    }
+}
+
+/// The `[hooks]` of Codex's `config.toml` at `file`, as the `hooks.json` it
+/// could have been (the same shape, `HooksFile` and `HooksToml` in openai/codex
+/// `codex-rs/config/src/hook_config.rs`); its `state` (which hooks the user
+/// trusts) runs nothing. `None` when there's no file, it can't be read or
+/// parsed (the inventory lists that file as unreadable, and Codex can't load
+/// its hooks either), or it has no hooks.
+fn codex_hooks(home: &Path, here: Option<&Here>, file: &Path) -> Option<What> {
+    let real = match own_file(home, here, file)? {
+        What::File(real) => real,
+        what => return Some(what),
+    };
+    let text = crate::read::settings(&real).ok()?;
+    let table = crate::parse::toml_table(&text).ok()?;
+    let mut hooks = table.get("hooks")?.clone();
+    if let toml::Value::Table(events) = &mut hooks {
+        events.remove("state");
+    }
+    let hooks = serde_json::to_value(hooks).ok()?;
+    let json = serde_json::to_string_pretty(&json!({ "hooks": hooks })).ok()?;
+    Some(What::Definition {
+        as_file: ".codex/hooks.json",
+        json,
+        defined_in: vec![inventory_shown(home, file)],
+    })
+}
+
+/// Where each AI tool loads commands and agents from outside Skills and
+/// Plugins, relative to its settings folder (the user's, or a Project's
+/// `.claude`, `.codex` and `.opencode`), with the name each is listed under:
+///
+/// - Claude Code: `commands` and `agents`, every Markdown file in them
+///   (<https://code.claude.com/docs/en/slash-commands>,
+///   <https://code.claude.com/docs/en/sub-agents>);
+/// - Codex: `agents`, every `.toml` file in it (`discover_agent_roles_in_dir`
+///   in openai/codex `codex-rs/agent-roles/src/loader.rs`, 114057a). Codex no
+///   longer has custom prompts;
+/// - OpenCode: `command` and `commands`; `agent`, `agents`, `mode` and
+///   `modes` (`{command,commands}/**/*.md` in
+///   `packages/core/src/config/plugin/command.ts`, `{agent,agents}/**/*.md`
+///   and `{mode,modes}/*.md` in `agent.ts`, anomalyco/opencode 2.5.1). They
+///   load from its settings folder and each `.opencode` folder, never from
+///   `.claude` (`config/discovery.ts`).
+const LOOSE: [(Harness, &str, &str); 9] = [
+    (Harness::ClaudeCode, "commands", "Claude Code commands"),
+    (Harness::ClaudeCode, "agents", "Claude Code agents"),
+    (Harness::Codex, "agents", "Codex agents"),
+    (Harness::OpenCode, "command", "OpenCode commands"),
+    (Harness::OpenCode, "commands", "OpenCode commands"),
+    (Harness::OpenCode, "agent", "OpenCode agents"),
+    (Harness::OpenCode, "agents", "OpenCode agents"),
+    (Harness::OpenCode, "mode", "OpenCode agents"),
+    (Harness::OpenCode, "modes", "OpenCode agents"),
+];
+
+/// Every commands and agents folder in [`LOOSE`], the user's or (with `here`)
+/// a Project's, read whole like a Skill's folder: as instructions, where the
+/// rules look for hidden instructions, commands run when it loads
+/// (`` !`command` ``) and settings in front matter.
+fn loose_roots(roots: &mut Roots, home: &Path, here: Option<&Here>) {
+    for (harness, folder, name) in LOOSE {
+        // Where the tool keeps it, and where the rules read it as being.
+        let (settings, as_folder) = match (harness, here) {
+            (Harness::ClaudeCode, None) => (join(home, description(harness).folder), ".claude"),
+            (Harness::Codex, None) => (
+                crate::mcp::codex::user_config(home)
+                    .parent()
+                    .map(Path::to_path_buf)
+                    .unwrap_or_default(),
+                ".codex",
+            ),
+            (Harness::OpenCode, None) => (join(home, crate::opencode::FOLDER), ".opencode"),
+            (Harness::ClaudeCode, Some(here)) => (join(&here.shown.path, ".claude"), ".claude"),
+            (Harness::Codex, Some(here)) => (join(&here.shown.path, ".codex"), ".codex"),
+            (Harness::OpenCode, Some(here)) => (join(&here.shown.path, ".opencode"), ".opencode"),
+        };
+        let path = settings.join(folder);
+        let Some(what) = own_file(home, here, &path) else {
+            continue;
+        };
+        let what = match what {
+            // A file where a folder should be: nothing loads from it.
+            What::File(_) => continue,
+            what => what,
+        };
+        let prefix = format!("{as_folder}/{folder}/");
+        let mut root = own_root(home, here, what, &path, name, harness, "loose");
+        root.prefix = prefix;
+        roots.add(root);
+    }
+}
+
+/// What reads `path`, the user's own or (with `here`) a Project's: `None`
+/// when there's nothing there; in a Project, only when it really is in it.
+fn own_file(home: &Path, here: Option<&Here>, path: &Path) -> Option<What> {
+    let about = std::fs::symlink_metadata(path).ok()?;
+    let place = inventory_shown(home, path);
+    if about.is_symlink() && !crate::read::exists(path) {
+        return Some(What::Unread {
+            place,
+            reason: SkipReason::BrokenLink,
+        });
+    }
+    Some(match here {
+        Some(here) => within(here, &place),
+        None => match dunce::canonicalize(path) {
+            Ok(real) if real.is_dir() => What::Folder(real),
+            Ok(real) => What::File(real),
+            Err(_) => What::Unread {
+                place,
+                reason: SkipReason::Unreadable,
+            },
+        },
+    })
+}
+
+/// A [`Root`] for something no list has, at `path`: named `name`, and in a
+/// Project `name in <its folder's name>`.
+fn own_root(
+    home: &Path,
+    here: Option<&Here>,
+    what: What,
+    path: &Path,
+    name: &str,
+    harness: Harness,
+    kind: &str,
+) -> Root {
+    let shown = inventory_shown(home, path).shown;
+    Root {
+        what,
+        name: match here {
+            None => name.to_owned(),
+            Some(here) => format!("{name} in {}", name_of(&here.shown.path)),
+        },
+        item: None,
+        owner: format!("{kind}:{shown}"),
+        harnesses: vec![harness],
+        prefix: String::new(),
     }
 }
 
@@ -442,9 +668,10 @@ pub(crate) fn scan(
         let reading = match &root.what {
             What::Folder(path) => installed_scan::read(path, &root.prefix),
             What::File(path) => installed_scan::read_one(path, &name_of(path)),
-            What::Server { json, .. } => Reading {
+            What::Settings { real, as_file } => installed_scan::read_as(real, as_file),
+            What::Definition { as_file, json, .. } => Reading {
                 tree: Tree::new(vec![TreeFile::read(
-                    ".mcp.json".to_owned(),
+                    (*as_file).to_owned(),
                     json.as_bytes(),
                     false,
                 )]),
@@ -475,7 +702,7 @@ pub(crate) fn scan(
         let mut raws = rules::combine(rules, rules::scan(rules, &reading.tree, &found, true));
         for raw in &mut raws {
             without_secrets(&mut raw.vars, &root.prefix);
-            if let What::Server { defined_in, .. } = &root.what
+            if let What::Definition { defined_in, .. } = &root.what
                 && let Some(file) = defined_in.first()
             {
                 raw.vars.insert("file", file.shown.clone());
@@ -483,12 +710,15 @@ pub(crate) fn scan(
             }
         }
         for (finding, _) in rules::findings(rules, raws) {
-            // A key in how the user's own server runs is where it belongs.
-            if matches!(root.what, What::Server { .. }) && finding.behaviour == "embedded-secret" {
+            // A key in how the user's own server runs, or in the settings
+            // their AI tool runs with, is where it belongs.
+            if matches!(root.what, What::Definition { .. } | What::Settings { .. })
+                && finding.behaviour == "embedded-secret"
+            {
                 continue;
             }
             let at = |location: &Location| match &root.what {
-                What::Server { defined_in, .. } => SetupLocation {
+                What::Definition { defined_in, .. } => SetupLocation {
                     file: defined_in[0].clone(),
                     line: None,
                 },
@@ -503,7 +733,7 @@ pub(crate) fn scan(
                 .map(|l| format!("{}:{}", l.file, l.line.unwrap_or(0)))
                 .unwrap_or_default();
             let mut also_in: Vec<SetupLocation> = finding.also_in.iter().map(at).collect();
-            if let What::Server { defined_in, .. } = &root.what {
+            if let What::Definition { defined_in, .. } = &root.what {
                 also_in = defined_in[1..]
                     .iter()
                     .map(|file| SetupLocation {
@@ -549,8 +779,10 @@ pub(crate) fn scan(
         let mut skipped = reading.skipped;
         skipped.sort_by_key(|(_, reason)| reason.ordinary());
         let folder = match &root.what {
-            What::Folder(path) | What::File(path) => inventory_shown(home, path),
-            What::Server { defined_in, .. } => defined_in[0].clone(),
+            What::Folder(path) | What::File(path) | What::Settings { real: path, .. } => {
+                inventory_shown(home, path)
+            }
+            What::Definition { defined_in, .. } => defined_in[0].clone(),
             What::Unread { place, .. } => place.clone(),
         };
         let listed = NotCheckedItem {
@@ -743,8 +975,8 @@ fn in_root(root: &Root, file: &str) -> PathBuf {
             .unwrap_or(file)
             .split('/')
             .fold(path.clone(), |path, part| path.join(part)),
-        What::File(path) => path.clone(),
-        What::Server { defined_in, .. } => defined_in[0].path.clone(),
+        What::File(path) | What::Settings { real: path, .. } => path.clone(),
+        What::Definition { defined_in, .. } => defined_in[0].path.clone(),
         What::Unread { place, .. } => place.path.clone(),
     }
 }
