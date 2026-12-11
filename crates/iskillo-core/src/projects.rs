@@ -23,7 +23,7 @@
 //! follows it. The home folder itself isn't a Project: its project settings
 //! are the Global ones.
 
-use crate::detect::{join, shown_from_home};
+use crate::detect::{Homes, join, shown_from_home};
 use crate::{Harness, Iskillo, ShownPath};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -117,7 +117,7 @@ impl Iskillo {
     /// iskillo (see the module docs). Reads only; changes nothing.
     pub fn projects(&self) -> Projects {
         let env = &self.environment;
-        discover(&env.home, &env.data_dir, env.xdg_data_home.as_deref())
+        discover(&self.homes(), &env.data_dir, env.xdg_data_home.as_deref())
     }
 
     /// Adds `folder` to the Projects, remembered in iskillo's data folder.
@@ -194,7 +194,7 @@ struct Listed {
     last_used: Option<u64>,
 }
 
-pub(crate) fn discover(home: &Path, data_dir: &Path, xdg_data_home: Option<&Path>) -> Projects {
+pub(crate) fn discover(home: &Homes, data_dir: &Path, xdg_data_home: Option<&Path>) -> Projects {
     let home_canonical = canonical(home).unwrap_or_else(|| home.to_path_buf());
     let kept = read_kept(data_dir);
     let mut listed = Vec::new();
@@ -327,8 +327,8 @@ fn claude_code(home: &Path) -> Vec<Listed> {
         .collect()
 }
 
-fn codex(home: &Path) -> Vec<Listed> {
-    let Some(config) = crate::read::settings(&join(home, ".codex/config.toml"))
+fn codex(home: &Homes) -> Vec<Listed> {
+    let Some(config) = crate::read::settings(&home.join(".codex/config.toml"))
         .ok()
         .and_then(|text| crate::parse::toml_table(&text).ok())
     else {

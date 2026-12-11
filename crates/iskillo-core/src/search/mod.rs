@@ -295,7 +295,7 @@ impl Iskillo {
             }
             return results;
         }
-        let home = self.environment.home.as_path();
+        let home = &self.homes();
         let mut jobs: Vec<(Catalog, Job)> = Vec::new();
         let mut outcomes: Vec<Option<(CatalogSearch, Vec<CatalogResult>)>> = Vec::new();
         {

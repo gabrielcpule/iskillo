@@ -86,6 +86,7 @@ fn spawn(command: &HarnessCommand) -> Result<Child, RunError> {
         if let Some(dir) = &command.working_dir {
             process.current_dir(dir);
         }
+        process.envs(command.env.iter().map(|(name, value)| (name, value)));
         process.spawn()
     };
     let spawned = match start(&command.program) {

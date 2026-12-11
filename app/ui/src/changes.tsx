@@ -5,7 +5,7 @@
 // it again, and a toast says what happened, with Undo. `version` also moves
 // on when the app's file watcher notices an outside edit.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { fixSetupFinding, followEverywhere as followEverywhereSetting, makeAvailableInCodex, onSetupChanged, pinSkill, setMcpState, setPluginState, setSkillState, setSkillsState, undoActivity, type ActivityEntry, type MakeAvailableSkip, type PinFailure, type PlanNote, type Sharing, type SkillTurn, type Step, type TurnFailure } from "./bridge/core";
+import { fixSetupFinding, followEverywhere as followEverywhereSetting, makeAvailableInCodex, onSetupChanged, pinSkill, setMcpState, setPluginState, setSkillState, setSkillsState, undoActivity, type ActivityEntry, type MakeAvailableSkip, type PinAction, type PinFailure, type PlanNote, type Sharing, type SkillTurn, type Step, type TurnFailure } from "./bridge/core";
 import { copy } from "./copy";
 import { ShareDialog } from "./dialogs/ShareDialog";
 import type { HarnessId } from "./harness";
@@ -52,10 +52,11 @@ type Changes = {
   followEverywhere: (itemId: string, harness: HarnessId, project: string, from?: HTMLElement | null) => Promise<void>;
   /**
    * Pins a copy of the skill `itemId` for `harness` (or, with `pin` false,
-   * unpins it): one Activity entry, with Undo on the toast. Resolves when
-   * done (the toast says either way).
+   * unpins it; forgets a pin whose copy is gone; removes a copy whose
+   * library skill was uninstalled): one Activity entry, with Undo on the
+   * toast. Resolves when done (the toast says either way).
    */
-  pin: (itemId: string, harness: HarnessId, pin: boolean | "forget", from?: HTMLElement | null) => Promise<void>;
+  pin: (itemId: string, harness: HarnessId, pin: PinAction, from?: HTMLElement | null) => Promise<void>;
   /** An install the Install dialog made (or an uninstall the Uninstall dialog made): the setup is read again and the toast offers Undo. */
   installed: (entry: ActivityEntry) => void;
   /**
@@ -297,19 +298,24 @@ export function isUninstall(steps: Step[]): boolean {
 
 /** The Pin or Unpin step of a Pin a copy change (or its undo), if these are one. */
 function pinStepOf(steps: Step[]): Step | undefined {
-  return steps.find((s) => s.change.kind === "pin" || s.change.kind === "unpin" || s.change.kind === "forgetPin" || s.change.kind === "rememberPin");
+  const kinds = ["pin", "unpin", "forgetPin", "rememberPin", "removePinnedCopy", "restorePinnedCopy"];
+  return steps.find((s) => kinds.includes(s.change.kind));
 }
 
-/** A Pin or Unpin in the past tense. */
-function pinChangeWords(step: Step): string {
+/** A Pin or Unpin in the past tense. `steps` are the whole change's: forgetting a Codex pin can turn the library's copy back on there. */
+function pinChangeWords(step: Step, steps: Step[] = []): string {
   const tool = step.harness ? copy.harness[step.harness] : copy.install.library;
   switch (step.change.kind) {
     case "pin":
       return copy.change.pinned(step.change.item, tool);
     case "forgetPin":
-      return copy.change.forgotPin(step.change.item, tool);
+      return steps.some((s) => s.change.kind === "turnOn") ? copy.change.forgotPinBackOn(step.change.item, tool) : copy.change.forgotPin(step.change.item, tool);
     case "rememberPin":
       return copy.change.forgetPinUndone(step.change.item, tool);
+    case "removePinnedCopy":
+      return copy.change.removedPinnedCopy(step.change.item, tool);
+    case "restorePinnedCopy":
+      return copy.change.removePinnedCopyUndone(step.change.item, tool);
     default:
       return copy.change.unpinned(step.change.item, tool);
   }
@@ -443,7 +449,7 @@ export function entryWords(steps: Step[]): string {
   if (isMakeAvailable(steps) || isMadeAvailableRemoved(steps)) return madeAvailableWords(steps);
   if (isUninstall(steps)) return copy.change.uninstalled(steps[0]?.change.item ?? "");
   const pinStep = pinStepOf(steps);
-  if (pinStep) return pinChangeWords(pinStep);
+  if (pinStep) return pinChangeWords(pinStep, steps);
   if (isInstall(steps)) return installWords(steps);
   if (isDuplicatesFix(steps)) return duplicatesWords(steps);
   const many = manyOf(steps);
@@ -458,7 +464,7 @@ export function changeWords(steps: Step[]): string {
   if (isMakeAvailable(steps) || isMadeAvailableRemoved(steps)) return madeAvailableWords(steps);
   if (isUninstall(steps)) return copy.change.uninstalled(steps[0]?.change.item ?? "");
   const pinStep = pinStepOf(steps);
-  if (pinStep) return pinChangeWords(pinStep);
+  if (pinStep) return pinChangeWords(pinStep, steps);
   if (isInstall(steps)) return installWords(steps);
   if (isDuplicatesFix(steps)) return duplicatesWords(steps);
   const many = manyOf(steps);
@@ -477,6 +483,10 @@ export function planNoteWords(note: PlanNote): string {
       return copy.change.appliesToRepository(copy.harness[note.harness], note.repository);
     case "npxSkillsReplacesPin":
       return copy.change.npxSkillsReplacesPin(copy.harness[note.harness]);
+    case "earlierStateGuessed":
+      return copy.change.earlierStateGuessed(note.skill, copy.harness[note.harness], note.on);
+    case "copyLeavesOut":
+      return copy.change.copyLeavesOut(copy.harness[note.harness], note.links, note.emptyFolders);
   }
 }
 
@@ -506,6 +516,10 @@ export function undoneWords(steps: Step[]): string {
         return copy.change.forgetPinUndone(pinStep.change.item, tool);
       case "rememberPin":
         return copy.change.rememberPinUndone(pinStep.change.item, tool);
+      case "removePinnedCopy":
+        return copy.change.removePinnedCopyUndone(pinStep.change.item, tool);
+      case "restorePinnedCopy":
+        return copy.change.removedPinnedCopy(pinStep.change.item, tool);
       default:
         return copy.change.unpinUndone(pinStep.change.item, tool);
     }

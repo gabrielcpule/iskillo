@@ -232,12 +232,12 @@ impl Iskillo {
         if items.is_empty() {
             return Err(MakeAvailableError::NothingAsked);
         }
-        let home = self.home().to_path_buf();
+        let home = self.homes();
         let inventory = self.inventory(Scope::Global);
         if !inventory.harnesses.contains(&Harness::Codex) {
             return Err(MakeAvailableError::CodexNotOnMachine);
         }
-        let codex_skills = self.shown(join(&home, CODEX_SKILLS));
+        let codex_skills = self.shown(home.join(CODEX_SKILLS));
         if folders::same_place(&codex_skills.path, &join(&home, library::FOLDER)) {
             return Err(MakeAvailableError::CodexFolderIsTheLibrary {
                 folder: codex_skills,

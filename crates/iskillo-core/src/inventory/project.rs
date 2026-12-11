@@ -214,6 +214,7 @@ pub(super) fn add_skills(
                             project: None,
                             listing: None,
                             no_switch: None,
+                            library_gone: false,
                         });
                         item.harnesses.sort_by_key(|e| e.harness);
                     }
@@ -230,7 +231,7 @@ pub(super) fn settle(
     found: &mut [Found],
     problems: &mut Vec<Problem>,
 ) {
-    let home = folder::canonical(paths.home).unwrap_or_else(|_| paths.home.to_path_buf());
+    let home = paths.homes.canonical();
     let claude = ClaudeLayers::read(paths, &home, project, problems);
     let codex_rules = read_codex_rules(paths, &home);
     let opencode_global = super::opencode::read_rules(paths, &home, &mut Vec::new());
@@ -476,12 +477,9 @@ pub(crate) fn state_of(value: Option<&str>) -> State {
     }
 }
 
-fn read_codex_rules(paths: &Paths<'_>, home: &Path) -> codex::SkillRules {
+fn read_codex_rules(paths: &Paths<'_>, home: &crate::detect::Homes) -> codex::SkillRules {
     paths
-        .text(&join(
-            home,
-            crate::detect::description(Harness::Codex).skill_switches,
-        ))
+        .text(&home.join(crate::detect::description(Harness::Codex).skill_switches))
         .ok()
         .and_then(|text| codex::SkillRules::parse(&text).ok())
         .unwrap_or_default()

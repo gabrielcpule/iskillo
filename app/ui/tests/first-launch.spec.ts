@@ -21,8 +21,8 @@ async function open(page: Page, options: FakeCoreOptions = {}) {
 /** Exactly what was and wasn't checked. */
 async function expectCoverage(where: Locator, count: string) {
   await expect(where).toContainText(count);
-  await expect(where).toContainText("Checked: skills loaded everywhere; every plugin, with its hooks, in Claude Code, Codex and OpenCode; how each MCP server runs, with secret values hidden; projects' own skills, plugins and MCP servers; switches, links and leftovers.");
-  await expect(where).toContainText("Not checked: the values MCP servers are given (environment and headers); OpenCode plugins installed as packages; claude.ai connectors; hooks in settings; commands, agents and instruction files; worktrees of a project.");
+  await expect(where).toContainText("Checked: skills loaded everywhere; every plugin, with its hooks, in Claude Code, Codex and OpenCode; how each MCP server runs, with secret values hidden; projects' own skills, plugins and MCP servers; hooks in Claude Code's and Codex's settings, yours and each project's; commands and agents, yours and each project's; switches, links and leftovers.");
+  await expect(where).toContainText("Not checked: the values MCP servers are given (environment and headers); OpenCode plugins installed as packages; claude.ai connectors; instruction files (CLAUDE.md, AGENTS.md); commands and agents written inside settings files, and managed settings; worktrees of a project.");
 }
 
 async function toMismatch(page: Page) {
@@ -188,16 +188,16 @@ test("Tab stays inside the walkthrough", async ({ page }) => {
 test("a setup with nothing to look at says so", async ({ page }) => {
   await open(page, { setupCheck: { ...CHECK, findings: [] } });
   await expect(dialog(page)).toContainText("Nothing needs a look in what was checked.");
-  await expectCoverage(dialog(page), "61 skills, plugins, MCP servers and folders checked whole.");
+  await expectCoverage(dialog(page), "61 skills, plugins, MCP servers, settings files and folders checked whole.");
   await dialog(page).getByRole("button", { name: "Go to Home" }).click();
   await expect(results(page)).toContainText("Nothing needs a look in what was checked.");
-  await expectCoverage(results(page), "61 skills, plugins, MCP servers and folders checked whole.");
+  await expectCoverage(results(page), "61 skills, plugins, MCP servers, settings files and folders checked whole.");
   await expectAccessible(page);
 });
 
 test("Home and the summary say what was and wasn't checked, findings or not", async ({ page }) => {
   await open(page, { setupCheck: { ...CHECK, itemsChecked: 59, itemsPartlyChecked: 2, findings: [PARTLY, MISMATCH, ORDINARY] } });
-  const count = "59 skills, plugins, MCP servers and folders checked whole, 2 checked in part.";
+  const count = "59 skills, plugins, MCP servers, settings files and folders checked whole, 2 checked in part.";
   await expectCoverage(dialog(page), count);
   await expect(dialog(page)).not.toContainText("everything");
   await expectAccessible(page);

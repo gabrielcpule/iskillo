@@ -761,10 +761,10 @@ impl Iskillo {
     }
 
     pub(crate) fn codex_file(&self) -> ShownPath {
-        self.shown(join(
-            self.home(),
-            description(Harness::Codex).skill_switches,
-        ))
+        self.shown(
+            self.homes()
+                .join(description(Harness::Codex).skill_switches),
+        )
     }
 
     /// `skillOverrides` in Claude Code's settings.
@@ -904,7 +904,7 @@ impl Iskillo {
     /// OpenCode's own settings file, opened for editing, with the rules its
     /// other settings files hold (OpenCode reads them all).
     fn opencode_file(&self) -> Result<(Edited, Vec<opencode::Rule>), TurnError> {
-        let home = self.home();
+        let home = &self.homes();
         let file = opencode::settings_file(home);
         let others: Vec<PathBuf> = opencode::settings_files(home)
             .into_iter()
@@ -942,7 +942,7 @@ impl Iskillo {
         on: bool,
     ) -> Result<Edited, TurnError> {
         let file = opencode::project_settings_file(self.home(), &project.path);
-        let mut others = opencode::settings_files(self.home());
+        let mut others = opencode::settings_files(&self.homes());
         others.extend(
             opencode::project_settings_files(&project.path)
                 .into_iter()
@@ -1617,6 +1617,7 @@ mod tests {
                 project: None,
                 listing: None,
                 no_switch: None,
+                library_gone: false,
             };
 
             let id = opencode_switch_id(&item, &entry);

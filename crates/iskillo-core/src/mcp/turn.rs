@@ -354,7 +354,10 @@ impl Iskillo {
             }
             Harness::Codex => {
                 let everywhere = entry.project.as_ref().map(|s| s.everywhere);
-                let file = self.mcp_shown(join(&project, super::codex::PROJECT_CONFIG));
+                let file = self.mcp_shown(crate::detect::in_folder(
+                    &project,
+                    super::codex::PROJECT_CONFIG,
+                ));
                 // The user's own server switched here, or the Project's own.
                 let user_server = defined_in.path != file.path;
                 vec![self.codex_edit(

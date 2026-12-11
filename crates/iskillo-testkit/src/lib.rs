@@ -12,10 +12,12 @@
 //!
 //! All names in the fixture are invented. [`names`] lists the ones tests refer
 //! to. [`github`] is a fake GitHub for Safety Check tests, and [`catalogs`]
-//! fakes the catalogs Search and add asks.
+//! fakes the catalogs Search and add asks. [`cpu`] times work by the CPU
+//! time it takes, for tests that compare how long things take.
 
 pub mod bundles;
 pub mod catalogs;
+pub mod cpu;
 pub mod github;
 mod link;
 mod machine;

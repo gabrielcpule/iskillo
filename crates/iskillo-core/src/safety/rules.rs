@@ -413,6 +413,34 @@ pub(crate) fn scan(
             }
         }
     }
+    // What a prompt or agent hook asks a model: instructions, at the line
+    // the prompt is on.
+    for prompt in &tree.declared().prompts {
+        let reading = Reading::new(&prompt.command, true);
+        for behaviour in rules.behaviours_in(Place::Instructions) {
+            let def = &behaviour.def;
+            if def.patterns.is_empty() || !def.only_files.is_empty() {
+                continue;
+            }
+            for found in behaviour.matches_in(&reading) {
+                let id = match (&def.when_excused, found.excused) {
+                    (Some(excused), true) => excused.clone(),
+                    _ => def.id.clone(),
+                };
+                raws.push(Raw {
+                    behaviour: id,
+                    location: Some(Location {
+                        file: prompt.file.clone(),
+                        line: prompt.line,
+                        snippet: Some(found.snippet),
+                    }),
+                    also_in: Vec::new(),
+                    vars: file_vars(&prompt.file, found.host),
+                    commands: Vec::new(),
+                });
+            }
+        }
+    }
     for server in &tree.declared().server_commands {
         for behaviour in rules.behaviours_in(Place::HookCommands) {
             if !behaviour.def.looks_in.contains(&Place::Code) {
@@ -810,19 +838,27 @@ pub(crate) fn combine(rules: &RuleSet, mut raws: Vec<Raw>) -> Vec<Raw> {
                     .filter(|(k, _)| !matches!(**k, "host" | "name" | "file"))
                     .map(|(k, v)| (*k, v.clone())),
             );
+            // The same place, whatever line each quotes: a hook's command,
+            // or the line of the file it's written on.
+            let same = |a: Option<&Location>, b: Option<&Location>| match (a, b) {
+                (Some(a), Some(b)) => a.file == b.file && a.line == b.line,
+                (a, b) => a.is_none() && b.is_none(),
+            };
             let mut also_in: Vec<Location> = Vec::new();
             for &j in &connected {
                 consumed[j] = true;
                 for location in raws[j].location.iter().chain(raws[j].also_in.iter()) {
                     if also_in.len() < MAX_ALSO_IN
-                        && Some(location) != first.location.as_ref()
-                        && !also_in.contains(location)
+                        && !same(Some(location), first.location.as_ref())
+                        && !also_in
+                            .iter()
+                            .any(|known| same(Some(known), Some(location)))
                     {
                         also_in.push(location.clone());
                     }
                 }
             }
-            if raws[lead].location == first.location {
+            if same(raws[lead].location.as_ref(), first.location.as_ref()) {
                 vars.insert("name", "the command".to_string());
             }
             consumed[i] = true;
@@ -984,6 +1020,53 @@ fn host(text: &str) -> Option<String> {
     .map(|c| c[1].trim_end_matches('.').to_lowercase())
 }
 
+/// The tools a hook's matcher names, in words: only tools iskillo knows, so
+/// nothing the settings say reaches a Finding (a matcher can be any text).
+/// "a tool" when it names anything else.
+fn tools_named(matcher: &str) -> String {
+    // Claude Code's tools (https://code.claude.com/docs/en/settings, "Tools
+    // available to Claude") and Codex's (openai/codex `codex-rs/tools`).
+    const KNOWN: &[&str] = &[
+        "Agent",
+        "Bash",
+        "Edit",
+        "ExitPlanMode",
+        "Glob",
+        "Grep",
+        "LS",
+        "MultiEdit",
+        "NotebookEdit",
+        "NotebookRead",
+        "Read",
+        "Skill",
+        "SlashCommand",
+        "Task",
+        "TodoWrite",
+        "WebFetch",
+        "WebSearch",
+        "Write",
+        "apply_patch",
+        "exec_command",
+        "shell",
+        "update_plan",
+        "view_image",
+        "web_search",
+        "write_stdin",
+    ];
+    let names: Vec<&str> = matcher.split('|').map(str::trim).collect();
+    let known: Option<Vec<&str>> = names
+        .iter()
+        .map(|name| KNOWN.iter().find(|known| *known == name).copied())
+        .collect();
+    match known.as_deref() {
+        Some([one]) => (*one).to_string(),
+        Some([first @ .., last]) if !first.is_empty() => {
+            format!("{} or {last}", first.join(", "))
+        }
+        _ => "a tool".to_string(),
+    }
+}
+
 /// Plain words for when a hook runs and what it sees.
 fn hook_vars(hook: &HookEntry) -> BTreeMap<&'static str, String> {
     let shell = hook
@@ -992,7 +1075,9 @@ fn hook_vars(hook: &HookEntry) -> BTreeMap<&'static str, String> {
         .is_some_and(|m| m.split('|').any(|part| part.trim() == "Bash"));
     let tool = |when: &str| match (&hook.matcher, shell) {
         (_, true) => format!("{when} every shell command your AI tool runs"),
-        (Some(matcher), false) if matcher != "*" => format!("{when} your AI tool uses {matcher}"),
+        (Some(matcher), false) if matcher != "*" => {
+            format!("{when} your AI tool uses {}", tools_named(matcher))
+        }
         _ => format!("{when} every tool your AI tool uses"),
     };
     let when = match hook.event.as_str() {
@@ -1012,7 +1097,17 @@ fn hook_vars(hook: &HookEntry) -> BTreeMap<&'static str, String> {
         "load" => "whenever your AI tool loads it".to_string(),
         "environment" => "with every command it starts".to_string(),
         "monitors" => "in the background while your AI tool runs".to_string(),
-        other => format!("on {other}"),
+        "SubagentStart" => "when a subagent starts".to_string(),
+        "PermissionRequest" => "when your AI tool asks for permission".to_string(),
+        "PostCompact" => "after the conversation is compacted".to_string(),
+        "PreModelRequest" => "before each request to the model".to_string(),
+        "PostModelRequest" => "after each request to the model".to_string(),
+        "Interrupt" => "when you interrupt your AI tool".to_string(),
+        "awsAuthRefresh" | "awsCredentialExport" | "otelHeadersHelper" => {
+            "to get credentials".to_string()
+        }
+        // Whatever the settings call it: their words never reach a Finding.
+        _ => "on an event".to_string(),
     };
     let (subject, sent) = match hook.event.as_str() {
         "PreToolUse" | "PostToolUse" if shell => {

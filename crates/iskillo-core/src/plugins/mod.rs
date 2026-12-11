@@ -168,7 +168,7 @@ impl Iskillo {
     /// Project, also the Plugins installed only for it, and for each whether
     /// it follows Everywhere there. Reads only; changes nothing.
     pub fn plugins(&self, scope: Scope) -> Plugins {
-        let home = folder::canonical(self.home()).unwrap_or_else(|_| self.home().to_path_buf());
+        let home = self.homes().canonical();
         let project = match &scope {
             Scope::Project(folder) => {
                 Some(folder::canonical(folder).unwrap_or_else(|_| folder.clone()))
@@ -298,12 +298,9 @@ pub(crate) fn inside(root: &Path, path: &Path) -> bool {
 
 /// The folders Harnesses find Plugins in on their own, for the app to watch:
 /// Codex's Plugin cache and OpenCode's `plugin(s)` folders.
-pub(crate) fn watched_folders(home: &Path) -> Vec<std::path::PathBuf> {
-    let mut folders = vec![crate::detect::join(home, codex::CACHE)];
-    folders.extend(opencode::folders(&crate::detect::join(
-        home,
-        crate::opencode::FOLDER,
-    )));
+pub(crate) fn watched_folders(home: &crate::detect::Homes) -> Vec<std::path::PathBuf> {
+    let mut folders = vec![home.join(codex::CACHE)];
+    folders.extend(opencode::folders(&home.join(crate::opencode::FOLDER)));
     folders
 }
 

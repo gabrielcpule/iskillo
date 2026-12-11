@@ -460,6 +460,7 @@ mod tests {
                 project: None,
                 listing: None,
                 no_switch: None,
+                library_gone: false,
             }],
             unseen: Vec::new(),
         }

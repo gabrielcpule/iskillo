@@ -188,6 +188,51 @@ fn pin_never_takes_a_made_available_link_for_its_pinned_copy() {
     ));
 }
 
+/// The Orchestra Skill's state in Codex.
+fn orchestra_in_codex(iskillo: &Iskillo) -> Option<State> {
+    iskillo
+        .inventory(Scope::Global)
+        .all_skills()
+        .find(|item| item.name == ORCHESTRA_NAME)
+        .and_then(|item| item.entry(Harness::Codex).map(|e| e.state))
+}
+
+/// Forget of a Codex pin whose copy is gone, with Make available's link now
+/// at the copy's place: the copy's rules are the Pin's, the link's are the
+/// Orchestra Skill's, and Forget leaves those alone (#82).
+#[test]
+fn review_forget_leaves_the_made_available_skills_switch_alone() {
+    let (home, iskillo) = machine();
+    pin_codex(&iskillo);
+    fs::remove_dir_all(home.join(CODEX_PLACE)).unwrap();
+    make_available(&iskillo, &[orchestra_id(&iskillo)]);
+    let before = orchestra_in_codex(&iskillo);
+    assert_eq!(before, Some(State::Off), "Make available turns it off");
+
+    let plan = iskillo
+        .plan_forget_pin(SKILL, Harness::Codex)
+        .expect("plans");
+    iskillo.apply(&plan).expect("forgets");
+
+    assert_eq!(orchestra_in_codex(&iskillo), before);
+}
+
+/// Unpin of that pin is refused (its copy is gone) and never moves the
+/// Orchestra Skill's link aside or touches its switch.
+#[test]
+fn unpin_never_takes_a_made_available_link_for_the_pinned_copy() {
+    let (home, iskillo) = machine();
+    pin_codex(&iskillo);
+    fs::remove_dir_all(home.join(CODEX_PLACE)).unwrap();
+    make_available(&iskillo, &[orchestra_id(&iskillo)]);
+
+    let refused = iskillo.plan_unpin(SKILL, Harness::Codex);
+
+    assert!(refused.is_err(), "{refused:?}");
+    assert!(is_link(&home.join(CODEX_PLACE)));
+    assert_eq!(orchestra_in_codex(&iskillo), Some(State::Off));
+}
+
 /// A made-available link left dangling by Orchestra, then removed by the
 /// user and replaced by a Codex pin: the record still names the place, but
 /// the pinned copy is never a dangling link to remove.

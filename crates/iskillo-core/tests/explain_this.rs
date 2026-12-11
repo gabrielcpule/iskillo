@@ -362,6 +362,37 @@ fn codex_runs_exec_in_a_read_only_sandbox_with_no_user_config_and_its_tools_off(
         .find("Write notes to notes.md.")
         .expect("has the files");
     assert!(instruction < files);
+    // With `$CODEX_HOME` unset, nothing is set for it.
+    assert!(ran.env.is_empty(), "{:?}", ran.env);
+}
+
+/// Codex runs in a temporary folder, where a relative `$CODEX_HOME` it
+/// inherited would name another folder: it gets the one iskillo uses,
+/// absolute (#84).
+#[test]
+fn codex_gets_the_codex_home_iskillo_uses_as_an_absolute_path() {
+    let repo = a_skill();
+    let home = FakeHome::empty();
+    let codex_home = home.join("dotfiles/codex");
+    let runner = machine_with(&["codex"], "It keeps notes.");
+    let iskillo = Iskillo::new(Environment {
+        sources: Box::new(CannedSources::new().answer_all(repo.answers())),
+        harness_runner: Box::new(runner.clone()),
+        explain_runner: Box::new(HarnessExplainRunner::new(runner.clone())),
+        codex_home: Some(codex_home.clone()),
+        ..Environment::stand_in(home.path())
+    })
+    .expect("opens");
+    let check = iskillo.check_source(&repo.link()).expect("checks");
+
+    iskillo.explain(&check.copy, None).expect("explains");
+
+    let ran = explain_command(&runner);
+    assert_eq!(ran.program, "codex");
+    assert_eq!(
+        ran.env,
+        [("CODEX_HOME".to_owned(), codex_home.into_os_string())]
+    );
 }
 
 // --- Choosing the Harness ----------------------------------------------------
@@ -446,6 +477,7 @@ fn explain_with(runner: impl HarnessRunner + 'static) -> Result<String, ExplainE
     HarnessExplainRunner::new(runner).explain(&ExplainRequest {
         harness: Harness::ClaudeCode,
         item_folder: check.copy.path().to_path_buf(),
+        codex_home: None,
     })
 }
 
@@ -494,6 +526,7 @@ fn opencode_is_refused_before_anything_runs() {
     let result = HarnessExplainRunner::new(runner.clone()).explain(&ExplainRequest {
         harness: Harness::OpenCode,
         item_folder: check.copy.path().to_path_buf(),
+        codex_home: None,
     });
 
     assert_eq!(
@@ -653,6 +686,7 @@ fn failure_for(
     let result = HarnessExplainRunner::new(Echoing(Box::new(act))).explain(&ExplainRequest {
         harness,
         item_folder: check.copy.path().to_path_buf(),
+        codex_home: None,
     });
     match result {
         Err(ExplainError::Failed { reason, .. }) => reason,

@@ -12,13 +12,22 @@ runs:
   using: composite
   steps:
     # The packages Tauri needs on Linux, as in ci.yml, plus what the AppImage
-    # bundler runs (https://v2.tauri.app/distribute/pipelines/github/).
+    # bundler runs (https://v2.tauri.app/distribute/pipelines/github/). The
+    # Linux build runs in a bare Ubuntu 22.04 container (release.yml), as
+    # root with no sudo, so this also installs what a runner image has
+    # already: a C toolchain and binutils (objdump for check-glibc.sh), curl
+    # (rustup), jq (check-updater.sh), file and pkg-config (the AppImage
+    # bundler), xz-utils.
     - name: Install Tauri system packages
       if: runner.os == 'Linux'
       shell: bash
       run: |
-        sudo apt-get update
-        sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils
+        sudo=
+        [ "$(id -u)" = 0 ] || sudo=sudo
+        $sudo apt-get update
+        $sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y \
+          build-essential ca-certificates curl file jq pkg-config xz-utils \
+          libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils
 
     # rust-toolchain's tags are branches; this is the master commit ci.yml
     # pins, with the toolchain named explicitly.
@@ -27,14 +36,18 @@ runs:
         toolchain: stable
         targets: ${{ inputs.target }}
 
-    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      with:
-        package_json_file: app/ui/package.json
-
+    # Node before pnpm (ci.yml has them the other way round, for its pnpm
+    # cache): pnpm/action-setup installs pnpm with the `npm` on PATH
+    # (src/install-pnpm/run.ts at v6.1.1), and the Linux build container has
+    # none until setup-node.
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: 24
         package-manager-cache: false
+
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      with:
+        package_json_file: app/ui/package.json
 
     - name: Install the UI's packages
       shell: bash

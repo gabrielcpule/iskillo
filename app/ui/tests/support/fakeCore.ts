@@ -58,7 +58,7 @@ export type FakeCoreOptions = {
   refusePlanUninstall?: Record<string, unknown>;
   /** uninstall rejects with this UninstallFailure, once. */
   refuseUninstall?: Record<string, unknown>;
-  /** pin_skill and unpin_skill reject with this PinFailure. Otherwise they flip the item's `pins` (from itemFacts) for that AI tool, and undoing puts them back. */
+  /** pin_skill, unpin_skill, forget_pin and remove_pinned_copy reject with this PinFailure. Otherwise they flip the item's `pins` (from itemFacts) for that AI tool, and undoing puts them back. */
   refusePin?: Record<string, unknown>;
   /** What item_updates answers (the last Item Update check, see ItemUpdates in bridge/core.ts); null (never checked) by default. */
   itemUpdates?: unknown;
@@ -565,10 +565,11 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             state.madeAvailable.set(id, made);
             return Promise.resolve(structuredClone({ entry, skipped }));
           }
-          if (cmd === "pin_skill" || cmd === "unpin_skill" || cmd === "forget_pin") {
+          if (cmd === "pin_skill" || cmd === "unpin_skill" || cmd === "forget_pin" || cmd === "remove_pinned_copy") {
             if (options.refusePin) return Promise.reject(options.refusePin);
             const pinning = cmd === "pin_skill";
             const forgetting = cmd === "forget_pin";
+            const removing = cmd === "remove_pinned_copy";
             const itemId = String(args.itemId);
             const harness = String(args.harness);
             const facts = (options.itemFacts ?? {})[itemId] as { pins?: { harness: string; pin: unknown }[] } | undefined;
@@ -578,14 +579,15 @@ export async function fakeCore(page: Page, options: FakeCoreOptions = {}) {
             const name = found.item.name;
             const folder = harness === "codex" ? ".codex/skills" : ".claude/skills";
             const copy = { path: `${(found.item.folder as { path: string }).path.split("/.agents/")[0]}/${folder}/${name}`, shown: `~/${folder}/${name}` };
-            state.pins[itemId] = before.map((p) => (p.harness !== harness ? p : { harness, pin: pinning ? { state: "pinned", since: "2026-12-01T10:00:00Z", copy, library: found.item.folder, unpin: null } : { state: "available" } }));
+            const after = removing ? { state: "unavailable", reason: { kind: "notPinned", item: name, harness } } : pinning ? { state: "pinned", since: "2026-12-01T10:00:00Z", copy, library: found.item.folder, unpin: null } : { state: "available" };
+            state.pins[itemId] = before.map((p) => (p.harness !== harness ? p : { harness, pin: after }));
             const pinsFile = { path: "/data/pins.json", shown: "iskillo's data folder/pins.json" };
             const id = Math.max(0, ...state.entries.map((e) => e.id)) + 1;
             const made: Entry = {
               id,
               at: new Date().toISOString(),
-              summary: pinning ? `Pin a copy of ${name} for ${harness}.` : `Unpin ${name} for ${harness}.`,
-              steps: [{ harness, change: { kind: forgetting ? "forgetPin" : pinning ? "pin" : "unpin", item: name } } as Step],
+              summary: removing ? `Remove the copy of ${name} pinned for ${harness}.` : pinning ? `Pin a copy of ${name} for ${harness}.` : `Unpin ${name} for ${harness}.`,
+              steps: [{ harness, change: { kind: removing ? "removePinnedCopy" : forgetting ? "forgetPin" : pinning ? "pin" : "unpin", item: name } } as Step],
               ...(pinning && harness === "claude" ? { notes: [{ kind: "npxSkillsReplacesPin", harness, skill: name }] } : {}),
               files: [{ file: pinsFile, format: "json", backup: null, written: `backups/${id}/0.after` }],
               undoneAt: null,

@@ -1,10 +1,17 @@
 //! Every pattern and parser takes time in proportion to what it's given,
 //! however hostile: eight times the text, about eight times the time.
 //! Anything quadratic takes sixty-four times as long and fails here.
+//!
+//! Time is the CPU time of the test's own thread
+//! ([`iskillo_testkit::cpu`]), not time on the wall: on a busy machine the
+//! thread waits for a CPU far longer during the long run than the short
+//! one, and these tests failed with ratios of 13 to 40 and nothing
+//! quadratic in iskillo's code (#76). Waiting isn't counted; the work is.
 
 use super::{bytes, places, prose, rules, tree::Tree};
+use iskillo_testkit::cpu::cpu_timed;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Long runs of the words and marks the patterns and parsers look for, most
 /// of which start something that then doesn't finish, or finishes at once.
@@ -104,8 +111,13 @@ const ALLOWANCE: u32 = if cfg!(any(windows, target_os = "macos")) {
 };
 
 /// Fails when `run` takes far more than eight times as long on eight times
-/// as much (see [`ALLOWANCE`]). Each size is timed up to five times and the
-/// quickest kept, so a slow moment on a shared machine doesn't fail it.
+/// as much (see [`ALLOWANCE`]), in CPU time. Each size is timed up to ten
+/// times and the quickest kept, so a while the CPU runs slower doesn't fail
+/// it: under four busy programs on the test's own core every check passed
+/// at the first try, but once in ten runs one failed five tries in a row
+/// (#76); on CI's virtual machines CPU time can also hold the hypervisor's
+/// steal. Something quadratic fails every try, so trying more costs only
+/// time, on a failure.
 fn assert_in_proportion(label: &str, run: impl Fn(usize)) {
     assert_in_proportion_after(label, |size| size, |size| run(*size));
 }
@@ -123,14 +135,12 @@ fn assert_in_proportion_after<T>(label: &str, set_up: impl Fn(usize) -> T, run: 
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let time = |size: usize| {
         let made = set_up(size);
-        let start = Instant::now();
-        run(&made);
-        let taken = start.elapsed();
+        let ((), taken) = cpu_timed(|| run(&made));
         drop(made);
         taken
     };
     let (mut once, mut eight) = (Duration::MAX, Duration::MAX);
-    for _ in 0..5 {
+    for _ in 0..10 {
         once = once.min(time(SIZE));
         eight = eight.min(time(8 * SIZE));
         if eight < once * ALLOWANCE + Duration::from_millis(15) {
@@ -208,6 +218,19 @@ fn settings_take_time_in_proportion() {
             folder(
                 "hooks/hooks.json",
                 format!("{{ \"hooks\": {{ \"Stop\": [ {hooks} {{ \"command\": \"c\" }} ] }} }}"),
+            )
+        },
+        read,
+    );
+    assert_in_proportion_after(
+        "prompt hooks",
+        |size| {
+            let hooks = "\n{ \"type\": \"prompt\", \"prompt\": \"c\" },".repeat(size / 64);
+            folder(
+                ".claude/settings.json",
+                format!(
+                    "{{ \"hooks\": {{ \"Stop\": [ {{ \"hooks\": [ {hooks} {{ \"type\": \"prompt\", \"prompt\": \"c\" }} ] }} ] }} }}"
+                ),
             )
         },
         read,

@@ -36,6 +36,7 @@ export const TWICE = {
     keptLinks: [],
     otherNames: [],
     readsClaudeFolder: true,
+    ownFolder: shown(".config/opencode/skills"),
   },
 };
 
@@ -78,8 +79,8 @@ export const MISMATCH = {
 
 /** What Check my setup covers, as the core says it. */
 export const COVERAGE = {
-  checked: ["skillsEverywhere", "plugins", "mcpServers", "projects", "setup"],
-  notChecked: ["mcpValues", "openCodePackages", "accountConnectors", "settingsHooks", "commandsAndAgents", "worktrees"],
+  checked: ["skillsEverywhere", "plugins", "mcpServers", "projects", "settingsHooks", "commandsAndAgents", "setup"],
+  notChecked: ["mcpValues", "openCodePackages", "accountConnectors", "instructionFiles", "commandsInSettings", "worktrees"],
 };
 
 export const PARTLY = {

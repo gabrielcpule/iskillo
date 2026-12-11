@@ -15,8 +15,10 @@
 //!   over everything installed (see [`crate::setup_scan`]): each Skill's real
 //!   folder, every Plugin in the Plugins list (its whole folder, hooks and
 //!   all), how each MCP Server runs (its values hidden), Projects' own
-//!   Skills, Plugins and MCP Servers, and the other folders in a Skills
-//!   folder that something may load from. Each says which file and line, and
+//!   Skills, Plugins and MCP Servers, the other folders in a Skills folder
+//!   that something may load from, the hooks in the AI tools' own settings
+//!   and the commands and agents they load outside Skills and Plugins (the
+//!   user's and each Project's). Each says which file and line, and
 //!   never quotes it: what's installed can hold the user's own secrets.
 //! - **Not checked**: what couldn't be read (see [`crate::installed_scan`]),
 //!   by name. An Item counts as checked only when all of it was.
@@ -28,7 +30,7 @@
 //! Reads only. Nothing changes unless the user applies a fix, through
 //! [`Iskillo::plan_setup_fix`] and [`Iskillo::apply`].
 
-use crate::detect::{description, join};
+use crate::detect::{Homes, description};
 use crate::installed_scan::{self, SkipReason};
 use crate::inventory::{HarnessEntry, Inventory, Item, ItemKind, Placement, Problem, Scope, State};
 use crate::safety::Severity;
@@ -45,8 +47,8 @@ use std::path::{Path, PathBuf};
 pub struct SetupCheck {
     /// Most severe first.
     pub findings: Vec<SetupFinding>,
-    /// How many installed Skills, Plugins, MCP Servers and folders were
-    /// scanned whole with the Safety Check rules.
+    /// How many installed Skills, Plugins, MCP Servers, settings files and
+    /// folders were scanned whole with the Safety Check rules.
     pub items_checked: usize,
     /// How many were scanned except for files a Finding names: a
     /// `NotChecked` Finding, or a rule's (a program, a packed file, a file
@@ -74,6 +76,15 @@ pub enum Covered {
     McpServers,
     /// Each Project's own Skills, Plugins and MCP Servers.
     Projects,
+    /// Hooks in the user's and each Project's AI-tool settings: Claude Code's
+    /// `settings.json` and `settings.local.json`, Codex's `hooks.json` and the
+    /// hooks in its `config.toml`. OpenCode keeps none in its settings.
+    SettingsHooks,
+    /// The commands and agents each AI tool loads outside Skills and
+    /// Plugins, the user's and each Project's: Claude Code's `commands` and
+    /// `agents` folders, Codex's `agents`, OpenCode's `commands` and
+    /// `agents` (and `command`, `agent`, `mode`, `modes`).
+    CommandsAndAgents,
     /// The setup itself: switches that disagree, Skills seen twice, leftover
     /// folders, broken links and files that can't be read.
     Setup,
@@ -91,19 +102,24 @@ pub enum NotCovered {
     OpenCodePackages,
     /// claude.ai connectors, which aren't defined on this computer.
     AccountConnectors,
-    /// Hooks in the Harnesses' own settings.
-    SettingsHooks,
-    /// Commands, agents and instruction files outside Skills and Plugins.
-    CommandsAndAgents,
+    /// Instruction files outside Skills and Plugins: `CLAUDE.md`,
+    /// `AGENTS.md` and the files they include.
+    InstructionFiles,
+    /// Commands and agents written inside settings files rather than in
+    /// their own (OpenCode's `commands` and `agents`, a Codex agent a
+    /// `config.toml` names elsewhere), and managed settings.
+    CommandsInSettings,
     /// Git worktrees of a Project, which follow it.
     Worktrees,
 }
 
-const CHECKED: [Covered; 5] = [
+const CHECKED: [Covered; 7] = [
     Covered::SkillsEverywhere,
     Covered::Plugins,
     Covered::McpServers,
     Covered::Projects,
+    Covered::SettingsHooks,
+    Covered::CommandsAndAgents,
     Covered::Setup,
 ];
 
@@ -111,8 +127,8 @@ const NOT_CHECKED: [NotCovered; 6] = [
     NotCovered::McpValues,
     NotCovered::OpenCodePackages,
     NotCovered::AccountConnectors,
-    NotCovered::SettingsHooks,
-    NotCovered::CommandsAndAgents,
+    NotCovered::InstructionFiles,
+    NotCovered::CommandsInSettings,
     NotCovered::Worktrees,
 ];
 
@@ -220,6 +236,10 @@ pub enum SetupFindingKind {
         /// Whether OpenCode still reads Claude Code's Skills folder, which
         /// only the user can stop (the step the Finding guides them through).
         reads_claude_folder: bool,
+        /// OpenCode's own Skills folder, where the fix removes and adds links
+        /// (`~/.config/opencode/skills`, or where `$XDG_CONFIG_HOME` moves
+        /// it), for the steps to name; `None` for the others.
+        own_folder: Option<ShownPath>,
     },
     /// `folder` sits in the Skills folder `place` but has no `SKILL.md`, so
     /// the Harnesses that read `place` ignore it.
@@ -396,7 +416,7 @@ impl Iskillo {
                 .into_iter()
                 .map(|(finding, _)| finding),
         );
-        findings.extend(leftover_folders(self.home(), &inventory));
+        findings.extend(leftover_folders(&self.homes(), &inventory));
         findings.extend(problems(self, &inventory));
         let scan = crate::setup_scan::scan(self, &inventory, progress);
         findings.extend(scan.findings);
@@ -471,7 +491,7 @@ impl Iskillo {
             let mut skills: Vec<String> = description(Harness::OpenCode)
                 .skill_folders
                 .iter()
-                .flat_map(|folder| installed_scan::skill_folders(&join(self.home(), folder)))
+                .flat_map(|folder| installed_scan::skill_folders(&self.homes().join(folder)))
                 .filter(|folder| {
                     folder
                         .file_name()
@@ -715,6 +735,12 @@ fn seen_twice_with_plans(
                     kept_links: duplicates.kept_links.clone(),
                     other_names: duplicates.other_names.clone(),
                     reads_claude_folder: harness == Harness::OpenCode && duplicates.reads_claude,
+                    own_folder: (harness == Harness::OpenCode).then(|| {
+                        inventory_shown(
+                            iskillo.home(),
+                            &iskillo.homes().join(crate::opencode::OWN_SKILLS),
+                        )
+                    }),
                 },
                 fix,
                 fix_blocked: None,
@@ -757,7 +783,7 @@ fn fix_outcome(duplicates: &crate::duplicates::Duplicates) -> String {
 /// Every Global Skills folder: whose it is, and the Harnesses in the
 /// inventory that read it.
 pub(crate) fn skills_folders(
-    home: &Path,
+    home: &Homes,
     inventory: &Inventory,
 ) -> Vec<(PathBuf, SkillsPlace, Vec<Harness>)> {
     let mut folders: Vec<(PathBuf, SkillsPlace, Vec<Harness>)> = Vec::new();
@@ -770,7 +796,7 @@ pub(crate) fn skills_folders(
             {
                 continue;
             }
-            let path = join(home, folder);
+            let path = home.join(folder);
             match folders.iter_mut().find(|(p, _, _)| *p == path) {
                 Some((_, _, readers)) => readers.push(harness),
                 None => {
@@ -806,7 +832,7 @@ fn place_words(place: SkillsPlace) -> String {
 /// Folders in a Skills folder that nothing loads from: no `SKILL.md`, however
 /// deep a Harness looks, and no Plugin manifest. Hidden folders and broken
 /// links are left out.
-fn leftover_folders(home: &Path, inventory: &Inventory) -> Vec<SetupFinding> {
+fn leftover_folders(home: &Homes, inventory: &Inventory) -> Vec<SetupFinding> {
     let mut findings = Vec::new();
     for (folder, place, readers) in skills_folders(home, inventory) {
         let Ok(listing) = std::fs::read_dir(&folder) else {
@@ -854,7 +880,7 @@ fn leftover_folders(home: &Path, inventory: &Inventory) -> Vec<SetupFinding> {
 /// The inventory's problems: broken links and files it couldn't read, each
 /// reported once, and switches it took for empty because they can't be read.
 fn problems(iskillo: &Iskillo, inventory: &Inventory) -> Vec<SetupFinding> {
-    let home = iskillo.home();
+    let home = &iskillo.homes();
     let folders = skills_folders(home, inventory);
     let mut findings: Vec<SetupFinding> = Vec::new();
     for problem in &inventory.problems {
@@ -974,8 +1000,8 @@ impl Iskillo {
     /// The file that holds `harness`'s Global Skill switches.
     fn switch_file(&self, harness: Harness) -> ShownPath {
         let path = match harness {
-            Harness::OpenCode => return crate::opencode::settings_file(self.home()),
-            other => join(self.home(), description(other).skill_switches),
+            Harness::OpenCode => return crate::opencode::settings_file(&self.homes()),
+            other => self.homes().join(description(other).skill_switches),
         };
         inventory_shown(self.home(), &path)
     }

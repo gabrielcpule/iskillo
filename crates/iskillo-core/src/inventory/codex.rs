@@ -23,7 +23,7 @@ use super::folder::{self, Read};
 use super::sources::{self, Origin, Stores};
 use super::{Found, HarnessEntry, Item, ItemKind, Paths, Placement, Problem, Source, State};
 use crate::Harness;
-use crate::detect::{description, join};
+use crate::detect::description;
 use crate::library;
 use std::path::{Path, PathBuf};
 
@@ -35,7 +35,7 @@ const OWN_FOLDER_GROUP: &str = "folder:codex";
 
 /// Whether Codex is on the machine: its settings folder exists.
 pub(super) fn on_machine(paths: &Paths<'_>) -> bool {
-    join(paths.home, description(HARNESS).folder).is_dir()
+    paths.homes.join(description(HARNESS).folder).is_dir()
 }
 
 /// Adds Codex's entry to every Item in `found` that Codex also sees (matched
@@ -45,10 +45,10 @@ pub(super) fn add_global_skills(
     found: &mut Vec<Found>,
     problems: &mut Vec<Problem>,
 ) {
-    let home = folder::canonical(paths.home).unwrap_or_else(|_| paths.home.to_path_buf());
-    let home = home.as_path();
+    let homes = paths.homes.canonical();
+    let home = homes.home.as_path();
     let description = description(HARNESS);
-    let switches = join(home, description.skill_switches);
+    let switches = homes.join(description.skill_switches);
     let rules = match paths.text(&switches) {
         Ok(text) => SkillRules::parse(&text).unwrap_or_else(|reason| {
             problems.push(Problem::UnreadableFile {
@@ -65,7 +65,7 @@ pub(super) fn add_global_skills(
 
     for rel in description.skill_folders {
         let native = *rel == library::FOLDER;
-        for read in folder::read(&join(home, rel)) {
+        for read in folder::read(&homes.join(rel)) {
             let entry = match read {
                 Read::Skill(entry) => entry,
                 Read::Dangling { link, target } => {
@@ -115,6 +115,7 @@ pub(super) fn add_global_skills(
                         project: None,
                         listing: None,
                         no_switch: None,
+                        library_gone: false,
                     }),
                 }
                 continue;
@@ -146,6 +147,7 @@ pub(super) fn add_global_skills(
                         project: None,
                         listing: None,
                         no_switch: None,
+                        library_gone: false,
                     }],
                     unseen: Vec::new(),
                 },
@@ -255,8 +257,9 @@ pub(crate) fn resolved(path: &Path) -> PathBuf {
 /// elsewhere, since the Plugin's own switch turns them on and off. One group
 /// per Plugin, apart from Claude Code Plugins of the same name.
 pub(super) fn add_plugin_skills(paths: &Paths<'_>, project: Option<&Path>, found: &mut Vec<Found>) {
-    let home = folder::canonical(paths.home).unwrap_or_else(|_| paths.home.to_path_buf());
-    for (plugin, folders) in crate::plugins::codex::plugin_skills(&home, project) {
+    let homes = paths.homes.canonical();
+    let home = &homes.home;
+    for (plugin, folders) in crate::plugins::codex::plugin_skills(&homes, project) {
         let group_id = format!("plugin:codex:{}", plugin.key);
         for skill_folder in folders {
             let Some(skill) = folder::skill_md(&skill_folder) else {
@@ -279,15 +282,16 @@ pub(super) fn add_plugin_skills(paths: &Paths<'_>, project: Option<&Path>, found
                     name: skill.name.unwrap_or_else(|| folder_name.clone()),
                     description: skill.description,
                     category: None,
-                    folder: folder::shown(&home, &skill_folder),
+                    folder: folder::shown(home, &skill_folder),
                     harnesses: vec![HarnessEntry {
                         harness: HARNESS,
                         state: plugin.state,
                         placement: Placement::ManagedElsewhere,
-                        seen_at: vec![folder::shown(&home, &skill_folder)],
+                        seen_at: vec![folder::shown(home, &skill_folder)],
                         project: None,
                         listing: None,
                         no_switch: None,
+                        library_gone: false,
                     }],
                     unseen: Vec::new(),
                 },

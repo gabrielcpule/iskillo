@@ -93,14 +93,14 @@ impl Iskillo {
         if !inventory.harnesses.contains(&HARNESS) {
             return found;
         }
-        let home = dunce::canonicalize(self.home()).unwrap_or_else(|_| self.home().to_path_buf());
+        let home = self.homes().canonical();
         // The inventory records each path in a Skills folder's real place,
         // so a folder that is itself a link (dotfiles) is matched there.
         let real = |rel: &str| {
-            let path = join(&home, rel);
+            let path = home.join(rel);
             dunce::canonicalize(&path).unwrap_or(path)
         };
-        let own = join(&home, opencode::OWN_SKILLS);
+        let own = home.join(opencode::OWN_SKILLS);
         let own_real = real(opencode::OWN_SKILLS);
         let library = real(library::FOLDER);
         let claude = real(opencode::CLAUDE_SKILLS);

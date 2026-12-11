@@ -2,12 +2,12 @@
 
 > The maintainer's agent workflow. Contributors don't need it; see [CONTRIBUTING.md](../../.github/CONTRIBUTING.md).
 
-Written 2026-12-03, when work moved from the maintainer's machine to a remote Claude Code session; updated 2026-12-08 after batch 5. Read it top to bottom before doing anything. Implementer and reviewer rules are in [implementer-brief.md](implementer-brief.md). How to build and test is in [AGENTS.md](../../AGENTS.md); each module's reference is in [docs/architecture/](../architecture/) (#114).
+Written 2026-12-03, when work moved from the maintainer's machine to a remote Claude Code session; updated 2026-12-11 for batch 9. Read it top to bottom before doing anything. Implementer and reviewer rules are in [implementer-brief.md](implementer-brief.md). How to build and test is in [AGENTS.md](../../AGENTS.md); each module's reference is in [docs/architecture/](../architecture/) (#114).
 
 ## Where things stand
 
-- **Spec:** #12 (v0.1). Batches 1–5 are merged into `main`: every ticket except the three that need the owner (below).
-- **History:** batch 4 merged as PR #78 and batch 5 as PR #96, both with a merge commit. PRs before #87 belong to the history before it was rewritten, so they aren't on GitHub; the issues kept their numbers.
+- **Spec:** #12 (v0.1). Batches 1–8 are merged into `main`, and batch 9 (#64, #82, #84 with #46, #76, #103) is its pull request from `integration/v0.1`. Pin per Project is decided: Pin stays Everywhere-only in v0.1 and a Project's view says "Pinned Everywhere" (the owner's option C, [pins.md](../architecture/pins.md)). Batch 6 shipped releases (Linux-first, #115), Clear history and plans without texts (#79); batches 7 and 8 the agent tooling (guard, git hooks, preflight, ship skills).
+- **History:** batch 4 merged as PR #78, batch 5 as PR #96, batch 6 as PR #117, batch 7 as PR #118 and batch 8 as PR #126, each with a merge commit. PRs before #87 belong to the history before it was rewritten, so they aren't on GitHub; the issues kept their numbers.
 - **The repository is public** (since 2026-12-08). #88 (PR #90) prepared it: licence, README, community files, hardened CI, cargo deny, Dependabot. A ruleset on `main` requires a PR, merge commits only and the `CI passed` check, and blocks force pushes and deletion. Another ruleset blocks deleting or force-pushing `integration/v0.1`.
 - **`integration/v0.1`** = `main`'s second parent after each batch PR. Every ticket branches from here. **Never delete it.**
 - **Dependabot** opens its PRs against `integration/v0.1`, once that setting is on `main`. Handle updates in a batch; a major version (TypeScript 7, `@types/node` 26, rusqlite 0.43) is a ticket of its own.
@@ -16,15 +16,15 @@ Written 2026-12-03, when work moved from the maintainer's machine to a remote Cl
 
 | Work | Tickets | Notes |
 |---|---|---|
-| **Needs the owner** | #39 release packaging and signing (Linux only for v0.1, #115; keys; steps on the issue) · #44 verify Explain this against real Claude Code / Codex runs · #45 decide backup retention (needs-triage) | Don't start these without the owner. |
-| **Before v0.1** | #79 shown plans send whole settings-file texts (secrets) to the webview | Privacy; fix before release. |
-| **Candidates for batch 6** | #64 Check my setup: hooks and loose commands/agents · #82 Codex pin with a deleted copy stays off · #84 `CODEX_HOME` ignored · #76 flaky timing tests | Ask the owner which go into v0.1. |
+| **Needs the owner** | #105 the app's bundle identifier (before tagging v0.1) · a manual launch of the Linux AppImage and .deb on Ubuntu 22.04 and Debian 12 (a batch 9 follow-up of #103) | Don't start these without the owner. The first tag release is the first run of the container `build` job's signing, attestation and draft upload: watch it. |
+| **Release readiness** | #101 release testing off the maintainer's machine · #102 usability study | Ask the owner which come before v0.1. |
+| **Candidates for batch 10** | the batch 9 follow-ups (filed with its pull request, `needs-triage`) · #41 external links · #42 skip link · #43 Explain Cancel · #48 watch added Projects · #85 Activity wording · #65 Codex Undo comment · #116 Windows folder move · #120 guard shell-scope gaps | Ask the owner which go into v0.1. |
 
-Other open follow-ups (#56, #60, #61, #63, #65–#67, #70–#75, #77, #80, #81, #83, #85, #89) wait for the owner's triage. Older idea-board issues #2–#10 are out of v0.1 unless the owner says otherwise.
+Other open follow-ups (#56, #60, #61, #63, #66, #67, #70–#75, #77, #80, #81, #83, #119, #125) wait for the owner's triage. Older idea-board issues #2–#10 are out of v0.1 unless the owner says otherwise.
 
 ## How the build runs (the coordinator loop)
 
-You are the coordinator: you don't write ticket code yourself, you run subagents. This loop has worked for five batches:
+You are the coordinator: you don't write ticket code yourself, you run subagents. This loop has worked for nine batches:
 
 1. **One implementer subagent per ticket**, in parallel, each in its own worktree on `ticket/<n>-<slug>` from `origin/integration/v0.1`. Give each one [implementer-brief.md](implementer-brief.md), the ticket notes above, the issue (`gh issue view <n> --comments`), and the [docs/architecture/](../architecture/) pages for what the ticket touches (AGENTS.md's "Where to read more" maps folders to pages).
 2. **Independent adversarial review** of anything that writes files or decides what's "checked", and a privacy review for anything that touches the network. A fresh reviewer gets the code, not your conclusions. Must-fixes go back to the implementer, then **the same reviewer re-checks**. Edge cases that aren't must-fix go to a follow-up issue (cap the rounds).
@@ -36,7 +36,8 @@ Steps 3 to 6 are the [ship-batch](../../.claude/skills/ship-batch/SKILL.md) skil
 5. **All-OS run** on `verify/batch-<n>`.
 6. **When every OS passes:** fast-forward `integration/v0.1` and open ONE PR `integration/v0.1 → main`, merged with a merge commit, never a squash. The owner merges it, unless they ask you to in this session. The ruleset requires `CI passed` on the PR.
 
-Lessons from five batches:
+Lessons from nine batches:
+- Tickets built in parallel against an API one of them changes compile alone but not together. In batch 9, #84 moved every Codex and OpenCode path behind `detect::Homes` while #64 and #82 added paths: build and test the `batch/<n>` tip before the all-OS run, and grep for paths built with `Path::join`, which bypass `detect::join`'s debug check.
 - Reviews found real write bugs in every round, including in fixes. Never skip the re-check. In batch 3 the merger's own conflict resolutions introduced a real Undo bug.
 - Tests passing on Linux says little about Windows: the first all-OS run of a batch usually finds something. Batch 3 needed three runs: a real "Access is denied" rename bug, a path-escaping test bug, and Windows-only clippy dead code from `#[cfg(not(windows))]` tests.
 - A test that compares a home folder before and after must skip iskillo's data folder and the folders above it: on Windows it lives under `AppData\Roaming`, which a change can create.

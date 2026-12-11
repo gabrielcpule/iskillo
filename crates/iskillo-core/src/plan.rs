@@ -74,6 +74,26 @@ pub enum PlanNote {
     /// copy, replacing it.
     #[serde(rename_all = "camelCase")]
     NpxSkillsReplacesPin { harness: Harness, skill: String },
+    /// A Codex Pin of `skill` recorded before iskillo kept the state the
+    /// Library entry had when it was pinned (see [`crate::pins`]): Pin again
+    /// or Forget gives the Library entry (or the copy) the state `harness`'s
+    /// rules for every Skill of that name give it, `on` or off.
+    #[serde(rename_all = "camelCase")]
+    EarlierStateGuessed {
+        harness: Harness,
+        skill: String,
+        on: bool,
+    },
+    /// A Pin's copy of `skill` leaves out what the Library folder holds
+    /// besides plain files (see [`crate::folders`]): the `links` in it and
+    /// its `empty_folders`, by path from the Skill's folder.
+    #[serde(rename_all = "camelCase")]
+    CopyLeavesOut {
+        harness: Harness,
+        skill: String,
+        links: Vec<String>,
+        empty_folders: Vec<String>,
+    },
 }
 
 impl std::fmt::Display for PlanNote {
@@ -96,6 +116,30 @@ impl std::fmt::Display for PlanNote {
                 f,
                 "`npx skills update` and `npx skills remove` replace {harness}'s pinned copy of {skill} with its link to your library again; iskillo then says the copy was replaced. A Codex pin isn't affected."
             ),
+            PlanNote::EarlierStateGuessed { harness, skill, on } => write!(
+                f,
+                "{skill} was pinned by an earlier iskillo, which didn't note whether it was on in {harness}. This change leaves it {} in {harness}, going by {harness}'s settings for every skill named {skill}.",
+                if *on { "on" } else { "off" }
+            ),
+            PlanNote::CopyLeavesOut {
+                harness,
+                skill,
+                links,
+                empty_folders,
+            } => {
+                let mut parts = Vec::new();
+                if !links.is_empty() {
+                    parts.push(format!("its links ({})", links.join(", ")));
+                }
+                if !empty_folders.is_empty() {
+                    parts.push(format!("its empty folders ({})", empty_folders.join(", ")));
+                }
+                write!(
+                    f,
+                    "The copy of {skill} pinned for {harness} has only its plain files: it leaves out {}.",
+                    parts.join(" and ")
+                )
+            }
         }
     }
 }
@@ -230,6 +274,13 @@ pub enum Change {
     ForgetPin { item: String },
     /// Put a forgotten Pin's record back (undoing [`Change::ForgetPin`]).
     RememberPin { item: String },
+    /// Remove a pinned copy of the Skill named `item` whose Library folder
+    /// is gone (it was uninstalled): the copy is moved aside, kept for the
+    /// Undo, and its Pin record goes (#82).
+    RemovePinnedCopy { item: String },
+    /// Put that copy and its record back (undoing
+    /// [`Change::RemovePinnedCopy`]).
+    RestorePinnedCopy { item: String },
 }
 
 impl Change {
@@ -254,6 +305,8 @@ impl Change {
             Change::Unpin { item } => Change::Pin { item: item.clone() },
             Change::ForgetPin { item } => Change::RememberPin { item: item.clone() },
             Change::RememberPin { item } => Change::ForgetPin { item: item.clone() },
+            Change::RemovePinnedCopy { item } => Change::RestorePinnedCopy { item: item.clone() },
+            Change::RestorePinnedCopy { item } => Change::RemovePinnedCopy { item: item.clone() },
         }
     }
 
@@ -277,7 +330,9 @@ impl Change {
             | Change::Pin { item }
             | Change::Unpin { item }
             | Change::ForgetPin { item }
-            | Change::RememberPin { item } => item,
+            | Change::RememberPin { item }
+            | Change::RemovePinnedCopy { item }
+            | Change::RestorePinnedCopy { item } => item,
         }
     }
 }

@@ -146,6 +146,10 @@ mod tests {
         assert_eq!(twice["kind"]["linkedIn"], json!(["meeting-notes"]));
         assert_eq!(twice["kind"]["otherNames"], json!([]));
         assert_eq!(twice["kind"]["readsClaudeFolder"], json!(true));
+        assert_eq!(
+            twice["kind"]["ownFolder"]["shown"],
+            ["~", ".config", "opencode", "skills"].join(std::path::MAIN_SEPARATOR_STR)
+        );
         assert_eq!(twice["fix"]["label"], "Fix duplicates");
         assert_eq!(twice["fix"]["turnOff"], json!([]));
 

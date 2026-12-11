@@ -325,10 +325,18 @@ pub(crate) fn read(root: &Path, prefix: &str) -> Reading {
 /// Reads the one file `file` (canonical; an OpenCode Plugin that's a file)
 /// as `name`. It's opened only when it's a regular file.
 pub(crate) fn read_one(file: &Path, name: &str) -> Reading {
+    read_as(file, name)
+}
+
+/// Reads the one file `file` (canonical) as `tree_path`: a settings file as
+/// where its AI tool keeps it (`.claude/settings.json`), so the rules read it
+/// as that tool's settings. It's opened only when it's a regular file.
+pub(crate) fn read_as(file: &Path, tree_path: &str) -> Reading {
+    let name = tree_path.rsplit('/').next().unwrap_or(tree_path);
     let mut reader = Reader::new(file);
     match fs::metadata(file) {
         Ok(meta) if meta.is_file() => {
-            reader.file(file, file, name, name.to_owned());
+            reader.file(file, file, name, tree_path.to_owned());
         }
         Ok(_) => reader.skip(file, SkipReason::Special),
         Err(_) => reader.skip(file, SkipReason::Unreadable),

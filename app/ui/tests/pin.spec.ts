@@ -9,6 +9,7 @@ import { expectNoAxeViolations, textUnder12px } from "./support/a11y";
 import { callsTo, fakeCore, type FakeCoreOptions } from "./support/fakeCore";
 import { DETAIL_CORE, ITEM_FACTS } from "./support/itemDetail";
 import { shown } from "./support/inventory";
+import { ACME, ACME_LIBRARY_GONE_INVENTORY, ACME_PINNED_INVENTORY } from "./support/projects";
 
 const SHOTS = process.env.SHOTS_DIR;
 const RELEASE_NOTES = "npx-skills:acme-labs/agent-skills/release-notes";
@@ -195,3 +196,175 @@ test("a Claude Code pin npx skills replaced says so, in My setup and on its page
 
   await expect(page.locator(".toast")).toContainText("Undone: the pin of release-notes for Claude Code is remembered again.");
 });
+
+// --- #82: the gaps after #26 -------------------------------------------------
+
+/** The item's facts with `pin` for one AI tool. */
+function withPin(harness: string, pin: Record<string, unknown>): FakeCoreOptions {
+  const facts = ITEM_FACTS[RELEASE_NOTES] as Record<string, unknown>;
+  const pins = (facts.pins as { harness: string }[]).map((p) => (p.harness === harness ? { harness, pin } : p));
+  return { itemFacts: { ...ITEM_FACTS, [RELEASE_NOTES]: { ...facts, pins } } };
+}
+
+test("what a pin's copy leaves out is said before pinning", async ({ page }) => {
+  await openItem(page, withPin("codex", { state: "available", notes: [{ kind: "copyLeavesOut", harness: "codex", skill: "release-notes", links: ["latest.txt"], emptyFolders: ["drafts"] }] }));
+  const codex = advanced(page, "Codex");
+  await codex.getByText("Advanced").click();
+
+  await expect(codex).toContainText("The copy for Codex has only the skill's plain files. It leaves out a link (latest.txt) and an empty folder (drafts), so check the copy still works as you expect.");
+  await expect(codex.getByRole("button", { name: "Pin a copy of release-notes for Codex" })).toBeVisible();
+  await expectNoAxeViolations(page);
+  expect(await textUnder12px(page)).toEqual([]);
+});
+
+test("a pinned copy whose library skill was uninstalled can be removed, and the removal undone", async ({ page }) => {
+  await openItem(page, withPin("claude", { state: "libraryGone", since: "2026-11-30T09:00:00Z", copy: shown(".claude/skills/release-notes"), library: shown(".agents/skills/release-notes"), remove: null }));
+  const claude = advanced(page, "Claude Code");
+  await claude.getByText("Advanced").click();
+  await expect(claude).toContainText("Pinned on Nov 30, 2026, and it's gone from your library (~/.agents/skills/release-notes) since, so there's nothing to unpin to. Claude Code keeps using the copy at ~/.claude/skills/release-notes.");
+  await expect(claude).toContainText("Remove the copy so Claude Code stops using it.");
+  await expectNoAxeViolations(page);
+
+  await claude.getByRole("button", { name: "Remove the copy of release-notes pinned for Claude Code" }).click();
+
+  await expect(page.locator(".toast")).toContainText("Removed the copy of release-notes pinned for Claude Code.");
+  expect(await callsTo(page, "remove_pinned_copy")).toEqual([{ cmd: "remove_pinned_copy", args: { itemId: RELEASE_NOTES, harness: "claude" } }]);
+
+  await page.locator(".toast").getByRole("button", { name: "Undo" }).click();
+
+  await expect(page.locator(".toast")).toContainText("Undone: the copy of release-notes pinned for Claude Code is back");
+  await expect(claude.getByRole("button", { name: "Remove the copy of release-notes pinned for Claude Code" })).toBeVisible();
+});
+
+test("Unpin says before the click that iskillo's data folder is on another drive", async ({ page }) => {
+  await openItem(page, withPin("claude", { state: "pinned", since: "2026-11-30T09:00:00Z", copy: shown(".claude/skills/release-notes"), library: shown(".agents/skills/release-notes"), unpin: { kind: "dataFolderOnAnotherDrive", dataFolder: { path: "/mnt/data/iskillo", shown: "/mnt/data/iskillo" } } }));
+  const claude = advanced(page, "Claude Code");
+  await claude.getByText("Advanced").click();
+
+  await expect(claude).toContainText("Unpin isn't available. iskillo keeps the copy in its data folder (/mnt/data/iskillo) so you can undo this, and that folder is on another drive");
+  const unpin = claude.getByRole("button", { name: "Unpin release-notes for Claude Code" });
+  await expect(unpin).toHaveAttribute("aria-disabled", "true");
+  await unpin.click({ force: true });
+  expect(await callsTo(page, "unpin_skill")).toEqual([]);
+  await expectNoAxeViolations(page);
+});
+
+test("a library that changed while pinning says so in plain words", async ({ page }) => {
+  await openItem(page, { refusePin: { kind: "library-changed", folder: "~/.agents/skills/release-notes" } });
+  const claude = advanced(page, "Claude Code");
+  await claude.getByText("Advanced").click();
+
+  await claude.getByRole("button", { name: "Pin a copy of release-notes for Claude Code" }).click();
+
+  await expect(page.locator(".toast")).toContainText("Your library's copy of this skill (~/.agents/skills/release-notes) changed while iskillo was pinning it, so nothing was pinned.");
+});
+
+test("a pinned copy says so in My setup", async ({ page }) => {
+  const inventory = structuredClone(DETAIL_CORE.inventory) as { skills: { items: { id: string; harnesses: { harness: string; placement: string }[] }[] }[] };
+  for (const item of inventory.skills.flatMap((g) => g.items)) {
+    if (item.id === RELEASE_NOTES) for (const e of item.harnesses) if (e.harness === "claude") e.placement = "pinned";
+  }
+  await fakeCore(page, { ...DETAIL_CORE, inventory });
+  await page.goto("/#/setup");
+
+  await expect(page.getByText("Pinned copy for Claude Code")).toBeVisible();
+  await expectNoAxeViolations(page);
+});
+
+// --- #82: Pin is everywhere only, and a project's view says so -----------------
+
+const PINNED_FOR_CLAUDE = { state: "pinned", since: "2026-11-30T09:00:00Z", copy: shown(".claude/skills/release-notes"), library: shown(".agents/skills/release-notes"), unpin: null };
+
+async function openPinnedAcme(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fakeCore(page, { ...DETAIL_CORE, projectInventories: { ...DETAIL_CORE.projectInventories, [ACME]: ACME_PINNED_INVENTORY }, ...withPin("claude", PINNED_FOR_CLAUDE) });
+  await page.goto("/#/setup");
+  await page.getByRole("complementary", { name: "Where settings apply" }).getByRole("button", { name: /^acme-web/ }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "acme-web" })).toBeVisible();
+}
+
+test("a project's view says a skill is pinned everywhere beside its switch, linking to its page", async ({ page }) => {
+  await openPinnedAcme(page);
+  const copyWhy = "This frozen copy is used in every project. You can still turn it on or off here; unpin it on the skill's page.";
+  const libraryWhy = "A pin is the same in every project, so it can't be set or changed for one. Unpin it on the skill's page.";
+
+  // Each copy keeps the switch and state it has in this project, with the label beside it.
+  const claudeCopy = page.getByRole("link", { name: "Pinned Everywhere: release-notes in Claude Code. Open its page to unpin it." });
+  await expect(claudeCopy).toHaveText("Pinned Everywhere");
+  await expect(claudeCopy).toHaveAttribute("href", `#/item?id=${encodeURIComponent("folder/release-notes")}&project=${encodeURIComponent(ACME)}`);
+  await expect(claudeCopy).toHaveAttribute("title", copyWhy);
+  const claudeCell = page.locator("td").filter({ has: claudeCopy });
+  await expect(claudeCell.getByRole("switch", { name: "release-notes in Claude Code", exact: true })).toHaveAttribute("aria-checked", "false");
+  await expect(claudeCell).toContainText("Just me");
+  await expect(claudeCell.getByRole("button", { name: "Use Everywhere setting for release-notes in Claude Code" })).toBeVisible();
+
+  const codexCopy = page.getByRole("link", { name: "Pinned Everywhere: release-notes in Codex. Open its page to unpin it." });
+  await expect(codexCopy).toHaveText("Pinned Everywhere");
+  await expect(codexCopy).toHaveAttribute("href", `#/item?id=${encodeURIComponent("folder:codex/release-notes")}&project=${encodeURIComponent(ACME)}`);
+  const codexCell = page.locator("td").filter({ has: codexCopy });
+  await expect(codexCell.getByRole("switch", { name: "release-notes in Codex, from Everywhere" })).toHaveAttribute("aria-checked", "true");
+
+  // The library's release-notes says the same where each AI tool uses the copy instead; nothing is hidden.
+  const library = page.getByRole("link", { name: "Pinned Everywhere: Claude Code uses a copy of release-notes. Open its page to unpin it." });
+  await expect(library).toHaveText("Pinned Everywhere");
+  await expect(library).toHaveAttribute("title", libraryWhy);
+  await expect(page.getByRole("link", { name: "Pinned Everywhere: Codex uses a copy of release-notes. Open its page to unpin it." })).toBeVisible();
+  await expect(page.getByText("Claude Code uses a pinned copy instead, at ~/.claude/skills/release-notes").first()).toBeAttached();
+  await expect(page.getByText("Pinned copy for Claude Code")).toBeVisible();
+  // Skills that aren't pinned say nothing of the kind.
+  await expect(page.getByRole("row", { name: /csv-wrangler/ })).not.toContainText("Pinned Everywhere");
+
+  await expectNoAxeViolations(page);
+  expect(await textUnder12px(page)).toEqual([]);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/82-pinned-everywhere.png`, fullPage: true });
+
+  // The link opens the skill's page, where Unpin is.
+  await library.click();
+  await expect(page).toHaveURL(new RegExp(`#/item\\?id=${encodeURIComponent(RELEASE_NOTES)}&project=`));
+  const claude = advanced(page, "Claude Code");
+  await claude.getByText("Advanced").click();
+  await expect(claude.getByRole("button", { name: "Unpin release-notes for Claude Code" })).toBeVisible();
+});
+
+test("the switch beside Pinned Everywhere keeps focus when it's turned", async ({ page }) => {
+  await openPinnedAcme(page);
+  const label = page.getByRole("link", { name: "Pinned Everywhere: release-notes in Claude Code. Open its page to unpin it." });
+  const cell = page.locator("td").filter({ has: label });
+
+  await cell.getByRole("switch", { name: "release-notes in Claude Code", exact: true }).click();
+
+  // On again, as it is everywhere: it follows Everywhere now, still beside the label.
+  const turned = cell.getByRole("switch", { name: "release-notes in Claude Code, from Everywhere" });
+  await expect(turned).toHaveAttribute("aria-checked", "true");
+  await expect(turned).toBeFocused();
+  await expect(label).toBeVisible();
+});
+
+test("Everywhere, a pinned copy keeps its note and has no Pinned Everywhere label", async ({ page }) => {
+  const inventory = structuredClone(DETAIL_CORE.inventory) as { skills: { items: { id: string; harnesses: { harness: string; placement: string }[] }[] }[] };
+  for (const item of inventory.skills.flatMap((g) => g.items)) {
+    if (item.id === RELEASE_NOTES) for (const e of item.harnesses) if (e.harness === "claude") e.placement = "pinned";
+  }
+  await fakeCore(page, { ...DETAIL_CORE, inventory });
+  await page.goto("/#/setup");
+
+  await expect(page.getByText("Pinned copy for Claude Code")).toBeVisible();
+  await expect(page.getByText("Pinned Everywhere")).toHaveCount(0);
+});
+
+test("a copy whose library skill is gone says to remove it, not unpin it", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fakeCore(page, { ...DETAIL_CORE, projectInventories: { ...DETAIL_CORE.projectInventories, [ACME]: ACME_LIBRARY_GONE_INVENTORY } });
+  await page.goto("/#/setup");
+  await page.getByRole("complementary", { name: "Where settings apply" }).getByRole("button", { name: /^acme-web/ }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "acme-web" })).toBeVisible();
+
+  const gone = page.getByRole("link", { name: "Pinned Everywhere: release-notes in Claude Code. Open its page to remove the copy." });
+  await expect(gone).toHaveText("Pinned Everywhere");
+  await expect(gone).toHaveAttribute("title", "Its library skill is gone. Remove the copy on the skill's page.");
+  await expect(gone).toHaveAttribute("href", `#/item?id=${encodeURIComponent("folder/release-notes")}&project=${encodeURIComponent(ACME)}`);
+  await expect(page.getByRole("link", { name: "Pinned Everywhere: release-notes in Codex. Open its page to remove the copy." })).toBeVisible();
+  await expect(page.getByRole("link", { name: /to unpin it/ })).toHaveCount(0);
+  await expectNoAxeViolations(page);
+});
+

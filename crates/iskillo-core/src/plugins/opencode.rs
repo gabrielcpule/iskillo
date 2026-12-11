@@ -43,7 +43,7 @@
 use super::turn::{Edited, PluginTurnError, cant_edit_for};
 use super::{Contents, Found, Installed, NoSwitch, Plugin, masked, read};
 use crate::config_doc::{ConfigDoc, Format, KeyEdit};
-use crate::detect::join;
+use crate::detect::Homes;
 use crate::inventory::folder;
 use crate::inventory::{NotPossible, Problem, ProjectSetting, ProjectSwitch, State};
 use crate::read::Fence;
@@ -62,8 +62,8 @@ const FOLDERS: [&str; 2] = ["plugin", "plugins"];
 const EXTENSIONS: [&str; 2] = ["ts", "js"];
 
 /// Whether OpenCode is on the machine: its settings folder exists.
-pub(crate) fn on_machine(home: &Path) -> bool {
-    join(home, opencode::FOLDER).is_dir()
+pub(crate) fn on_machine(home: &Homes) -> bool {
+    home.join(opencode::FOLDER).is_dir()
 }
 
 /// One directive, in the order OpenCode applies them.
@@ -381,14 +381,14 @@ fn matches(pattern: &str, id: &str) -> bool {
 /// order. `replace` swaps one settings file's text for another (to see what
 /// an edit would give).
 fn directives(
-    home: &Path,
+    home: &Homes,
     project: Option<&Path>,
     replace: Option<(&Path, &str)>,
     problems: &mut Vec<Problem>,
 ) -> Vec<(From, Directive)> {
     let mut all: Vec<(From, Directive)> = Vec::new();
     all.extend(
-        found_in(&join(home, opencode::FOLDER))
+        found_in(&home.join(opencode::FOLDER))
             .into_iter()
             .map(|d| (From::Global, d)),
     );
@@ -567,7 +567,7 @@ fn resolve(all: &[(From, Directive)]) -> Vec<Listed> {
 }
 
 /// The settings file a switch writes: the user's, or the Project's.
-fn target(home: &Path, project: Option<&Path>) -> ShownPath {
+fn target(home: &Homes, project: Option<&Path>) -> ShownPath {
     match project {
         Some(project) => opencode::project_settings_file(home, project),
         None => opencode::settings_file(home),
@@ -586,7 +586,7 @@ fn drop_off(doc: &ConfigDoc, id: &str) -> Result<Vec<KeyEdit>, String> {
 }
 
 /// Whether taking `-<id>` out of the file a switch writes turns it on here.
-fn can_turn_on(home: &Path, project: Option<&Path>, id: &str) -> bool {
+fn can_turn_on(home: &Homes, project: Option<&Path>, id: &str) -> bool {
     let file = target(home, project).path;
     let Ok(Some(text)) = read::text(&file) else {
         return false;
@@ -609,7 +609,7 @@ fn can_turn_on(home: &Path, project: Option<&Path>, id: &str) -> bool {
 }
 
 pub(crate) fn plugins(
-    home: &Path,
+    home: &Homes,
     project: Option<&Path>,
     problems: &mut Vec<Problem>,
 ) -> Vec<Found> {
@@ -692,7 +692,7 @@ pub(crate) fn switch(
     project: Option<&Path>,
 ) -> Result<Edited, PluginTurnError> {
     let sharing = project.map(|_| Sharing::SharedViaGit);
-    let mut edited = Edited::open(target(iskillo.home(), project), Format::Jsonc, sharing)?;
+    let mut edited = Edited::open(target(&iskillo.homes(), project), Format::Jsonc, sharing)?;
     let list = vec![PLUGINS.to_owned()];
     if on {
         let edits = drop_off(&edited.doc, &plugin.name)

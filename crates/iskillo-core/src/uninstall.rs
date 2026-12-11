@@ -311,7 +311,7 @@ impl Iskillo {
             Source::NpxSkills { .. } | Source::Library => {}
         }
 
-        let home = self.home().to_path_buf();
+        let home = self.homes();
         let library_folder = join(&home, library::FOLDER);
         let library_real = dunce::canonicalize(&library_folder).map_err(|_| not_in_library())?;
         let rel = item
@@ -324,7 +324,7 @@ impl Iskillo {
             return Err(not_in_library());
         };
         let name = name.as_os_str().to_string_lossy().into_owned();
-        let folder = self.shown(join(&library_folder, &name));
+        let folder = self.shown(crate::detect::in_folder(&library_folder, &name));
         if folders::is_link(&folder.path) {
             return Err(UninstallError::NotAFolder {
                 item: item.name.clone(),
@@ -388,7 +388,7 @@ impl Iskillo {
         let mut looked: Vec<PathBuf> = Vec::new();
         for harness in HARNESSES {
             for rel in description(harness).skill_folders {
-                let skills = join(&home, rel);
+                let skills = home.join(rel);
                 if folders::same_place(&skills, &library_folder)
                     || looked.iter().any(|seen| folders::same_place(seen, &skills))
                 {
