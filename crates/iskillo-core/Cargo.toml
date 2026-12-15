@@ -16,7 +16,7 @@ gix-ignore = "0.25.0"
 gix-index = "0.59.0"
 jsonc-parser = { version = "0.34.0", features = ["cst", "serde", "serde_json"] }
 regex = "1.13.2"
-rusqlite = { version = "0.41", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 sha1_smol = "1.0.1"
